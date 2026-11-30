@@ -28,7 +28,9 @@ export type LoadIssueCode =
   | 'ref-load-failed'
   | 'ref-cycle'
   | 'cross-scope-ref-unresolved'
-  | 'deployment-duplicate';
+  | 'deployment-duplicate'
+  | 'patch-target-missing'
+  | 'patch-edge-missing';
 
 export interface LoadIssue {
   code: LoadIssueCode;
