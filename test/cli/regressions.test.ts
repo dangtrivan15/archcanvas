@@ -162,3 +162,16 @@ describe('acceptsFrom denies every zone it does not list', () => {
     ]);
   });
 });
+
+describe('declared projects are own keys only', () => {
+  it('a link to a project named constructor is link-project-undeclared', async () => {
+    const root = project({
+      'main.yaml':
+        'project: { name: P }\nnodes:\n  - id: stand-in\n    type: compute/worker\n    link: { project: constructor, node: worker }\n',
+    });
+    const { code, doc } = await json(['validate', '--root', root]);
+    expect(code).toBe(1);
+    const links = findingsOf(doc).filter((f) => f.id.startsWith('link-'));
+    expect(links.map((f) => [f.id, f.severity, f.address])).toEqual([['link-project-undeclared', 'error', 'main:stand-in']]);
+  });
+});

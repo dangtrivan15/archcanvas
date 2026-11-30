@@ -138,6 +138,18 @@ describe('checkLinks', () => {
     expect(findings).toHaveLength(1);
   });
 
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
+    'a link to an undeclared project named %s is undeclared, not unreachable',
+    async (name) => {
+      const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link(name, 'x'))] });
+      const { opened, openProject } = linked(FILES);
+      const { links, findings } = await checkLinks(index, opts(openProject));
+      expect(links.map((r) => r.status)).toEqual(['link-project-undeclared']);
+      expect(findings.map((f) => [f.ruleId, f.severity])).toEqual([['link-project-undeclared', 'error']]);
+      expect(opened).toEqual([]);
+    },
+  );
+
   it('openProject returning null → unreachable', async () => {
     const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link('core', 'worker'))] });
     const { links } = await checkLinks(index, opts(async () => null));

@@ -88,7 +88,8 @@ export async function checkLinks(
     const file = index.canvases.get(entry.canvas)?.filePath;
     const loc = { address: entry.address, ...(file !== undefined ? { file } : {}) };
     const base = { address: entry.address, project: link.project, node: link.node };
-    const decl = declared[link.project];
+    // Own keys only: a project named like an Object.prototype member is not declared.
+    const decl = Object.hasOwn(declared, link.project) ? declared[link.project] : undefined;
 
     if (!decl) {
       links.push({ ...base, status: 'link-project-undeclared' });
