@@ -1,0 +1,12 @@
+apiVersion: v1
+project:
+  name: Nested Base
+nodes:
+  - id: gateway
+    type: network/api-gateway
+  - id: svc
+    ref: svc.yaml
+edges:
+  - from: { node: gateway }
+    to: { node: '@svc/api' }
+    protocol: HTTPS

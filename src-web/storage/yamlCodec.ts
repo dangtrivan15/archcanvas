@@ -1,12 +1,13 @@
 import { yamlErrorsText } from './errorText';
 import { Document, isMap, isScalar, parseDocument, stringify } from 'yaml';
+import type { z } from 'zod/v4';
 import {
   Canvas,
   type Canvas as CanvasFileType,
 } from '../types';
 
-export interface ParsedCanvas {
-  data: CanvasFileType;
+export interface ParsedCanvas<T = CanvasFileType> {
+  data: T;
   doc: Document;
 }
 
@@ -53,7 +54,10 @@ function formatPath(path: PropertyKey[]): string {
   }, '');
 }
 
-export function parseCanvas(yamlContent: string): ParsedCanvas {
+/** Validates against `Canvas` unless another schema is given (e.g. `PatchCanvas` for patch files). */
+export function parseCanvas(yamlContent: string): ParsedCanvas;
+export function parseCanvas<T>(yamlContent: string, schema: z.ZodType<T>): ParsedCanvas<T>;
+export function parseCanvas(yamlContent: string, schema: z.ZodType = Canvas): ParsedCanvas<unknown> {
   const text = yamlContent.charCodeAt(0) === 0xfeff ? yamlContent.slice(1) : yamlContent;
 
   if (hasConflictMarkers(text)) {
@@ -81,7 +85,7 @@ export function parseCanvas(yamlContent: string): ParsedCanvas {
     throw new ParseError('Document is empty or not a mapping', 'file-invalid');
   }
 
-  const result = Canvas.safeParse(raw);
+  const result = schema.safeParse(raw);
 
   if (!result.success) {
     const issues = result.error.issues

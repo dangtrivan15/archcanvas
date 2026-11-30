@@ -1,0 +1,8 @@
+apiVersion: v1
+project:
+  name: Diamond Base
+nodes:
+  - id: left
+    ref: left.yaml
+  - id: right
+    ref: right.yaml

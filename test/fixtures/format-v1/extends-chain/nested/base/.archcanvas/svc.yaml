@@ -1,0 +1,14 @@
+apiVersion: v1
+id: svc
+type: compute/service
+nodes:
+  - id: api
+    type: compute/service
+  - id: worker
+    type: compute/worker
+  - id: store
+    ref: store.yaml
+edges:
+  - from: { node: api }
+    to: { node: worker }
+    protocol: gRPC

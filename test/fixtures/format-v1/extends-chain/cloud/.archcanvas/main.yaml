@@ -1,0 +1,19 @@
+apiVersion: v1
+extends: core
+projects:
+  core: { path: ../core }
+project:
+  name: Cloud
+nodes:
+  - id: db
+    args: { engine: PostgreSQL }
+  - id: gateway
+    type: network/api-gateway
+  - id: svc
+    ref: svc.yaml
+  - id: billing
+    ref: billing.yaml
+edges:
+  - from: { node: gateway }
+    to: { node: api }
+    protocol: HTTPS

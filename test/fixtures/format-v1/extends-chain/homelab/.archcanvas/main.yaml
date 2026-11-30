@@ -1,0 +1,11 @@
+apiVersion: v1
+extends: cloud
+projects:
+  cloud: { path: ../cloud }
+project:
+  name: Homelab
+nodes:
+  - id: db
+    args: { engine: SQLite }
+  - id: billing
+    ref: billing.yaml

@@ -48,7 +48,7 @@ export function mergePatch(target: unknown, patch: unknown): unknown {
   return out;
 }
 
-const PATH_FIELDS = ['codeRefs', 'decision', 'enforcedBy'] as const;
+export const PATH_FIELDS = ['codeRefs', 'decision', 'enforcedBy'] as const;
 
 const edgeKey = (e: Edge) => edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port);
 

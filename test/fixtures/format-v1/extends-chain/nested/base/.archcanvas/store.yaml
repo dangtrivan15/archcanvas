@@ -1,0 +1,7 @@
+apiVersion: v1
+id: store
+type: data/object-storage
+nodes:
+  - id: bucket
+    type: data/object-storage
+    args: { provider: S3 }

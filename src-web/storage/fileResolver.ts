@@ -1,6 +1,7 @@
 import type { Document } from 'yaml';
+import type { z } from 'zod/v4';
 import type { FileSystem } from '../platform/fileSystem';
-import type { Canvas } from '../types';
+import { Canvas, type Edge } from '../types';
 import { firstLine, reasonOf } from './errorText';
 import { ParseError, parseCanvas, serializeCanvas, type ParseErrorCode } from './yamlCodec';
 
@@ -8,6 +9,13 @@ export interface LoadedCanvas {
   filePath: string;
   data: Canvas;
   doc: Document | undefined;
+}
+
+/** A canvas file as parsed from disk, validated against the schema it was read with. */
+export interface CanvasFile<T> {
+  filePath: string;
+  data: T;
+  doc: Document;
 }
 
 export interface ResolvedProject {
@@ -30,7 +38,8 @@ export type LoadIssueCode =
   | 'cross-scope-ref-unresolved'
   | 'deployment-duplicate'
   | 'patch-target-missing'
-  | 'patch-edge-missing';
+  | 'patch-edge-missing'
+  | 'patch-ref-conflict';
 
 export interface LoadIssue {
   code: LoadIssueCode;
@@ -39,11 +48,20 @@ export interface LoadIssue {
   message: string;
   address?: string;
   deployment?: string;
+  /** Set when the issue is in a base project's files: the name its extending project gave it. */
+  project?: string;
 }
 
 export type ResolutionError = LoadIssue;
 
-export type ProjectLoadReason = 'missing' | 'unparseable' | 'invalid' | 'version-unsupported';
+export type ProjectLoadReason =
+  | 'missing'
+  | 'unparseable'
+  | 'invalid'
+  | 'version-unsupported'
+  | 'base-unreachable'
+  | 'base-unloadable'
+  | 'extends-cycle';
 
 /** Thrown when `main.yaml` cannot be loaded; any other broken file becomes a LoadIssue. */
 export class ProjectLoadError extends Error {
@@ -64,6 +82,66 @@ const REASON_BY_CODE: Record<ParseErrorCode, ProjectLoadReason> = {
 
 
 export const ROOT_CANVAS_KEY = '__root__';
+export const MAIN_CANVAS_FILE = '.archcanvas/main.yaml';
+
+/** Reads and parses `.archcanvas/main.yaml`; throws ProjectLoadError when it can't. */
+export async function loadRootCanvas<T>(fs: FileSystem, schema: z.ZodType<T>): Promise<CanvasFile<T>> {
+  const mainPath = MAIN_CANVAS_FILE;
+  let mainContent: string;
+  try {
+    mainContent = await fs.readFile(mainPath);
+  } catch (err) {
+    throw new ProjectLoadError('missing', `Cannot read ${mainPath}: ${reasonOf(err)}`);
+  }
+  try {
+    const { data, doc } = parseCanvas(mainContent, schema);
+    return { filePath: mainPath, data, doc };
+  } catch (err) {
+    if (err instanceof ParseError) {
+      throw new ProjectLoadError(REASON_BY_CODE[err.code], `${mainPath}: ${err.message}`);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Reads and parses `.archcanvas/<ref>`. A read failure is `ref-load-failed` on `referrer`
+ * (the canvas that names the file); a parse failure is reported on the file itself.
+ */
+export async function loadCanvasFile<T>(
+  fs: FileSystem,
+  ref: string,
+  referrer: string,
+  schema: z.ZodType<T>,
+): Promise<{ canvas: CanvasFile<T> } | { issue: LoadIssue }> {
+  const filePath = `.archcanvas/${ref}`;
+  let content: string;
+  try {
+    content = await fs.readFile(filePath);
+  } catch (err) {
+    return {
+      issue: {
+        code: 'ref-load-failed',
+        severity: 'error',
+        file: referrer,
+        message: `Failed to load ref '${ref}': ${reasonOf(err)}`,
+      },
+    };
+  }
+  try {
+    const { data, doc } = parseCanvas(content, schema);
+    return { canvas: { filePath, data, doc } };
+  } catch (err) {
+    return {
+      issue: {
+        code: err instanceof ParseError ? err.code : 'file-unparseable',
+        severity: 'error',
+        file: filePath,
+        message: err instanceof ParseError ? firstLine(err.message) : reasonOf(err),
+      },
+    };
+  }
+}
 
 export async function loadProject(
   fs: FileSystem,
@@ -75,30 +153,9 @@ export async function loadProject(
   const loaded = new Set<string>(); // already loaded (skip re-loading)
   const ancestors = new Set<string>(); // current DFS path (detect cycles)
 
-  const mainPath = '.archcanvas/main.yaml';
-  let mainContent: string;
-  try {
-    mainContent = await fs.readFile(mainPath);
-  } catch (err) {
-    throw new ProjectLoadError('missing', `Cannot read ${mainPath}: ${reasonOf(err)}`);
-  }
-  let mainParsed: ReturnType<typeof parseCanvas>;
-  try {
-    mainParsed = parseCanvas(mainContent);
-  } catch (err) {
-    if (err instanceof ParseError) {
-      throw new ProjectLoadError(REASON_BY_CODE[err.code], `${mainPath}: ${err.message}`);
-    }
-    throw err;
-  }
-
-  const root: LoadedCanvas = {
-    filePath: mainPath,
-    data: mainParsed.data,
-    doc: mainParsed.doc,
-  };
+  const root: LoadedCanvas = await loadRootCanvas(fs, Canvas);
   canvases.set(ROOT_CANVAS_KEY, root);
-  byFile.set(mainPath, root);
+  byFile.set(MAIN_CANVAS_FILE, root);
 
   await resolveRefs(fs, root, canvases, byFile, failed, errors, loaded, ancestors);
   validateCrossScopeRefs(byFile, failed, errors);
@@ -107,7 +164,7 @@ export async function loadProject(
 }
 
 /** '.archcanvas/svc-orders.yaml' -> 'svc-orders' */
-function canvasNameOf(filePath: string): string {
+export function canvasNameOf(filePath: string): string {
   return filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.yaml$/, '');
 }
 
@@ -148,40 +205,14 @@ async function resolveRefs(
     loaded.add(filePath);
     ancestors.add(filePath);
 
-    let content: string | undefined;
-    try {
-      content = await fs.readFile(filePath);
-    } catch (err) {
-      errors.push({
-        code: 'ref-load-failed',
-        severity: 'error',
-        file: canvas.filePath,
-        message: `Failed to load ref '${ref}': ${reasonOf(err)}`,
-      });
-    }
-
-    if (content !== undefined) {
-      let parsed: ReturnType<typeof parseCanvas> | undefined;
-      try {
-        parsed = parseCanvas(content);
-      } catch (err) {
-        errors.push({
-          code: err instanceof ParseError ? err.code : 'file-unparseable',
-          severity: 'error',
-          file: filePath,
-          message: err instanceof ParseError ? firstLine(err.message) : reasonOf(err),
-        });
-      }
-      if (parsed) {
-        const loadedCanvas: LoadedCanvas = {
-          filePath,
-          data: parsed.data,
-          doc: parsed.doc,
-        };
-        canvases.set(node.id, loadedCanvas);
-        byFile.set(filePath, loadedCanvas);
-        await resolveRefs(fs, loadedCanvas, canvases, byFile, failed, errors, loaded, ancestors);
-      }
+    const result = await loadCanvasFile(fs, ref, canvas.filePath, Canvas);
+    if ('issue' in result) {
+      errors.push(result.issue);
+    } else {
+      const loadedCanvas: LoadedCanvas = result.canvas;
+      canvases.set(node.id, loadedCanvas);
+      byFile.set(filePath, loadedCanvas);
+      await resolveRefs(fs, loadedCanvas, canvases, byFile, failed, errors, loaded, ancestors);
     }
     if (!byFile.has(filePath)) failed.add(filePath);
 
@@ -189,26 +220,43 @@ async function resolveRefs(
   }
 }
 
-function validateCrossScopeRefs(
+/** Where a cross-scope ref problem sits, so a caller can say which file to fix. */
+export interface CrossScopeSite {
+  /** The canvas holding the edge. */
+  canvas: LoadedCanvas;
+  edge: Edge;
+  /** Set when the target canvas loaded but lacks the node. */
+  missing?: { file: string; node: string };
+}
+
+/**
+ * Checks every `@ref/node` edge endpoint against the loaded canvases. Issues point at
+ * the canvas holding the edge, unless `blame` names another file (and project).
+ */
+export function validateCrossScopeRefs(
   byFile: Map<string, LoadedCanvas>,
   failed: Set<string>,
   errors: LoadIssue[],
+  blame?: (site: CrossScopeSite) => Pick<LoadIssue, 'file' | 'project'>,
 ): void {
   for (const canvas of byFile.values()) {
     const canvasName = canvasNameOf(canvas.filePath);
     for (const edge of canvas.data.edges ?? []) {
+      const report = (message: string, missing?: CrossScopeSite['missing']) =>
+        errors.push({
+          code: 'cross-scope-ref-unresolved',
+          severity: 'error',
+          file: canvas.filePath,
+          message,
+          ...blame?.({ canvas, edge, ...(missing ? { missing } : {}) }),
+        });
       for (const side of ['from', 'to'] as const) {
         const endpoint = edge[side];
         if (!endpoint.node.startsWith('@')) continue;
 
         const slashIdx = endpoint.node.indexOf('/');
         if (slashIdx === -1) {
-          errors.push({
-            code: 'cross-scope-ref-unresolved',
-            severity: 'error',
-            file: canvas.filePath,
-            message: `Invalid cross-scope ref '${endpoint.node}' in canvas '${canvasName}' — missing /nodeId`,
-          });
+          report(`Invalid cross-scope ref '${endpoint.node}' in canvas '${canvasName}' — missing /nodeId`);
           continue;
         }
 
@@ -220,12 +268,7 @@ function validateCrossScopeRefs(
         const refNode = nodes.find((n) => n.id === refNodeId && 'ref' in n && n.ref);
         if (!refNode || !('ref' in refNode)) {
           // Agent-written YAML never passes through the engine's edge-add check.
-          errors.push({
-            code: 'cross-scope-ref-unresolved',
-            severity: 'error',
-            file: canvas.filePath,
-            message: `Cross-scope ref '${endpoint.node}' — no ref node '${refNodeId}' in canvas '${canvasName}'`,
-          });
+          report(`Cross-scope ref '${endpoint.node}' — no ref node '${refNodeId}' in canvas '${canvasName}'`);
           continue;
         }
 
@@ -235,23 +278,16 @@ function validateCrossScopeRefs(
         if (failed.has(targetFile)) continue;
         const targetCanvas = byFile.get(targetFile);
         if (!targetCanvas) {
-          errors.push({
-            code: 'cross-scope-ref-unresolved',
-            severity: 'error',
-            file: canvas.filePath,
-            message: `Cross-scope ref '@${refNodeId}/${targetNodeId}' — canvas '${refNode.ref}' not loaded`,
-          });
+          report(`Cross-scope ref '@${refNodeId}/${targetNodeId}' — canvas '${refNode.ref}' not loaded`);
           continue;
         }
 
         const targetNodes = targetCanvas.data.nodes ?? [];
         if (!targetNodes.some((n) => n.id === targetNodeId)) {
-          errors.push({
-            code: 'cross-scope-ref-unresolved',
-            severity: 'error',
-            file: canvas.filePath,
-            message: `Cross-scope ref '@${refNodeId}/${targetNodeId}' — node '${targetNodeId}' not found in canvas '${canvasNameOf(targetCanvas.filePath)}'`,
-          });
+          report(
+            `Cross-scope ref '@${refNodeId}/${targetNodeId}' — node '${targetNodeId}' not found in canvas '${canvasNameOf(targetCanvas.filePath)}'`,
+            { file: targetFile, node: targetNodeId },
+          );
         }
       }
     }

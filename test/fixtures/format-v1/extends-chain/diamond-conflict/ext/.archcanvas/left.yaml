@@ -1,0 +1,4 @@
+apiVersion: v1
+nodes:
+  - id: shared
+    ref: shared-left.yaml
