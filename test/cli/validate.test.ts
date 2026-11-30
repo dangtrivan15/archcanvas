@@ -103,6 +103,13 @@ describe('validate', () => {
     expect(doc.result.summary.error).toBe(0);
   });
 
+  it('zones are not orphans: no orphan-node in the extends fixtures', async () => {
+    for (const fx of ['local', 'cluster', 'remote-worker']) {
+      const { doc } = await validateJson(['--root', join(FIX, 'extends', fx)]);
+      expect(ids(doc)).not.toContain('orphan-node');
+    }
+  });
+
   it('a base that cannot be opened: exit 2, base-unreachable, envelope under --json', async () => {
     const { code, doc } = await validateJson(['--root', join(FIX, 'extends-chain/dangling')]);
     expect(code).toBe(2);

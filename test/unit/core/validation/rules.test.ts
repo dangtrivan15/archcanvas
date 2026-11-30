@@ -212,6 +212,16 @@ describe('orphanNodeRule', () => {
     expect(findings.map((f) => f.nodeId).sort()).toEqual(['a', 'b']);
   });
 
+  it('does not flag a zone (contains or trust), but still flags a plain node', () => {
+    const canvas = makeCanvas({
+      nodes: [makeNode({ id: 'a' }), makeNode({ id: 'z1', contains: ['a'] }), makeNode({ id: 'z2', trust: 'low' }), makeNode({ id: 'p' })],
+      edges: [],
+    });
+    const registry = registryWith(['compute/service', serviceNodeDef]);
+    const findings = orphanNodeRule.evaluate(buildRuleContext(canvas, registry, '__root__'));
+    expect(findings.map((f) => f.nodeId).sort()).toEqual(['a', 'p']);
+  });
+
   it('does not flag when it is the only node on the canvas', () => {
     const canvas = makeCanvas({ nodes: [makeNode({ id: 'a' })], edges: [] });
     const registry = registryWith(['compute/service', serviceNodeDef]);

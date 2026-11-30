@@ -1,6 +1,7 @@
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { RuleContext, ValidationFinding, ValidationRule } from './types';
 import { findCycles, isOrphan } from './graph';
+import { isZoneNode } from '@/core/overlay/zones';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -186,7 +187,7 @@ export const orphanNodeRule: ValidationRule = {
     if (totalNodeCount <= 1) return [];
     const findings: ValidationFinding[] = [];
     for (const node of ctx.inlineNodes) {
-      if (!isOrphan(node.id, ctx.adjacency)) continue;
+      if (isZoneNode(node) || !isOrphan(node.id, ctx.adjacency)) continue;
       const def = ctx.resolve(node);
       findings.push(finding({
         ruleId: 'orphan-node',

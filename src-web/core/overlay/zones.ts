@@ -186,7 +186,8 @@ function assembleTree<E extends ZoneEntryBase>(
   return tree;
 }
 
-const isZoneNode = (n: Node) => n.contains !== undefined || n.trust !== undefined;
+/** A zone is a place, not something placed: any node with `contains` or `trust`. */
+export const isZoneNode = (n: Node) => n.contains !== undefined || n.trust !== undefined;
 
 /**
  * Builds the zone tree from containment in the resolved view. A zone is any

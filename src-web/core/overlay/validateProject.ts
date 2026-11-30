@@ -10,7 +10,7 @@ import { validateArchitecture, SEVERITY_ORDER, emptySummary } from '@/core/valid
 import { trustCrossingFindingsResolved } from '@/core/validation/trustCrossingRule';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { Severity, Summary, ValidationFinding } from '@/core/validation/types';
-import { formatAddress } from './address';
+import { formatAddress, edgeKeyOf } from './address';
 import { buildProjectIndex, type ProjectIndex } from './projectIndex';
 import { buildZoneTree, type ZoneTree } from './zones';
 import { resolvePlacements, type Placement } from './placement';
@@ -119,6 +119,7 @@ export async function validateProject(
   /** Without `extends` every canvas is self's, so nothing is filtered. */
   const extending = view.chain.length > 1;
   const all: ValidationFinding[] = [];
+  const patchFiles = extending ? await selfPatchFiles(view) : new Map<string, string>();
 
   // 1. Load and patch issues; a base's carry its project name.
   for (const issue of model.loadIssues) {
@@ -153,30 +154,43 @@ export async function validateProject(
       (canvas.nodes ?? []).filter((n) => mine(n.id) && 'type' in n).map((n) => (n as { type: string }).type),
     );
 
+    const fileOut = patchFiles.get(filePath) ?? filePath;
+    /** Edges self wrote or changed; engine warnings and cycles that come from them are self's. */
+    const mineEdges = (canvas.edges ?? []).filter(
+      (e) => !extending || selfTouched(prov?.edges.get(edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port)), self),
+    );
+    const mineEnds = new Set(mineEdges.flatMap((e) => [`${e.from.node}#${e.from.port ?? ''}`, `${e.to.node}#${e.to.port ?? ''}`]));
+
     const report = validateArchitecture(canvas, opts.registry, { canvasId: name });
     for (const f of report.findings) {
-      const hit = owned || mine(f.nodeId) || (f.nodeId === undefined && (f.relatedNodeIds ?? []).some((id) => mine(id)));
+      const related = f.relatedNodeIds ?? [];
+      const hit =
+        owned ||
+        mine(f.nodeId) ||
+        related.some((id) => mine(id)) ||
+        (related.length > 1 && mineEdges.some((e) => related.includes(e.from.node) && related.includes(e.to.node)));
       if (!hit) continue;
       all.push({
         ...f,
-        file: filePath,
+        file: fileOut,
         ...(f.nodeId !== undefined ? { address: formatAddress({ canvas: name, node: f.nodeId }) } : {}),
       });
     }
     for (const w of validateCanvas(canvas, opts.registry)) {
       const nodeId = nodeIdOf(w);
+      const edgeEnd = w.code === 'UNKNOWN_PORT' || w.code === 'INVALID_PORT_DIRECTION';
       const keep =
         !extending ||
         (w.code === 'UNKNOWN_NODE_TYPE'
           ? selfTypes.has(w.type)
           : w.code === 'ENTITY_UNREFERENCED'
             ? selfTouched(prov?.entities.get(w.name), self)
-            : mine(nodeId));
+            : mine(nodeId) || (edgeEnd && mineEnds.has(`${nodeId}#${w.port}`)));
       if (!keep) continue;
       all.push(
         integrityFinding(engineWarningId(w.code), 'warning', engineWarningMessage(w), {
           canvasId: name,
-          file: filePath,
+          file: fileOut,
           nodeId,
           address: nodeId !== undefined ? formatAddress({ canvas: name, node: nodeId }) : undefined,
         }),
@@ -185,10 +199,10 @@ export async function validateProject(
   }
 
   // 4. Integrity, already scoped to what self touched.
-  all.push(...(await checkIntegrityResolved(view, index, model.tree)));
+  all.push(...(await checkIntegrityResolved(view, index, model.tree, extending ? patchFiles : undefined)));
 
   // 5. replace-incompatible (spec rule 3).
-  all.push(...(await replaceIncompatible(model, opts.registry)));
+  all.push(...(replaceIncompatible(model, opts.registry, patchFiles)));
 
   // 6. Installation-level, over the full view.
   all.push(...model.trustFindings);
@@ -211,10 +225,9 @@ export async function validateProject(
  * where the old type had a port in the edge's direction accepting the edge's protocol,
  * the new type must have one too. Types that don't resolve, and edges without a protocol, are skipped.
  */
-async function replaceIncompatible(model: ProjectModel, registry: NodeDefRegistry): Promise<ValidationFinding[]> {
+function replaceIncompatible(model: ProjectModel, registry: NodeDefRegistry, patchFiles: Map<string, string>): ValidationFinding[] {
   const { view, index } = model;
   const out: ValidationFinding[] = [];
-  const patchFiles = view.chain.length > 1 ? await selfPatchFiles(view) : new Map<string, string>();
   for (const entry of index.canvases.values()) {
     const prov = view.provenance.get(entry.name);
     const canvas = entry.loaded.data;

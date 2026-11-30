@@ -409,3 +409,100 @@ describe('linked/downstream', () => {
     expect(sev('ghost-node')).toBe('error');
   });
 });
+
+describe('what the extending project wrote (fix round 1)', () => {
+  const core = {
+    'main.yaml': {
+      apiVersion: 'v1',
+      project: { name: 'Core' },
+      nodes: [
+        { id: 'a', type: 'compute/service' },
+        { id: 'b', type: 'compute/service' },
+        { id: 'db', type: 'data/database' },
+        { id: 'svc', ref: 'svc.yaml' },
+      ],
+      edges: [{ from: { node: 'a' }, to: { node: 'b' } }],
+    },
+    'svc.yaml': { apiVersion: 'v1', id: 'svc', type: 'compute/service', nodes: [{ id: 'w', type: 'compute/worker' }] },
+  };
+  const ext = (extra: Record<string, unknown>) => ({
+    'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, ...extra },
+  });
+
+  it('a zone gives no orphan-node; a plain node with no edges still does', async () => {
+    const p = mem({
+      p: {
+        'main.yaml': {
+          project: { name: 'P' },
+          nodes: [
+            { id: 'z', type: 'zone/namespace', contains: ['a'] },
+            { id: 'a', type: 'compute/service' },
+            { id: 'plain', type: 'compute/service' },
+          ],
+        },
+      },
+    });
+    const r = await validateView(p.fs('p'), null);
+    expect(r.result.findings.filter((f) => f.ruleId === 'orphan-node').map((f) => f.nodeId).sort()).toEqual(['a', 'plain']);
+  });
+
+  it('findings in a subsystem patched through a differently named file point at the patch file', async () => {
+    const p = mem({
+      core,
+      ext: {
+        ...ext({ nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
+        'svc-patch.yaml': {
+          apiVersion: 'v1',
+          nodes: [
+            { id: 'w', args: { bogus: 1 } },
+            { id: 'lonely', type: 'compute/service' },
+          ],
+        },
+      },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    const mine = r.result.findings.filter((f) => f.address?.startsWith('svc:'));
+    expect(mine.map((f) => f.ruleId)).toEqual(expect.arrayContaining(['invalid-arg', 'orphan-node']));
+    for (const f of mine) expect(f.file).toBe('.archcanvas/svc-patch.yaml');
+    expect(mine.find((f) => f.ruleId === 'invalid-arg' && f.address === 'svc:w')).toBeDefined();
+  });
+
+  it('a self-added edge with a bogus port reports unknown-port', async () => {
+    const base = mem({ core });
+    expect(ids(await validateView(base.fs('core'), base.open))).not.toContain('unknown-port');
+    const p = mem({ core, ext: ext({ edges: [{ from: { node: 'a', port: 'bogus' }, to: { node: 'db' }, protocol: 'SQL' }] }) });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).toContain('unknown-port');
+  });
+
+  it('a cycle self closes, or a node self adds inside a cycle, is reported; a base cycle is not repeated', async () => {
+    const closes = mem({ core, ext: ext({ edges: [{ from: { node: 'b' }, to: { node: 'a' }, protocol: 'HTTP' }] }) });
+    expect(ids(await validateView(closes.fs('ext'), closes.open))).toContain('circular-dependency');
+
+    const inside = mem({
+      core,
+      ext: ext({
+        nodes: [{ id: 'x', type: 'compute/service' }],
+        edges: [
+          { from: { node: 'a' }, to: { node: 'x' }, protocol: 'HTTP' },
+          { from: { node: 'x' }, to: { node: 'a' }, protocol: 'HTTP' },
+        ],
+      }),
+    });
+    expect(ids(await validateView(inside.fs('ext'), inside.open))).toContain('circular-dependency');
+
+    const cyc = {
+      'main.yaml': {
+        ...core['main.yaml'],
+        edges: [
+          { from: { node: 'a' }, to: { node: 'b' } },
+          { from: { node: 'b' }, to: { node: 'a' } },
+        ],
+      },
+      'svc.yaml': core['svc.yaml'],
+    };
+    const q = mem({ core: cyc, ext: ext({}) });
+    expect(ids(await validateView(q.fs('core'), q.open))).toContain('circular-dependency');
+    expect(ids(await validateView(q.fs('ext'), q.open))).not.toContain('circular-dependency');
+  });
+});

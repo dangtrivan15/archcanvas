@@ -222,11 +222,13 @@ export async function checkIntegrityResolved(
   view: ResolvedView,
   index: ProjectIndex,
   tree: ZoneTree,
+  /** `selfPatchFiles(view)` when the caller already has it. */
+  precomputed?: Map<string, string>,
 ): Promise<ValidationFinding[]> {
   const findings: ValidationFinding[] = [];
   const extending = view.chain.length > 1;
   const handles = new Map(view.chain.map((h, i) => [h.name, i]));
-  const patchFiles = extending ? await selfPatchFiles(view) : new Map<string, string>();
+  const patchFiles = extending ? (precomputed ?? (await selfPatchFiles(view))) : new Map<string, string>();
   const zoneAddresses = new Set([...tree.byPath.values()].map((z) => z.address));
 
   /** The file to fix: self's patch when self wrote the value, else the canvas file. */
