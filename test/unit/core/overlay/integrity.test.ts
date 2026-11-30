@@ -105,6 +105,18 @@ describe('checkIntegrity: canvas content', () => {
     expect(findings).toEqual([]);
   });
 
+  it('a URL decision is skipped', async () => {
+    const { findings } = await run({
+      nodes: [node('z', { contains: [], decision: 'https://example.com/adr', enforcedBy: [{ kind: 'k', decision: 'http://x/y' }] })],
+    });
+    expect(findings).toEqual([]);
+  });
+
+  it('an outside-root zone decision is coderef-outside-root', async () => {
+    const { findings } = await run({ nodes: [node('z', { contains: [], decision: '/etc/adr.md' })] });
+    expect(findings.map((f) => [f.ruleId, f.address])).toEqual([['coderef-outside-root', 'main:z']]);
+  });
+
   it('a directory codeRef exists, and a nested a/../b is fine', async () => {
     const { findings } = await run(
       { nodes: [node('a', { codeRefs: ['src/', 'a/../src/x.ts'] })] },
