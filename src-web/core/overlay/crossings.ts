@@ -6,7 +6,7 @@ import type { ValidationFinding } from '@/core/validation/types';
 import { formatAddress, parseAddress } from './address';
 import type { Placement } from './placement';
 import type { ProjectIndex } from './projectIndex';
-import type { ZoneTree } from './zones';
+import type { DeploymentZoneTree } from './zones';
 
 export type EnforcementSource =
   | { source: 'zone'; zone: string; kind: string; description?: string; decision?: string; node?: string }
@@ -49,7 +49,7 @@ function cmp(a: string | undefined, b: string | undefined): number {
 
 export function deriveCrossings(
   index: ProjectIndex,
-  tree: ZoneTree,
+  tree: DeploymentZoneTree,
   placements: Map<string, Placement>,
   deployment: LoadedDeployment,
   registry: NodeDefRegistry,

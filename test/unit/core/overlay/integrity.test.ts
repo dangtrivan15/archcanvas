@@ -3,7 +3,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
-import { buildZoneTree } from '@/core/overlay/zones';
+import { buildDeploymentZoneTree } from '@/core/overlay/zones';
 import { checkIntegrity, normalizeRepoPath } from '@/core/overlay/integrity';
 import { createRegistry, loadBuiltins } from '@/core/registry';
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
@@ -34,7 +34,7 @@ async function run(
   });
   const index = buildProjectIndex(await loadProject(fs));
   const deployments = opts.deployment
-    ? [(() => { const loaded = dep(opts.deployment!); return { loaded, tree: buildZoneTree(loaded).tree }; })()]
+    ? [(() => { const loaded = dep(opts.deployment!); return { loaded, tree: buildDeploymentZoneTree(loaded).tree }; })()]
     : [];
   return { fs, findings: await checkIntegrity({ index, deployments, registry, fs }) };
 }

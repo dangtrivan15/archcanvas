@@ -5,7 +5,7 @@ import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Crossing } from './crossings';
 import type { Placement } from './placement';
 import type { ProjectIndex } from './projectIndex';
-import type { ZoneEntry, ZoneTree } from './zones';
+import type { DeploymentZoneEntry, DeploymentZoneTree } from './zones';
 
 export const ACCESS_RULE_UNENFORCED_ID = 'access-rule-unenforced';
 export const ACCESS_RULE_VIOLATED_ID = 'access-rule-violated';
@@ -23,7 +23,7 @@ const RANK: Record<Severity, number> = { critical: 3, error: 2, warning: 1, info
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function directionFrom(tree: ZoneTree, source: string | undefined, target: string | undefined): Direction {
+function directionFrom(tree: DeploymentZoneTree, source: string | undefined, target: string | undefined): Direction {
   if (source === undefined || target === undefined) return 'unknown';
   const a = tree.levelOf(source);
   const b = tree.levelOf(target);
@@ -32,7 +32,7 @@ function directionFrom(tree: ZoneTree, source: string | undefined, target: strin
 }
 
 /** "accepts only from a, b", or for an empty list "accepts only its own trust domain". */
-function acceptsText(zone: ZoneEntry): string {
+function acceptsText(zone: DeploymentZoneEntry): string {
   const list = zone.acceptsFrom ?? [];
   return list.length === 0 ? 'accepts only its own trust domain' : `accepts only from ${list.join(', ')}`;
 }
@@ -45,7 +45,7 @@ function acceptsText(zone: ZoneEntry): string {
  * placed directly in it and `zone` does not admit it: those nodes sit outside
  * `zone`. A grouping-only ancestor, holding no nodes itself, stays out.
  */
-function deniedZones(tree: ZoneTree, zone: ZoneEntry, placements: Map<string, Placement>): ZoneEntry[] {
+function deniedZones(tree: DeploymentZoneTree, zone: DeploymentZoneEntry, placements: Map<string, Placement>): DeploymentZoneEntry[] {
   const ancestors = new Set(tree.ancestorsOrSelf(zone.path).slice(1));
   const holdingNodes = new Set([...placements.values()].map((p) => p.zone));
   return [...tree.byPath.values()].filter((d) => {
@@ -58,8 +58,8 @@ function deniedZones(tree: ZoneTree, zone: ZoneEntry, placements: Map<string, Pl
 }
 
 function unenforced(
-  tree: ZoneTree,
-  zone: ZoneEntry,
+  tree: DeploymentZoneTree,
+  zone: DeploymentZoneEntry,
   placements: Map<string, Placement>,
   base: { deployment: string; file: string },
 ): ValidationFinding | undefined {
@@ -87,7 +87,7 @@ function unenforced(
   };
 }
 
-function nested(tree: ZoneTree, inner: ZoneEntry, loc: { deployment: string; file: string }): ValidationFinding | undefined {
+function nested(tree: DeploymentZoneTree, inner: DeploymentZoneEntry, loc: { deployment: string; file: string }): ValidationFinding | undefined {
   if (inner.trust === undefined) return undefined;
   const chain = tree.ancestorsOrSelf(inner.path).slice(1);
   const at = chain.findIndex((z) => z.trust !== undefined && z.trust !== inner.trust);
@@ -112,7 +112,7 @@ function nested(tree: ZoneTree, inner: ZoneEntry, loc: { deployment: string; fil
  */
 export function checkAccessRules(
   index: ProjectIndex,
-  tree: ZoneTree,
+  tree: DeploymentZoneTree,
   placements: Map<string, Placement>,
   deployment: LoadedDeployment,
 ): ValidationFinding[] {

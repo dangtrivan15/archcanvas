@@ -6,11 +6,11 @@ import { integrityFinding, type FindingLocation } from '@/core/validation/integr
 import type { ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, formatAddress, isUnsafeId } from './address';
 import type { ProjectIndex } from './projectIndex';
-import type { ZoneTree } from './zones';
+import type { DeploymentZoneTree } from './zones';
 
 export interface IntegrityInput {
   index: ProjectIndex;
-  deployments: { loaded: LoadedDeployment; tree: ZoneTree }[];
+  deployments: { loaded: LoadedDeployment; tree: DeploymentZoneTree }[];
   registry: NodeDefRegistry;
   fs: FileSystem;
 }

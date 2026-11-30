@@ -3,7 +3,7 @@ import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
 import { parseAddress } from './address';
 import type { ProjectIndex } from './projectIndex';
-import type { ZoneTree } from './zones';
+import type { DeploymentZoneTree } from './zones';
 
 export type PlacementVia = 'explicit' | `inherited:${string}` | 'default' | 'unplaced' | 'conflict';
 
@@ -25,7 +25,7 @@ interface Candidate {
 
 export function resolvePlacements(
   index: ProjectIndex,
-  tree: ZoneTree,
+  tree: DeploymentZoneTree,
   deployment: LoadedDeployment,
 ): { placements: Map<string, Placement>; findings: ValidationFinding[] } {
   const findings: ValidationFinding[] = [];

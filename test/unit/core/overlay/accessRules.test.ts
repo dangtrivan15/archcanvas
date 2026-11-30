@@ -4,7 +4,7 @@ import type { FileSystem } from '@/platform/fileSystem';
 import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
-import { buildZoneTree } from '@/core/overlay/zones';
+import { buildDeploymentZoneTree } from '@/core/overlay/zones';
 import { resolvePlacements } from '@/core/overlay/placement';
 import { checkAccessRules } from '@/core/overlay/accessRules';
 import { loadProjectModel } from '@/core/overlay/validateProject';
@@ -38,7 +38,7 @@ async function run(raw: Record<string, unknown>, nodes: string[] = [], edges: un
   fs.seed({ '.archcanvas/main.yaml': y({ project: { name: 'T' }, nodes: nodes.map(node), edges }) });
   const index = buildProjectIndex(await loadProject(fs));
   const d = dep(raw);
-  const { tree } = buildZoneTree(d);
+  const { tree } = buildDeploymentZoneTree(d);
   const { placements } = resolvePlacements(index, tree, d);
   return checkAccessRules(index, tree, placements, d);
 }

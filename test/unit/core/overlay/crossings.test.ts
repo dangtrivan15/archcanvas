@@ -3,7 +3,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
-import { buildZoneTree } from '@/core/overlay/zones';
+import { buildDeploymentZoneTree } from '@/core/overlay/zones';
 import { resolvePlacements } from '@/core/overlay/placement';
 import { deriveCrossings } from '@/core/overlay/crossings';
 import { createRegistry } from '@/core/registry/core';
@@ -28,7 +28,7 @@ async function run(files: Record<string, Record<string, unknown>>, raw: Record<s
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
   const index = buildProjectIndex(await loadProject(fs));
   const d = dep(raw);
-  const { tree } = buildZoneTree(d);
+  const { tree } = buildDeploymentZoneTree(d);
   const { placements } = resolvePlacements(index, tree, d);
   return deriveCrossings(index, tree, placements, d, registry);
 }
@@ -385,7 +385,7 @@ describe('a canvas that failed to load', () => {
     });
     const index = buildProjectIndex(await loadProject(fs));
     const d = dep(raw);
-    const { tree } = buildZoneTree(d);
+    const { tree } = buildDeploymentZoneTree(d);
     const { placements } = resolvePlacements(index, tree, d);
     return deriveCrossings(index, tree, placements, d, registry);
   }

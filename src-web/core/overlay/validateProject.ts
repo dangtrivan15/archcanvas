@@ -12,7 +12,7 @@ import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { Severity, Summary, ValidationFinding } from '@/core/validation/types';
 import { formatAddress } from './address';
 import { buildProjectIndex, type ProjectIndex } from './projectIndex';
-import { buildZoneTree, type ZoneTree } from './zones';
+import { buildDeploymentZoneTree, type DeploymentZoneTree } from './zones';
 import { resolvePlacements, type Placement } from './placement';
 import { deriveCrossings, type Crossing } from './crossings';
 import { checkAccessRules } from './accessRules';
@@ -21,7 +21,7 @@ import { checkIntegrity } from './integrity';
 
 export interface DeploymentAnalysis {
   loaded: LoadedDeployment;
-  tree: ZoneTree;
+  tree: DeploymentZoneTree;
   placements: Map<string, Placement>;
   crossings: Crossing[];
   /** Zone, placement, crossing, trust-crossing and access-rule findings. */
@@ -52,7 +52,7 @@ export async function loadProjectModel(fs: FileSystem, registry: NodeDefRegistry
   const deployments: DeploymentAnalysis[] = [...loadedDeployments]
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map((loaded) => {
-      const { tree, findings: zoneFindings } = buildZoneTree(loaded);
+      const { tree, findings: zoneFindings } = buildDeploymentZoneTree(loaded);
       const { placements, findings: placementFindings } = resolvePlacements(index, tree, loaded);
       const { crossings, findings: crossingFindings } = deriveCrossings(index, tree, placements, loaded, registry);
       const findings = [

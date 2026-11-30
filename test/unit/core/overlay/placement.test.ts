@@ -3,7 +3,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
-import { buildZoneTree } from '@/core/overlay/zones';
+import { buildDeploymentZoneTree } from '@/core/overlay/zones';
 import { resolvePlacements, type Placement } from '@/core/overlay/placement';
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import { Deployment } from '@/types/deploymentSchema';
@@ -24,7 +24,7 @@ async function run(files: Record<string, Record<string, unknown>>, raw: Record<s
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
   const index = buildProjectIndex(await loadProject(fs));
   const d = dep(raw);
-  const { tree } = buildZoneTree(d);
+  const { tree } = buildDeploymentZoneTree(d);
   const r = resolvePlacements(index, tree, d);
   return { placements: r.placements, ids: r.findings.map((f) => f.ruleId).sort(), findings: r.findings };
 }
@@ -196,7 +196,7 @@ describe('a canvas that failed to load', () => {
     });
     const index = buildProjectIndex(await loadProject(fs));
     const d = dep(raw);
-    const { tree } = buildZoneTree(d);
+    const { tree } = buildDeploymentZoneTree(d);
     return resolvePlacements(index, tree, d);
   }
 
