@@ -1,11 +1,14 @@
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
-import { integrityFinding } from '@/core/validation/integrityFinding';
+import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { Severity, ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, edgeLabelOf } from './address';
-import type { Crossing } from './crossings';
+import { endpointLocator, type Crossing } from './crossings';
 import type { Placement } from './placement';
 import type { ProjectIndex } from './projectIndex';
-import type { DeploymentZoneEntry, DeploymentZoneTree } from './zones';
+import type { DeploymentZoneTree, ZoneEntryBase, ZoneTree, ZoneTreeOf } from './zones';
+
+type Tree = ZoneTreeOf<ZoneEntryBase>;
+type Zone = ZoneEntryBase;
 
 export const ACCESS_RULE_UNENFORCED_ID = 'access-rule-unenforced';
 export const ACCESS_RULE_VIOLATED_ID = 'access-rule-violated';
@@ -23,7 +26,7 @@ const RANK: Record<Severity, number> = { critical: 3, error: 2, warning: 1, info
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function directionFrom(tree: DeploymentZoneTree, source: string | undefined, target: string | undefined): Direction {
+function directionFrom(tree: Tree, source: string | undefined, target: string | undefined): Direction {
   if (source === undefined || target === undefined) return 'unknown';
   const a = tree.levelOf(source);
   const b = tree.levelOf(target);
@@ -32,7 +35,7 @@ function directionFrom(tree: DeploymentZoneTree, source: string | undefined, tar
 }
 
 /** "accepts only from a, b", or for an empty list "accepts only its own trust domain". */
-function acceptsText(zone: DeploymentZoneEntry): string {
+function acceptsText(zone: Zone): string {
   const list = zone.acceptsFrom ?? [];
   return list.length === 0 ? 'accepts only its own trust domain' : `accepts only from ${list.join(', ')}`;
 }
@@ -45,12 +48,11 @@ function acceptsText(zone: DeploymentZoneEntry): string {
  * placed directly in it and `zone` does not admit it: those nodes sit outside
  * `zone`. A grouping-only ancestor, holding no nodes itself, stays out.
  */
-function deniedZones(tree: DeploymentZoneTree, zone: DeploymentZoneEntry, placements: Map<string, Placement>): DeploymentZoneEntry[] {
+function deniedZones(tree: Tree, zone: Zone, holds: (path: string) => boolean): Zone[] {
   const ancestors = new Set(tree.ancestorsOrSelf(zone.path).slice(1));
-  const holdingNodes = new Set([...placements.values()].map((p) => p.zone));
   return [...tree.byPath.values()].filter((d) => {
     if (d === zone || tree.admits(zone.path, d.path)) return false;
-    if (ancestors.has(d)) return holdingNodes.has(d.path);
+    if (ancestors.has(d)) return holds(d.path);
     if (d.parentPath === undefined) return true;
     const parent = tree.byPath.get(d.parentPath);
     return parent !== undefined && (ancestors.has(parent) || tree.admits(zone.path, parent.path));
@@ -58,14 +60,14 @@ function deniedZones(tree: DeploymentZoneTree, zone: DeploymentZoneEntry, placem
 }
 
 function unenforced(
-  tree: DeploymentZoneTree,
-  zone: DeploymentZoneEntry,
-  placements: Map<string, Placement>,
-  base: { deployment: string; file: string },
+  tree: Tree,
+  zone: Zone,
+  holds: (path: string) => boolean,
+  base: FindingLocation,
 ): ValidationFinding | undefined {
   if (zone.acceptsFrom === undefined || zone.enforcedBy.length > 0) return undefined;
   const ownTrust = tree.trustZoneOf(zone.path)?.trust;
-  const denied = deniedZones(tree, zone, placements)
+  const denied = deniedZones(tree, zone, holds)
     .sort((a, b) => cmp(a.path, b.path))
     .map((d) => {
       const trust = tree.trustZoneOf(d.path)?.trust;
@@ -81,13 +83,12 @@ function unenforced(
     message: `Zone '${zone.path}' ${acceptsText(zone)}, but nothing enforces it; ${list} could reach it`,
     canvasId: '__root__',
     suggestion: `Add enforcedBy to zone '${zone.path}' (for example a network policy) so the allow-list is enforced.`,
-    file: base.file,
-    deployment: base.deployment,
     source: 'builtin-rule',
+    ...base,
   };
 }
 
-function nested(tree: DeploymentZoneTree, inner: DeploymentZoneEntry, loc: { deployment: string; file: string }): ValidationFinding | undefined {
+function nested(tree: Tree, inner: Zone, loc: FindingLocation): ValidationFinding | undefined {
   if (inner.trust === undefined) return undefined;
   const chain = tree.ancestorsOrSelf(inner.path).slice(1);
   const at = chain.findIndex((z) => z.trust !== undefined && z.trust !== inner.trust);
@@ -117,11 +118,48 @@ export function checkAccessRules(
   deployment: LoadedDeployment,
 ): ValidationFinding[] {
   const loc = { deployment: deployment.name, file: deployment.filePath };
+  const holdingNodes = new Set([...placements.values()].map((p) => p.zone));
+  return checkCore(index, tree, (a) => placements.get(a), (z) => holdingNodes.has(z.path), () => loc, () => loc);
+}
+
+/**
+ * The same checks over a resolved view. A zone holds nodes when
+ * `ZoneEntry.holdsNodes` says so; a zone node as an edge endpoint is the zone
+ * itself. Findings carry the file of the canvas the zone or edge sits on.
+ */
+export function checkAccessRulesResolved(
+  index: ProjectIndex,
+  tree: ZoneTree,
+  placements: Map<string, Placement>,
+  file: string,
+): ValidationFinding[] {
+  const fileOf = (canvas: string) => index.canvases.get(canvas)?.filePath ?? file;
+  return checkCore(
+    index,
+    tree,
+    endpointLocator(tree, placements),
+    (z) => tree.byPath.get(z.path)?.holdsNodes ?? false,
+    (z) => {
+      const entry = tree.byPath.get(z.path);
+      return entry === undefined ? { file } : { file: fileOf(entry.canvas), canvasId: entry.canvas, address: entry.address };
+    },
+    (canvas) => ({ file: fileOf(canvas) }),
+  );
+}
+
+function checkCore(
+  index: ProjectIndex,
+  tree: Tree,
+  place: (address: string) => Placement | undefined,
+  holds: (zone: Zone) => boolean,
+  zoneLoc: (zone: Zone) => FindingLocation,
+  edgeLoc: (canvas: string) => FindingLocation,
+): ValidationFinding[] {
   const zones = [...tree.byPath.values()].sort((a, b) => cmp(a.path, b.path));
   const findings: ValidationFinding[] = [];
 
   for (const z of zones) {
-    const f = unenforced(tree, z, placements, loc);
+    const f = unenforced(tree, z, (path) => holds(tree.byPath.get(path)!), zoneLoc(z));
     if (f) findings.push(f);
   }
 
@@ -136,8 +174,8 @@ export function checkAccessRules(
     );
   for (const e of edges) {
     if (index.inFailedCanvas(e.from) || index.inFailedCanvas(e.to)) continue;
-    const pf = placements.get(e.from);
-    const pt = placements.get(e.to);
+    const pf = place(e.from);
+    const pt = place(e.to);
     if (pf?.via === 'conflict' || pt?.via === 'conflict') continue;
     const toZone = pt?.zone;
     if (toZone === undefined) continue;
@@ -156,7 +194,7 @@ export function checkAccessRules(
         'error',
         `${edgeLabelOf(e.from, fromPort, e.to, toPort)} enters zone '${rule.path}', which ${acceptsText(rule)}, from ${fromZone === undefined ? 'an unplaced node' : `zone '${fromZone}'`}`,
         {
-          ...loc,
+          ...edgeLoc(e.canvas),
           canvasId: e.canvas,
           address: e.from,
           edgeKey: edgeKeyOf(e.from, fromPort, e.to, toPort),
@@ -167,7 +205,7 @@ export function checkAccessRules(
   }
 
   for (const z of zones) {
-    const f = nested(tree, z, loc);
+    const f = nested(tree, z, zoneLoc(z));
     if (f) findings.push(f);
   }
   return findings;
