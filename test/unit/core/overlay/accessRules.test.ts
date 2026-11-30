@@ -238,6 +238,57 @@ describe('access-rule-unenforced', () => {
     expect(f[0].message).toBe("Zone 'db' accepts only from web, but nothing enforces it; worker could reach it");
   });
 
+  describe('ancestor zones that hold nodes', () => {
+    const NODES = ['web', 'db', 'ops'];
+    const carve = (opts: { placeInCluster: boolean; accepts?: string[]; trust?: boolean }) =>
+      run(
+        {
+          ...(opts.trust ? { trustLevels: ['low', 'high'] } : {}),
+          zones: [
+            {
+              id: 'cluster',
+              ...(opts.trust ? { trust: 'low' } : {}),
+              ...(opts.placeInCluster ? { place: ['main:ops'] } : {}),
+              zones: [
+                { id: 'web-zone', place: ['main:web'] },
+                {
+                  id: 'db-zone',
+                  ...(opts.trust ? { trust: 'high' } : {}),
+                  acceptsFrom: opts.accepts ?? ['web-zone'],
+                  place: ['main:db'],
+                },
+              ],
+            },
+          ],
+        },
+        NODES,
+      ).then((f) => f.filter((x) => x.ruleId === 'access-rule-unenforced'));
+
+    it('lists an ancestor with directly placed nodes (carve-out)', async () => {
+      const f = await carve({ placeInCluster: true });
+      expect(f).toHaveLength(1);
+      expect(f[0].severity).toBe('warning');
+      expect(f[0].message).toBe(
+        "Zone 'cluster/db-zone' accepts only from web-zone, but nothing enforces it; cluster could reach it",
+      );
+    });
+
+    it('a low-trust ancestor holding nodes is "up": critical', async () => {
+      const f = await carve({ placeInCluster: true, trust: true });
+      expect(f).toHaveLength(1);
+      expect(f[0].severity).toBe('critical');
+      expect(f[0].message).toContain('cluster (low, up)');
+    });
+
+    it('a grouping-only ancestor is not listed', async () => {
+      expect(await carve({ placeInCluster: false })).toEqual([]);
+    });
+
+    it('a listed ancestor is admitted and not listed', async () => {
+      expect(await carve({ placeInCluster: true, accepts: ['web-zone', 'cluster'] })).toEqual([]);
+    });
+  });
+
   it('emits one finding per zone, sorted by zone path', async () => {
     const f = await run({
       trustLevels: LEVELS,

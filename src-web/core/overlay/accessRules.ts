@@ -41,22 +41,31 @@ function acceptsText(zone: ZoneEntry): string {
  * The maximal zones `zone` denies, outside the path from the top of the tree
  * down to it: a zone counts when it is not admitted and its parent is either
  * admitted or an ancestor of `zone`. That includes nested zones of another
- * trust domain inside `zone` itself.
+ * trust domain inside `zone` itself. An ancestor also counts when a node is
+ * placed directly in it and `zone` does not admit it: those nodes sit outside
+ * `zone`. A grouping-only ancestor, holding no nodes itself, stays out.
  */
-function deniedZones(tree: ZoneTree, zone: ZoneEntry): ZoneEntry[] {
+function deniedZones(tree: ZoneTree, zone: ZoneEntry, placements: Map<string, Placement>): ZoneEntry[] {
   const ancestors = new Set(tree.ancestorsOrSelf(zone.path).slice(1));
+  const holdingNodes = new Set([...placements.values()].map((p) => p.zone));
   return [...tree.byPath.values()].filter((d) => {
-    if (d === zone || ancestors.has(d) || tree.admits(zone.path, d.path)) return false;
+    if (d === zone || tree.admits(zone.path, d.path)) return false;
+    if (ancestors.has(d)) return holdingNodes.has(d.path);
     if (d.parentPath === undefined) return true;
     const parent = tree.byPath.get(d.parentPath);
     return parent !== undefined && (ancestors.has(parent) || tree.admits(zone.path, parent.path));
   });
 }
 
-function unenforced(tree: ZoneTree, zone: ZoneEntry, base: { deployment: string; file: string }): ValidationFinding | undefined {
+function unenforced(
+  tree: ZoneTree,
+  zone: ZoneEntry,
+  placements: Map<string, Placement>,
+  base: { deployment: string; file: string },
+): ValidationFinding | undefined {
   if (zone.acceptsFrom === undefined || zone.enforcedBy.length > 0) return undefined;
   const ownTrust = tree.trustZoneOf(zone.path)?.trust;
-  const denied = deniedZones(tree, zone)
+  const denied = deniedZones(tree, zone, placements)
     .sort((a, b) => cmp(a.path, b.path))
     .map((d) => {
       const trust = tree.trustZoneOf(d.path)?.trust;
@@ -112,7 +121,7 @@ export function checkAccessRules(
   const findings: ValidationFinding[] = [];
 
   for (const z of zones) {
-    const f = unenforced(tree, z, loc);
+    const f = unenforced(tree, z, placements, loc);
     if (f) findings.push(f);
   }
 
