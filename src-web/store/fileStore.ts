@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported, isTauriRuntime } from '../platform/filePicker';
-import type { Canvas } from '../types';
+import { PatchCanvas, type Canvas } from '../types';
 import {
   loadProject as loadProjectFile,
   saveCanvas as saveCanvasToFile,
@@ -130,6 +130,8 @@ interface FileStoreState {
   recentProjects: RecentProject[];
   /** Absolute filesystem path to the project root. Null until set (Web users must set manually). */
   projectPath: string | null;
+  /** Set when the open project's root says `extends: <name>` (patch mode). */
+  extendsBase?: string;
 
   // Existing methods
   openProject: (fs: FileSystem) => Promise<void>;
@@ -183,6 +185,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   fs: null,
   recentProjects: loadRecentProjects(),
   projectPath: null,
+  extendsBase: undefined,
 
   initializeEmptyProject: (name = 'Untitled Project') => {
     const data: Canvas = {
@@ -195,7 +198,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const canvases = new Map<string, LoadedCanvas>();
     canvases.set(ROOT_CANVAS_KEY, root);
     const byFile = new Map([[root.filePath, root]]);
-    set({ project: { root, canvases, byFile, errors: [] }, status: 'loaded', dirtyCanvases: new Set(), error: null });
+    set({ project: { root, canvases, byFile, errors: [] }, status: 'loaded', dirtyCanvases: new Set(), error: null, extendsBase: undefined });
   },
 
   openProject: async (fs) => {
@@ -230,7 +233,15 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       }
 
       // 4. Check if canvas is empty (no nodes, edges, or entities)
-      const { data } = parseCanvas(content);
+      // An extending root may hold typeless patch entries the strict schema rejects.
+      let data;
+      try {
+        ({ data } = parseCanvas(content));
+      } catch (strictErr) {
+        const lenient = parseCanvas(content, PatchCanvas).data;
+        if (!lenient.extends) throw strictErr;
+        data = lenient;
+      }
       if (!data.nodes?.length && !data.edges?.length && !data.entities?.length) {
         set({ fs, status: 'needs_onboarding', error: null });
         return;
@@ -251,7 +262,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const canvas = project?.canvases.get(canvasId);
     if (!canvas) return;
 
-    await saveCanvasToFile(fs, canvas);
+    await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
     const next = new Set(dirtyCanvases);
     next.delete(canvasId);
     set({ dirtyCanvases: next });
@@ -524,7 +535,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   loadProject: async (fs) => {
     try {
       const project = await loadProjectFile(fs);
-      set({ project, fs, status: 'loaded', dirtyCanvases: new Set() });
+      set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
 
       // Persist last active project for Tauri startup restore
       persistLastActiveProject(get().projectPath);
@@ -547,6 +558,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       projectPath: null,
       error: null,
       project: null,
+      extendsBase: undefined,
       dirtyCanvases: new Set(),
     });
   },

@@ -1,7 +1,7 @@
 import type { Document } from 'yaml';
 import type { z } from 'zod/v4';
 import type { FileSystem } from '../platform/fileSystem';
-import { Canvas, type Edge } from '../types';
+import { Canvas, PatchCanvas, type Edge } from '../types';
 import { firstLine, reasonOf } from './errorText';
 import { ParseError, parseCanvas, serializeCanvas, type ParseErrorCode } from './yamlCodec';
 
@@ -29,6 +29,8 @@ export interface ResolvedProject {
   /** Every loaded canvas, root included, keyed by repo-relative file path. */
   byFile: Map<string, LoadedCanvas>;
   errors: LoadIssue[];
+  /** The root's `extends` link name. Set when the project was parsed in patch mode. */
+  extends?: string;
 }
 
 export type LoadIssueCode =
@@ -153,14 +155,19 @@ export async function loadProject(
   const loaded = new Set<string>(); // already loaded (skip re-loading)
   const ancestors = new Set<string>(); // current DFS path (detect cycles)
 
-  const root: LoadedCanvas = await loadRootCanvas(fs, Canvas);
+  // Parse leniently first to learn whether this is an extending project; a plain
+  // project is then re-read with the strict schema so its behaviour is unchanged.
+  let root: LoadedCanvas = await loadRootCanvas(fs, PatchCanvas) as LoadedCanvas;
+  const extendsName = root.data.extends;
+  const schema = extendsName ? PatchCanvas : Canvas;
+  if (!extendsName) root = await loadRootCanvas(fs, Canvas);
   canvases.set(ROOT_CANVAS_KEY, root);
   byFile.set(MAIN_CANVAS_FILE, root);
 
-  await resolveRefs(fs, root, canvases, byFile, failed, errors, loaded, ancestors);
+  await resolveRefs(fs, root, canvases, byFile, failed, errors, loaded, ancestors, schema);
   validateCrossScopeRefs(byFile, failed, errors);
 
-  return { root, canvases, byFile, errors };
+  return { root, canvases, byFile, errors, ...(extendsName ? { extends: extendsName } : {}) };
 }
 
 /** '.archcanvas/svc-orders.yaml' -> 'svc-orders' */
@@ -177,6 +184,7 @@ async function resolveRefs(
   errors: LoadIssue[],
   loaded: Set<string>,
   ancestors: Set<string>,
+  schema: z.ZodType<unknown>,
 ): Promise<void> {
   const nodes = canvas.data.nodes ?? [];
 
@@ -205,14 +213,14 @@ async function resolveRefs(
     loaded.add(filePath);
     ancestors.add(filePath);
 
-    const result = await loadCanvasFile(fs, ref, canvas.filePath, Canvas);
+    const result = await loadCanvasFile(fs, ref, canvas.filePath, schema);
     if ('issue' in result) {
       errors.push(result.issue);
     } else {
-      const loadedCanvas: LoadedCanvas = result.canvas;
+      const loadedCanvas = result.canvas as LoadedCanvas;
       canvases.set(node.id, loadedCanvas);
       byFile.set(filePath, loadedCanvas);
-      await resolveRefs(fs, loadedCanvas, canvases, byFile, failed, errors, loaded, ancestors);
+      await resolveRefs(fs, loadedCanvas, canvases, byFile, failed, errors, loaded, ancestors, schema);
     }
     if (!byFile.has(filePath)) failed.add(filePath);
 
@@ -297,7 +305,8 @@ export function validateCrossScopeRefs(
 export async function saveCanvas(
   fs: FileSystem,
   canvas: LoadedCanvas,
+  schema?: z.ZodType,
 ): Promise<void> {
-  const yamlString = serializeCanvas(canvas.data, canvas.doc);
+  const yamlString = serializeCanvas(canvas.data, canvas.doc, schema);
   await fs.writeFile(canvas.filePath, yamlString);
 }

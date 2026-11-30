@@ -57,14 +57,14 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   const shape = isCustomShape ? 'custom' : rawShape;
   const customClipPath = isCustomShape ? (rawShape as { clipPath: string }).clipPath : undefined;
   const icon = nodeDef?.metadata.icon ?? (isRef ? '↗' : '□');
-  const typeLabel = !isRef && 'type' in node ? node.type : undefined;
+  const nodeType = !isRef && 'type' in node ? node.type : undefined;
 
   const ports: PortDef[] = nodeDef?.spec.ports ?? [];
   const inboundPorts = ports.filter((p) => p.direction === 'inbound');
   const outboundPorts = ports.filter((p) => p.direction === 'outbound');
 
   // Namespace tinting — only for inline nodes (not RefNodes)
-  const namespace = !isRef && 'type' in node ? extractNamespace(node.type) : undefined;
+  const namespace = nodeType ? extractNamespace(nodeType) : undefined;
 
   // Per-instance color override — set via CSS custom properties so the CSS cascade
   // can still let diff overlay classes win (inline bg/border would beat everything).
@@ -86,7 +86,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
     `node-shape-${shape}`,
     isSelected ? 'selected' : '',
     isRef ? 'ref-node' : '',
-    nodeDef === undefined && !isRef ? 'unknown-type' : '',
+    nodeDef === undefined && !isRef && nodeType ? 'unknown-type' : '',
     diffStatus ? `diff-${diffStatus}` : '',
   ]
     .filter(Boolean)
@@ -137,8 +137,8 @@ export function NodeRenderer({ data }: NodeRendererProps) {
       {isRef && <SubsystemDiffBadge canvasId={node.id} />}
 
       {/* Type label (inline nodes only) */}
-      {typeLabel !== undefined && (
-        <div className="arch-node-type">{typeLabel}</div>
+      {nodeType !== undefined && (
+        <div className="arch-node-type">{nodeType}</div>
       )}
 
       {/* Key arguments — first 2 args with non-default values */}
@@ -180,7 +180,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
       )}
 
       {/* Warning badge for unknown types */}
-      {nodeDef === undefined && !isRef && (
+      {nodeDef === undefined && !isRef && nodeType && (
         <div className="arch-node-warning" role="alert">
           <span aria-hidden="true">⚠</span>
           Unknown type

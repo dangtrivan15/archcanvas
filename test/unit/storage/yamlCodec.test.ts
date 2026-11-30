@@ -9,6 +9,7 @@ import {
   canvasVersionOf,
   hasConflictMarkers,
 } from '@/storage/yamlCodec';
+import { PatchCanvas } from '@/types';
 
 const fixture = (name: string) =>
   readFileSync(resolve(import.meta.dirname, '../../fixtures/yaml', name), 'utf-8');
@@ -162,5 +163,20 @@ describe('canvasVersionOf', () => {
     expect(canvasVersionOf(null)).toBe('v0');
     expect(canvasVersionOf({ apiVersion: 'v1' })).toBe('v1');
     expect(canvasVersionOf({ apiVersion: 'v2' })).toEqual({ unsupported: 'v2' });
+  });
+});
+
+describe('serializeCanvas with PatchCanvas', () => {
+  it('keeps typeless entries and patch fields', () => {
+    const src = 'extends: core\nnodes:\n  - id: a\n    displayName: A\n    contains: [b]\n    remove: true\n';
+    const { data, doc } = parseCanvas(src, PatchCanvas);
+    const out = serializeCanvas(data, doc, PatchCanvas);
+    const again = parseCanvas(out, PatchCanvas).data;
+    expect(again.nodes?.[0]).toMatchObject({ id: 'a', contains: ['b'], remove: true });
+    expect(again.nodes?.[0]).not.toHaveProperty('type');
+  });
+
+  it('rejects typeless entries under the default schema', () => {
+    expect(() => serializeCanvas({ nodes: [{ id: 'a' }] } as never)).toThrow(SerializeError);
   });
 });

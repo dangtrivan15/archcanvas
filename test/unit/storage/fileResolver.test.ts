@@ -452,3 +452,53 @@ describe('loadProject: a canvas that failed to load', () => {
     expect(project.errors.map((e) => e.code)).toEqual([code]);
   });
 });
+
+describe('loadProject with an extending root', () => {
+  const patchRoot = `apiVersion: v1
+extends: core
+projects: { core: { path: ../base } }
+nodes:
+  - id: api
+    displayName: Edge API
+    custom-field: kept
+edges:
+  - from: { node: api }
+    to: { node: db }
+`;
+
+  it('parses an extending project with PatchCanvas and exposes extends', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': patchRoot,
+      '.archcanvas/sub.yaml': 'nodes:\n  - id: only-id\n',
+    });
+    // the root refs nothing; a typeless entry must still load
+    const project = await loadProject(fs);
+    expect(project.extends).toBe('core');
+    expect(project.errors).toHaveLength(0);
+    expect(project.root.data.nodes?.[0]).toMatchObject({ id: 'api' });
+  });
+
+  it('parses ref files with PatchCanvas too', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': 'extends: core\nnodes:\n  - id: sub\n    ref: sub.yaml\n',
+      '.archcanvas/sub.yaml': 'nodes:\n  - id: typeless\n    displayName: X\n',
+    });
+    const project = await loadProject(fs);
+    expect(project.errors).toHaveLength(0);
+    expect(project.canvases.get('sub')?.data.nodes?.[0]?.id).toBe('typeless');
+  });
+
+  it('still rejects typeless nodes when there is no extends', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/main.yaml': 'nodes:\n  - id: typeless\n' });
+    await expect(loadProject(fs)).rejects.toBeInstanceOf(ProjectLoadError);
+  });
+
+  it('leaves extends unset for a plain project', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/main.yaml': yamlOf({ project: { name: 'P' } }) });
+    expect((await loadProject(fs)).extends).toBeUndefined();
+  });
+});

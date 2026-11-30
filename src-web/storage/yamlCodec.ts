@@ -4,6 +4,7 @@ import type { z } from 'zod/v4';
 import {
   Canvas,
   type Canvas as CanvasFileType,
+  type PatchCanvas as PatchCanvasType,
 } from '../types';
 
 export interface ParsedCanvas<T = CanvasFileType> {
@@ -97,11 +98,13 @@ export function parseCanvas(yamlContent: string, schema: z.ZodType = Canvas): Pa
   return { data: result.data, doc };
 }
 
+/** Validates against `Canvas` unless another schema is given (e.g. `PatchCanvas` for patch files). */
 export function serializeCanvas(
-  data: CanvasFileType,
+  data: CanvasFileType | PatchCanvasType,
   doc?: Document,
+  schema: z.ZodType = Canvas,
 ): string {
-  const result = Canvas.safeParse(data);
+  const result = schema.safeParse(data) as z.ZodSafeParseResult<Record<string, unknown>>;
 
   if (!result.success) {
     const issues = result.error.issues

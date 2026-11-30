@@ -67,7 +67,7 @@ function computeChildSummary(
   const counts = new Map<string, number>();
   for (const child of childNodes) {
     let ns = 'other';
-    if ('type' in child) {
+    if ('type' in child && child.type) {
       ns = extractNamespace(child.type) ?? 'other';
     } else {
       ns = 'subsystem';
@@ -97,7 +97,8 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
   const rawNodes = canvas?.nodes ?? [];
   return rawNodes.map((node) => {
     const isRef = 'ref' in node;
-    const nodeDef = isRef ? undefined : resolve((node as { type: string }).type);
+    const nodeType = isRef ? undefined : (node as { type?: string }).type;
+    const nodeDef = nodeType === undefined ? undefined : resolve(nodeType);
     const nodeDiffStatus = diff?.nodes.get(node.id)?.status;
 
     // Compute derived data for visual density
