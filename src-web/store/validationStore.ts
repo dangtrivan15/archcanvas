@@ -18,7 +18,7 @@ function emptyReport(canvasId: string): ValidationReport {
   return {
     canvasId,
     findings: [],
-    summary: { critical: 0, warning: 0, info: 0, total: 0 },
+    summary: { error: 0, critical: 0, warning: 0, info: 0, total: 0 },
     ranAt: Date.now(),
   };
 }

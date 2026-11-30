@@ -45,7 +45,7 @@ describe('validationStore.runValidation', () => {
   it('returns an empty report when the canvas is missing', () => {
     const report = useValidationStore.getState().runValidation('does-not-exist');
     expect(report.findings).toEqual([]);
-    expect(report.summary).toEqual({ critical: 0, warning: 0, info: 0, total: 0 });
+    expect(report.summary).toEqual({ error: 0, critical: 0, warning: 0, info: 0, total: 0 });
     expect(useValidationStore.getState().status).toBe('done');
   });
 

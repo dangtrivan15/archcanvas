@@ -1,18 +1,19 @@
-import { AlertTriangle, Info, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Info, OctagonX, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useValidationStore } from '@/store/validationStore';
 import { revealNode } from '@/lib/revealNode';
 import type { Severity, ValidationFinding } from '@/core/validation';
 
-const SEVERITY_ORDER: Severity[] = ['critical', 'warning', 'info'];
+const SEVERITY_ORDER: Severity[] = ['error', 'critical', 'warning', 'info'];
 
 const SEVERITY_CONFIG: Record<Severity, { label: string; tint: string; icon: typeof AlertTriangle }> = {
+  error: { label: 'Errors', tint: 'bg-destructive/15 text-destructive', icon: OctagonX },
   critical: { label: 'Critical', tint: 'bg-red-500/15 text-red-500', icon: AlertTriangle },
   warning: { label: 'Warning', tint: 'bg-amber-500/15 text-amber-500', icon: AlertTriangle },
   info: { label: 'Info', tint: 'bg-sky-500/15 text-sky-500', icon: Info },
 };
 
 function groupBySeverity(findings: ValidationFinding[]): Record<Severity, ValidationFinding[]> {
-  const groups: Record<Severity, ValidationFinding[]> = { critical: [], warning: [], info: [] };
+  const groups: Record<Severity, ValidationFinding[]> = { error: [], critical: [], warning: [], info: [] };
   for (const f of findings) groups[f.severity].push(f);
   return groups;
 }
