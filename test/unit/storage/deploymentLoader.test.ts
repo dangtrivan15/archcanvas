@@ -64,4 +64,16 @@ describe('loadDeployments', () => {
     expect(r.deployments.map((d) => d.name).sort()).toEqual(['a', 'c']);
     expect(r.issues.map((i) => i.deployment)).toEqual(['b']);
   });
+
+  it('an unreadable deployments directory reports one issue instead of "no deployments"', async () => {
+    const fs = fsWith({ 'prod.yaml': GOOD });
+    fs.listFiles = async () => {
+      throw new Error('EACCES: permission denied');
+    };
+    const r = await loadDeployments(fs);
+    expect(r.deployments).toEqual([]);
+    expect(r.issues).toHaveLength(1);
+    expect(r.issues[0]).toMatchObject({ code: 'file-unparseable', severity: 'error', file: DEPLOYMENTS_DIR });
+    expect(r.issues[0].message).toContain('EACCES');
+  });
 });

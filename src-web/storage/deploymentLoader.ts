@@ -30,9 +30,16 @@ export async function loadDeployments(
 
   let names: string[];
   try {
+    // Only an absent directory is quiet; any other failure must not read as "no deployments".
     if (!(await fs.exists(DEPLOYMENTS_DIR))) return { deployments, issues };
     names = await fs.listFiles(DEPLOYMENTS_DIR);
-  } catch {
+  } catch (err) {
+    issues.push({
+      code: 'file-unparseable',
+      severity: 'error',
+      file: DEPLOYMENTS_DIR,
+      message: `Cannot read ${DEPLOYMENTS_DIR}: ${err instanceof Error ? err.message : String(err)}`,
+    });
     return { deployments, issues };
   }
 
