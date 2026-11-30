@@ -21,8 +21,8 @@ export interface Crossing {
   toPort?: string;
   protocol?: string;
   label?: string;
-  /** Zone path the source is placed in; '' when the source has no zone. */
-  fromZone: string;
+  /** Zone path the source is placed in; omitted when the source is unplaced. */
+  fromZone?: string;
   toZone?: string;
   fromTrustZone?: string;
   toTrustZone?: string;
@@ -104,7 +104,7 @@ export function deriveCrossings(
       reportUnassigned(fromTz === undefined ? ie.from : ie.to);
     }
 
-    const fromZone = pf?.zone ?? '';
+    const fromZone = pf?.zone;
     const toZone = pt?.zone;
     const enforcedBy: EnforcementSource[] = [];
 
@@ -112,10 +112,11 @@ export function deriveCrossings(
     // when they contain it). A zone contributes once.
     const seen = new Set<string>();
     if (toZone !== undefined) {
-      const sourceChain = new Set(tree.ancestorsOrSelf(fromZone).map((z) => z.path));
+      const sourceChain = new Set(fromZone === undefined ? [] : tree.ancestorsOrSelf(fromZone).map((z) => z.path));
       for (const z of tree.ancestorsOrSelf(toZone)) {
         const entered = !sourceChain.has(z.path);
-        const governs = z.acceptsFrom !== undefined && !tree.admits(z.path, fromZone);
+        // An unplaced source is admitted only by a zone with no allow-list.
+        const governs = z.acceptsFrom !== undefined && (fromZone === undefined || !tree.admits(z.path, fromZone));
         if (!entered && !governs) continue;
         if (seen.has(z.path)) continue;
         seen.add(z.path);
@@ -144,7 +145,8 @@ export function deriveCrossings(
       }
     }
 
-    const c: Crossing = { canvas: ie.canvas, from: ie.from, to: ie.to, fromZone, direction, enforcedBy, enforced: enforcedBy.length > 0 };
+    const c: Crossing = { canvas: ie.canvas, from: ie.from, to: ie.to, direction, enforcedBy, enforced: enforcedBy.length > 0 };
+    if (fromZone !== undefined) c.fromZone = fromZone;
     if (fromPort !== undefined) c.fromPort = fromPort;
     if (toPort !== undefined) c.toPort = toPort;
     if (ie.edge.protocol !== undefined) c.protocol = ie.edge.protocol;

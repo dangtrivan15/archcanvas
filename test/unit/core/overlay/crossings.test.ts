@@ -332,6 +332,15 @@ describe('deriveCrossings', () => {
     expect(findings.map((f) => f.ruleId).sort()).toEqual([...tc.ids].sort());
   });
 
+  it('an unplaced source with a placed target: direction unknown, fromZone omitted, one trust-unassigned', async () => {
+    const { crossings, findings } = await run(ab, { trustLevels: levels, zones: [{ id: 'in', trust: 'high', place: ['main:b'] }] });
+    expect(crossings).toHaveLength(1);
+    expect(crossings[0].direction).toBe('unknown');
+    expect('fromZone' in crossings[0]).toBe(false);
+    expect(crossings[0]).toMatchObject({ toZone: 'in', toTrustZone: 'in' });
+    expect(findings.filter((f) => f.ruleId === 'trust-unassigned')).toHaveLength(1);
+  });
+
   it('orders ports within one pair', async () => {
     const { crossings } = await run(
       proj([svc('a'), svc('b')], [edge('a', 'b', {}, 'p2'), edge('a', 'b', {}, 'p1')]),
