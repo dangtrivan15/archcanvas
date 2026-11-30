@@ -1,0 +1,114 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`worked example > finding list matches the snapshot 1`] = `
+[
+  {
+    "address": "main:agent-runtime",
+    "deployment": "remote-worker",
+    "ruleId": "trust-crossing-unenforced",
+    "severity": "critical",
+  },
+  {
+    "address": "main:api",
+    "deployment": undefined,
+    "ruleId": "invalid-arg",
+    "severity": "warning",
+  },
+  {
+    "address": "main:agent-runtime",
+    "deployment": undefined,
+    "ruleId": "invalid-arg",
+    "severity": "warning",
+  },
+  {
+    "address": "main:object-store",
+    "deployment": undefined,
+    "ruleId": "invalid-arg",
+    "severity": "warning",
+  },
+  {
+    "address": "main:api",
+    "deployment": undefined,
+    "ruleId": "service-no-healthcheck",
+    "severity": "info",
+  },
+  {
+    "address": "main:agent-runtime",
+    "deployment": undefined,
+    "ruleId": "service-no-healthcheck",
+    "severity": "info",
+  },
+  {
+    "address": "main:api",
+    "deployment": undefined,
+    "ruleId": "missing-observability",
+    "severity": "info",
+  },
+  {
+    "address": "main:agent-runtime",
+    "deployment": undefined,
+    "ruleId": "missing-observability",
+    "severity": "info",
+  },
+  {
+    "address": "main:api",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:api",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:api",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:agent-runtime",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:agent-runtime",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:agent-runtime",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:object-store",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:object-store",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:object-store",
+    "deployment": undefined,
+    "ruleId": "review-hint",
+    "severity": "info",
+  },
+  {
+    "address": "main:api",
+    "deployment": "remote-worker",
+    "ruleId": "trust-crossing-unenforced",
+    "severity": "info",
+  },
+]
+`;
