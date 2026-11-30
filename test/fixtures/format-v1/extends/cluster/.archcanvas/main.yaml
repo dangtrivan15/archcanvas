@@ -1,0 +1,23 @@
+apiVersion: v1
+extends: app
+projects: { app: { path: ../base } }
+trustLevels: [tenant, platform]
+nodes:
+  - id: cluster
+    type: zone/cluster
+    contains: [platform, tenant]
+  - id: platform
+    type: zone/namespace
+    trust: platform
+    contains: [api, object-store]
+  - id: tenant
+    type: zone/namespace
+    trust: tenant
+    enforcedBy:
+      - { kind: network-policy, decision: docs/adr/0003-tenant-isolation.md }
+    contains: [agent-runtime]
+edges:
+  - from: { node: agent-runtime }
+    to: { node: object-store }
+    enforcedBy:
+      - { kind: presigned-url, decision: docs/adr/0004-artifact-access.md }

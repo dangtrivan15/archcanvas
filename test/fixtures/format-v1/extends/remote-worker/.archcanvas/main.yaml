@@ -1,0 +1,29 @@
+apiVersion: v1
+extends: app
+projects: { app: { path: ../base } }
+trustLevels: [untrusted, platform]
+default: provider
+nodes:
+  - id: provider
+    type: zone/environment
+    trust: platform
+    contains: [api, object-store, edge-waf]
+  - id: customer-host
+    type: zone/host
+    trust: untrusted
+    contains: [agent-runtime]
+  - id: object-store
+    args: { provider: MinIO }
+  - id: edge-waf
+    type: security/waf
+    args: { provider: Cloudflare }
+edges:
+  - from: { node: agent-runtime }
+    to: { node: edge-waf }
+    protocol: HTTPS
+  - from: { node: edge-waf }
+    to: { node: object-store }
+    protocol: HTTPS
+  - from: { node: agent-runtime }
+    to: { node: object-store }
+    remove: true

@@ -30,3 +30,19 @@ describe('format v1 fixtures', () => {
     }
   });
 });
+
+describe('format v1 extends fixtures', () => {
+  it('ships the four extends projects', () => {
+    const root = join(FIXTURE_ROOT, 'extends');
+    for (const name of ['base', 'local', 'cluster', 'remote-worker']) {
+      const text = readFileSync(join(root, name, '.archcanvas/main.yaml'), 'utf8');
+      const doc = parse(text) as Record<string, unknown>;
+      expect(doc.apiVersion, name).toBe('v1');
+      if (name === 'base') expect(doc.extends).toBeUndefined();
+      else expect(doc.extends, name).toBe('app');
+    }
+    for (const adr of ['0003-tenant-isolation.md', '0004-artifact-access.md']) {
+      expect(readFileSync(join(root, 'cluster/docs/adr', adr), 'utf8')).toMatch(/^# ADR/);
+    }
+  });
+});
