@@ -165,13 +165,26 @@ export function applyPatch(
 
   // --- edges ---
   for (const entry of patch.edges ?? []) {
-    const match = edges.findIndex(
-      (b) =>
-        b.from.node === entry.from.node &&
-        b.to.node === entry.to.node &&
-        (entry.from.port === undefined || entry.from.port === b.from.port) &&
-        (entry.to.port === undefined || entry.to.port === b.to.port),
-    );
+    const sameEnds = (b: Edge) => b.from.node === entry.from.node && b.to.node === entry.to.node;
+    let match: number;
+    let ambiguous = 0;
+    if (entry.from.port === undefined && entry.to.port === undefined) {
+      const candidates = edges.flatMap((b, i) => (sameEnds(b) ? [i] : []));
+      const portless = candidates.filter((i) => edges[i].from.port === undefined && edges[i].to.port === undefined);
+      if (portless.length > 0) match = portless[0];
+      else if (candidates.length === 1) match = candidates[0];
+      else {
+        match = -1;
+        ambiguous = candidates.length;
+      }
+    } else {
+      match = edges.findIndex(
+        (b) =>
+          sameEnds(b) &&
+          (entry.from.port === undefined || entry.from.port === b.from.port) &&
+          (entry.to.port === undefined || entry.to.port === b.to.port),
+      );
+    }
     const label = `${entry.from.node} -> ${entry.to.node}`;
     if (match !== -1) {
       const key = edgeKey(edges[match]);
@@ -185,6 +198,13 @@ export function applyPatch(
       edges[match] = mergePatch(edges[match], rest) as Edge;
       prov.edges.set(key, mark('enriched'));
       if (rest.enforcedBy !== undefined && rest.enforcedBy !== null) prov.edgePathFields.set(key, ctx.project);
+      continue;
+    }
+    if (ambiguous > 1) {
+      issue(
+        'patch-edge-missing',
+        `Edge patch ${label} is ambiguous: ${ambiguous} edges between these nodes; specify ports`,
+      );
       continue;
     }
     if (entry.remove === true || entry.protocol === undefined) {

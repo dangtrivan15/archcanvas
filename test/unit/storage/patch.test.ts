@@ -157,6 +157,41 @@ describe('applyPatch edges', () => {
     expect(r2.issues.map((i) => i.code)).toEqual(['patch-edge-missing']);
   });
 
+  describe('portless entries', () => {
+    const mk = (...edges: object[]) => ({ nodes: [node('a'), node('b')], edges }) as unknown as Canvas;
+    const e = (fp?: string, tp?: string) => ({
+      from: { node: 'a', ...(fp ? { port: fp } : {}) },
+      to: { node: 'b', ...(tp ? { port: tp } : {}) },
+      protocol: 'http',
+    });
+
+    it('matches the portless edge when a ported edge also exists', () => {
+      const r = run({ edges: [{ from: { node: 'a' }, to: { node: 'b' }, label: 'L' }] }, mk(e('p1'), e()));
+      expect(r.issues).toEqual([]);
+      expect((r.canvas.edges![1] as any).label).toBe('L');
+      expect((r.canvas.edges![0] as any).label).toBeUndefined();
+    });
+
+    it('matches the single ported edge', () => {
+      const r = run({ edges: [{ from: { node: 'a' }, to: { node: 'b' }, remove: true }] }, mk(e('p1')));
+      expect(r.issues).toEqual([]);
+      expect(r.canvas.edges).toEqual([]);
+    });
+
+    it('portless remove with two ported edges is ambiguous and applies nothing', () => {
+      const r = run({ edges: [{ from: { node: 'a' }, to: { node: 'b' }, remove: true }] }, mk(e('p1'), e('p2')));
+      expect(r.issues.map((i) => i.code)).toEqual(['patch-edge-missing']);
+      expect(r.issues[0].message).toContain('ambiguous');
+      expect(r.canvas.edges).toHaveLength(2);
+    });
+
+    it('portless enrich with two ported edges is not applied', () => {
+      const r = run({ edges: [{ from: { node: 'a' }, to: { node: 'b' }, label: 'L' }] }, mk(e('p1'), e('p2')));
+      expect(r.issues.map((i) => i.code)).toEqual(['patch-edge-missing']);
+      expect(r.canvas.edges!.every((x: any) => x.label === undefined)).toBe(true);
+    });
+  });
+
   it('remove deletes the edge and its provenance', () => {
     const r = run({ edges: [{ from: { node: 'a' }, to: { node: 'b' }, remove: true }] });
     expect(r.canvas.edges).toHaveLength(3);
