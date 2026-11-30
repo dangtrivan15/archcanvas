@@ -1,176 +1,331 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { stringify } from 'yaml';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FileSystem } from '@/platform/fileSystem';
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
-import { serializeCanvas } from '@/storage/yamlCodec';
-import { loadProjectModel, validateProject, engineWarningId } from '@/core/overlay';
-import type { LinkCheckOptions } from '@/core/overlay';
+import { ProjectLoadError } from '@/storage/fileResolver';
+import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
+import { buildProjectModel, validateProject, engineWarningId } from '@/core/overlay';
 
 const FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1');
 const { registry } = createRegistry(loadBuiltins(), new Map());
 
-function linkOpts(root: string, over: Partial<Omit<LinkCheckOptions, 'chain'>> = {}): Omit<LinkCheckOptions, 'chain'> {
-  return {
-    openProject: async ({ declaredPath, override }) => {
-      const dir = path.resolve(root, override ?? declaredPath);
-      const { existsSync } = await import('node:fs');
-      return existsSync(path.join(dir, '.archcanvas')) ? new NodeFileSystem(dir) : null;
-    },
-    overrides: new Map(),
-    requireProjects: false,
-    ...over,
-  };
-}
+/** Mirrors the CLI opener: declared paths resolve from the declaring project. */
+const diskOpener: ProjectOpener = async ({ declaredPath, override, from }) => {
+  const dir = override !== undefined ? path.resolve(override) : path.resolve(from.getPath()!, declaredPath);
+  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(dir) : null;
+};
 
-async function runFixture(name: string, over: Partial<Omit<LinkCheckOptions, 'chain'>> = {}) {
-  const root = path.join(FIXTURES, name);
-  const fs = new NodeFileSystem(root);
-  const model = await loadProjectModel(fs, registry);
-  const result = await validateProject(model, { registry, fs, links: linkOpts(root, over) });
-  return { model, result };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
-
-async function runMem(files: Record<string, string>, nodeDefIssues?: { file: string; message: string }[]) {
-  const fs = new InMemoryFileSystem();
-  fs.seed(files);
-  const model = await loadProjectModel(fs as FileSystem, registry);
+async function validateView(
+  fs: FileSystem,
+  open: ProjectOpener | null,
+  nodeDefIssues?: { file: string; message: string }[],
+  overrides = new Map<string, string>(),
+) {
+  const view = await loadResolvedProject(fs, open, overrides);
+  const model = buildProjectModel(view, registry);
   const result = await validateProject(model, {
     registry,
-    fs,
-    links: { openProject: null, overrides: new Map(), requireProjects: false },
+    links: { openProject: open, chain: view.chain, overrides, requireProjects: false },
     nodeDefIssues,
   });
-  return { model, result };
+  return { model, result, view };
 }
 
-describe('worked example', () => {
-  it('has no error-severity findings', async () => {
-    const { result } = await runFixture('worked-example');
-    expect(result.findings.filter((f) => f.severity === 'error')).toEqual([]);
-    expect(result.summary.error).toBe(0);
+const runDisk = (...parts: string[]) => validateView(new NodeFileSystem(path.join(FIXTURES, ...parts)), diskOpener);
+
+/** Plain YAML: patch entries may omit `type`, so the Canvas-validating serializer can't write them. */
+const y = (d: Record<string, unknown>) => stringify(d);
+
+/** In-memory projects by name; `projects.<name>.path` is the key here, and each base needs its own. */
+function mem(projects: Record<string, Record<string, unknown>>) {
+  const byName = new Map<string, InMemoryFileSystem>();
+  for (const [name, files] of Object.entries(projects)) {
+    const fs = new InMemoryFileSystem(name);
+    fs.seed(Object.fromEntries(Object.entries(files).map(([f, d]) => [`.archcanvas/${f}`, y(d as Record<string, unknown>)])));
+    byName.set(name, fs);
+  }
+  const open: ProjectOpener = async ({ declaredPath }) => byName.get(declaredPath) ?? null;
+  return { fs: (name: string) => byName.get(name)! as FileSystem, open };
+}
+
+const ids = (r: { result: { findings: { ruleId: string }[] } }) => r.result.findings.map((f) => f.ruleId);
+
+describe('extends/ fixtures (README outcomes)', () => {
+  it('base: no zones, no trust findings, no errors', async () => {
+    const r = await runDisk('extends', 'base');
+    expect(r.model.trustFindings).toEqual([]);
+    expect(r.model.tree.byPath.size).toBe(0);
+    expect(r.result.findings.filter((f) => f.severity === 'error')).toEqual([]);
   });
 
-  it('deployment analyses', async () => {
-    const { model } = await runFixture('worked-example');
-    expect(model.deployments.map((d) => d.loaded.name)).toEqual(['cluster', 'local', 'remote-worker']);
-    const by = Object.fromEntries(model.deployments.map((d) => [d.loaded.name, d]));
-    expect(by['cluster'].crossings).toHaveLength(2);
-    expect(by['cluster'].crossings.every((c) => c.enforced)).toBe(true);
-    expect(by['local'].crossings).toHaveLength(0);
-    expect(by['remote-worker'].crossings).toHaveLength(2);
-    expect(by['remote-worker'].crossings.every((c) => !c.enforced)).toBe(true);
+  it('local: no crossings', async () => {
+    const r = await runDisk('extends', 'local');
+    expect(r.model.crossings).toHaveLength(0);
+    expect(r.result.findings.filter((f) => f.severity === 'error')).toEqual([]);
   });
 
-  it('trust-crossing-unenforced is critical for agent-runtime -> object-store and info for api -> agent-runtime', async () => {
-    const { result } = await runFixture('worked-example');
-    const hits = result.findings.filter((f) => f.ruleId === 'trust-crossing-unenforced' && f.deployment === 'remote-worker');
-    expect(hits.find((f) => f.severity === 'critical')?.message).toMatch(/agent-runtime/);
-    expect(hits.find((f) => f.severity === 'critical')?.message).toMatch(/object-store/);
-    expect(hits.find((f) => f.severity === 'info')?.message).toMatch(/api/);
-    expect(hits).toHaveLength(2);
-    expect(result.findings.filter((f) => f.ruleId === 'trust-crossing-unenforced' && f.deployment !== 'remote-worker')).toEqual([]);
+  it('cluster: two enforced crossings and no errors', async () => {
+    const r = await runDisk('extends', 'cluster');
+    const c = r.model.crossings;
+    expect(c).toHaveLength(2);
+    const api = c.find((x) => x.from === 'main:api')!;
+    expect(api).toMatchObject({ to: 'main:agent-runtime', direction: 'down', enforced: true });
+    expect(api.enforcedBy[0]).toMatchObject({ source: 'zone', zone: 'cluster/tenant', kind: 'network-policy' });
+    const store = c.find((x) => x.from === 'main:agent-runtime')!;
+    expect(store).toMatchObject({ to: 'main:object-store', direction: 'up', enforced: true });
+    expect(store.enforcedBy[0]).toMatchObject({ source: 'edge', kind: 'presigned-url' });
+    expect(ids(r)).not.toContain('trust-crossing-unenforced');
+    expect(r.result.findings.filter((f) => f.severity === 'error')).toEqual([]);
   });
 
-  it('finding list matches the snapshot', async () => {
-    const { result } = await runFixture('worked-example');
-    expect(
-      result.findings.map((f) => ({ ruleId: f.ruleId, severity: f.severity, address: f.address, deployment: f.deployment })),
-    ).toMatchSnapshot();
+  it('remote-worker: node-enforced up crossing, unenforced down crossing at info', async () => {
+    const r = await runDisk('extends', 'remote-worker');
+    const c = r.model.crossings;
+    expect(c).toHaveLength(2);
+    const waf = c.find((x) => x.to === 'main:edge-waf')!;
+    expect(waf).toMatchObject({ from: 'main:agent-runtime', direction: 'up', enforced: true });
+    expect(waf.enforcedBy[0]).toMatchObject({ source: 'node', kind: 'trust-enforcer' });
+    const api = c.find((x) => x.from === 'main:api')!;
+    expect(api).toMatchObject({ to: 'main:agent-runtime', direction: 'down', enforced: false });
+    const hits = r.result.findings.filter((f) => f.ruleId === 'trust-crossing-unenforced');
+    expect(hits).toHaveLength(1);
+    expect(hits[0].severity).toBe('info');
+    expect(r.result.findings.filter((f) => f.severity === 'error')).toEqual([]);
+  });
+
+  it('findings carry no deployment field', async () => {
+    const r = await runDisk('extends', 'remote-worker');
+    for (const f of r.result.findings) expect(f.deployment).toBeUndefined();
   });
 });
 
-describe('linked/downstream', () => {
-  it('the four link outcomes', async () => {
-    const { result } = await runFixture('linked/downstream');
-    const status = Object.fromEntries(result.links.map((l) => [l.address, l.status]));
-    expect(status).toMatchObject({
-      'main:up-worker': 'ok',
-      'main:up-missing': 'link-target-missing',
-      'main:gone-node': 'link-project-unreachable',
-      'main:ghost-node': 'link-project-undeclared',
+describe('extends-chain/ fixtures', () => {
+  it('homelab validates over the whole chain without errors', async () => {
+    const r = await runDisk('extends-chain', 'homelab');
+    expect(r.view.chain.map((h) => h.name)).toEqual(['core', 'cloud', 'self']);
+    expect(r.result.findings.filter((f) => f.severity === 'error')).toEqual([]);
+  });
+
+  it('a missing base throws base-unreachable and a loop throws extends-cycle', async () => {
+    const fs = (n: string) => new NodeFileSystem(path.join(FIXTURES, 'extends-chain', n));
+    await expect(validateView(fs('dangling'), diskOpener)).rejects.toMatchObject({ reason: 'base-unreachable' });
+    await expect(validateView(fs('cycle-a'), diskOpener)).rejects.toBeInstanceOf(ProjectLoadError);
+    await expect(validateView(fs('cycle-a'), diskOpener)).rejects.toMatchObject({ reason: 'extends-cycle' });
+  });
+});
+
+describe('installation-level findings on the resolved view', () => {
+  const core = {
+    'main.yaml': {
+      apiVersion: 'v1',
+      project: { name: 'Core' },
+      nodes: [
+        { id: 'api', type: 'compute/service' },
+        { id: 'db', type: 'data/database' },
+      ],
+      edges: [{ from: { node: 'api' }, to: { node: 'db' }, protocol: 'SQL' }],
+    },
+  };
+  const cloud = {
+    'main.yaml': {
+      apiVersion: 'v1',
+      extends: 'core',
+      projects: { core: { path: 'core' } },
+      trustLevels: ['low', 'high'],
+      nodes: [
+        { id: 'edge', type: 'zone/namespace', trust: 'low', contains: ['api'] },
+        { id: 'vault', type: 'zone/namespace', trust: 'high', contains: ['db'] },
+      ],
+    },
+  };
+  const homelab = (extra: Record<string, unknown> = {}) => ({
+    'main.yaml': { apiVersion: 'v1', extends: 'cloud', projects: { cloud: { path: 'cloud' } }, ...extra },
+  });
+
+  it('an inherited unenforced crossing is reported in the extending project', async () => {
+    const p = mem({ core, cloud, homelab: homelab() });
+    const r = await validateView(p.fs('homelab'), p.open);
+    const hits = r.result.findings.filter((f) => f.ruleId === 'trust-crossing-unenforced');
+    expect(hits).toHaveLength(1);
+    expect(r.model.crossings).toHaveLength(1);
+  });
+
+  it('an enrichment that adds enforcedBy to the base edge clears it', async () => {
+    const p = mem({
+      core,
+      cloud,
+      homelab: homelab({ edges: [{ from: { node: 'api' }, to: { node: 'db' }, enforcedBy: [{ kind: 'mtls' }] }] }),
     });
-    const sev = (id: string) => result.findings.find((f) => f.address === `main:${id}` && f.ruleId.startsWith('link-'))?.severity;
-    expect(sev('up-missing')).toBe('error');
-    expect(sev('gone-node')).toBe('info');
-    expect(sev('ghost-node')).toBe('error');
-    expect(result.findings.find((f) => f.address === 'main:up-worker' && f.ruleId.startsWith('link-'))).toBeUndefined();
-  });
-
-  it('requireProjects escalates gone-node', async () => {
-    const { result } = await runFixture('linked/downstream', { requireProjects: true });
-    const f = result.findings.find((x) => x.address === 'main:gone-node' && x.ruleId === 'link-project-unreachable');
-    expect(f?.severity).toBe('error');
+    const r = await validateView(p.fs('homelab'), p.open);
+    expect(ids(r)).not.toContain('trust-crossing-unenforced');
+    expect(r.model.crossings[0].enforced).toBe(true);
   });
 });
 
-describe('in-memory projects', () => {
-  const main = (extra: Record<string, unknown> = {}) =>
-    y({ project: { name: 'P' }, nodes: [{ id: 'sub', ref: 'sub.yaml' }, { id: 'a', type: 'compute/service' }], ...extra });
+describe('content scoping', () => {
+  const core = {
+    'main.yaml': {
+      apiVersion: 'v1',
+      project: { name: 'Core' },
+      nodes: [
+        { id: 'api', type: 'compute/service', args: { bogus: 'x' } },
+        { id: 'orphan', type: 'compute/service' },
+      ],
+    },
+  };
+  const ext = (nodes: unknown[] = []) => ({
+    'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes },
+  });
+
+  it('the base reports its own invalid-arg', async () => {
+    const p = mem({ core });
+    const r = await validateView(p.fs('core'), p.open);
+    expect(ids(r)).toContain('invalid-arg');
+  });
+
+  it("a base invalid-arg isn't repeated in the extending project", async () => {
+    const p = mem({ core, ext: ext() });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).not.toContain('invalid-arg');
+  });
+
+  it('an enrichment of the base node makes it the extending project to report', async () => {
+    const p = mem({ core, ext: ext([{ id: 'api', args: { language: 'Go' } }]) });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(r.result.findings.filter((f) => f.ruleId === 'invalid-arg').map((f) => f.address)).toEqual(['main:api']);
+  });
+
+  it('design rules on base nodes are not repeated; self-added nodes are checked', async () => {
+    const base = mem({ core });
+    const baseRun = await validateView(base.fs('core'), base.open);
+    const baseDesign = baseRun.result.findings.filter((f) => f.source === 'builtin-rule');
+    expect(baseDesign.length).toBeGreaterThan(0);
+
+    const p = mem({ core, ext: ext() });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(r.result.findings.filter((f) => f.source === 'builtin-rule')).toEqual([]);
+
+    const q = mem({ core, ext: ext([{ id: 'lonely', type: 'compute/service' }]) });
+    const r2 = await validateView(q.fs('ext'), q.open);
+    expect(r2.result.findings.filter((f) => f.source === 'builtin-rule').every((f) => f.nodeId === 'lonely')).toBe(true);
+  });
+});
+
+describe('replace-incompatible', () => {
+  const core = {
+    'main.yaml': {
+      apiVersion: 'v1',
+      project: { name: 'Core' },
+      nodes: [
+        { id: 'api', type: 'compute/service' },
+        { id: 'db', type: 'data/database' },
+      ],
+      edges: [
+        { from: { node: 'api' }, to: { node: 'db' }, protocol: 'SQL' },
+        { from: { node: 'api' }, to: { node: 'db' }, label: 'no protocol' },
+      ],
+    },
+  };
+  const ext = (nodes: unknown[]) => ({
+    'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes },
+  });
+
+  it('errors when the new type has no port for a protocol the old type carried', async () => {
+    const p = mem({ core, ext: ext([{ id: 'db', type: 'data/object-storage' }]) });
+    const r = await validateView(p.fs('ext'), p.open);
+    const hit = r.result.findings.find((f) => f.ruleId === 'replace-incompatible');
+    expect(hit).toMatchObject({ severity: 'error', address: 'main:db', file: '.archcanvas/main.yaml' });
+    expect(r.result.findings.filter((f) => f.ruleId === 'replace-incompatible')).toHaveLength(1);
+  });
+
+  it('passes when the new type carries the protocol too', async () => {
+    const p = mem({ core, ext: ext([{ id: 'db', type: 'integration/etl-pipeline' }]) });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).not.toContain('replace-incompatible');
+  });
+
+  it('skips a replacement whose new type is not in the registry (unknown-node-type reports it)', async () => {
+    const p = mem({ core, ext: ext([{ id: 'db', type: 'nope/unknown' }]) });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).not.toContain('replace-incompatible');
+    expect(ids(r)).toContain('unknown-node-type');
+  });
+
+  it('an enrichment is not a replacement', async () => {
+    const p = mem({ core, ext: ext([{ id: 'db', args: { engine: 'SQLite' } }]) });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).not.toContain('replace-incompatible');
+  });
+});
+
+describe('load issues from a base', () => {
+  it('name the base project in the message and keep the issue file', async () => {
+    const p = mem({
+      core: {
+        'main.yaml': { apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'sub', ref: 'missing.yaml' }] },
+      },
+      ext: { 'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } } } },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    const f = r.result.findings.find((x) => x.ruleId === 'ref-load-failed')!;
+    expect(f.file).toBe('.archcanvas/main.yaml');
+    expect(f.message).toContain("'core'");
+  });
+});
+
+describe('projects without extends', () => {
+  const main = (extra: Record<string, unknown> = {}) => ({
+    'main.yaml': { project: { name: 'P' }, nodes: [{ id: 'a', type: 'compute/service' }], ...extra },
+  });
 
   it("a broken subsystem doesn't block the other canvases", async () => {
-    const { result } = await runMem({
-      '.archcanvas/main.yaml': y({
-        project: { name: 'P' },
-        nodes: [{ id: 'sub', ref: 'sub.yaml' }, { id: 'a', type: 'nope/unknown' }],
-      }),
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'sub', ref: 'sub.yaml' }, { id: 'a', type: 'nope/unknown' }] }),
       '.archcanvas/sub.yaml': 'nodes: [unclosed',
     });
+    const { result } = await validateView(fs, null);
     expect(result.findings.some((f) => f.ruleId === 'ref-load-failed' || f.ruleId === 'file-unparseable')).toBe(true);
     expect(result.findings.some((f) => f.ruleId === 'unknown-node-type' && f.address === undefined)).toBe(true);
   });
 
-  it('a version-unsupported deployment is skipped and reported with deployment set', async () => {
-    const { model, result } = await runMem({
-      '.archcanvas/main.yaml': main(),
-      '.archcanvas/sub.yaml': y({ nodes: [] }),
-      '.archcanvas/deployments/future.yaml': 'kind: Deployment\napiVersion: v99\nzones: []\n',
-    });
-    expect(model.deployments).toHaveLength(0);
-    const f = result.findings.find((x) => x.ruleId === 'version-unsupported');
-    expect(f?.deployment).toBe('future');
-    expect(f?.severity).toBe('error');
-    expect(f?.file).toBe('.archcanvas/deployments/future.yaml');
-  });
-
   it('a broken nodedef -> file-invalid on .archcanvas/nodedefs/<f>', async () => {
-    const { result } = await runMem(
-      { '.archcanvas/main.yaml': y({ project: { name: 'P' } }) },
-      [
-        { file: 'bad.yaml', message: 'Schema validation failed: x' },
-        { file: 'worse.yaml', message: 'Invalid YAML: y' },
-      ],
-    );
-    const bad = result.findings.find((f) => f.file === '.archcanvas/nodedefs/bad.yaml');
-    expect(bad).toMatchObject({ ruleId: 'file-invalid', severity: 'error' });
+    const p = mem({ p: main() });
+    const { result } = await validateView(p.fs('p'), null, [
+      { file: 'bad.yaml', message: 'Schema validation failed: x' },
+      { file: 'worse.yaml', message: 'Invalid YAML: y' },
+    ]);
+    expect(result.findings.find((f) => f.file === '.archcanvas/nodedefs/bad.yaml')).toMatchObject({
+      ruleId: 'file-invalid',
+      severity: 'error',
+    });
     expect(result.findings.find((f) => f.file === '.archcanvas/nodedefs/worse.yaml')?.ruleId).toBe('file-unparseable');
   });
 
   it('engine warnings get kebab ids', async () => {
-    const { result } = await runMem({
-      '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'a', type: 'nope/unknown' }] }),
+    const p = mem({ p: { 'main.yaml': { project: { name: 'P' }, nodes: [{ id: 'a', type: 'nope/unknown' }] } } });
+    const { result } = await validateView(p.fs('p'), null);
+    expect(result.findings.find((x) => x.ruleId === 'unknown-node-type')).toMatchObject({
+      severity: 'warning',
+      source: 'integrity',
+      canvasId: 'main',
+      file: '.archcanvas/main.yaml',
     });
-    const f = result.findings.find((x) => x.ruleId === 'unknown-node-type');
-    expect(f).toMatchObject({ severity: 'warning', source: 'integrity', canvasId: 'main', file: '.archcanvas/main.yaml' });
     expect(engineWarningId('INVALID_PORT_DIRECTION')).toBe('invalid-port-direction');
     expect(engineWarningId('UNKNOWN_NODE_TYPE')).toBe('unknown-node-type');
   });
 
   it('findings are deduped and sorted by severity', async () => {
-    const { result } = await runMem(
-      {
-        '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'a', type: 'nope/unknown' }] }),
-      },
-      [
-        { file: 'bad.yaml', message: 'Schema validation failed: x' },
-        { file: 'bad.yaml', message: 'Schema validation failed: x' },
-      ],
-    );
+    const p = mem({ p: { 'main.yaml': { project: { name: 'P' }, nodes: [{ id: 'a', type: 'nope/unknown' }] } } });
+    const { result } = await validateView(p.fs('p'), null, [
+      { file: 'bad.yaml', message: 'Schema validation failed: x' },
+      { file: 'bad.yaml', message: 'Schema validation failed: x' },
+    ]);
     expect(result.findings.filter((f) => f.file === '.archcanvas/nodedefs/bad.yaml')).toHaveLength(1);
     const order = { error: 0, critical: 1, warning: 2, info: 3 } as const;
     const sevs = result.findings.map((f) => order[f.severity]);
@@ -180,37 +335,37 @@ describe('in-memory projects', () => {
 
   it('conflict markers in two files give two findings', async () => {
     const marked = 'nodes:\n<<<<<<< HEAD\n  - id: x\n    type: compute/service\n=======\n  - id: y\n    type: compute/service\n>>>>>>> other\n';
-    const { result } = await runMem({
+    const fs = new InMemoryFileSystem();
+    fs.seed({
       '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
       '.archcanvas/a.yaml': marked,
       '.archcanvas/b.yaml': marked,
     });
+    const { result } = await validateView(fs, null);
     const hits = result.findings.filter((f) => f.ruleId === 'file-unparseable');
     expect(hits.map((f) => f.file).sort()).toEqual(['.archcanvas/a.yaml', '.archcanvas/b.yaml']);
   });
 
   it('two edges between the same nodes on different ports give two trust findings', async () => {
-    const { result } = await runMem({
-      '.archcanvas/main.yaml': y({
-        project: { name: 'P' },
-        nodes: [
-          { id: 'web', type: 'compute/service', args: { language: 'Go' } },
-          { id: 'api', type: 'compute/service', args: { language: 'Go' } },
-        ],
-        edges: [
-          { from: { node: 'web', port: 'http-out' }, to: { node: 'api', port: 'http-in' } },
-          { from: { node: 'web', port: 'grpc-out' }, to: { node: 'api', port: 'grpc-in' } },
-        ],
-      }),
-      '.archcanvas/deployments/d.yaml': [
-        'kind: Deployment',
-        'apiVersion: v1',
-        'trustLevels: [low, high]',
-        'zones:',
-        '  - { id: low, trust: low, place: [main:web] }',
-        '  - { id: high, trust: high, place: [main:api] }',
-      ].join('\n'),
+    const p = mem({
+      p: {
+        'main.yaml': {
+          project: { name: 'P' },
+          trustLevels: ['low', 'high'],
+          nodes: [
+            { id: 'lo', type: 'zone/namespace', trust: 'low', contains: ['web'] },
+            { id: 'hi', type: 'zone/namespace', trust: 'high', contains: ['api'] },
+            { id: 'web', type: 'compute/service', args: { language: 'Go' } },
+            { id: 'api', type: 'compute/service', args: { language: 'Go' } },
+          ],
+          edges: [
+            { from: { node: 'web', port: 'http-out' }, to: { node: 'api', port: 'http-in' } },
+            { from: { node: 'web', port: 'grpc-out' }, to: { node: 'api', port: 'grpc-in' } },
+          ],
+        },
+      },
     });
+    const { result } = await validateView(p.fs('p'), null);
     const hits = result.findings.filter((f) => f.ruleId === 'trust-crossing-unenforced');
     expect(hits.map((f) => f.edgeKey).sort()).toEqual([
       'main:web#grpc-out→main:api#grpc-in',
@@ -220,7 +375,8 @@ describe('in-memory projects', () => {
   });
 
   it('a multi-line nodedef message keeps its first line and its classification', async () => {
-    const { result } = await runMem({ '.archcanvas/main.yaml': y({ project: { name: 'P' } }) }, [
+    const p = mem({ p: main() });
+    const { result } = await validateView(p.fs('p'), null, [
       { file: 'broken.yaml', message: 'Invalid YAML: Flow sequence must end with a ] at line 6, column 1:\n\n  bad: [\n\n^\n' },
       { file: 'invalid.yaml', message: 'Schema validation failed: metadata.name: required\nmore detail' },
     ]);
@@ -233,5 +389,23 @@ describe('in-memory projects', () => {
       ruleId: 'file-invalid',
       message: 'Schema validation failed: metadata.name: required',
     });
+  });
+});
+
+describe('linked/downstream', () => {
+  it('the four link outcomes', async () => {
+    const root = path.join(FIXTURES, 'linked/downstream');
+    const { result } = await validateView(new NodeFileSystem(root), diskOpener);
+    const status = Object.fromEntries(result.links.map((l) => [l.address, l.status]));
+    expect(status).toMatchObject({
+      'main:up-worker': 'ok',
+      'main:up-missing': 'link-target-missing',
+      'main:gone-node': 'link-project-unreachable',
+      'main:ghost-node': 'link-project-undeclared',
+    });
+    const sev = (id: string) => result.findings.find((f) => f.address === `main:${id}` && f.ruleId.startsWith('link-'))?.severity;
+    expect(sev('up-missing')).toBe('error');
+    expect(sev('gone-node')).toBe('info');
+    expect(sev('ghost-node')).toBe('error');
   });
 });

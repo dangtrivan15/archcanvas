@@ -138,7 +138,6 @@ export function resolveDeploymentPlacements(
 export function resolvePlacements(
   index: ProjectIndex,
   tree: ZoneTree,
-  _file: string,
 ): { placements: Map<string, Placement>; findings: ValidationFinding[] } {
   const findings: ValidationFinding[] = [];
   const placements = new Map<string, Placement>();

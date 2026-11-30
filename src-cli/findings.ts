@@ -7,7 +7,6 @@ export interface CliFinding {
   message: string;
   file?: string;
   address?: string;
-  deployment?: string;
   suggestion?: string;
 }
 
@@ -15,7 +14,6 @@ export function toCliFinding(f: ValidationFinding): CliFinding {
   const out: CliFinding = { id: f.ruleId, severity: f.severity, message: f.message };
   if (f.file !== undefined) out.file = f.file;
   if (f.address !== undefined) out.address = f.address;
-  if (f.deployment !== undefined) out.deployment = f.deployment;
   if (f.suggestion !== undefined) out.suggestion = f.suggestion;
   return out;
 }
@@ -29,7 +27,7 @@ export function renderFindingsText(findings: CliFinding[], summary: Summary): st
     if (group.length === 0) continue;
     lines.push(`${sev} (${group.length})`);
     for (const f of group) {
-      const where = [f.file, f.address, f.deployment && `deployment ${f.deployment}`].filter(Boolean).join(' ');
+      const where = [f.file, f.address].filter(Boolean).join(' ');
       lines.push(`  ${f.id}${where ? ` [${where}]` : ''}: ${f.message}`);
       if (f.suggestion) lines.push(`    suggestion: ${f.suggestion}`);
     }

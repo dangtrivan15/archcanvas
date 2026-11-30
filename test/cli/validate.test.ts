@@ -34,9 +34,12 @@ describe('validate', () => {
     expect(doc.result.summary.error).toBe(0);
   });
 
-  it('worked example --fail-on critical: exit 1', async () => {
-    const { code } = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'critical']);
-    expect(code).toBe(1);
+  it('worked example (deployments ignored): --fail-on warning exits 1, --fail-on critical exits 0', async () => {
+    const warn = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'warning']);
+    expect(warn.code).toBe(1);
+    const crit = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'critical']);
+    expect(crit.code).toBe(0);
+    expect(crit.doc.result.summary.critical).toBe(0);
   });
 
   it('downstream: exit 1 with link-project-undeclared and link-target-missing', async () => {
@@ -94,6 +97,38 @@ describe('validate', () => {
     expect(doc.command).toBe('validate');
   });
 
+  it('an extending project resolves its base: exit 0 for extends/cluster', async () => {
+    const { code, doc } = await validateJson(['--root', join(FIX, 'extends/cluster')]);
+    expect(code).toBe(0);
+    expect(doc.result.summary.error).toBe(0);
+  });
+
+  it('a base that cannot be opened: exit 2, base-unreachable, envelope under --json', async () => {
+    const { code, doc } = await validateJson(['--root', join(FIX, 'extends-chain/dangling')]);
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('base-unreachable');
+    expect(doc.command).toBe('validate');
+  });
+
+  it('an extends loop: exit 2, extends-cycle', async () => {
+    const { code, doc } = await validateJson(['--root', join(FIX, 'extends-chain/cycle-a')]);
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('extends-cycle');
+  });
+
+  it('a base whose main.yaml cannot load: exit 2, base-unloadable', async () => {
+    mkdirSync(join(tmp, 'base', '.archcanvas'), { recursive: true });
+    writeFileSync(join(tmp, 'base', '.archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');
+    mkdirSync(join(tmp, 'ext', '.archcanvas'), { recursive: true });
+    writeFileSync(
+      join(tmp, 'ext', '.archcanvas', 'main.yaml'),
+      'apiVersion: v1\nextends: base\nprojects:\n  base: { path: ../base }\n',
+    );
+    const { code, doc } = await validateJson(['--root', join(tmp, 'ext')]);
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('base-unloadable');
+  });
+
   it('--fail-on bogus: exit 2 usage', async () => {
     const { code, doc } = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'bogus']);
     expect(code).toBe(2);
@@ -117,7 +152,7 @@ describe('validate', () => {
       for (const f of doc.result.findings) {
         for (const [k, v] of Object.entries(f)) {
           expect(v).not.toBeNull();
-          expect(['id', 'severity', 'message', 'file', 'address', 'deployment', 'suggestion']).toContain(k);
+          expect(['id', 'severity', 'message', 'file', 'address', 'suggestion']).toContain(k);
         }
       }
     }

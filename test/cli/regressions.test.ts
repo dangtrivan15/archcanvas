@@ -36,7 +36,7 @@ async function json(argv: string[]) {
   return { code: r.code, doc: JSON.parse(r.out) };
 }
 
-type Finding = { id: string; severity: string; message: string; file?: string; address?: string; deployment?: string };
+type Finding = { id: string; severity: string; message: string; file?: string; address?: string};
 const findingsOf = (doc: { result: { findings: Finding[] } }) => doc.result.findings;
 
 describe('canvases are indexed by file', () => {
@@ -56,13 +56,6 @@ describe('canvases are indexed by file', () => {
       .map((f) => f.address)
       .sort();
     expect(coderefs).toEqual(['orders-db:pg', 'users-db:pg2']);
-  });
-
-  it('placement finds a node behind the overwritten ref-node id', async () => {
-    const root = project(TWO_PARENTS);
-    const { code, doc } = await json(['placement', 'orders-db:pg', '--root', root]);
-    expect(code).toBe(0);
-    expect(doc.result.address).toBe('orders-db:pg');
   });
 
   it('a valid @ref/node edge through the second parent of a diamond is clean', async () => {
@@ -131,34 +124,31 @@ describe('a canvas that fails to load does not cascade', () => {
 });
 
 describe('acceptsFrom denies every zone it does not list', () => {
-  const MAIN =
-    'project: { name: P8 }\nnodes:\n' +
+  const NODES =
     '  - id: web\n    type: compute/service\n    args: { language: Go }\n' +
     '  - id: worker\n    type: compute/worker\n' +
     '  - id: db\n    type: data/database\n    args: { engine: PostgreSQL }\n' +
-    'edges:\n  - from: { node: web }\n    to: { node: db }\n  - from: { node: worker }\n    to: { node: db }\n';
+    '  - { id: web-zone, type: zone/namespace, contains: [web] }\n' +
+    '  - { id: worker-zone, type: zone/namespace, contains: [worker] }\n' +
+    '  - { id: db-zone, type: zone/namespace, acceptsFrom: [web-zone], contains: [db] }\n';
+  const EDGES = 'edges:\n  - from: { node: web }\n    to: { node: db }\n  - from: { node: worker }\n    to: { node: db }\n';
 
   it.each([
-    [
-      'without trust levels',
-      'kind: Deployment\napiVersion: v1\nzones:\n' +
-        '  - { id: web-zone, place: [main:web] }\n  - { id: worker-zone, place: [main:worker] }\n' +
-        '  - { id: db-zone, acceptsFrom: [web-zone], place: [main:db] }\n',
-    ],
+    ['without trust levels', 'project: { name: P8 }\nnodes:\n' + NODES],
     [
       'inside one trust zone',
-      'kind: Deployment\napiVersion: v1\ntrustLevels: [platform]\nzones:\n  - id: platform\n    trust: platform\n    zones:\n' +
-        '      - { id: web-zone, place: [main:web] }\n      - { id: worker-zone, place: [main:worker] }\n' +
-        '      - { id: db-zone, acceptsFrom: [web-zone], place: [main:db] }\n',
+      'project: { name: P8 }\ntrustLevels: [platform]\nnodes:\n' +
+        NODES +
+        '  - { id: platform, type: zone/cluster, trust: platform, contains: [web-zone, worker-zone, db-zone] }\n',
     ],
-  ])('%s: worker -> db is violated and the rule is unenforced', async (_n, deployment) => {
-    const root = project({ 'main.yaml': MAIN, 'deployments/d.yaml': deployment });
+  ])('%s: worker -> db is violated and the rule is unenforced', async (_name, head) => {
+    const root = project({ 'main.yaml': head + EDGES });
     const { code, doc } = await json(['validate', '--root', root]);
     expect(code).toBe(1);
     const access = findingsOf(doc).filter((f) => f.id.startsWith('access-rule-'));
     expect(access.map((f) => [f.id, f.severity, f.address])).toEqual([
       ['access-rule-violated', 'error', 'main:worker'],
-      ['access-rule-unenforced', 'warning', undefined],
+      ['access-rule-unenforced', 'warning', 'main:db-zone'],
     ]);
   });
 });
@@ -187,20 +177,6 @@ describe('contract polish', () => {
     expect(f?.id).toBe('file-unparseable');
     expect(f?.message).toMatch(/^Invalid YAML: /);
     expect(f?.message).not.toContain('\n');
-  });
-
-  it('d.yaml and d.yml: the second is deployment-duplicate and only one deployment d is listed', async () => {
-    const root = project({
-      'main.yaml': 'project: { name: P }\nnodes: []\n',
-      'deployments/d.yaml': 'kind: Deployment\napiVersion: v1\nzones:\n  - id: z\n',
-      'deployments/d.yml': 'kind: Deployment\napiVersion: v1\nzones: []\n',
-    });
-    const v = await json(['validate', '--root', root]);
-    expect(findingsOf(v.doc).filter((f) => f.id === 'deployment-duplicate').map((f) => [f.severity, f.file, f.deployment])).toEqual([
-      ['error', '.archcanvas/deployments/d.yml', 'd'],
-    ]);
-    const d = await json(['deployments', '--root', root]);
-    expect(d.doc.result.deployments.map((x: { file: string }) => x.file)).toEqual(['.archcanvas/deployments/d.yaml']);
   });
 
   it('an override for an undeclared project is link-override-unused', async () => {

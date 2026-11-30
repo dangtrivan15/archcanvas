@@ -73,7 +73,11 @@ describe('guide', () => {
     const named = [...ids].filter((id) => !NOT_FINDINGS.has(id) && FINDING_SUFFIX.test(id));
     expect(named.length).toBeGreaterThan(15);
     expect(named).toEqual(expect.arrayContaining(['deployment-duplicate', 'link-override-unused', 'project-not-found']));
-    const missing = named.filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));
+    // Emitted by the deployment query commands, removed until Task 12 adds the replacements; Task 14 rewrites the guide.
+    const PENDING_GUIDE_REWRITE = new Set(['deployment-unknown', 'deployment-unloadable', 'address-invalid', 'address-unknown']);
+    const missing = named
+      .filter((id) => !PENDING_GUIDE_REWRITE.has(id))
+      .filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));
     expect(missing).toEqual([]);
   });
 });

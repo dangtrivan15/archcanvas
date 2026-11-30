@@ -183,7 +183,7 @@ export async function checkIntegrity(input: IntegrityInput): Promise<ValidationF
 }
 
 /** Maps each canvas file to the file in `self` that patches it, walking the patch tree from main. */
-async function selfPatchFiles(view: ResolvedView): Promise<Map<string, string>> {
+export async function selfPatchFiles(view: ResolvedView): Promise<Map<string, string>> {
   const out = new Map<string, string>([[MAIN_CANVAS_FILE, MAIN_CANVAS_FILE]]);
   const selfFs = view.chain[view.chain.length - 1].fs;
   const walk = async (canvasFile: string, patchFile: string, seen: Set<string>): Promise<void> => {

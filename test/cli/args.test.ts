@@ -55,14 +55,14 @@ describe('parseArgs', () => {
     expect(r.command).toBe('validate');
     expect(r.flags['fail-on']).toBe('warning');
     expect(r.positionals).toEqual([]);
-    const c = parseArgs(['--deployment', 'cluster', 'crossings', '--json'], COMMANDS);
-    expect(c.command).toBe('crossings');
-    expect(c.flags.deployment).toBe('cluster');
+    const c = parseArgs(['--min-severity', 'warning', 'validate', '--json'], COMMANDS);
+    expect(c.command).toBe('validate');
+    expect(c.flags['min-severity']).toBe('warning');
   });
 
   it('findCommand skips the values of every valued flag', () => {
     expect(findCommand(['--fail-on', 'warning', 'validate'], COMMANDS)).toBe('validate');
-    expect(findCommand(['--root', '/p', '--json', 'placement', 'main:a'], COMMANDS)).toBe('placement');
+    expect(findCommand(['--root', '/p', '--json', 'guide'], COMMANDS)).toBe('guide');
     expect(findCommand(['--json'], COMMANDS)).toBeUndefined();
   });
 });

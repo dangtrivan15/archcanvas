@@ -433,7 +433,7 @@ async function deriveFrom(view: Awaited<ReturnType<typeof loadResolvedProject>>)
   const index = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
   const { tree } = buildZoneTree(index, view.project.root.data, file);
-  const { placements } = resolvePlacements(index, tree, file);
+  const { placements } = resolvePlacements(index, tree);
   const r = deriveCrossingsResolved(index, tree, placements, registry, file);
   return { ...r, tree, file, ids: r.findings.map((f) => f.ruleId).sort() };
 }

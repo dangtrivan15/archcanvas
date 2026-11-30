@@ -31,11 +31,10 @@ export const validateCommand: CommandSpec = {
     const requireProjects = ctx.args.flags['require-projects'] === true;
 
     const project = await openProject(ctx.root());
-    const model = await project.loadModel();
+    const model = await project.loadModel(ctx.args.global, ctx.io.cwd);
     const { findings, summary } = await validateProject(model, {
       registry: project.registry,
-      fs: project.fs,
-      links: project.linkOptions(ctx.args.global, requireProjects, ctx.io.cwd),
+      links: project.linkOptions(ctx.args.global, requireProjects, model.view.chain, ctx.io.cwd),
       nodeDefIssues: project.nodeDefIssues,
     });
 

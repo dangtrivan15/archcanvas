@@ -7,7 +7,9 @@ import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildDeploymentZoneTree, buildZoneTree } from '@/core/overlay/zones';
 import { resolveDeploymentPlacements, resolvePlacements } from '@/core/overlay/placement';
 import { checkAccessRules, checkAccessRulesResolved } from '@/core/overlay/accessRules';
-import { loadProjectModel } from '@/core/overlay/validateProject';
+import { loadDeployments } from '@/storage/deploymentLoader';
+import { deriveCrossings } from '@/core/overlay/crossings';
+import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
@@ -564,9 +566,21 @@ describe('end to end on a loaded project', () => {
   async function model(deployment: string, main = MAIN) {
     const fs = new InMemoryFileSystem();
     fs.seed({ '.archcanvas/main.yaml': main, '.archcanvas/deployments/d.yaml': deployment });
-    const m = await loadProjectModel(fs as FileSystem, registry);
-    expect(m.deployments).toHaveLength(1);
-    return m.deployments[0];
+    const index = buildProjectIndex(await loadProject(fs as FileSystem));
+    const { deployments } = await loadDeployments(fs as FileSystem);
+    expect(deployments).toHaveLength(1);
+    const loaded = deployments[0];
+    const { tree, findings: zoneFindings } = buildDeploymentZoneTree(loaded);
+    const { placements, findings: placementFindings } = resolveDeploymentPlacements(index, tree, loaded);
+    const { crossings, findings: crossingFindings } = deriveCrossings(index, tree, placements, loaded, registry);
+    const findings = [
+      ...zoneFindings,
+      ...placementFindings,
+      ...crossingFindings,
+      ...trustCrossingFindings(loaded, crossings),
+      ...checkAccessRules(index, tree, placements, loaded),
+    ];
+    return { findings, crossings };
   }
   const rules = (fs: ValidationFinding[]) => fs.filter((f) => f.ruleId.startsWith('access-rule-'));
 
@@ -676,7 +690,7 @@ async function runR(nodes: unknown[], edges: unknown[] = [], extra: Record<strin
   const idx = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
   const { tree } = buildZoneTree(idx, view.project.root.data, file);
-  const { placements } = resolvePlacements(idx, tree, file);
+  const { placements } = resolvePlacements(idx, tree);
   return checkAccessRulesResolved(idx, tree, placements, file);
 }
 const lv = { trustLevels: LEVELS };

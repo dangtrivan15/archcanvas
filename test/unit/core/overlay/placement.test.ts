@@ -230,7 +230,7 @@ async function runContained(files: Record<string, Record<string, unknown>>) {
   const index = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
   const { tree } = buildZoneTree(index, view.project.root.data, file);
-  const r = resolvePlacements(index, tree, file);
+  const r = resolvePlacements(index, tree);
   return { placements: r.placements, ids: r.findings.map((f) => f.ruleId).sort(), findings: r.findings };
 }
 
