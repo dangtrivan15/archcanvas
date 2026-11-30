@@ -6,7 +6,9 @@ On-disk projects used by the format v1 tests. They are data only. Aggregator tes
 
 | Path | Purpose |
 |---|---|
-| `worked-example/` | One logical canvas (`main.yaml`) with three deployments: `local`, `cluster` (two trust zones, crossings enforced), and `remote-worker` (crossings unenforced). `docs/adr/` holds the `decision` targets, so those paths resolve. |
+| `extends/` | `base` plus three projects that extend it (`local`, `cluster`, `remote-worker`), with trust zones and crossings. Its own README lists the expected outcomes. |
+| `extends-chain/` | Chains of extending projects (`core`, `cloud`, `homelab`, `nested`, `diamond-conflict`) and the failure cases (`cycle-a`, `cycle-b`, `self-loop`, `dangling`). |
+| `broken/` | Files that fail to parse or load. |
 | `linked/upstream/` | A declared sibling project with one node, `worker`. |
 | `linked/downstream/` | Declares `upstream` (reachable) and `gone` (path missing), and has four stand-in nodes that exercise each link outcome. |
 
@@ -14,10 +16,6 @@ On-disk projects used by the format v1 tests. They are data only. Aggregator tes
 
 | Fixture | Expected |
 |---|---|
-| worked-example `local` | no crossings |
-| worked-example `cluster` | `api → agent-runtime` down, enforced (zone `cluster/tenant`, network-policy); `agent-runtime → object-store` up, enforced (crossing note) |
-| worked-example `remote-worker` | `api → agent-runtime` down, unenforced (`trust-crossing-unenforced` info); `agent-runtime → object-store` up, unenforced (`trust-crossing-unenforced` **critical**) |
-| worked-example `placement main:agent-runtime` | cluster → `cluster/tenant` explicit; local → `host` default; remote-worker → `customer-host` explicit |
 | linked/downstream | `up-worker` ok; `up-missing` `link-target-missing` (error); `gone-node` `link-project-unreachable` (info, error with `--require-projects`); `ghost-node` `link-project-undeclared` (error) |
 
-The worked example has no integrity errors. Existing architecture rules may add design findings; tasks 14 and 15 record whatever the current rules produce.
+The `extends/` projects have no integrity errors. Existing architecture rules may add design findings; the CLI tests record whatever the current rules produce.

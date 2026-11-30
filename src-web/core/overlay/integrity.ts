@@ -1,7 +1,4 @@
-import type { FileSystem } from '@/platform/fileSystem';
-import type { LoadedDeployment } from '@/storage/deploymentLoader';
-import type { EnforcedBy } from '@/types/deploymentSchema';
-import type { NodeDefRegistry } from '@/core/registry/core';
+import type { EnforcedBy } from '@/types';
 import type { ResolvedView } from '@/storage/extendsResolver';
 import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 import { parse as parseYaml } from 'yaml';
@@ -9,14 +6,7 @@ import { integrityFinding, type FindingLocation } from '@/core/validation/integr
 import type { ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, formatAddress, isUnsafeId } from './address';
 import type { ProjectIndex } from './projectIndex';
-import type { DeploymentZoneTree, ZoneTree } from './zones';
-
-export interface IntegrityInput {
-  index: ProjectIndex;
-  deployments: { loaded: LoadedDeployment; tree: DeploymentZoneTree }[];
-  registry: NodeDefRegistry;
-  fs: FileSystem;
-}
+import type { ZoneTree } from './zones';
 
 /**
  * Resolves `.` and `..` purely, without touching a FileSystem. Returns null for
@@ -58,128 +48,6 @@ async function pathFinding(
     return integrityFinding(missingRule, 'warning', `${kind} '${path}' does not exist`, loc);
   }
   return null;
-}
-
-export async function checkIntegrity(input: IntegrityInput): Promise<ValidationFinding[]> {
-  const { index, deployments, fs } = input;
-  const findings: ValidationFinding[] = [];
-
-  /** Reports a repo path that is outside the root or missing; `missing` names the rule for absent files. */
-  async function checkPath(path: string, kind: string, missingRule: MissingRule, loc: FindingLocation): Promise<void> {
-    const f = await pathFinding(path, kind, missingRule, loc, (n) => fs.exists(n));
-    if (f) findings.push(f);
-  }
-
-  for (const entry of index.canvases.values()) {
-    const canvas = entry.loaded.data;
-    const base = { file: entry.filePath, canvasId: entry.name };
-
-    for (const ref of canvas.codeRefs ?? []) {
-      await checkPath(ref, 'codeRef', 'coderef-missing', base);
-    }
-
-    const seen = new Set<string>();
-    for (const node of canvas.nodes ?? []) {
-      const address = formatAddress({ canvas: entry.name, node: node.id });
-      const loc = { ...base, address };
-
-      if (seen.has(node.id)) {
-        findings.push(
-          integrityFinding('node-id-duplicate', 'error', `Node id '${node.id}' is used more than once in canvas '${entry.name}'`, loc),
-        );
-      }
-      seen.add(node.id);
-
-      if (isUnsafeId(node.id)) {
-        findings.push(
-          integrityFinding(
-            'address-unsafe-id',
-            'warning',
-            `Node id '${node.id}' contains ':', '/', '@' or whitespace and cannot be addressed reliably`,
-            loc,
-          ),
-        );
-      }
-
-      if ('codeRefs' in node) {
-        for (const ref of node.codeRefs ?? []) {
-          await checkPath(ref, 'codeRef', 'coderef-missing', loc);
-        }
-      }
-    }
-
-    for (const entity of canvas.entities ?? []) {
-      for (const ref of entity.codeRefs ?? []) {
-        await checkPath(ref, `codeRef on entity '${entity.name}'`, 'coderef-missing', base);
-      }
-    }
-  }
-
-  // A canvas's edges are reported after all canvases' nodes so each group stays in canvas order.
-  for (const e of index.edges) {
-    const entry = index.canvases.get(e.canvas);
-    if (!entry) continue;
-    const { from, to } = e.edge;
-    const label = `Edge '${from.node}' -> '${to.node}' in canvas '${e.canvas}'`;
-    const survivor = e.from ?? e.to ?? undefined;
-    const edgeKey = edgeKeyOf(
-      e.from ?? formatAddress({ canvas: e.canvas, node: from.node }),
-      from.port,
-      e.to ?? formatAddress({ canvas: e.canvas, node: to.node }),
-      to.port,
-    );
-    for (const [side, resolved] of [
-      [from.node, e.from],
-      [to.node, e.to],
-    ] as const) {
-      if (resolved === null && !side.startsWith('@')) {
-        findings.push(
-          integrityFinding('edge-endpoint-missing', 'error', `${label}: endpoint '${side}' names no node`, {
-            file: entry.filePath,
-            canvasId: e.canvas,
-            address: survivor,
-            edgeKey,
-          }),
-        );
-      }
-    }
-  }
-
-  for (const { loaded, tree } of deployments) {
-    const loc = { deployment: loaded.name, file: loaded.filePath };
-
-    const checkEnforcers = async (list: EnforcedBy[], where: string) => {
-      for (const eb of list) {
-        if (eb.decision !== undefined && !URL_RE.test(eb.decision)) {
-          await checkPath(eb.decision, `Decision path (${where})`, 'decision-missing', loc);
-        }
-        if (eb.node !== undefined && !index.nodes.has(eb.node)) {
-          findings.push(
-            integrityFinding('enforcer-node-unresolved', 'warning', `enforcedBy node '${eb.node}' (${where}) is not a node in this project`, loc),
-          );
-        }
-      }
-    };
-
-    for (const zone of tree.byPath.values()) {
-      const where = `zone '${zone.path}'`;
-      if (isUnsafeId(zone.id)) {
-        findings.push(
-          integrityFinding('address-unsafe-id', 'warning', `Zone id '${zone.id}' contains ':', '/', '@' or whitespace`, loc),
-        );
-      }
-      if (zone.decision !== undefined && !URL_RE.test(zone.decision)) {
-        await checkPath(zone.decision, `Decision path (${where})`, 'decision-missing', loc);
-      }
-      await checkEnforcers(zone.enforcedBy, where);
-    }
-
-    for (const crossing of loaded.data.crossings ?? []) {
-      await checkEnforcers(crossing.enforcedBy, 'crossing');
-    }
-  }
-
-  return findings;
 }
 
 /** Maps each canvas file to the file in `self` that patches it, walking the patch tree from main. */

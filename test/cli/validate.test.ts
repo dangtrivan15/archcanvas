@@ -28,18 +28,26 @@ async function validateJson(argv: string[], cwd?: string) {
 const ids = (doc: any) => doc.result.findings.map((f: any) => f.id as string);
 
 describe('validate', () => {
-  it('worked example: exit 0, no error findings', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'worked-example')]);
+  it('extends/remote-worker: exit 0, no error findings', async () => {
+    const { code, doc } = await validateJson(['--root', join(FIX, 'extends/remote-worker')]);
     expect(code).toBe(0);
     expect(doc.result.summary.error).toBe(0);
   });
 
-  it('worked example (deployments ignored): --fail-on warning exits 1, --fail-on critical exits 0', async () => {
-    const warn = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'warning']);
+  it('extends-chain/homelab: --fail-on warning exits 1, --fail-on critical exits 0', async () => {
+    const warn = await validateJson(['--root', join(FIX, 'extends-chain/homelab'), '--fail-on', 'warning']);
     expect(warn.code).toBe(1);
-    const crit = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'critical']);
+    const crit = await validateJson(['--root', join(FIX, 'extends-chain/homelab'), '--fail-on', 'critical']);
     expect(crit.code).toBe(0);
     expect(crit.doc.result.summary.critical).toBe(0);
+  });
+
+  it('extends-chain/cloud: a critical finding fails --fail-on critical but not the default', async () => {
+    const crit = await validateJson(['--root', join(FIX, 'extends-chain/cloud'), '--fail-on', 'critical']);
+    expect(crit.code).toBe(1);
+    expect(crit.doc.result.summary.critical).toBeGreaterThan(0);
+    const dflt = await validateJson(['--root', join(FIX, 'extends-chain/cloud')]);
+    expect(dflt.code).toBe(0);
   });
 
   it('downstream: exit 1 with link-project-undeclared and link-target-missing', async () => {
@@ -137,7 +145,7 @@ describe('validate', () => {
   });
 
   it('--fail-on bogus: exit 2 usage', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'bogus']);
+    const { code, doc } = await validateJson(['--root', join(FIX, 'extends/cluster'), '--fail-on', 'bogus']);
     expect(code).toBe(2);
     expect(doc.error.code).toBe('usage');
   });
@@ -154,7 +162,7 @@ describe('validate', () => {
   });
 
   it('CLI findings have no null-valued keys and only contract keys', async () => {
-    for (const fx of ['worked-example', 'linked/downstream', 'broken']) {
+    for (const fx of ['extends/remote-worker', 'linked/downstream', 'broken']) {
       const { doc } = await validateJson(['--root', join(FIX, fx)]);
       for (const f of doc.result.findings) {
         for (const [k, v] of Object.entries(f)) {
@@ -172,7 +180,7 @@ describe('validate', () => {
   });
 
   describe('--min-severity', () => {
-    const root = () => join(FIX, 'worked-example');
+    const root = () => join(FIX, 'extends-chain/homelab');
 
     it('warning: no info findings; summary and exit code unchanged', async () => {
       const all = await validateJson(['--root', root()]);

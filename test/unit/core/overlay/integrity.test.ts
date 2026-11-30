@@ -3,31 +3,18 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { stringify } from 'yaml';
 import type { FileSystem } from '@/platform/fileSystem';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
-import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
-import { buildDeploymentZoneTree, buildZoneTree } from '@/core/overlay/zones';
-import { checkIntegrity, checkIntegrityResolved, normalizeRepoPath } from '@/core/overlay/integrity';
-import { createRegistry, loadBuiltins } from '@/core/registry';
-import type { LoadedDeployment } from '@/storage/deploymentLoader';
-import { Deployment } from '@/types/deploymentSchema';
+import { buildZoneTree } from '@/core/overlay/zones';
+import { checkIntegrityResolved, normalizeRepoPath } from '@/core/overlay/integrity';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
 const node = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'compute/service', ...extra });
-const { registry } = createRegistry(loadBuiltins(), new Map());
-
-function dep(raw: Record<string, unknown>): LoadedDeployment {
-  return {
-    name: 'prod',
-    filePath: '.archcanvas/deployments/prod.yaml',
-    data: Deployment.parse({ kind: 'Deployment', apiVersion: 'v1', ...raw }),
-  };
-}
 
 async function run(
   main: Record<string, unknown>,
-  opts: { files?: Record<string, string>; deployment?: Record<string, unknown>; extra?: Record<string, Record<string, unknown>> } = {},
+  opts: { files?: Record<string, string>; extra?: Record<string, Record<string, unknown>> } = {},
 ) {
   const fs = new InMemoryFileSystem();
   fs.seed({
@@ -35,11 +22,10 @@ async function run(
     ...Object.fromEntries(Object.entries(opts.extra ?? {}).map(([p, d]) => [`.archcanvas/${p}`, y(d)])),
     ...(opts.files ?? {}),
   });
-  const index = buildProjectIndex(await loadProject(fs));
-  const deployments = opts.deployment
-    ? [(() => { const loaded = dep(opts.deployment!); return { loaded, tree: buildDeploymentZoneTree(loaded).tree }; })()]
-    : [];
-  return { fs, findings: await checkIntegrity({ index, deployments, registry, fs }) };
+  const view = await loadResolvedProject(fs, null, new Map());
+  const index = buildProjectIndex(view.project);
+  const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
+  return { fs, findings: await checkIntegrityResolved(view, index, tree) };
 }
 
 describe('a ref node with a stray type key', () => {
@@ -65,7 +51,7 @@ describe('normalizeRepoPath', () => {
   });
 });
 
-describe('checkIntegrity', () => {
+describe('checkIntegrity: canvas content', () => {
   const cases: [string, () => ReturnType<typeof run>, string, string, Record<string, unknown>][] = [
     [
       'node-id-duplicate',
@@ -89,13 +75,6 @@ describe('checkIntegrity', () => {
       { canvasId: 'main', address: 'main:a b' },
     ],
     [
-      'address-unsafe-id (zone)',
-      () => run({}, { deployment: { zones: [{ id: 'a:b' }] } }),
-      'address-unsafe-id',
-      'warning',
-      { deployment: 'prod', file: '.archcanvas/deployments/prod.yaml' },
-    ],
-    [
       'coderef-missing',
       () => run({ nodes: [node('a', { codeRefs: ['src/nope.ts'] })] }),
       'coderef-missing',
@@ -108,34 +87,6 @@ describe('checkIntegrity', () => {
       'coderef-outside-root',
       'warning',
       { canvasId: 'main', address: 'main:a' },
-    ],
-    [
-      'decision-missing (enforcedBy)',
-      () => run({}, { deployment: { zones: [{ id: 'z', enforcedBy: [{ kind: 'k', decision: 'docs/adr.md' }] }] } }),
-      'decision-missing',
-      'warning',
-      { deployment: 'prod', file: '.archcanvas/deployments/prod.yaml' },
-    ],
-    [
-      'decision-missing (crossing)',
-      () => run({}, { deployment: { zones: [{ id: 'z' }], crossings: [{ edge: { from: 'main:a', to: 'main:b' }, enforcedBy: [{ kind: 'k', decision: 'docs/adr.md' }] }] } }),
-      'decision-missing',
-      'warning',
-      { deployment: 'prod' },
-    ],
-    [
-      'enforcer-node-unresolved (zone)',
-      () => run({}, { deployment: { zones: [{ id: 'z', enforcedBy: [{ kind: 'k', node: 'main:ghost' }] }] } }),
-      'enforcer-node-unresolved',
-      'warning',
-      { deployment: 'prod' },
-    ],
-    [
-      'enforcer-node-unresolved (crossing)',
-      () => run({}, { deployment: { zones: [{ id: 'z' }], crossings: [{ edge: { from: 'main:a', to: 'main:b' }, enforcedBy: [{ kind: 'k', node: 'main:ghost' }] }] } }),
-      'enforcer-node-unresolved',
-      'warning',
-      { deployment: 'prod' },
     ],
   ];
 
@@ -154,24 +105,6 @@ describe('checkIntegrity', () => {
     expect(findings).toEqual([]);
   });
 
-  it('a URL decision is skipped', async () => {
-    const { findings } = await run(
-      {},
-      { deployment: { zones: [{ id: 'z', decision: 'https://example.com/adr', enforcedBy: [{ kind: 'k', decision: 'http://x/y' }] }] } },
-    );
-    expect(findings).toEqual([]);
-  });
-
-  it('a missing zones[].decision path -> decision-missing', async () => {
-    const { findings } = await run({}, { deployment: { zones: [{ id: 'z', decision: 'docs/adr.md' }] } });
-    expect(findings.map((f) => f.ruleId)).toEqual(['decision-missing']);
-  });
-
-  it('an outside-root decision is coderef-outside-root', async () => {
-    const { findings } = await run({}, { deployment: { zones: [{ id: 'z', decision: '/etc/adr.md' }] } });
-    expect(findings.map((f) => f.ruleId)).toEqual(['coderef-outside-root']);
-  });
-
   it('a directory codeRef exists, and a nested a/../b is fine', async () => {
     const { findings } = await run(
       { nodes: [node('a', { codeRefs: ['src/', 'a/../src/x.ts'] })] },
@@ -183,15 +116,20 @@ describe('checkIntegrity', () => {
   it('an entity codeRef is checked, and canvas codeRefs too', async () => {
     const { findings } = await run({ codeRefs: ['gone.ts'], entities: [{ name: 'E', codeRefs: ['gone2.ts'] }] });
     expect(findings.map((f) => f.ruleId)).toEqual(['coderef-missing', 'coderef-missing']);
-    expect(findings.map((f) => f.message).join()).toMatch(/gone\.ts[\s\S]*gone2\.ts/);
+    expect(findings.map((f) => f.message).sort()).toEqual([
+      "codeRef 'gone.ts' does not exist",
+      "codeRef on entity 'E' 'gone2.ts' does not exist",
+    ]);
   });
 
   it('an outside-root path never reaches fs.exists', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({ '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [node('a', { codeRefs: ['../x', '/etc/x', 'a/../../y'] })] }) });
     const spy = vi.spyOn(fs, 'exists');
-    const index = buildProjectIndex(await loadProject(fs));
-    const findings = await checkIntegrity({ index, deployments: [], registry, fs });
+    const view = await loadResolvedProject(fs, null, new Map());
+    const index = buildProjectIndex(view.project);
+    const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
+    const findings = await checkIntegrityResolved(view, index, tree);
     expect(findings.map((f) => f.ruleId)).toEqual(['coderef-outside-root', 'coderef-outside-root', 'coderef-outside-root']);
     expect(spy).not.toHaveBeenCalled();
   });
@@ -217,11 +155,8 @@ describe('checkIntegrity', () => {
     expect(findings.filter((f) => f.ruleId === 'edge-endpoint-missing')).toEqual([]);
   });
 
-  it('emits no wrong-layer findings for zone-typed nodes or zones', async () => {
-    const { findings } = await run(
-      { nodes: [{ id: 'a', type: 'zone/cluster' }] },
-      { deployment: { zones: [{ id: 'a', type: 'nope/thing' }, { id: 'b', type: 'compute/service' }] } },
-    );
+  it('emits no wrong-layer findings for zone-typed nodes', async () => {
+    const { findings } = await run({ nodes: [{ id: 'a', type: 'zone/cluster' }] });
     expect(findings.filter((f) => f.ruleId.endsWith('wrong-layer'))).toEqual([]);
   });
 

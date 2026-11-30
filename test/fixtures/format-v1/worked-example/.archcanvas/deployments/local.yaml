@@ -1,9 +1,0 @@
-kind: Deployment
-apiVersion: v1
-description: Single-operator local stack
-trustLevels: [operator]
-default: host
-zones:
-  - id: host
-    type: zone/host
-    trust: operator

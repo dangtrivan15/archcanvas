@@ -1,5 +1,4 @@
-import type { LoadedDeployment } from '@/storage/deploymentLoader';
-import type { EnforcedBy, Zone } from '@/types/deploymentSchema';
+import type { EnforcedBy } from '@/types';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
 import type { Canvas, Node } from '@/types';
@@ -28,11 +27,6 @@ export interface ZoneEntry extends ZoneEntryBase {
   holdsNodes: boolean;
 }
 
-/** @deprecated Zone of a deployment file. Task 16 removes it with the deployment path. */
-export interface DeploymentZoneEntry extends ZoneEntryBase {
-  place: string[];
-}
-
 export type ZoneTree = ZoneTreeOf<ZoneEntry> & {
   /**
    * The closest zones holding the node at `address`: the zones listing it in
@@ -43,8 +37,6 @@ export type ZoneTree = ZoneTreeOf<ZoneEntry> & {
    */
   containersOf(address: string): ZoneEntry[];
 };
-/** @deprecated Task 16 removes it with the deployment path. */
-export type DeploymentZoneTree = ZoneTreeOf<DeploymentZoneEntry>;
 
 export interface ZoneTreeOf<E extends ZoneEntryBase> {
   byPath: Map<string, E>;
@@ -72,77 +64,6 @@ export interface ZoneTreeOf<E extends ZoneEntryBase> {
    * is admitted only when the zone has no `acceptsFrom`.
    */
   admits(zonePath: string, sourceZonePath: string): boolean;
-}
-
-/** Builds the tree from a deployment file. Task 16 removes it with the deployment path. */
-export function buildDeploymentZoneTree(d: LoadedDeployment): { tree: DeploymentZoneTree; findings: ValidationFinding[] } {
-  const byPath = new Map<string, DeploymentZoneEntry>();
-  const byId = new Map<string, DeploymentZoneEntry>();
-  const findings: ValidationFinding[] = [];
-  const trustLevels = d.data.trustLevels ?? [];
-  const loc = { deployment: d.name, file: d.filePath };
-
-  const walk = (zones: Zone[], parentPath: string | undefined, depth: number) => {
-    for (const z of zones) {
-      if (byId.has(z.id)) {
-        // The duplicate and its subtree are skipped so the first definition wins.
-        findings.push(
-          integrityFinding(
-            'zone-duplicate',
-            'error',
-            `Zone id '${z.id}' is defined more than once in deployment '${d.name}'; the first definition wins`,
-            loc,
-          ),
-        );
-        continue;
-      }
-      const path = parentPath === undefined ? z.id : `${parentPath}/${z.id}`;
-      const entry: DeploymentZoneEntry = {
-        id: z.id,
-        path,
-        depth,
-        enforcedBy: z.enforcedBy ?? [],
-        place: z.place ?? [],
-      };
-      if (parentPath !== undefined) entry.parentPath = parentPath;
-      if (z.trust !== undefined) entry.trust = z.trust;
-      if (z.decision !== undefined) entry.decision = z.decision;
-      if (z.acceptsFrom !== undefined) entry.acceptsFrom = z.acceptsFrom;
-      if (z.type !== undefined) entry.type = z.type;
-      byPath.set(path, entry);
-      byId.set(z.id, entry);
-      if (z.zones) walk(z.zones, path, depth + 1);
-    }
-  };
-  walk(d.data.zones, undefined, 0);
-
-  for (const e of byPath.values()) {
-    if (e.trust !== undefined && !trustLevels.includes(e.trust)) {
-      findings.push(
-        integrityFinding(
-          'trust-level-undeclared',
-          'error',
-          `Zone '${e.path}' has trust '${e.trust}', which is not in trustLevels`,
-          loc,
-        ),
-      );
-    }
-    for (const ref of e.acceptsFrom ?? []) {
-      if (!byId.has(ref)) {
-        findings.push(
-          integrityFinding('zone-unknown', 'error', `Zone '${e.path}' acceptsFrom unknown zone '${ref}'`, loc),
-        );
-      }
-    }
-  }
-  if (d.data.default !== undefined && !byId.has(d.data.default)) {
-    findings.push(
-      integrityFinding('zone-unknown', 'error', `Default zone '${d.data.default}' does not exist`, loc),
-    );
-  }
-
-  const tree = assembleTree(byPath, byId, trustLevels);
-  return { tree, findings };
 }
 
 /** The lookups and `admits()`, shared by both builders. */

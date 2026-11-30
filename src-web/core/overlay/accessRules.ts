@@ -1,11 +1,10 @@
-import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { Severity, ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Crossing } from './crossings';
 import type { Placement } from './placement';
 import type { ProjectIndex } from './projectIndex';
-import type { DeploymentZoneTree, ZoneEntryBase, ZoneTree, ZoneTreeOf } from './zones';
+import type { ZoneEntryBase, ZoneTree, ZoneTreeOf } from './zones';
 
 type Tree = ZoneTreeOf<ZoneEntryBase>;
 type Zone = ZoneEntryBase;
@@ -104,22 +103,6 @@ function nested(tree: Tree, inner: Zone, loc: FindingLocation): ValidationFindin
       suggestion: `Model '${outer.path}' and '${inner.path}' as siblings under a parent with no trust, or add acceptsFrom on '${outer.path}'.`,
     },
   );
-}
-
-/**
- * Zone allow-lists for one deployment: `access-rule-unenforced` per zone whose
- * `acceptsFrom` nothing enforces, `access-rule-violated` per drawn edge from a
- * denied zone (trust crossing or not), and `trust-zone-nested`.
- */
-export function checkAccessRules(
-  index: ProjectIndex,
-  tree: DeploymentZoneTree,
-  placements: Map<string, Placement>,
-  deployment: LoadedDeployment,
-): ValidationFinding[] {
-  const loc = { deployment: deployment.name, file: deployment.filePath };
-  const holdingNodes = new Set([...placements.values()].map((p) => p.zone));
-  return checkCore(index, tree, (a) => placements.get(a), (z) => holdingNodes.has(z.path), () => loc, () => loc);
 }
 
 /**

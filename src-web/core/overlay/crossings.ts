@@ -1,12 +1,11 @@
-import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import type { NodeDefRegistry } from '@/core/registry/core';
-import type { EnforcedBy } from '@/types/deploymentSchema';
+import type { EnforcedBy } from '@/types';
 import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
-import { edgeKeyOf, edgeLabelOf, formatAddress, parseAddress } from './address';
+import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Placement } from './placement';
 import type { IndexedEdge, ProjectIndex } from './projectIndex';
-import type { DeploymentZoneTree, ZoneEntryBase, ZoneTree, ZoneTreeOf } from './zones';
+import type { ZoneEntryBase, ZoneTree, ZoneTreeOf } from './zones';
 
 export type EnforcementSource =
   | { source: 'zone'; zone: string; kind: string; description?: string; decision?: string; node?: string }
@@ -167,67 +166,6 @@ function deriveCore(inp: CoreInput): { crossings: Crossing[]; findings: Validati
     (a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.fromPort, b.fromPort) || cmp(a.toPort, b.toPort),
   );
   return { crossings, findings };
-}
-
-/** @deprecated Deployment-file path. Task 16 removes it. */
-export function deriveCrossings(
-  index: ProjectIndex,
-  tree: DeploymentZoneTree,
-  placements: Map<string, Placement>,
-  deployment: LoadedDeployment,
-  registry: NodeDefRegistry,
-): { crossings: Crossing[]; findings: ValidationFinding[] } {
-  const loc = { deployment: deployment.name, file: deployment.filePath };
-  const notes = (deployment.data.crossings ?? []).map((note) => {
-    const from = parseAddress(note.edge.from);
-    const to = parseAddress(note.edge.to);
-    return {
-      note,
-      from: from ? index.scopeKey(formatAddress(from)) : undefined,
-      to: to ? index.scopeKey(formatAddress(to)) : undefined,
-      matched: false,
-    };
-  });
-
-  const result = deriveCore({
-    index,
-    tree,
-    place: (a) => placements.get(a),
-    registry,
-    locate: () => loc,
-    withFile: false,
-    extra: (ie, fromPort, toPort) => {
-      const fromKey = index.scopeKey(ie.from);
-      const toKey = index.scopeKey(ie.to);
-      const out: EnforcementSource[] = [];
-      for (const n of notes) {
-        const { edge } = n.note;
-        if (n.from !== fromKey || n.to !== toKey) continue;
-        if (edge.fromPort !== undefined && edge.fromPort !== fromPort) continue;
-        if (edge.toPort !== undefined && edge.toPort !== toPort) continue;
-        n.matched = true;
-        for (const e of n.note.enforcedBy) out.push({ source: 'crossing', ...entryFields(e) });
-      }
-      return out;
-    },
-  });
-
-  for (const n of notes) {
-    if (n.matched) continue;
-    const { edge } = n.note;
-    // The edge it describes may sit in a canvas that failed to load.
-    if (index.inFailedCanvas(edge.from) || index.inFailedCanvas(edge.to)) continue;
-    const ports = (p?: string) => (p === undefined ? '' : ` (port '${p}')`);
-    result.findings.push(
-      integrityFinding(
-        'crossing-note-stale',
-        'warning',
-        `Crossing note '${edge.from}'${ports(edge.fromPort)} -> '${edge.to}'${ports(edge.toPort)} in deployment '${deployment.name}' matches no trust-crossing edge`,
-        { ...loc, address: edge.from },
-      ),
-    );
-  }
-  return result;
 }
 
 /**
