@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { loadProject, saveCanvas, ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { loadProject, ProjectLoadError, saveCanvas, ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 
 function yamlOf(data: Record<string, unknown>): string {
@@ -86,6 +86,8 @@ describe('loadProject', () => {
 
     const project = await loadProject(fs);
     expect(project.errors).toHaveLength(1);
+    expect(project.errors[0].code).toBe('ref-load-failed');
+    expect(project.errors[0].file).toBe('.archcanvas/main.yaml');
     expect(project.errors[0].message).toContain('missing-service');
   });
 
@@ -108,9 +110,7 @@ describe('loadProject', () => {
     });
 
     const project = await loadProject(fs);
-    const circularError = project.errors.find((e) =>
-      e.message.toLowerCase().includes('circular'),
-    );
+    const circularError = project.errors.find((e) => e.code === 'ref-cycle');
     expect(circularError).toBeDefined();
   });
 
@@ -141,10 +141,7 @@ describe('loadProject', () => {
 
     const project = await loadProject(fs);
     expect(project.canvases.has('shared')).toBe(true);
-    const circularErrors = project.errors.filter((e) =>
-      e.message.toLowerCase().includes('circular'),
-    );
-    expect(circularErrors).toHaveLength(0);
+    expect(project.errors).toHaveLength(0);
   });
 
   it('loads canvas from ref with .yaml suffix without double extension', async () => {
@@ -207,7 +204,150 @@ describe('loadProject', () => {
     });
     const project = await loadProject(fs);
     expect(project.errors.length).toBeGreaterThan(0);
+    expect(project.errors[0].code).toBe('cross-scope-ref-unresolved');
     expect(project.errors[0].message).toContain('nonexistent');
+  });
+});
+
+describe('loadProject typed issues', () => {
+  const main = (nodes: unknown[], edges: unknown[] = []) =>
+    yamlOf({ project: { name: 'T' }, nodes, edges });
+  const sub = yamlOf({ type: 'compute/service', nodes: [] });
+
+  it.each([
+    [
+      'a missing ref node in @ref/node',
+      {
+        '.archcanvas/main.yaml': main(
+          [{ id: 'db', type: 'data/database' }],
+          [{ from: { node: '@ghost/x' }, to: { node: 'db' } }],
+        ),
+      },
+      'cross-scope-ref-unresolved',
+      '.archcanvas/main.yaml',
+    ],
+    [
+      'an unloaded ref canvas in @ref/node',
+      {
+        '.archcanvas/main.yaml': main(
+          [{ id: 'svc', ref: 'svc.yaml' }, { id: 'db', type: 'data/database' }],
+          [{ from: { node: '@svc/x' }, to: { node: 'db' } }],
+        ),
+        '.archcanvas/svc.yaml': 'a: [unclosed',
+      },
+      'file-unparseable',
+      '.archcanvas/svc.yaml',
+    ],
+    [
+      'an unparseable subsystem',
+      {
+        '.archcanvas/main.yaml': main([{ id: 'svc', ref: 'svc.yaml' }]),
+        '.archcanvas/svc.yaml': 'a: [unclosed',
+      },
+      'file-unparseable',
+      '.archcanvas/svc.yaml',
+    ],
+    [
+      'conflict markers in a subsystem',
+      {
+        '.archcanvas/main.yaml': main([{ id: 'svc', ref: 'svc.yaml' }]),
+        '.archcanvas/svc.yaml': 'nodes: []\n<<<<<<< HEAD\n=======\n>>>>>>> x\n',
+      },
+      'file-unparseable',
+      '.archcanvas/svc.yaml',
+    ],
+    [
+      'a schema-invalid subsystem',
+      {
+        '.archcanvas/main.yaml': main([{ id: 'svc', ref: 'svc.yaml' }]),
+        '.archcanvas/svc.yaml': 'nodes: 5\n',
+      },
+      'file-invalid',
+      '.archcanvas/svc.yaml',
+    ],
+    [
+      'an unsupported-version subsystem',
+      {
+        '.archcanvas/main.yaml': main([{ id: 'svc', ref: 'svc.yaml' }]),
+        '.archcanvas/svc.yaml': 'apiVersion: v9\nnodes: 5\n',
+      },
+      'version-unsupported',
+      '.archcanvas/svc.yaml',
+    ],
+  ])('%s', async (_n, files, code, file) => {
+    const fs = new InMemoryFileSystem();
+    fs.seed(files);
+    const project = await loadProject(fs);
+    expect(project.errors[0].code).toBe(code);
+    expect(project.errors[0].file).toBe(file);
+    expect(project.errors[0].severity).toBe('error');
+  });
+
+  it('an empty subsystem file is file-invalid and the other canvases still load', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': main([
+        { id: 'empty', ref: 'empty.yaml' },
+        { id: 'ok', ref: 'ok.yaml' },
+      ]),
+      '.archcanvas/empty.yaml': '',
+      '.archcanvas/ok.yaml': sub,
+    });
+    const project = await loadProject(fs);
+    expect(project.errors).toHaveLength(1);
+    expect(project.errors[0].code).toBe('file-invalid');
+    expect(project.errors[0].file).toBe('.archcanvas/empty.yaml');
+    expect(project.canvases.has('ok')).toBe(true);
+    expect(project.canvases.has('empty')).toBe(false);
+  });
+
+  it('an unsupported-version subsystem is skipped, not thrown', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': main([{ id: 'svc', ref: 'svc.yaml' }]),
+      '.archcanvas/svc.yaml': 'apiVersion: v9\n',
+    });
+    const project = await loadProject(fs);
+    expect(project.canvases.has('svc')).toBe(false);
+  });
+
+  it.each([
+    ['missing', {}, 'missing'],
+    ['unparseable', { '.archcanvas/main.yaml': 'a: [unclosed' }, 'unparseable'],
+    ['invalid', { '.archcanvas/main.yaml': 'nodes: 5\n' }, 'invalid'],
+    ['v9', { '.archcanvas/main.yaml': 'apiVersion: v9\n' }, 'version-unsupported'],
+  ])('main.yaml %s rejects with ProjectLoadError', async (_n, files, reason) => {
+    const fs = new InMemoryFileSystem();
+    fs.seed(files);
+    const err = await loadProject(fs).catch((e) => e);
+    expect(err).toBeInstanceOf(ProjectLoadError);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.code).toBe('project-unloadable');
+    expect(err.reason).toBe(reason);
+  });
+
+  it('v0 and v1 canvases both load', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': 'apiVersion: v1\nproject:\n  name: T\nnodes:\n  - id: svc\n    ref: svc.yaml\n',
+      '.archcanvas/svc.yaml': sub,
+    });
+    const project = await loadProject(fs);
+    expect(project.errors).toHaveLength(0);
+    expect(project.root.data.apiVersion).toBe('v1');
+    expect(project.canvases.has('svc')).toBe(true);
+  });
+
+  it('a diamond gives no issue', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': main([
+        { id: 'a', ref: 'shared.yaml' },
+        { id: 'b', ref: 'shared.yaml' },
+      ]),
+      '.archcanvas/shared.yaml': sub,
+    });
+    expect((await loadProject(fs)).errors).toHaveLength(0);
   });
 });
 

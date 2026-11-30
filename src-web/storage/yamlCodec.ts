@@ -9,11 +9,33 @@ export interface ParsedCanvas {
   doc: Document;
 }
 
+export type ParseErrorCode = 'file-unparseable' | 'file-invalid' | 'version-unsupported';
+
 export class ParseError extends Error {
-  constructor(message: string) {
+  readonly code: ParseErrorCode;
+  constructor(message: string, code: ParseErrorCode = 'file-invalid') {
     super(message);
     this.name = 'ParseError';
+    this.code = code;
   }
+}
+
+export const SUPPORTED_CANVAS_VERSIONS: readonly string[] = ['v1'];
+
+/** A canvas with no `apiVersion` is v0 (the pre-versioning format). */
+export function canvasVersionOf(raw: unknown): 'v0' | 'v1' | { unsupported: string } {
+  if (typeof raw !== 'object' || raw === null) return 'v0';
+  const v = (raw as Record<string, unknown>).apiVersion;
+  if (v === undefined) return 'v0';
+  if (typeof v === 'string' && SUPPORTED_CANVAS_VERSIONS.includes(v)) return 'v1';
+  return { unsupported: String(v) };
+}
+
+const CONFLICT_MARKER = /^(<{7}|={7}|>{7})( |$)/;
+
+/** True when any line starts with a git merge-conflict marker (LF or CRLF files). */
+export function hasConflictMarkers(text: string): boolean {
+  return text.split('\n').some((line) => CONFLICT_MARKER.test(line.replace(/\r$/, '')));
 }
 
 export class SerializeError extends Error {
@@ -31,22 +53,40 @@ function formatPath(path: PropertyKey[]): string {
 }
 
 export function parseCanvas(yamlContent: string): ParsedCanvas {
-  const doc = parseDocument(yamlContent);
+  const text = yamlContent.charCodeAt(0) === 0xfeff ? yamlContent.slice(1) : yamlContent;
+
+  if (hasConflictMarkers(text)) {
+    throw new ParseError('File contains merge-conflict markers', 'file-unparseable');
+  }
+
+  const doc = parseDocument(text);
 
   if (doc.errors.length > 0) {
     throw new ParseError(
       `Invalid YAML: ${doc.errors.map((e) => e.message).join(', ')}`,
+      'file-unparseable',
     );
   }
 
   const raw = doc.toJSON();
+  const version = canvasVersionOf(raw);
+  if (typeof version === 'object') {
+    throw new ParseError(
+      `Unsupported apiVersion '${version.unsupported}' (supported: ${SUPPORTED_CANVAS_VERSIONS.join(', ')})`,
+      'version-unsupported',
+    );
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new ParseError('Document is empty or not a mapping', 'file-invalid');
+  }
+
   const result = Canvas.safeParse(raw);
 
   if (!result.success) {
     const issues = result.error.issues
       .map((i) => `${formatPath(i.path)}: ${i.message}`)
       .join(', ');
-    throw new ParseError(`Schema validation failed: ${issues}`);
+    throw new ParseError(`Schema validation failed: ${issues}`, 'file-invalid');
   }
 
   return { data: result.data, doc };

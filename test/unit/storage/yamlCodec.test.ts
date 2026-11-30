@@ -6,6 +6,8 @@ import {
   serializeCanvas,
   ParseError,
   SerializeError,
+  canvasVersionOf,
+  hasConflictMarkers,
 } from '@/storage/yamlCodec';
 
 const fixture = (name: string) =>
@@ -101,5 +103,64 @@ describe('unknown key round-trip', () => {
     expect(pick(parseCanvas(out).data)['x-extra']).toEqual({ keep: true });
     // also via the doc-less path
     expect(pick(parseCanvas(serializeCanvas(data)).data)['x-extra']).toEqual({ keep: true });
+  });
+});
+
+describe('parseCanvas typed codes', () => {
+  const codeOf = (text: string) => {
+    try {
+      parseCanvas(text);
+    } catch (e) {
+      expect(e).toBeInstanceOf(ParseError);
+      return (e as ParseError).code;
+    }
+    return undefined;
+  };
+
+  it('bad YAML -> file-unparseable', () => {
+    expect(codeOf('a: [unclosed')).toBe('file-unparseable');
+  });
+
+  it.each([
+    ['LF', 'a: 1\n<<<<<<< HEAD\nb: 2\n=======\nb: 3\n>>>>>>> x\n'],
+    ['CRLF', 'a: 1\r\n<<<<<<< HEAD\r\nb: 2\r\n=======\r\nb: 3\r\n>>>>>>> x\r\n'],
+  ])('conflict markers (%s) -> file-unparseable', (_n, text) => {
+    expect(hasConflictMarkers(text)).toBe(true);
+    expect(codeOf(text)).toBe('file-unparseable');
+  });
+
+  it('hasConflictMarkers ignores ordinary text', () => {
+    expect(hasConflictMarkers('a: 1\nb: ======= not at start? no\n')).toBe(false);
+    expect(hasConflictMarkers('x: <<<<<<<\n')).toBe(false);
+  });
+
+  it('parses a canvas with a UTF-8 BOM', () => {
+    const r = parseCanvas('\uFEFFproject:\n  name: T\n');
+    expect(r.data.project?.name).toBe('T');
+  });
+
+  it('schema failure -> file-invalid', () => {
+    expect(codeOf('nodes: 5\n')).toBe('file-invalid');
+  });
+
+  it.each(['', '# only a comment\n', 'null\n'])('empty document %j -> file-invalid', (t) => {
+    expect(codeOf(t)).toBe('file-invalid');
+  });
+
+  it('apiVersion v9 -> version-unsupported even when the rest violates the schema', () => {
+    expect(codeOf('apiVersion: v9\nnodes: 5\n')).toBe('version-unsupported');
+  });
+
+  it('a v1 canvas parses', () => {
+    expect(parseCanvas('apiVersion: v1\nnodes: []\n').data.apiVersion).toBe('v1');
+  });
+});
+
+describe('canvasVersionOf', () => {
+  it('classifies', () => {
+    expect(canvasVersionOf({})).toBe('v0');
+    expect(canvasVersionOf(null)).toBe('v0');
+    expect(canvasVersionOf({ apiVersion: 'v1' })).toBe('v1');
+    expect(canvasVersionOf({ apiVersion: 'v2' })).toEqual({ unsupported: 'v2' });
   });
 });
