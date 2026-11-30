@@ -66,7 +66,7 @@ describe('checkIntegrity', () => {
       () => run({ nodes: [node('a')], edges: [{ from: { node: 'a' }, to: { node: 'ghost' } }] }),
       'edge-endpoint-missing',
       'error',
-      { file: '.archcanvas/main.yaml', canvasId: 'main' },
+      { file: '.archcanvas/main.yaml', canvasId: 'main', address: 'main:a', edgeKey: 'a->ghost' },
     ],
     [
       'address-unsafe-id (node)',
@@ -195,6 +195,22 @@ describe('checkIntegrity', () => {
     const findings = await checkIntegrity({ index, deployments: [], registry, fs });
     expect(findings.map((f) => f.ruleId)).toEqual(['coderef-outside-root', 'coderef-outside-root', 'coderef-outside-root']);
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('edge-endpoint-missing names the whole edge and anchors on the surviving end', async () => {
+    const { findings } = await run({ nodes: [node('a')], edges: [{ from: { node: 'ghost' }, to: { node: 'a' } }] });
+    expect(findings).toHaveLength(1);
+    expect(findings[0].address).toBe('main:a');
+    expect(findings[0].message).toBe("Edge 'ghost' -> 'a' in canvas 'main': endpoint 'ghost' names no node");
+  });
+
+  it('edge-endpoint-missing with both ends missing has no address', async () => {
+    const { findings } = await run({ nodes: [node('a')], edges: [{ from: { node: 'x' }, to: { node: 'y' } }] });
+    expect(findings).toHaveLength(2);
+    for (const f of findings) {
+      expect(f.address).toBeUndefined();
+      expect(f.message).toMatch(/^Edge 'x' -> 'y' in canvas 'main': endpoint '[xy]' names no node$/);
+    }
   });
 
   it('cross-scope @ endpoints are not reported here', async () => {

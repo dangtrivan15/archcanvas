@@ -124,16 +124,20 @@ export async function checkIntegrity(input: IntegrityInput): Promise<ValidationF
   for (const e of index.edges) {
     const entry = index.canvases.get(e.canvas);
     if (!entry) continue;
+    const { from, to } = e.edge;
+    const label = `Edge '${from.node}' -> '${to.node}' in canvas '${e.canvas}'`;
+    const survivor = e.from ?? e.to ?? undefined;
     for (const [side, resolved] of [
-      [e.edge.from.node, e.from],
-      [e.edge.to.node, e.to],
+      [from.node, e.from],
+      [to.node, e.to],
     ] as const) {
       if (resolved === null && !side.startsWith('@')) {
         findings.push(
-          integrityFinding('edge-endpoint-missing', 'error', `Edge endpoint '${side}' names no node in canvas '${e.canvas}'`, {
+          integrityFinding('edge-endpoint-missing', 'error', `${label}: endpoint '${side}' names no node`, {
             file: entry.filePath,
             canvasId: e.canvas,
-            edgeKey: `${e.edge.from.node}->${e.edge.to.node}`,
+            address: survivor,
+            edgeKey: `${from.node}->${to.node}`,
           }),
         );
       }
