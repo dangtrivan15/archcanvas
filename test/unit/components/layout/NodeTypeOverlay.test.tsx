@@ -50,6 +50,20 @@ const allNodeDefs = [
     },
     spec: {},
   },
+  {
+    kind: 'NodeDef',
+    apiVersion: 'v1',
+    metadata: {
+      namespace: 'zone',
+      name: 'cluster',
+      displayName: 'Cluster',
+      icon: 'Boxes',
+      shape: 'container',
+      version: '1.0.0',
+      layer: 'deployment',
+    },
+    spec: {},
+  },
 ];
 
 vi.mock('@/store/registryStore', () => ({
@@ -62,6 +76,7 @@ vi.mock('@/store/registryStore', () => ({
         return allNodeDefs.filter(
           (d) =>
             d.metadata.name.includes(q) ||
+            d.metadata.namespace.includes(q) ||
             d.metadata.displayName.toLowerCase().includes(q),
         );
       },
@@ -166,5 +181,17 @@ describe('NodeTypeOverlay', () => {
     render(<NodeTypeOverlay visible={true} pinned={true} onPin={vi.fn()} />);
     const overlay = screen.getByTestId('node-type-overlay');
     expect(overlay.getAttribute('data-pinned')).toBe('true');
+  });
+
+  it('NodeTypeOverlay lists no zone/* types', async () => {
+    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    const overlay = screen.getByTestId('node-type-overlay');
+    expect(overlay.textContent).not.toContain('Cluster');
+    expect(overlay.textContent).not.toContain('zone');
+    const input = screen.getByPlaceholderText('Filter types...');
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'zone' } });
+    });
+    expect(screen.getByTestId('node-type-overlay').textContent).not.toContain('Cluster');
   });
 });

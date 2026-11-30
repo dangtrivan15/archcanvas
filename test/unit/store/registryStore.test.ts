@@ -180,9 +180,9 @@ describe('registryStore', () => {
     });
 
     describe('list', () => {
-      it('returns all 32 built-in NodeDefs', () => {
+      it('returns all 38 built-in NodeDefs', () => {
         const defs = useRegistryStore.getState().list();
-        expect(defs).toHaveLength(32);
+        expect(defs).toHaveLength(38);
       });
 
       it('returns NodeDef objects with metadata', () => {
@@ -270,8 +270,8 @@ describe('registryStore', () => {
 
       const state = useRegistryStore.getState();
       expect(state.status).toBe('ready');
-      expect(state.builtinCount).toBe(32);
-      expect(state.builtinKeys.size).toBe(32);
+      expect(state.builtinCount).toBe(38);
+      expect(state.builtinKeys.size).toBe(38);
       expect(state.builtinKeys.has('compute/service')).toBe(true);
       expect(state.projectLocalCount).toBe(1);
       expect(state.projectLocalKeys.has('custom/custom-node')).toBe(true);

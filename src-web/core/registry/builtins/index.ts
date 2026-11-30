@@ -8,6 +8,7 @@ import { integrationDefs } from './integration';
 import { securityDefs } from './security';
 import { observabilityDefs } from './observability';
 import { aiDefs } from './ai';
+import { zoneDefs } from './zone';
 
 export const builtinNodeDefs: NodeDef[] = [
   ...computeDefs,
@@ -19,4 +20,5 @@ export const builtinNodeDefs: NodeDef[] = [
   ...securityDefs,
   ...observabilityDefs,
   ...aiDefs,
+  ...zoneDefs,
 ];
