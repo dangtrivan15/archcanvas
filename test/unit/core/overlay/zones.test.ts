@@ -172,13 +172,55 @@ describe('admits', () => {
   it('a nested lower-trust zone not listed → false', () => {
     const t = tree({ acceptsFrom: ['other'] });
     expect(t.admits('cluster/platform', 'cluster/platform/inner-tenant')).toBe(false);
-    // Listing the zone itself (or an ancestor) admits everything nested inside it.
-    expect(tree({ acceptsFrom: ['platform'] }).admits('cluster/platform', 'cluster/platform/inner-tenant')).toBe(true);
   });
 
   it('unknown paths: unknown target has no rule → true; unknown source is denied when a rule exists', () => {
     const t = tree({ acceptsFrom: ['platform'] });
     expect(t.admits('nope', 'cluster/tenant')).toBe(true);
     expect(t.admits('cluster/platform', 'nope')).toBe(false);
+  });
+});
+
+describe('admits: trust boundaries between a listed zone and the source', () => {
+  const build = (acceptsFrom: string[]) =>
+    buildZoneTree(
+      dep({
+        trustLevels: ['tenant', 'operator', 'platform'],
+        zones: [
+          {
+            id: 'operator',
+            trust: 'operator',
+            acceptsFrom,
+            zones: [{ id: 'svc' }, { id: 'agent-pods', trust: 'tenant' }],
+          },
+        ],
+      }),
+    ).tree;
+
+  it('same trust domain, non-trust sub-zone source → true', () => {
+    expect(build(['operator']).admits('operator', 'operator/svc')).toBe(true);
+  });
+
+  it('a zone that lists itself does not admit a lower-trust zone nested inside it', () => {
+    expect(build(['operator']).admits('operator', 'operator/agent-pods')).toBe(false);
+  });
+
+  it('listing the nested trust zone too admits it', () => {
+    expect(build(['operator', 'agent-pods']).admits('operator', 'operator/agent-pods')).toBe(true);
+  });
+
+  it('listing a trust-less parent does not admit a trust zone below it; listing the trust zone does', () => {
+    const mk = (acceptsFrom: string[]) =>
+      buildZoneTree(
+        dep({
+          trustLevels: ['tenant', 'platform'],
+          zones: [
+            { id: 'platform', trust: 'platform', acceptsFrom },
+            { id: 'cluster', zones: [{ id: 'tenant', trust: 'tenant' }] },
+          ],
+        }),
+      ).tree;
+    expect(mk(['cluster']).admits('platform', 'cluster/tenant')).toBe(false);
+    expect(mk(['tenant']).admits('platform', 'cluster/tenant')).toBe(true);
   });
 });

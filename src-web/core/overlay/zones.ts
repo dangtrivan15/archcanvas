@@ -31,6 +31,11 @@ export interface ZoneTree {
   levelOf(trust: string): number;
   /**
    * Whether `zonePath` accepts traffic originating in `sourceZonePath`.
+   * True when any of: the zone has no `acceptsFrom`; the source shares the
+   * zone's trust zone; or a listed zone L is at or above the source AND the
+   * source's trust zone is undefined or at or above L. So listing L admits
+   * L's own trust domain only: a nested trust zone below L (including L's
+   * own lower-trust sub-zones) must itself be listed.
    * Unknown `zonePath` has no known rule, so it admits. An unknown source
    * is admitted only when the zone has no `acceptsFrom`.
    */
@@ -131,7 +136,8 @@ export function buildZoneTree(d: LoadedDeployment): { tree: ZoneTree; findings: 
       const chain = new Set(ancestorsOrSelf(sourceZonePath));
       return zone.acceptsFrom.some((id) => {
         const listed = byId.get(id);
-        return listed !== undefined && chain.has(listed);
+        if (listed === undefined || !chain.has(listed)) return false;
+        return src === undefined || ancestorsOrSelf(listed.path).includes(src);
       });
     },
   };
