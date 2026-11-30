@@ -434,3 +434,38 @@ describe('extensions fields', () => {
     expect(Canvas.safeParse({ nodes: [{ id: 'api', args: {} }] }).success).toBe(false);
   });
 });
+
+describe('extensions fields reject wrong types', () => {
+  const inline = { id: 'x', type: 'compute/service' };
+  const ref = { id: 'y', ref: 's' };
+  const bad = (c: unknown) => Canvas.safeParse(c).success;
+
+  it('rejects wrong-typed Canvas fields', () => {
+    expect(bad({ extends: 1 })).toBe(false);
+    expect(bad({ trustLevels: 'a' })).toBe(false);
+    expect(bad({ trustLevels: [1] })).toBe(false);
+    expect(bad({ default: 5 })).toBe(false);
+  });
+
+  it.each(['inline', 'ref'] as const)('rejects wrong-typed zone fields on %s nodes', (kind) => {
+    const base = kind === 'inline' ? inline : ref;
+    expect(bad({ nodes: [{ ...base, trust: 5 }] })).toBe(false);
+    expect(bad({ nodes: [{ ...base, contains: 'a' }] })).toBe(false);
+    expect(bad({ nodes: [{ ...base, acceptsFrom: 'a' }] })).toBe(false);
+    expect(bad({ nodes: [{ ...base, enforcedBy: [{ description: 'x' }] }] })).toBe(false);
+    expect(bad({ nodes: [{ ...base, decision: 1 }] })).toBe(false);
+    expect(bad({ nodes: [{ ...base, remove: 'yes' }] })).toBe(false);
+  });
+
+  it('rejects wrong-typed edge and entity fields', () => {
+    const e = { from: { node: 'a' }, to: { node: 'b' } };
+    expect(bad({ edges: [{ ...e, remove: 'yes' }] })).toBe(false);
+    expect(bad({ edges: [{ ...e, enforcedBy: [{ description: 'x' }] }] })).toBe(false);
+    expect(bad({ edges: [{ ...e, enforcedBy: 'mtls' }] })).toBe(false);
+    expect(bad({ entities: [{ name: 'U', remove: 'x' }] })).toBe(false);
+  });
+
+  it('PatchNode still validates type when present', () => {
+    expect(PatchNode.safeParse({ id: 'a', type: 'bad' }).success).toBe(false);
+  });
+});
