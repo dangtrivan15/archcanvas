@@ -96,4 +96,43 @@ describe('run', () => {
     expect(t.err()).toContain('noise');
     expect(t.out()).not.toContain('noise');
   });
+
+  it('no command: text help on stdout and exit 2', async () => {
+    const t = makeIo(tmp);
+    expect(await run([], t.io)).toBe(2);
+    expect(t.out()).toContain('Usage: archcanvas');
+  });
+
+  it('no command under --json: a usage error envelope and exit 2', async () => {
+    const t = makeIo(tmp);
+    expect(await run(['--json'], t.io)).toBe(2);
+    const doc = JSON.parse(t.out());
+    expect(doc.error.code).toBe('usage');
+    expect(doc).not.toHaveProperty('result');
+  });
+
+  it.each([[['validate', '--help', '--json']], [['--help', '--json']]])('%j: the usage text in result, exit 0', async (argv) => {
+    const t = makeIo(tmp);
+    expect(await run(argv, t.io)).toBe(0);
+    const doc = JSON.parse(t.out());
+    expect(doc.result.usage).toContain('Usage: archcanvas');
+    expect(doc.result.usage).toContain('validate');
+  });
+
+  it('a bad flag value names the command in the envelope', async () => {
+    const t = makeIo(tmp);
+    expect(await run(['validate', '--fail-on', 'bogus', '--json'], t.io)).toBe(2);
+    const doc = JSON.parse(t.out());
+    expect(doc.command).toBe('validate');
+    expect(doc.error.code).toBe('usage');
+  });
+
+  it('a command flag before the command works end to end', async () => {
+    const t = makeIo(tmp);
+    // The project's invalid-arg warning trips the lowered threshold.
+    expect(await run(['--fail-on', 'warning', 'validate', '--json'], t.io)).toBe(1);
+    const doc = JSON.parse(t.out());
+    expect(doc.command).toBe('validate');
+    expect(doc.result.summary.warning).toBeGreaterThan(0);
+  });
 });

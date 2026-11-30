@@ -1,4 +1,4 @@
-import { parseArgs, type FlagSpec, type ParsedArgs } from './args';
+import { findCommand, parseArgs, type FlagSpec, type ParsedArgs } from './args';
 import { CliError, EXIT, envelope } from './output';
 import { findRoot } from './project';
 import { validateCommand } from './commands/validate';
@@ -89,16 +89,22 @@ export async function run(
   for (const m of CONSOLE_METHODS) console[m] = toStderr;
 
   let json = argv.includes('--json');
-  let command = 'unknown';
+  // Named before flags are parsed, so a usage error still reports its command.
+  const command = findCommand(argv, commands) ?? 'help';
   let memo: string | undefined;
   try {
     const args = parseArgs(argv, commands);
     json = args.global.json;
-    command = args.command ?? 'help';
 
-    if (args.global.help || !args.command) {
-      io.stdout(helpText(commands) + '\n');
+    if (args.global.help) {
+      const usage = helpText(commands);
+      io.stdout((json ? envelope(command, null, { result: { usage } }) : usage) + '\n');
       return EXIT.OK;
+    }
+    if (!args.command) {
+      if (json) throw new CliError('usage', 'No command given; run archcanvas --help for the list');
+      io.stdout(helpText(commands) + '\n');
+      return EXIT.CANNOT_EVALUATE;
     }
     const spec = commands.find((c) => c.name === args.command);
     if (!spec) throw new CliError('usage', `Unknown command: ${args.command}`);

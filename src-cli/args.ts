@@ -33,9 +33,14 @@ function usage(message: string): never {
   throw new CliError('usage', message);
 }
 
-/** The command is the first token that is neither a flag nor a global flag's value. */
-function findCommand(argv: string[]): string | undefined {
-  const valued = new Set(GLOBAL_FLAGS.filter((f) => f.takesValue).map((f) => `--${f.name}`));
+/**
+ * The command is the first token that is neither a flag nor a flag's value.
+ * Valued flags of every command count, since one may come before its command.
+ */
+export function findCommand(argv: string[], commands: readonly CommandSpec[]): string | undefined {
+  const valued = new Set(
+    [...GLOBAL_FLAGS, ...commands.flatMap((c) => c.flags)].filter((f) => f.takesValue).map((f) => `--${f.name}`),
+  );
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i];
     if (valued.has(tok)) {
@@ -48,7 +53,7 @@ function findCommand(argv: string[]): string | undefined {
 }
 
 export function parseArgs(argv: string[], commands: readonly CommandSpec[]): ParsedArgs {
-  const command = findCommand(argv);
+  const command = findCommand(argv, commands);
   const spec = commands.find((c) => c.name === command);
   const specs = new Map<string, FlagSpec>();
   for (const f of [...GLOBAL_FLAGS, ...(spec?.flags ?? [])]) specs.set(f.name, f);

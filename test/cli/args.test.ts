@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseArgs } from '../../src-cli/args';
+import { findCommand, parseArgs } from '../../src-cli/args';
 import { COMMANDS } from '../../src-cli/run';
 import { CliError } from '../../src-cli/output';
 
@@ -48,5 +48,21 @@ describe('parseArgs', () => {
     } catch (e) {
       expect((e as CliError).code).toBe('usage');
     }
+  });
+
+  it('accepts a command flag and its value before the command', () => {
+    const r = parseArgs(['--fail-on', 'warning', 'validate'], COMMANDS);
+    expect(r.command).toBe('validate');
+    expect(r.flags['fail-on']).toBe('warning');
+    expect(r.positionals).toEqual([]);
+    const c = parseArgs(['--deployment', 'cluster', 'crossings', '--json'], COMMANDS);
+    expect(c.command).toBe('crossings');
+    expect(c.flags.deployment).toBe('cluster');
+  });
+
+  it('findCommand skips the values of every valued flag', () => {
+    expect(findCommand(['--fail-on', 'warning', 'validate'], COMMANDS)).toBe('validate');
+    expect(findCommand(['--root', '/p', '--json', 'placement', 'main:a'], COMMANDS)).toBe('placement');
+    expect(findCommand(['--json'], COMMANDS)).toBeUndefined();
   });
 });
