@@ -38,6 +38,8 @@ export function resolvePlacements(
     for (const entry of zone.place) {
       const key = parseAddress(entry) ? index.scopeKey(entry) : undefined;
       if (key === undefined || !(index.canvases.has(key) || index.nodes.has(key))) {
+        // An entry into a canvas that failed to load is not wrong; the file is.
+        if (index.inFailedCanvas(entry)) continue;
         findings.push(
           integrityFinding(
             'placement-unresolved',
@@ -110,7 +112,8 @@ export function resolvePlacements(
       continue;
     }
     placements.set(address, { via: 'unplaced' });
-    if (warnUnplaced) {
+    // A ref node whose canvas failed most likely lost its placement with the skipped entries above.
+    if (warnUnplaced && !index.inFailedCanvas(address)) {
       findings.push(
         integrityFinding('node-unplaced', 'warning', `Node '${address}' is not placed in any zone`, {
           ...loc,

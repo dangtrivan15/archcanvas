@@ -433,3 +433,22 @@ describe('saveCanvas', () => {
     expect(written).toContain('Updated');
   });
 });
+
+describe('loadProject: a canvas that failed to load', () => {
+  it.each([
+    ['unparseable', { '.archcanvas/svc.yaml': 'nodes:\n  - id: worker\n  bad: [\n' }, 'file-unparseable'],
+    ['missing', {}, 'ref-load-failed'],
+  ])('a ref target that is %s gives one issue, not a cross-scope cascade', async (_n, extra, code) => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': yamlOf({
+        project: { name: 'T' },
+        nodes: [{ id: 'api', type: 'compute/service' }, { id: 'svc', ref: 'svc.yaml' }],
+        edges: [{ from: { node: 'api' }, to: { node: '@svc/worker' } }],
+      }),
+      ...extra,
+    });
+    const project = await loadProject(fs);
+    expect(project.errors.map((e) => e.code)).toEqual([code]);
+  });
+});

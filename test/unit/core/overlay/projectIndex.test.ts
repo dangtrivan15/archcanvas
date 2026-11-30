@@ -105,6 +105,31 @@ describe('buildProjectIndex', () => {
     expect(idx.edges).toEqual([expect.objectContaining({ canvas: 'b', from: 'b:client', to: 'shared:w' })]);
   });
 
+  it('names the canvases that failed to load', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': y({
+        project: { name: 'T' },
+        nodes: [
+          { id: 'api', type: 'compute/service' },
+          { id: 'svc', ref: 'svc.yaml' },
+          { id: 'gone', ref: 'gone.yaml' },
+          { id: 'ok', ref: 'ok.yaml' },
+        ],
+      }),
+      '.archcanvas/svc.yaml': 'nodes: [unclosed',
+      '.archcanvas/ok.yaml': y({ nodes: [{ id: 'w', type: 'compute/worker' }] }),
+    });
+    const idx = buildProjectIndex(await loadProject(fs));
+    expect([...idx.failedCanvases].sort()).toEqual(['gone', 'svc']);
+    expect(idx.inFailedCanvas('svc:worker')).toBe(true);
+    expect(idx.inFailedCanvas('svc')).toBe(true);
+    expect(idx.inFailedCanvas('main:svc')).toBe(true);
+    expect(idx.inFailedCanvas('main:api')).toBe(false);
+    expect(idx.inFailedCanvas('main:ok')).toBe(false);
+    expect(idx.inFailedCanvas('ok:w')).toBe(false);
+  });
+
   it('the chain of a ref-node address starts at its child canvas', async () => {
     const idx = await indexOf({
       'main.yaml': { project: { name: 'T' }, nodes: [{ id: 'orders', ref: 'svc-orders.yaml' }] },

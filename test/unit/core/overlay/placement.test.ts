@@ -183,3 +183,37 @@ describe('resolvePlacements', () => {
     });
   });
 });
+
+describe('a canvas that failed to load', () => {
+  async function runRaw(raw: Record<string, unknown>) {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': y({
+        project: { name: 'T' },
+        nodes: [{ id: 'api', type: 'compute/service' }, { id: 'svc', ref: 'svc.yaml' }],
+      }),
+      '.archcanvas/svc.yaml': 'nodes: [unclosed',
+    });
+    const index = buildProjectIndex(await loadProject(fs));
+    const d = dep(raw);
+    const { tree } = buildZoneTree(d);
+    return resolvePlacements(index, tree, d);
+  }
+
+  it('skips place entries into it and does not warn that its ref node is unplaced', async () => {
+    const { placements, findings } = await runRaw({
+      zones: [
+        { id: 'high', place: ['main:api'] },
+        { id: 'low', place: ['svc:worker', 'svc'] },
+      ],
+    });
+    expect(findings).toEqual([]);
+    expect(placements.get('main:api')?.via).toBe('explicit');
+    expect(placements.get('main:svc')?.via).toBe('unplaced');
+  });
+
+  it('still reports an entry that misses for another reason', async () => {
+    const { findings } = await runRaw({ zones: [{ id: 'z', place: ['main:api', 'nowhere:x'] }] });
+    expect(findings.map((f) => [f.ruleId, f.address])).toEqual([['placement-unresolved', 'nowhere:x']]);
+  });
+});

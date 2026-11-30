@@ -97,3 +97,35 @@ describe('findings are deduped by file and edge', () => {
     expect(files).toEqual(['.archcanvas/a.yaml', '.archcanvas/b.yaml']);
   });
 });
+
+describe('a canvas that fails to load does not cascade', () => {
+  it('one unparseable subsystem gives one finding about it', async () => {
+    const root = project({
+      'main.yaml':
+        'project: { name: P }\nnodes:\n  - id: api\n    type: compute/service\n    args: { language: Go }\n' +
+        '  - id: svc\n    ref: svc.yaml\nedges:\n  - from: { node: api }\n    to: { node: "@svc/worker" }\n',
+      'svc.yaml': 'nodes:\n  - id: worker\n    type: compute/worker\n  bad: [\n',
+      'deployments/cluster.yaml': [
+        'kind: Deployment',
+        'apiVersion: v1',
+        'trustLevels: [low, high]',
+        'zones:',
+        '  - id: high',
+        '    trust: high',
+        '    place: [main:api]',
+        '  - id: low',
+        '    trust: low',
+        '    place: [svc:worker, svc]',
+        'crossings:',
+        '  - edge: { from: main:api, to: svc:worker }',
+        '    enforcedBy: [{ kind: mtls }]',
+        '',
+      ].join('\n'),
+    });
+    const { code, doc } = await json(['validate', '--root', root]);
+    expect(code).toBe(1);
+    // Everything else is a design hint about main:api, which is unrelated to the broken file.
+    const related = findingsOf(doc).filter((f) => f.address !== 'main:api');
+    expect(related.map((f) => [f.id, f.file])).toEqual([['file-unparseable', '.archcanvas/svc.yaml']]);
+  });
+});

@@ -85,6 +85,8 @@ export function deriveCrossings(
 
   for (const ie of index.edges) {
     if (ie.from === null || ie.to === null) continue;
+    // A ref node whose canvas failed has no reliable placement while the file is broken.
+    if (index.inFailedCanvas(ie.from) || index.inFailedCanvas(ie.to)) continue;
     const pf = placements.get(ie.from);
     const pt = placements.get(ie.to);
     if (pf?.via === 'conflict' || pt?.via === 'conflict') continue;
@@ -160,6 +162,8 @@ export function deriveCrossings(
   for (const n of notes) {
     if (n.matched) continue;
     const { edge } = n.note;
+    // The edge it describes may sit in a canvas that failed to load.
+    if (index.inFailedCanvas(edge.from) || index.inFailedCanvas(edge.to)) continue;
     const ports = (p?: string) => (p === undefined ? '' : ` (port '${p}')`);
     findings.push(
       integrityFinding(

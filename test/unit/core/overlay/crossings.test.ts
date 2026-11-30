@@ -361,3 +361,49 @@ describe('deriveCrossings', () => {
     expect(crossings[0].enforcedBy).toEqual([{ source: 'zone', zone: 'in', kind: 'waf', description: 'gw', decision: 'docs/a.md' }]);
   });
 });
+
+describe('a canvas that failed to load', () => {
+  async function runRaw(mainEdges: unknown[], raw: Record<string, unknown>) {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': y({
+        project: { name: 'T' },
+        nodes: [svc('api'), { id: 'svc', ref: 'svc.yaml' }],
+        edges: mainEdges,
+      }),
+      '.archcanvas/svc.yaml': 'nodes: [unclosed',
+    });
+    const index = buildProjectIndex(await loadProject(fs));
+    const d = dep(raw);
+    const { tree } = buildZoneTree(d);
+    const { placements } = resolvePlacements(index, tree, d);
+    return deriveCrossings(index, tree, placements, d, registry);
+  }
+
+  const RAW = {
+    trustLevels: levels,
+    zones: [
+      { id: 'high', trust: 'high', place: ['main:api'] },
+      { id: 'low', trust: 'low', place: ['svc'] },
+    ],
+  };
+
+  it('a crossing note into it is not stale', async () => {
+    const r = await runRaw([edge('api', '@svc/worker')], {
+      ...RAW,
+      crossings: [{ edge: { from: 'main:api', to: 'svc:worker' }, enforcedBy: [{ kind: 'mtls' }] }],
+    });
+    expect(r.findings).toEqual([]);
+  });
+
+  it('an edge to its ref node derives no crossing and no trust-unassigned', async () => {
+    const r = await runRaw([edge('api', 'svc')], RAW);
+    expect(r.crossings).toEqual([]);
+    expect(r.findings).toEqual([]);
+  });
+
+  it('a note whose endpoints both resolve is still stale when nothing matches', async () => {
+    const r = await runRaw([], { ...RAW, crossings: [{ edge: { from: 'main:api', to: 'main:api' }, enforcedBy: [] }] });
+    expect(r.findings.map((f) => f.ruleId)).toEqual(['crossing-note-stale']);
+  });
+});

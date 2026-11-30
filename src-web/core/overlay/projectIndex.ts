@@ -1,6 +1,6 @@
 import type { ResolvedProject, LoadedCanvas } from '@/storage/fileResolver';
 import type { Node, Edge } from '@/types';
-import { canvasNameOf, formatAddress } from './address';
+import { canvasNameOf, formatAddress, parseAddress } from './address';
 
 export interface CanvasEntry {
   name: string;
@@ -30,6 +30,14 @@ export interface ProjectIndex {
   canvases: Map<string, CanvasEntry>;
   nodes: Map<string, NodeEntry>;
   edges: IndexedEdge[];
+  /**
+   * Names of canvases a ref node points at that could not be read or parsed.
+   * Each already has its own load issue, so checks that depend on its content
+   * stay quiet instead of reporting the same failure again.
+   */
+  failedCanvases: Set<string>;
+  /** True for an address in a failed canvas, or for a ref node whose canvas failed. */
+  inFailedCanvas(address: string): boolean;
   resolveEndpoint(canvas: string, endpoint: string): string | null;
   /** A ref-node address resolves to its child canvas name; anything else is returned as is. */
   scopeKey(address: string): string;
@@ -40,6 +48,7 @@ export interface ProjectIndex {
 export function buildProjectIndex(project: ResolvedProject): ProjectIndex {
   const canvases = new Map<string, CanvasEntry>();
   const nodes = new Map<string, NodeEntry>();
+  const failedCanvases = new Set<string>();
 
   // By file, not by ref-node id: a canvas reached through two parents, or through
   // ref nodes that share an id, must be indexed exactly once.
@@ -58,6 +67,9 @@ export function buildProjectIndex(project: ResolvedProject): ProjectIndex {
         if (target) {
           ne.childCanvas = child;
           target.parents.push({ canvas: entry.name, refNodeId: node.id });
+        } else {
+          // Every ref target the resolver could not load is absent from byFile.
+          failedCanvases.add(child);
         }
       }
       nodes.set(address, ne);
@@ -77,6 +89,13 @@ export function buildProjectIndex(project: ResolvedProject): ProjectIndex {
     }
     const addr = formatAddress({ canvas, node: endpoint });
     return nodes.has(addr) ? addr : null;
+  }
+
+  function inFailedCanvas(address: string): boolean {
+    const parsed = parseAddress(address);
+    if (parsed && failedCanvases.has(parsed.canvas)) return true;
+    const node = nodes.get(address)?.node;
+    return node !== undefined && 'ref' in node && !!node.ref && failedCanvases.has(canvasNameOf(node.ref));
   }
 
   function scopeKey(address: string): string {
@@ -113,5 +132,5 @@ export function buildProjectIndex(project: ResolvedProject): ProjectIndex {
     }
   }
 
-  return { canvases, nodes, edges, resolveEndpoint, scopeKey, scopeChains };
+  return { canvases, nodes, edges, failedCanvases, inFailedCanvas, resolveEndpoint, scopeKey, scopeChains };
 }

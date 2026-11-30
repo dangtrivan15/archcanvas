@@ -68,6 +68,7 @@ export async function loadProject(
   const errors: LoadIssue[] = [];
   const canvases = new Map<string, LoadedCanvas>();
   const byFile = new Map<string, LoadedCanvas>();
+  const failed = new Set<string>(); // ref targets that could not be read or parsed
   const loaded = new Set<string>(); // already loaded (skip re-loading)
   const ancestors = new Set<string>(); // current DFS path (detect cycles)
 
@@ -96,8 +97,8 @@ export async function loadProject(
   canvases.set(ROOT_CANVAS_KEY, root);
   byFile.set(mainPath, root);
 
-  await resolveRefs(fs, root, canvases, byFile, errors, loaded, ancestors);
-  validateCrossScopeRefs(byFile, errors);
+  await resolveRefs(fs, root, canvases, byFile, failed, errors, loaded, ancestors);
+  validateCrossScopeRefs(byFile, failed, errors);
 
   return { root, canvases, byFile, errors };
 }
@@ -112,6 +113,7 @@ async function resolveRefs(
   canvas: LoadedCanvas,
   canvases: Map<string, LoadedCanvas>,
   byFile: Map<string, LoadedCanvas>,
+  failed: Set<string>,
   errors: LoadIssue[],
   loaded: Set<string>,
   ancestors: Set<string>,
@@ -175,9 +177,10 @@ async function resolveRefs(
         };
         canvases.set(node.id, loadedCanvas);
         byFile.set(filePath, loadedCanvas);
-        await resolveRefs(fs, loadedCanvas, canvases, byFile, errors, loaded, ancestors);
+        await resolveRefs(fs, loadedCanvas, canvases, byFile, failed, errors, loaded, ancestors);
       }
     }
+    if (!byFile.has(filePath)) failed.add(filePath);
 
     ancestors.delete(filePath); // backtrack
   }
@@ -185,6 +188,7 @@ async function resolveRefs(
 
 function validateCrossScopeRefs(
   byFile: Map<string, LoadedCanvas>,
+  failed: Set<string>,
   errors: LoadIssue[],
 ): void {
   for (const canvas of byFile.values()) {
@@ -223,7 +227,10 @@ function validateCrossScopeRefs(
         }
 
         // The ref node's own file, not its id: ids repeat across parents.
-        const targetCanvas = byFile.get(`.archcanvas/${refNode.ref}`);
+        const targetFile = `.archcanvas/${refNode.ref}`;
+        // A file that failed to load already has its own issue; don't cascade.
+        if (failed.has(targetFile)) continue;
+        const targetCanvas = byFile.get(targetFile);
         if (!targetCanvas) {
           errors.push({
             code: 'cross-scope-ref-unresolved',
