@@ -5,7 +5,7 @@ import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildDeploymentZoneTree } from '@/core/overlay/zones';
-import { resolvePlacements } from '@/core/overlay/placement';
+import { resolveDeploymentPlacements } from '@/core/overlay/placement';
 import { checkAccessRules } from '@/core/overlay/accessRules';
 import { loadProjectModel } from '@/core/overlay/validateProject';
 import { createRegistry } from '@/core/registry/core';
@@ -39,7 +39,7 @@ async function run(raw: Record<string, unknown>, nodes: string[] = [], edges: un
   const index = buildProjectIndex(await loadProject(fs));
   const d = dep(raw);
   const { tree } = buildDeploymentZoneTree(d);
-  const { placements } = resolvePlacements(index, tree, d);
+  const { placements } = resolveDeploymentPlacements(index, tree, d);
   return checkAccessRules(index, tree, placements, d);
 }
 

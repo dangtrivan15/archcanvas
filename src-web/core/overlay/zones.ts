@@ -33,7 +33,16 @@ export interface DeploymentZoneEntry extends ZoneEntryBase {
   place: string[];
 }
 
-export type ZoneTree = ZoneTreeOf<ZoneEntry>;
+export type ZoneTree = ZoneTreeOf<ZoneEntry> & {
+  /**
+   * The closest zones holding the node at `address`: the zones listing it in
+   * `contains`, else those holding its canvas's ref node, walking up the parents.
+   * Distinct, in discovery order. A zone nested in another that also lists the
+   * node is still returned; callers reduce to the innermost. Empty for an
+   * unknown address or a node no zone holds.
+   */
+  containersOf(address: string): ZoneEntry[];
+};
 /** @deprecated Task 16 removes it with the deployment path. */
 export type DeploymentZoneTree = ZoneTreeOf<DeploymentZoneEntry>;
 
@@ -391,6 +400,11 @@ export function buildZoneTree(
     }
   }
 
-  const tree = assembleTree(byPath, byId, trustLevels, defaultZone?.path);
+  const tree: ZoneTree = Object.assign(assembleTree(byPath, byId, trustLevels, defaultZone?.path), {
+    containersOf(address: string): ZoneEntry[] {
+      const n = index.nodes.get(address);
+      return n ? containersOf(n.canvas, n.node.id) : [];
+    },
+  });
   return { tree, findings };
 }

@@ -13,7 +13,7 @@ import type { Severity, Summary, ValidationFinding } from '@/core/validation/typ
 import { formatAddress } from './address';
 import { buildProjectIndex, type ProjectIndex } from './projectIndex';
 import { buildDeploymentZoneTree, type DeploymentZoneTree } from './zones';
-import { resolvePlacements, type Placement } from './placement';
+import { resolveDeploymentPlacements, type Placement } from './placement';
 import { deriveCrossings, type Crossing } from './crossings';
 import { checkAccessRules } from './accessRules';
 import { checkLinks, type LinkCheckOptions, type LinkResult } from './links';
@@ -53,7 +53,7 @@ export async function loadProjectModel(fs: FileSystem, registry: NodeDefRegistry
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map((loaded) => {
       const { tree, findings: zoneFindings } = buildDeploymentZoneTree(loaded);
-      const { placements, findings: placementFindings } = resolvePlacements(index, tree, loaded);
+      const { placements, findings: placementFindings } = resolveDeploymentPlacements(index, tree, loaded);
       const { crossings, findings: crossingFindings } = deriveCrossings(index, tree, placements, loaded, registry);
       const findings = [
         ...zoneFindings,

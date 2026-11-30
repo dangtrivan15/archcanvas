@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { loadProject } from '@/storage/fileResolver';
+import { loadResolvedProject } from '@/storage/extendsResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
-import { buildDeploymentZoneTree } from '@/core/overlay/zones';
-import { resolvePlacements, type Placement } from '@/core/overlay/placement';
+import { buildDeploymentZoneTree, buildZoneTree } from '@/core/overlay/zones';
+import { resolveDeploymentPlacements, resolvePlacements, type Placement } from '@/core/overlay/placement';
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import { Deployment } from '@/types/deploymentSchema';
 
@@ -25,7 +26,7 @@ async function run(files: Record<string, Record<string, unknown>>, raw: Record<s
   const index = buildProjectIndex(await loadProject(fs));
   const d = dep(raw);
   const { tree } = buildDeploymentZoneTree(d);
-  const r = resolvePlacements(index, tree, d);
+  const r = resolveDeploymentPlacements(index, tree, d);
   return { placements: r.placements, ids: r.findings.map((f) => f.ruleId).sort(), findings: r.findings };
 }
 
@@ -160,7 +161,7 @@ const cases: Case[] = [
   },
 ];
 
-describe('resolvePlacements', () => {
+describe('resolveDeploymentPlacements (deployment path)', () => {
   it.each(cases)('$name', async (c) => {
     const r = await run(c.files, c.dep);
     for (const [addr, p] of Object.entries(c.expect)) expect(r.placements.get(addr)).toEqual(p);
@@ -197,7 +198,7 @@ describe('a canvas that failed to load', () => {
     const index = buildProjectIndex(await loadProject(fs));
     const d = dep(raw);
     const { tree } = buildDeploymentZoneTree(d);
-    return resolvePlacements(index, tree, d);
+    return resolveDeploymentPlacements(index, tree, d);
   }
 
   it('skips place entries into it and does not warn that its ref node is unplaced', async () => {
@@ -215,5 +216,170 @@ describe('a canvas that failed to load', () => {
   it('still reports an entry that misses for another reason', async () => {
     const { findings } = await runRaw({ zones: [{ id: 'z', place: ['main:api', 'nowhere:x'] }] });
     expect(findings.map((f) => [f.ruleId, f.address])).toEqual([['placement-unresolved', 'nowhere:x']]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// resolvePlacements: from containment.
+// ---------------------------------------------------------------------------
+
+async function runContained(files: Record<string, Record<string, unknown>>) {
+  const fs = new InMemoryFileSystem();
+  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
+  const view = await loadResolvedProject(fs, null, new Map());
+  const index = buildProjectIndex(view.project);
+  const file = view.project.root.filePath;
+  const { tree } = buildZoneTree(index, view.project.root.data, file);
+  const r = resolvePlacements(index, tree, file);
+  return { placements: r.placements, ids: r.findings.map((f) => f.ruleId).sort(), findings: r.findings };
+}
+
+const svc = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'compute/service', ...extra });
+const zn = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'zone/namespace', ...extra });
+const mainOf = (nodes: unknown[], extra: Record<string, unknown> = {}) => ({
+  'main.yaml': { project: { name: 'T' }, nodes, ...extra },
+});
+
+interface CCase {
+  name: string;
+  files: Record<string, Record<string, unknown>>;
+  expect: Record<string, Placement>;
+  ids: string[];
+}
+
+const subFile = { 'svc.yaml': { nodes: [svc('worker')] } };
+const containedCases: CCase[] = [
+  {
+    name: 'contained on its own canvas',
+    files: mainOf([zn('z', { contains: ['api'] }), svc('api')]),
+    expect: { 'main:api': { zone: 'z', via: 'contained' } },
+    ids: [],
+  },
+  {
+    name: 'nested: innermost zone wins and the trust zone is above it',
+    files: mainOf(
+      [zn('outer', { trust: 'low', contains: ['inner', 'api'] }), zn('inner', { contains: ['api'] }), svc('api')],
+      { trustLevels: ['low'] },
+    ),
+    expect: { 'main:api': { zone: 'outer/inner', trustZone: 'outer', trust: 'low', via: 'contained' } },
+    ids: [],
+  },
+  {
+    name: 'inherited through a ref node listed in a zone',
+    files: { ...mainOf([zn('z', { contains: ['svc'] }), { id: 'svc', ref: 'svc.yaml' }]), ...subFile },
+    expect: {
+      'main:svc': { zone: 'z', via: 'contained' },
+      'svc:worker': { zone: 'z', via: 'inherited:main:svc' },
+    },
+    ids: [],
+  },
+  {
+    name: 'a zone ref node holds its subsystem',
+    files: { ...mainOf([{ id: 'svc', ref: 'svc.yaml', trust: 'low' }]), ...subFile },
+    expect: { 'svc:worker': { zone: 'svc', trustZone: 'svc', trust: 'low', via: 'inherited:main:svc' } },
+    ids: [],
+  },
+  {
+    name: 'inherited through two levels reports the ref node the zone holds',
+    files: {
+      ...mainOf([zn('z', { contains: ['a'] }), { id: 'a', ref: 'a.yaml' }]),
+      'a.yaml': { nodes: [{ id: 'b', ref: 'b.yaml' }] },
+      'b.yaml': { nodes: [svc('leaf')] },
+    },
+    expect: { 'b:leaf': { zone: 'z', via: 'inherited:main:a' } },
+    ids: [],
+  },
+  {
+    name: 'a closer zone on the subsystem canvas beats the inherited one',
+    files: {
+      ...mainOf([zn('far', { contains: ['svc'] }), { id: 'svc', ref: 'svc.yaml' }]),
+      'svc.yaml': { nodes: [zn('near', { contains: ['worker'] }), svc('worker')] },
+    },
+    expect: { 'svc:worker': { zone: 'far/near', via: 'contained' } },
+    ids: [],
+  },
+  {
+    name: 'default',
+    files: mainOf([zn('d', { contains: [] }), svc('api')], { default: 'd' }),
+    expect: { 'main:api': { zone: 'd', via: 'default' } },
+    ids: [],
+  },
+  {
+    name: 'unplaced warns when trust is in use',
+    files: mainOf([zn('z', { trust: 'low', contains: ['api'] }), svc('api'), svc('loose')], { trustLevels: ['low'] }),
+    expect: { 'main:loose': { via: 'unplaced' }, 'main:api': { zone: 'z', trustZone: 'z', trust: 'low', via: 'contained' } },
+    ids: ['node-unplaced'],
+  },
+  {
+    name: 'unplaced is quiet when no trust is in use',
+    files: mainOf([zn('z', { contains: ['api'] }), svc('api'), svc('loose')]),
+    expect: { 'main:loose': { via: 'unplaced' } },
+    ids: [],
+  },
+  {
+    name: 'two zones holding a node, neither inside the other, conflict',
+    files: mainOf([zn('a', { contains: ['api'] }), zn('b', { contains: ['api'] }), svc('api')]),
+    expect: { 'main:api': { via: 'conflict' } },
+    ids: ['placement-conflict'],
+  },
+  {
+    name: 'diamond with different parent placements conflicts',
+    files: {
+      ...mainOf([zn('za', { contains: ['a'] }), zn('zb', { contains: ['b'] }), { id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }]),
+      'a.yaml': { nodes: [{ id: 'shared', ref: 'shared.yaml' }] },
+      'b.yaml': { nodes: [{ id: 'shared', ref: 'shared.yaml' }] },
+      'shared.yaml': { nodes: [svc('leaf')] },
+    },
+    expect: { 'shared:leaf': { via: 'conflict' } },
+    ids: expect.any(Array) as unknown as string[],
+  },
+  {
+    name: 'diamond with the same zone is fine',
+    files: {
+      ...mainOf([zn('z', { contains: ['a', 'b'] }), { id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }]),
+      'a.yaml': { nodes: [{ id: 'shared', ref: 'shared.yaml' }] },
+      'b.yaml': { nodes: [{ id: 'shared', ref: 'shared.yaml' }] },
+      'shared.yaml': { nodes: [svc('leaf')] },
+    },
+    expect: { 'shared:leaf': { zone: 'z', via: expect.stringMatching(/^inherited:main:[ab]$/) as unknown as 'contained' } },
+    ids: [],
+  },
+  {
+    name: 'a trustless top-level zone under the default picks up the default trust',
+    files: mainOf(
+      [zn('d', { trust: 'low' }), zn('free', { contains: ['api'] }), svc('api')],
+      { default: 'd', trustLevels: ['low'] },
+    ),
+    expect: { 'main:api': { zone: 'd/free', trustZone: 'd', trust: 'low', via: 'contained' } },
+    ids: [],
+  },
+  {
+    name: 'zones are placed as themselves and get no findings',
+    files: mainOf([zn('outer', { contains: ['inner'] }), zn('inner', { trust: 'low' })], { trustLevels: ['low'] }),
+    expect: {
+      'main:outer': { via: 'unplaced' },
+      'main:inner': { zone: 'outer', via: 'contained' },
+    },
+    ids: [],
+  },
+];
+
+describe('resolvePlacements: from containment', () => {
+  it.each(containedCases)('$name', async (c) => {
+    const r = await runContained(c.files);
+    for (const [addr, p] of Object.entries(c.expect)) expect(r.placements.get(addr)).toEqual(p);
+    if (c.name.startsWith('diamond with different')) expect(r.ids).toContain('placement-conflict');
+    else expect(r.ids).toEqual(c.ids);
+  });
+
+  it('every node of the view gets a placement', async () => {
+    const r = await runContained({ ...mainOf([zn('z', { contains: ['svc'] }), { id: 'svc', ref: 'svc.yaml' }, svc('api')]), ...subFile });
+    expect([...r.placements.keys()].sort()).toEqual(['main:api', 'main:svc', 'main:z', 'svc:worker']);
+  });
+
+  it('findings carry the canvas file and the node address, and no deployment', async () => {
+    const r = await runContained(mainOf([zn('a', { contains: ['api'] }), zn('b', { contains: ['api'] }), svc('api')]));
+    expect(r.findings[0]).toMatchObject({ source: 'integrity', file: '.archcanvas/main.yaml', address: 'main:api' });
+    expect(r.findings[0]).not.toHaveProperty('deployment');
   });
 });

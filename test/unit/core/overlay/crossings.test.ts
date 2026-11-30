@@ -4,7 +4,7 @@ import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildDeploymentZoneTree } from '@/core/overlay/zones';
-import { resolvePlacements } from '@/core/overlay/placement';
+import { resolveDeploymentPlacements } from '@/core/overlay/placement';
 import { deriveCrossings } from '@/core/overlay/crossings';
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
@@ -29,7 +29,7 @@ async function run(files: Record<string, Record<string, unknown>>, raw: Record<s
   const index = buildProjectIndex(await loadProject(fs));
   const d = dep(raw);
   const { tree } = buildDeploymentZoneTree(d);
-  const { placements } = resolvePlacements(index, tree, d);
+  const { placements } = resolveDeploymentPlacements(index, tree, d);
   return deriveCrossings(index, tree, placements, d, registry);
 }
 
@@ -386,7 +386,7 @@ describe('a canvas that failed to load', () => {
     const index = buildProjectIndex(await loadProject(fs));
     const d = dep(raw);
     const { tree } = buildDeploymentZoneTree(d);
-    const { placements } = resolvePlacements(index, tree, d);
+    const { placements } = resolveDeploymentPlacements(index, tree, d);
     return deriveCrossings(index, tree, placements, d, registry);
   }
 
