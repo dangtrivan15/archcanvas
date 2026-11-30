@@ -1,20 +1,13 @@
 import { z } from 'zod';
 import type { KnownKeys } from './knownKeys';
-import { TypeRefString } from './schema';
+import { TypeRefString, EnforcedBy } from './schema';
 
 export const SUPPORTED_DEPLOYMENT_VERSIONS: readonly string[] = ['v1'];
 
 // --- Enforcement ---
 
-export const EnforcedBy = z.looseObject({
-  kind: z.string(),
-  description: z.string().optional(),
-  /** Repo-relative path or http(s) URL. Documentation only. */
-  decision: z.string().optional(),
-  /** Address of an enforcing logical node. */
-  node: z.string().optional(),
-});
-export type EnforcedBy = KnownKeys<z.infer<typeof EnforcedBy>>;
+// Defined in schema.ts; re-exported so existing importers keep working.
+export { EnforcedBy } from './schema';
 
 // --- Zones ---
 

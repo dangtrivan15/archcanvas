@@ -36,12 +36,36 @@ export const Position = z.looseObject({
 });
 export type Position = KnownKeys<z.infer<typeof Position>>;
 
+// --- Enforcement ---
+
+export const EnforcedBy = z.looseObject({
+  kind: z.string(),
+  description: z.string().optional(),
+  /** Repo-relative path or http(s) URL. Documentation only. */
+  decision: z.string().optional(),
+  /** Address of an enforcing logical node. */
+  node: z.string().optional(),
+});
+export type EnforcedBy = KnownKeys<z.infer<typeof EnforcedBy>>;
+
+/** Fields shared by inline and ref nodes: patch removal and zone semantics. */
+const zoneFields = {
+  remove: z.boolean().optional(),
+  contains: z.array(z.string()).optional(),
+  trust: z.string().optional(),
+  acceptsFrom: z.array(z.string()).optional(),
+  enforcedBy: z.array(EnforcedBy).optional(),
+  /** Why the node has its trust level. Documentation only, never enforcement. */
+  decision: z.string().optional(),
+};
+
 // --- Data Pillar ---
 
 export const Entity = z.looseObject({
   name: z.string(),
   description: z.string().optional(),
   codeRefs: z.array(z.string()).optional(),
+  remove: z.boolean().optional(),
 });
 export type Entity = KnownKeys<z.infer<typeof Entity>>;
 
@@ -60,12 +84,15 @@ export const Edge = z.looseObject({
   label: z.string().optional(),
   entities: z.array(z.string()).optional(),
   notes: z.array(Note).optional(),
+  remove: z.boolean().optional(),
+  enforcedBy: z.array(EnforcedBy).optional(),
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
-export type Edge = Omit<KnownKeys<z.infer<typeof Edge>>, 'from' | 'to' | 'notes'> & {
+export type Edge = Omit<KnownKeys<z.infer<typeof Edge>>, 'from' | 'to' | 'notes' | 'enforcedBy'> & {
   from: EdgeEndpoint;
   to: EdgeEndpoint;
   notes?: Note[];
+  enforcedBy?: EnforcedBy[];
 };
 
 // --- Type References ---
@@ -109,26 +136,34 @@ export const InlineNode = z.looseObject({
   link: NodeLink.optional(),
   /** Per-instance color override (hex string, e.g. "#ff6b6b") */
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Must be a 6-digit hex color (e.g. "#ff6b6b")').optional(),
+  ...zoneFields,
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
-export type InlineNode = Omit<KnownKeys<z.infer<typeof InlineNode>>, 'position' | 'notes' | 'link'> & {
+export type InlineNode = Omit<KnownKeys<z.infer<typeof InlineNode>>, 'position' | 'notes' | 'link' | 'enforcedBy'> & {
   position?: Position;
   notes?: Note[];
   link?: NodeLink;
+  enforcedBy?: EnforcedBy[];
 };
 
 export const RefNode = z.looseObject({
   id: z.string(),
   ref: z.string(),
   position: Position.optional(),
+  ...zoneFields,
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
-export type RefNode = Omit<KnownKeys<z.infer<typeof RefNode>>, 'position'> & {
+export type RefNode = Omit<KnownKeys<z.infer<typeof RefNode>>, 'position' | 'enforcedBy'> & {
   position?: Position;
+  enforcedBy?: EnforcedBy[];
 };
 
 export const Node = z.union([RefNode, InlineNode]);
 export type Node = RefNode | InlineNode;
+
+/** A node entry in a patch file: like InlineNode, but `type` is optional (enrich or remove). */
+export const PatchNode = InlineNode.extend({ type: TypeRefString.optional() });
+export type PatchNode = Omit<InlineNode, 'type'> & { type?: string };
 
 // --- Project ---
 
@@ -155,6 +190,9 @@ export const Canvas = z.looseObject({
   nodes: z.array(Node).optional(),
   entities: z.array(Entity).optional(),
   edges: z.array(Edge).optional(),
+  extends: z.string().optional(),
+  trustLevels: z.array(z.string()).optional(),
+  default: z.string().optional(),
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
 export type Canvas = Omit<KnownKeys<z.infer<typeof Canvas>>, 'notes' | 'project' | 'projects' | 'nodes' | 'entities' | 'edges'> & {
@@ -164,6 +202,14 @@ export type Canvas = Omit<KnownKeys<z.infer<typeof Canvas>>, 'notes' | 'project'
   nodes?: Node[];
   entities?: Entity[];
   edges?: Edge[];
+};
+
+/** Canvas as written in an extending project's patch files: nodes may omit `type`. RefNode first so `ref` entries stay refs. */
+export const PatchCanvas = Canvas.extend({
+  nodes: z.array(z.union([RefNode, PatchNode])).optional(),
+});
+export type PatchCanvas = Omit<Canvas, 'nodes'> & {
+  nodes?: (RefNode | PatchNode)[];
 };
 
 // --- Refinements ---

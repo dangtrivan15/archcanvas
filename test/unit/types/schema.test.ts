@@ -12,6 +12,9 @@ import {
   RootCanvas,
   SubsystemCanvas,
   TypeRefString,
+  PatchNode,
+  PatchCanvas,
+  EnforcedBy,
 } from '@/types';
 
 describe('PropertyValue', () => {
@@ -376,5 +379,58 @@ describe('unknown fields and v1 additions', () => {
     expect(parsed.projects?.other.path).toBe('../other');
     const node = parsed.nodes![0];
     expect('type' in node && node.link).toEqual({ project: 'other', node: 'b' });
+  });
+});
+
+describe('extensions fields', () => {
+  it('parses extends, trustLevels and default on Canvas', () => {
+    const c = Canvas.parse({ extends: '../base', trustLevels: ['public', 'internal'], default: 'internal', future: 1 });
+    expect(c.extends).toBe('../base');
+    expect(c.trustLevels).toEqual(['public', 'internal']);
+    expect(c.default).toBe('internal');
+    expect((c as Record<string, unknown>).future).toBe(1);
+  });
+
+  it('parses zone fields on inline and ref nodes', () => {
+    const zone = {
+      remove: false,
+      contains: ['a', 'b'],
+      trust: 'internal',
+      acceptsFrom: ['dmz'],
+      enforcedBy: [{ kind: 'firewall', node: 'fw' }],
+      decision: 'docs/adr.md',
+    };
+    const c = Canvas.parse({
+      nodes: [
+        { id: 'x', type: 'compute/service', ...zone },
+        { id: 'y', ref: 'sub', ...zone },
+      ],
+    });
+    for (const n of c.nodes!) {
+      expect(n).toMatchObject(zone);
+    }
+  });
+
+  it('parses remove and enforcedBy on edges', () => {
+    const c = Canvas.parse({
+      edges: [{ from: { node: 'a' }, to: { node: 'b' }, remove: true, enforcedBy: [{ kind: 'mtls', description: 'd' }] }],
+      entities: [{ name: 'User', remove: true }],
+    });
+    expect(c.edges![0].remove).toBe(true);
+    expect(c.edges![0].enforcedBy).toEqual([{ kind: 'mtls', description: 'd' }]);
+    expect(c.entities![0].remove).toBe(true);
+    expect(EnforcedBy.safeParse({ description: 'no kind' }).success).toBe(false);
+  });
+
+  it('PatchCanvas accepts a node entry without type', () => {
+    const patch = { nodes: [{ id: 'api', args: { port: 80 } }, { id: 'r', ref: 'sub' }, { id: 'gone', remove: true }] };
+    const parsed = PatchCanvas.parse(patch);
+    expect(parsed.nodes).toHaveLength(3);
+    expect('ref' in parsed.nodes![1]).toBe(true);
+    expect(PatchNode.safeParse({ id: 'api' }).success).toBe(true);
+  });
+
+  it('Canvas still rejects an inline node without type', () => {
+    expect(Canvas.safeParse({ nodes: [{ id: 'api', args: {} }] }).success).toBe(false);
   });
 });
