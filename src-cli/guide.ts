@@ -137,7 +137,7 @@ crossings:                           # optional notes on specific crossings
 
 **Zones.** Nest zones freely. A zone with \`trust\` is a trust zone; a node's trust zone is the nearest trust-bearing zone at or above where it is placed. Every \`trust\` value must appear in \`trustLevels\` (\`trust-level-undeclared\`). Zone ids are unique in the file (\`zone-duplicate\`). \`default\` must name a zone (\`zone-unknown\`).
 
-**Placement.** \`place\` lists addresses. A canvas address or a ref-node address places the whole subtree; the most specific entry wins. Two entries naming different zones for one node give \`placement-conflict\`; an entry that matches nothing gives \`placement-unresolved\`; a node with no zone and no \`default\` gives \`node-unplaced\`. Placement is per deployment, one zone per node.
+**Placement.** \`place\` lists addresses. A canvas address or a ref-node address places the whole subtree; the most specific entry wins. Two entries naming different zones for one node give \`placement-conflict\` (error); an entry that matches nothing gives \`placement-unresolved\` (error); a node with no zone and no \`default\` gives \`node-unplaced\`. Placement is per deployment, one zone per node.
 
 **Crossings** are derived, never written. An edge crosses when its endpoints sit in different trust zones. Direction is \`up\` (low to high trust), \`down\` (high to low) or \`lateral\`. If only one endpoint has a trust zone, the direction is \`unknown\` and the other endpoint gets \`trust-unassigned\`.
 
@@ -150,7 +150,7 @@ crossings:                           # optional notes on specific crossings
 **Access rules.** \`acceptsFrom: [zone ids]\` lists the only zones allowed to reach a zone; everything else is denied.
 
 - The zone's \`enforcedBy\` is what enforces the denial. Without it, \`validate\` reports \`access-rule-unenforced\`, with severity set by the lowest-trust zone the rule excludes.
-- A drawn edge from a denied zone is \`access-rule-violated\`.
+- A drawn edge from a denied zone is \`access-rule-violated\` (error).
 - Listing a zone admits only its own trust domain. A trust zone nested inside a listed zone must itself be listed.
 - A lower-trust zone nested inside a higher-trust one, with no \`acceptsFrom\` above it, gives \`trust-zone-nested\`. Prefer sibling zones; if you nest, add \`acceptsFrom\` on the outer zone.
 
@@ -183,7 +183,7 @@ nodes:
 - Canvases carry \`apiVersion: v1\` (a canvas without it is v0 and still valid). Layout and deployment files carry \`kind\` and \`apiVersion: v1\`.
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped) or exit \`2\` for \`main.yaml\`.
-- Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-cycle\` (errors); \`layout-orphan\` (info).
+- Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-cycle\` (errors).
 
 ## 9. Command reference
 
@@ -213,4 +213,5 @@ Global: --root <dir>  --json  --project <name>=<path>  --help
 ~~~
 
 - A failure with exit \`2\` prints \`{ "apiVersion": "v1", "command": "...", "root": ..., "error": { "code": "...", "message": "..." } }\` instead of \`result\`.
+- Findings of severity \`error\` fail \`validate\` (exit \`1\`) under the default \`--fail-on error\`; lower severities fail only if you lower the threshold.
 - Severities, highest first: \`error\`, \`critical\`, \`warning\`, \`info\`. A finding has \`id\`, \`severity\` and \`message\`, plus \`file\`, \`address\`, \`deployment\` and \`suggestion\` when they apply.`;

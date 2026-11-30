@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { run, COMMANDS, type CliIo } from '../../src-cli/run';
 import { GUIDE_MARKDOWN } from '../../src-cli/guide';
 
@@ -35,5 +37,28 @@ describe('guide', () => {
     expect(GUIDE_MARKDOWN).not.toMatch(/auto-saved|add_node|read_project_file/);
     expect(GUIDE_MARKDOWN).toContain('acceptsFrom');
     expect(GUIDE_MARKDOWN).toContain('@<ref-node-id>/<node-id>');
+  });
+
+  it('every finding id the guide names is emitted by the source', () => {
+    const sources: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.tsx?$/.test(name)) sources.push(readFileSync(p, 'utf-8'));
+      }
+    };
+    for (const d of ['src-web/core', 'src-web/storage']) walk(resolve(__dirname, '../..', d));
+    const all = sources.join('\n');
+
+    // Backticked kebab-case tokens, minus node types (a/b), flags, and non-finding vocabulary.
+    const NOT_FINDINGS = new Set(['trust-enforcer', 'main-yaml']);
+    const ids = new Set<string>();
+    for (const m of GUIDE_MARKDOWN.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)) ids.add(m[1]);
+    const FINDING_SUFFIX = /-(missing|unresolved|conflict|duplicate|unknown|unplaced|unassigned|stale|undeclared|violated|unenforced|nested|unsafe-id|invalid|unparseable|failed|cycle|unreachable|orphan|mismatch|unsupported|wrong-layer|unsupported-version|unreferenced|outside-root)$/;
+    const named = [...ids].filter((id) => !NOT_FINDINGS.has(id) && FINDING_SUFFIX.test(id));
+    expect(named.length).toBeGreaterThan(15);
+    const missing = named.filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));
+    expect(missing).toEqual([]);
   });
 });
