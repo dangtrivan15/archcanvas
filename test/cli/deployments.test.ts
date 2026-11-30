@@ -156,10 +156,30 @@ describe('placement', () => {
     expect(normalized(doc)).toMatchSnapshot();
   });
 
-  it('bad:: exit 2 address-invalid', async () => {
-    const { code, doc } = await json(['placement', 'bad::']);
+  it.each(['a:', ':b'])('%s: exit 2 address-invalid', async (addr) => {
+    const { code, doc } = await json(['placement', addr]);
     expect(code).toBe(2);
     expect(doc.error.code).toBe('address-invalid');
+  });
+
+  it('bad:: parses, so it is address-unknown', async () => {
+    const { code, doc } = await json(['placement', 'bad::']);
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('address-unknown');
+  });
+
+  it("a node id containing ':' is addressable", async () => {
+    mkdirSync(join(tmp, '.archcanvas'));
+    writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'project:\n  name: C\nnodes:\n  - id: "a:b"\n    type: compute/service\n');
+    mkdirSync(join(tmp, '.archcanvas', 'deployments'));
+    writeFileSync(
+      join(tmp, '.archcanvas', 'deployments', 'dev.yaml'),
+      'kind: Deployment\napiVersion: v1\ntrustLevels: [operator]\ndefault: host\nzones:\n  - id: host\n    trust: operator\n',
+    );
+    const { code, doc } = await json(['placement', 'main:a:b'], tmp);
+    expect(code).toBe(0);
+    expect(doc.result.address).toBe('main:a:b');
+    expect(doc.result.placements[0]).toMatchObject({ deployment: 'dev', zone: 'host', via: 'default' });
   });
 
   it('main:nope exit 2 address-unknown', async () => {

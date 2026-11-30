@@ -1,4 +1,4 @@
-import { formatAddress, isUnsafeId, parseAddress } from '@/core/overlay';
+import { formatAddress, parseAddress } from '@/core/overlay';
 import { openProject } from '../project';
 import { CliError } from '../output';
 import type { CommandSpec } from '../run';
@@ -11,8 +11,8 @@ export const placementCommand: CommandSpec = {
   async run(ctx) {
     const raw = ctx.args.positionals[0];
     const parsed = parseAddress(raw);
-    // Ids containing ':', '/', '@' or whitespace are rejected by integrity checks, so no address can name one.
-    if (!parsed || isUnsafeId(parsed.canvas) || (parsed.node !== undefined && isUnsafeId(parsed.node))) throw new CliError('address-invalid', `'${raw}' is not a valid address; use <canvas>:<node-id>`);
+    // Only a malformed address is invalid; ids containing ':' stay addressable (split on the first ':').
+    if (!parsed) throw new CliError('address-invalid', `'${raw}' is not a valid address; use <canvas>:<node-id>`);
     let address = formatAddress(parsed);
 
     const project = await openProject(ctx.root());
