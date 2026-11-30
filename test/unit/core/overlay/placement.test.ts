@@ -357,8 +357,8 @@ const containedCases: CCase[] = [
     name: 'zones are placed as themselves and get no findings',
     files: mainOf([zn('outer', { contains: ['inner'] }), zn('inner', { trust: 'low' })], { trustLevels: ['low'] }),
     expect: {
-      'main:outer': { via: 'unplaced' },
-      'main:inner': { zone: 'outer', via: 'contained' },
+      'main:outer': { zone: 'outer', via: 'unplaced' },
+      'main:inner': { zone: 'outer/inner', trustZone: 'outer/inner', trust: 'low', via: 'contained' },
     },
     ids: [],
   },

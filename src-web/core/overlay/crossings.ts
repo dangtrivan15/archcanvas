@@ -231,26 +231,6 @@ export function deriveCrossings(
 }
 
 /**
- * Where an endpoint sits for crossings and access rules: a zone node is the
- * zone itself, any other node its placement.
- */
-export function endpointLocator(tree: ZoneTree, placements: Map<string, Placement>): (address: string) => Placement | undefined {
-  const zoneAt = new Map<string, string>();
-  for (const z of tree.byPath.values()) zoneAt.set(z.address, z.path);
-  return (address) => {
-    const path = zoneAt.get(address);
-    if (path === undefined) return placements.get(address);
-    const p: Placement = { zone: path, via: 'contained' };
-    const tz = tree.trustZoneOf(path);
-    if (tz) {
-      p.trustZone = tz.path;
-      if (tz.trust !== undefined) p.trust = tz.trust;
-    }
-    return p;
-  };
-}
-
-/**
  * Crossings of a resolved view. Enforcement is the zones entered or whose
  * allow-list rejects the source, the edge's own `enforcedBy` (inherited from a
  * base like any other field), and a `trust-enforcer` target. An edge that
@@ -268,7 +248,7 @@ export function deriveCrossingsResolved(
   const result = deriveCore({
     index,
     tree,
-    place: endpointLocator(tree, placements),
+    place: (a) => placements.get(a),
     registry,
     withFile: true,
     locate: (address) => ({ file: fileOf(index.nodes.get(address)?.canvas) }),

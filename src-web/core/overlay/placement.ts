@@ -130,8 +130,9 @@ export function resolveDeploymentPlacements(
 }
 
 /**
- * Decides the zone of every node from containment. A zone's own placement is
- * the zone itself. Any other node takes its innermost container, else the
+ * Decides the zone of every node from containment. A zone's location is the
+ * zone itself, with trust from `trustZoneOf`; `via` is 'contained' when
+ * another zone holds it and 'unplaced' for a top-level zone. Any other node takes its innermost container, else the
  * default zone, else is unplaced.
  */
 export function resolvePlacements(
@@ -171,7 +172,8 @@ export function resolvePlacements(
     const { address } = entry;
     const own = zoneAt.get(address);
     if (own) {
-      placements.set(address, own.parentPath === undefined ? { via: 'unplaced' } : inZone(own.parentPath, 'contained'));
+      // A zone's location is itself; `via` says whether another zone holds it.
+      placements.set(address, { ...inZone(own.path, 'contained'), via: own.parentPath === undefined ? 'unplaced' : 'contained' });
       continue;
     }
 

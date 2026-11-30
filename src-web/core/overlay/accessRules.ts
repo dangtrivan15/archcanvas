@@ -2,7 +2,7 @@ import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { Severity, ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, edgeLabelOf } from './address';
-import { endpointLocator, type Crossing } from './crossings';
+import type { Crossing } from './crossings';
 import type { Placement } from './placement';
 import type { ProjectIndex } from './projectIndex';
 import type { DeploymentZoneTree, ZoneEntryBase, ZoneTree, ZoneTreeOf } from './zones';
@@ -137,7 +137,7 @@ export function checkAccessRulesResolved(
   return checkCore(
     index,
     tree,
-    endpointLocator(tree, placements),
+    (a) => placements.get(a),
     (z) => tree.byPath.get(z.path)?.holdsNodes ?? false,
     (z) => {
       const entry = tree.byPath.get(z.path);
