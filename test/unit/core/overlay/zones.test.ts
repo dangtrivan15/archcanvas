@@ -364,6 +364,37 @@ describe('buildZoneTree: zones from containment', () => {
     expect(tree.byId.get('deep')!.path).toBe('cluster/deep');
   });
 
+  it('a ref node with trust holds its subsystem\'s zones', async () => {
+    const { tree } = await zonesOf({
+      ...main([zone('cluster', { contains: ['sub'] }), { id: 'sub', ref: 'sub.yaml', trust: 'tenant' }], {
+        trustLevels: ['tenant'],
+      }),
+      'sub.yaml': { nodes: [zone('ns', { contains: ['w'] }), svc('w')] },
+    });
+    expect(tree.byId.get('sub')).toMatchObject({ path: 'cluster/sub', address: 'main:sub' });
+    expect(tree.byId.get('ns')).toMatchObject({ path: 'cluster/sub/ns', parentPath: 'cluster/sub' });
+    expect(tree.trustZoneOf('cluster/sub/ns')!.id).toBe('sub');
+  });
+
+  it('a ref node with trust gives its subsystem\'s uncontained nodes its trust', async () => {
+    const { tree } = await zonesOf({
+      ...main([{ id: 'sub', ref: 'sub.yaml', trust: 'tenant' }], { trustLevels: ['tenant'] }),
+      'sub.yaml': { nodes: [svc('loose')] },
+    });
+    // The ref zone holds the subsystem's loose node directly.
+    expect(tree.byId.get('sub')!.holdsNodes).toBe(true);
+    expect(tree.trustZoneOf('sub')!.id).toBe('sub');
+  });
+
+  it('a zone ref listed in another zone\'s contains nests under that zone, with the subsystem zones below it', async () => {
+    const { tree } = await zonesOf({
+      ...main([zone('outer', { contains: ['sub'] }), { id: 'sub', ref: 'sub.yaml', contains: ['m'] }, svc('m')]),
+      'sub.yaml': { nodes: [zone('ns', { contains: ['w'] }), svc('w')] },
+    });
+    expect(tree.byId.get('sub')!.path).toBe('outer/sub');
+    expect(tree.byId.get('ns')!.path).toBe('outer/sub/ns');
+  });
+
   it('placement-conflict when two parents disagree; the first in load order wins, reported once', async () => {
     const { tree, findings } = await zonesOf(
       main([zone('a', { contains: ['z'] }), zone('b', { contains: ['z'] }), zone('z', { contains: ['x'] }), svc('x')]),

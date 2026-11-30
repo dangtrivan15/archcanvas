@@ -246,6 +246,12 @@ export function buildZoneTree(
     const next = new Set(seen).add(canvas);
     for (const p of index.canvases.get(canvas)?.parents ?? []) {
       if (next.has(p.canvas)) continue;
+      // A ref node that is itself a zone holds its subsystem, and is a closer parent than any zone listing it.
+      const own = zones.get(`${p.canvas}:${p.refNodeId}`);
+      if (own) {
+        out.push(own);
+        continue;
+      }
       const direct = containersOn(p.canvas, p.refNodeId);
       out.push(...(direct.length > 0 ? direct : inheritedContainers(p.canvas, next)));
     }
@@ -361,6 +367,13 @@ export function buildZoneTree(
         );
       }
     }
+  }
+
+  // A subsystem's uncontained nodes sit directly in the zone that holds the subsystem.
+  for (const n of index.nodes.values()) {
+    if (zones.has(n.address)) continue;
+    const holder = containersOf(n.canvas, n.node.id)[0];
+    if (holder) holder.holdsNodes = true;
   }
 
   // A non-zone node with no trust zone above it is caught by the default zone.
