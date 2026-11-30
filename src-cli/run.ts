@@ -1,0 +1,111 @@
+import { parseArgs, type FlagSpec, type ParsedArgs } from './args';
+import { CliError, EXIT, envelope } from './output';
+import { findRoot } from './project';
+import { validateCommand } from './commands/validate';
+import pkg from '../package.json';
+
+export interface CliIo {
+  stdout(s: string): void;
+  stderr(s: string): void;
+  cwd: string;
+}
+
+export interface CommandContext {
+  args: ParsedArgs;
+  io: CliIo;
+  root(): string;
+}
+
+export interface CommandOutcome {
+  result: unknown;
+  text: string;
+  exitCode: 0 | 1;
+}
+
+export interface CommandSpec {
+  name: string;
+  summary: string;
+  flags: FlagSpec[];
+  positionals: { min: number; max: number };
+  run(ctx: CommandContext): Promise<CommandOutcome>;
+}
+
+const versionCommand: CommandSpec = {
+  name: 'version',
+  summary: 'Print the CLI version and supported formats',
+  flags: [],
+  positionals: { min: 0, max: 0 },
+  async run() {
+    const result = {
+      cli: pkg.version,
+      json: 'v1',
+      formats: { canvas: ['v0', 'v1'], layout: ['v1'], deployment: ['v1'] },
+    };
+    return { result, text: `archcanvas ${pkg.version}`, exitCode: 0 };
+  },
+};
+
+export const COMMANDS: CommandSpec[] = [versionCommand, validateCommand];
+
+function helpText(commands: readonly CommandSpec[]): string {
+  const width = Math.max(...commands.map((c) => c.name.length));
+  const lines = commands.map((c) => `  ${c.name.padEnd(width)}  ${c.summary}`);
+  return [
+    'Usage: archcanvas <command> [options]',
+    '',
+    'Commands:',
+    ...lines,
+    '',
+    'Global options:',
+    '  --root <dir>           Project root (default: nearest folder upward with .archcanvas/)',
+    '  --json                 Emit a single JSON document on stdout',
+    '  --project <name=path>  Link a project by name (repeatable)',
+    '  --help                 Show this help',
+  ].join('\n');
+}
+
+const CONSOLE_METHODS = ['log', 'info', 'warn', 'debug'] as const;
+
+export async function run(
+  argv: string[],
+  io: CliIo,
+  commands: readonly CommandSpec[] = COMMANDS,
+): Promise<number> {
+  const saved = CONSOLE_METHODS.map((m) => console[m]);
+  const toStderr = (...parts: unknown[]) => io.stderr(parts.map(String).join(' ') + '\n');
+  for (const m of CONSOLE_METHODS) console[m] = toStderr;
+
+  let json = argv.includes('--json');
+  let command = 'unknown';
+  let memo: string | undefined;
+  try {
+    const args = parseArgs(argv, commands);
+    json = args.global.json;
+    command = args.command ?? 'help';
+
+    if (args.global.help || !args.command) {
+      io.stdout(helpText(commands) + '\n');
+      return EXIT.OK;
+    }
+    const spec = commands.find((c) => c.name === args.command);
+    if (!spec) throw new CliError('usage', `Unknown command: ${args.command}`);
+
+    const ctx: CommandContext = {
+      args,
+      io,
+      root: () => (memo ??= findRoot(io.cwd, args.global.root)),
+    };
+    const outcome = await spec.run(ctx);
+    io.stdout((json ? envelope(command, memo ?? null, { result: outcome.result }) : outcome.text) + '\n');
+    return outcome.exitCode;
+  } catch (e) {
+    const err = e instanceof CliError ? e : new CliError('internal', e instanceof Error ? e.message : String(e));
+    if (json) io.stdout(envelope(command, memo ?? null, { error: { code: err.code, message: err.message } }) + '\n');
+    else io.stderr(`error (${err.code}): ${err.message}\n`);
+    return EXIT.CANNOT_EVALUATE;
+  } finally {
+    CONSOLE_METHODS.forEach((m, i) => {
+      console[m] = saved[i] as never;
+    });
+  }
+}

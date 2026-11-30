@@ -1,0 +1,99 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { run, COMMANDS, type CliIo, type CommandSpec } from '../../src-cli/run';
+
+let tmp: string;
+
+beforeEach(() => {
+  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-cli-')));
+  mkdirSync(join(tmp, '.archcanvas'));
+  writeFileSync(
+    join(tmp, '.archcanvas', 'main.yaml'),
+    'project:\n  name: T\nnodes:\n  - id: svc\n    type: compute/service\n',
+  );
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+function makeIo(cwd: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: CliIo = { stdout: (s) => out.push(s), stderr: (s) => err.push(s), cwd };
+  return { io, out: () => out.join(''), err: () => err.join('') };
+}
+
+describe('run', () => {
+  it('version --json prints the envelope', async () => {
+    const t = makeIo(tmp);
+    expect(await run(['version', '--json'], t.io)).toBe(0);
+    const doc = JSON.parse(t.out());
+    expect(doc.result.formats.canvas).toEqual(['v0', 'v1']);
+    expect(doc.result.json).toBe('v1');
+  });
+
+  it('unknown command exits 2 with an error envelope under --json', async () => {
+    const t = makeIo(tmp);
+    expect(await run(['nope', '--json'], t.io)).toBe(2);
+    expect(JSON.parse(t.out()).error.code).toBe('usage');
+  });
+
+  it('--help lists the commands', async () => {
+    const t = makeIo(tmp);
+    expect(await run(['--help'], t.io)).toBe(0);
+    expect(t.out()).toContain('validate');
+    expect(t.out()).toContain('version');
+  });
+
+  it('finds the root upward from a nested cwd', async () => {
+    const nested = join(tmp, 'a', 'b');
+    mkdirSync(nested, { recursive: true });
+    const t = makeIo(nested);
+    expect(await run(['validate', '--json'], t.io)).toBe(0);
+    expect(JSON.parse(t.out()).root).toBe(tmp);
+  });
+
+  it('--root given as the .archcanvas folder resolves to its parent', async () => {
+    const t = makeIo(tmp);
+    expect(await run(['validate', '--json', '--root', join(tmp, '.archcanvas')], t.io)).toBe(0);
+    expect(JSON.parse(t.out()).root).toBe(tmp);
+  });
+
+  it('no .archcanvas at the root exits 2 project-not-found', async () => {
+    const empty = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-cli-empty-')));
+    try {
+      const t = makeIo(empty);
+      expect(await run(['validate', '--json', '--root', empty], t.io)).toBe(2);
+      expect(JSON.parse(t.out()).error.code).toBe('project-not-found');
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  it('validate --json on a minimal project exits 0', async () => {
+    const t = makeIo(tmp);
+    expect(await run(['validate', '--json'], t.io)).toBe(0);
+    const { result } = JSON.parse(t.out());
+    expect(Array.isArray(result.findings)).toBe(true);
+    expect(Object.keys(result.summary).sort()).toEqual(['critical', 'error', 'info', 'warning']);
+  });
+
+  it('console output from core goes to stderr', async () => {
+    const noisy: CommandSpec = {
+      name: 'noisy',
+      summary: 'test',
+      flags: [],
+      positionals: { min: 0, max: 0 },
+      async run() {
+        console.log('noise');
+        console.warn('noise');
+        return { result: { ok: true }, text: 'ok', exitCode: 0 };
+      },
+    };
+    const t = makeIo(tmp);
+    expect(await run(['noisy', '--json'], t.io, [...COMMANDS, noisy])).toBe(0);
+    expect(JSON.parse(t.out())).toMatchObject({ result: { ok: true } });
+    expect(t.err()).toContain('noise');
+    expect(t.out()).not.toContain('noise');
+  });
+});
