@@ -6,10 +6,10 @@ export const containerDef: NodeDef = {
   metadata: {
     name: 'container',
     namespace: 'compute',
-    version: '1.0.0',
+    version: '1.0.1',
     displayName: 'Container',
     description:
-      'A container runtime that groups and orchestrates services and functions within a shared deployment boundary.',
+      'A container runtime that groups and orchestrates services and functions.',
     icon: 'Container',
     tags: ['docker', 'kubernetes'],
     shape: 'container',

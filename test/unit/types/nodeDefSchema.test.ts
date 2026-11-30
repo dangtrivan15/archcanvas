@@ -14,6 +14,8 @@ import {
   NodeDefSpec,
   NodeDef,
 } from '@/types';
+import { nodeDefLayer } from '@/types/nodeDefSchema';
+import { parseNodeDef } from '@/core/registry/validator';
 
 // --- Minimal valid NodeDef for reuse ---
 const validNodeDef = {
@@ -338,5 +340,50 @@ describe('NodeDef', () => {
   it('rejects missing spec', () => {
     const { spec: _, ...bad } = validNodeDef;
     expect(() => NodeDef.parse(bad)).toThrow();
+  });
+});
+
+describe('NodeDef layer', () => {
+  it('nodeDefLayer defaults to logical', () => {
+    expect(nodeDefLayer(NodeDef.parse(validNodeDef))).toBe('logical');
+  });
+
+  it('parses layer: deployment', () => {
+    const def = NodeDef.parse({
+      ...validNodeDef,
+      metadata: { ...validNodeDef.metadata, layer: 'deployment' },
+    });
+    expect(def.metadata.layer).toBe('deployment');
+    expect(nodeDefLayer(def)).toBe('deployment');
+  });
+
+  it('rejects layer: physical', () => {
+    const result = NodeDef.safeParse({
+      ...validNodeDef,
+      metadata: { ...validNodeDef.metadata, layer: 'physical' },
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('parseNodeDef keeps unknown metadata and spec keys', () => {
+    const yaml = [
+      'kind: NodeDef',
+      'apiVersion: v1',
+      'metadata:',
+      '  name: x',
+      '  namespace: custom',
+      '  version: 1.0.0',
+      '  displayName: X',
+      '  description: d',
+      '  icon: Box',
+      '  shape: rectangle',
+      '  futureMeta: keep-me',
+      'spec:',
+      '  futureSpec: 42',
+    ].join('\n');
+    const result = parseNodeDef(yaml);
+    if (!('nodeDef' in result)) throw new Error(result.error);
+    expect((result.nodeDef.metadata as Record<string, unknown>).futureMeta).toBe('keep-me');
+    expect((result.nodeDef.spec as Record<string, unknown>).futureSpec).toBe(42);
   });
 });

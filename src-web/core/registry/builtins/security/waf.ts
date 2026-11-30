@@ -6,12 +6,12 @@ export const wafDef: NodeDef = {
   metadata: {
     name: 'waf',
     namespace: 'security',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'WAF',
     description:
       'Web Application Firewall that inspects and filters HTTP traffic to protect against common web exploits.',
     icon: 'ShieldCheck',
-    tags: ['firewall', 'security', 'protection'],
+    tags: ['firewall', 'security', 'protection', 'trust-enforcer'],
     shape: 'stadium',
   },
   spec: {

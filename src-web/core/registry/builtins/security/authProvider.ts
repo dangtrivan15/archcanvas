@@ -6,12 +6,12 @@ export const authProviderDef: NodeDef = {
   metadata: {
     name: 'auth-provider',
     namespace: 'security',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Auth Provider',
     description:
       'Authentication and identity provider for managing user credentials, tokens, and access policies.',
     icon: 'Shield',
-    tags: ['auth', 'identity', 'iam'],
+    tags: ['auth', 'identity', 'iam', 'trust-enforcer'],
     shape: 'octagon',
   },
   spec: {

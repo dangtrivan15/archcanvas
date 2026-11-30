@@ -77,4 +77,25 @@ describe('built-in NodeDefs', () => {
       expect(def.kind).toBe('NodeDef');
     }
   });
+
+  it('waf and auth-provider are tagged trust-enforcer at 1.1.0', () => {
+    for (const name of ['waf', 'auth-provider']) {
+      const def = builtinNodeDefs.find(
+        (d) => d.metadata.namespace === 'security' && d.metadata.name === name,
+      );
+      expect(def, name).toBeDefined();
+      expect(def!.metadata.tags).toContain('trust-enforcer');
+      expect(def!.metadata.version).toBe('1.1.0');
+    }
+  });
+
+  it('container no longer mentions a deployment boundary, at 1.0.1', () => {
+    const def = builtinNodeDefs.find(
+      (d) => d.metadata.namespace === 'compute' && d.metadata.name === 'container',
+    );
+    expect(def).toBeDefined();
+    expect(def!.metadata.description).not.toMatch(/deployment boundary/i);
+    expect(def!.metadata.version).toBe('1.0.1');
+    expect(def!.metadata.layer).toBeUndefined();
+  });
 });

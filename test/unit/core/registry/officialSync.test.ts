@@ -18,7 +18,7 @@ import { downloadAndInstallNodeDef } from '@/core/registry/installer';
 
 const OFFICIAL_NAMESPACES = [
   'compute', 'data', 'messaging', 'network', 'client',
-  'integration', 'security', 'observability', 'ai',
+  'integration', 'security', 'observability', 'ai', 'zone',
 ];
 
 function makeSummary(namespace: string, name: string) {
@@ -43,16 +43,22 @@ beforeEach(() => {
 
 describe('syncOfficialNodeDefs', () => {
   describe('Branch A — no remote-official entries in lockfile', () => {
-    it('calls browseRegistry once per namespace (9 times) when lockfile is null', async () => {
+    it('calls browseRegistry once per namespace (10 times) when lockfile is null', async () => {
       vi.mocked(browseRegistry).mockResolvedValue({ items: [], total: 0 });
 
       const fs = new InMemoryFileSystem();
       await syncOfficialNodeDefs(fs, null);
 
-      expect(browseRegistry).toHaveBeenCalledTimes(9);
+      expect(browseRegistry).toHaveBeenCalledTimes(10);
       for (const ns of OFFICIAL_NAMESPACES) {
         expect(browseRegistry).toHaveBeenCalledWith({ namespace: ns }, undefined);
       }
+    });
+
+    it('official sync requests the zone namespace', async () => {
+      vi.mocked(browseRegistry).mockResolvedValue({ items: [], total: 0 });
+      await syncOfficialNodeDefs(new InMemoryFileSystem(), null);
+      expect(browseRegistry).toHaveBeenCalledWith({ namespace: 'zone' }, undefined);
     });
 
     it('calls browseRegistry once per namespace when lockfile has no remote-official entries', async () => {
@@ -69,7 +75,7 @@ describe('syncOfficialNodeDefs', () => {
       const fs = new InMemoryFileSystem();
       await syncOfficialNodeDefs(fs, lockfile);
 
-      expect(browseRegistry).toHaveBeenCalledTimes(9);
+      expect(browseRegistry).toHaveBeenCalledTimes(10);
     });
 
     it('calls downloadAndInstallNodeDef with remote-official for each returned summary', async () => {
@@ -104,8 +110,8 @@ describe('syncOfficialNodeDefs', () => {
       const fs = new InMemoryFileSystem();
       await expect(syncOfficialNodeDefs(fs, null)).resolves.not.toThrow();
 
-      // All 9 namespaces should have been attempted
-      expect(callCount).toBe(9);
+      // All 10 namespaces should have been attempted
+      expect(callCount).toBe(10);
     });
 
     it('passes signal to browseRegistry in Branch A', async () => {
@@ -375,8 +381,8 @@ describe('syncOfficialNodeDefs', () => {
       const fs = new InMemoryFileSystem();
       await expect(syncOfficialNodeDefs(fs, null)).resolves.not.toThrow();
 
-      // All 9 namespaces should have been attempted
-      expect(installCount).toBe(9);
+      // All 10 namespaces should have been attempted
+      expect(installCount).toBe(10);
     });
 
     it('filters out malformed lockfile keys (no slash) before passing to checkUpdatesRemote', async () => {
