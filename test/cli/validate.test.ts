@@ -71,6 +71,19 @@ describe('validate', () => {
     expect(doc.result.findings.find((f: any) => f.id === 'ref-load-failed').file).toBe('.archcanvas/main.yaml');
   });
 
+  it('broken fixture messages are single-line and carry no absolute paths', async () => {
+    const root = join(FIX, 'broken');
+    const { doc } = await validateJson(['--root', root]);
+    expect(doc.result.findings.length).toBeGreaterThan(0);
+    for (const f of doc.result.findings) {
+      expect(f.message).not.toContain('\n');
+      expect(f.message).not.toContain(root);
+      expect(f.message).not.toContain(tmpdir());
+    }
+    const missing = doc.result.findings.find((f: any) => f.id === 'ref-load-failed');
+    expect(missing.message).toBe("Failed to load ref 'missing.yaml': not found");
+  });
+
   it('main.yaml apiVersion v9: exit 2, project-unloadable, envelope under --json', async () => {
     mkdirSync(join(tmp, '.archcanvas'));
     writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');

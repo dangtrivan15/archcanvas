@@ -2,6 +2,7 @@ import { parseDocument } from 'yaml';
 import type { FileSystem } from '../platform/fileSystem';
 import { Deployment, SUPPORTED_DEPLOYMENT_VERSIONS } from '../types/deploymentSchema';
 import type { LoadIssue } from './fileResolver';
+import { reasonOf, yamlErrorsText } from './errorText';
 import { hasConflictMarkers } from './yamlCodec';
 
 export const DEPLOYMENTS_DIR = '.archcanvas/deployments';
@@ -38,7 +39,7 @@ export async function loadDeployments(
       code: 'file-unparseable',
       severity: 'error',
       file: DEPLOYMENTS_DIR,
-      message: `Cannot read ${DEPLOYMENTS_DIR}: ${err instanceof Error ? err.message : String(err)}`,
+      message: `Cannot read ${DEPLOYMENTS_DIR}: ${reasonOf(err)}`,
     });
     return { deployments, issues };
   }
@@ -53,7 +54,7 @@ export async function loadDeployments(
     try {
       content = await fs.readFile(filePath);
     } catch (err) {
-      issue('file-unparseable', `Cannot read ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
+      issue('file-unparseable', `Cannot read ${filePath}: ${reasonOf(err)}`);
       continue;
     }
 
@@ -65,7 +66,7 @@ export async function loadDeployments(
 
     const doc = parseDocument(text);
     if (doc.errors.length > 0) {
-      issue('file-unparseable', `Invalid YAML: ${doc.errors.map((e) => e.message).join(', ')}`);
+      issue('file-unparseable', `Invalid YAML: ${yamlErrorsText(doc.errors)}`);
       continue;
     }
 

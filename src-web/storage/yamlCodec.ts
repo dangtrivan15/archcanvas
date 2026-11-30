@@ -1,3 +1,4 @@
+import { yamlErrorsText } from './errorText';
 import { Document, isMap, isScalar, parseDocument, stringify } from 'yaml';
 import {
   Canvas,
@@ -63,7 +64,7 @@ export function parseCanvas(yamlContent: string): ParsedCanvas {
 
   if (doc.errors.length > 0) {
     throw new ParseError(
-      `Invalid YAML: ${doc.errors.map((e) => e.message).join(', ')}`,
+      `Invalid YAML: ${yamlErrorsText(doc.errors)}`,
       'file-unparseable',
     );
   }

@@ -1,6 +1,7 @@
 import type { Document } from 'yaml';
 import type { FileSystem } from '../platform/fileSystem';
 import type { Canvas } from '../types';
+import { firstLine, reasonOf } from './errorText';
 import { ParseError, parseCanvas, serializeCanvas, type ParseErrorCode } from './yamlCodec';
 
 export interface LoadedCanvas {
@@ -51,9 +52,6 @@ const REASON_BY_CODE: Record<ParseErrorCode, ProjectLoadReason> = {
   'version-unsupported': 'version-unsupported',
 };
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 export const ROOT_CANVAS_KEY = '__root__';
 
@@ -70,7 +68,7 @@ export async function loadProject(
   try {
     mainContent = await fs.readFile(mainPath);
   } catch (err) {
-    throw new ProjectLoadError('missing', `Cannot read ${mainPath}: ${messageOf(err)}`);
+    throw new ProjectLoadError('missing', `Cannot read ${mainPath}: ${reasonOf(err)}`);
   }
   let mainParsed: ReturnType<typeof parseCanvas>;
   try {
@@ -138,7 +136,7 @@ async function resolveRefs(
         code: 'ref-load-failed',
         severity: 'error',
         file: canvas.filePath,
-        message: `Failed to load ref '${ref}': ${messageOf(err)}`,
+        message: `Failed to load ref '${ref}': ${reasonOf(err)}`,
       });
     }
 
@@ -151,7 +149,7 @@ async function resolveRefs(
           code: err instanceof ParseError ? err.code : 'file-unparseable',
           severity: 'error',
           file: filePath,
-          message: messageOf(err),
+          message: err instanceof ParseError ? firstLine(err.message) : reasonOf(err),
         });
       }
       if (parsed) {
