@@ -1,7 +1,6 @@
 import type { FileSystem } from '@/platform/fileSystem';
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import type { EnforcedBy } from '@/types/deploymentSchema';
-import { nodeDefLayer } from '@/types/nodeDefSchema';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
@@ -39,7 +38,7 @@ export function normalizeRepoPath(p: string): string | null {
 const URL_RE = /^https?:\/\//i;
 
 export async function checkIntegrity(input: IntegrityInput): Promise<ValidationFinding[]> {
-  const { index, deployments, registry, fs } = input;
+  const { index, deployments, fs } = input;
   const findings: ValidationFinding[] = [];
 
   /** Reports a repo path that is outside the root or missing; `missing` names the rule for absent files. */
@@ -90,21 +89,6 @@ export async function checkIntegrity(input: IntegrityInput): Promise<ValidationF
             loc,
           ),
         );
-      }
-
-      // A ref node may carry a stray `type` (loose schema); only the `ref` key tells the kinds apart.
-      if (!('ref' in node) && node.type) {
-        const def = registry.resolve(node.type);
-        if (def && nodeDefLayer(def) === 'deployment') {
-          findings.push(
-            integrityFinding(
-              'node-type-wrong-layer',
-              'warning',
-              `Node '${node.id}' has type '${node.type}', which belongs on the deployment layer; use a zone instead`,
-              loc,
-            ),
-          );
-        }
       }
 
       if ('codeRefs' in node) {
@@ -173,18 +157,6 @@ export async function checkIntegrity(input: IntegrityInput): Promise<ValidationF
         findings.push(
           integrityFinding('address-unsafe-id', 'warning', `Zone id '${zone.id}' contains ':', '/', '@' or whitespace`, loc),
         );
-      }
-      if (zone.type !== undefined) {
-        const def = registry.resolve(zone.type);
-        if (!def) {
-          findings.push(
-            integrityFinding('zone-type-wrong-layer', 'warning', `${where} has type '${zone.type}', which does not resolve to any NodeDef (unknown type)`, loc),
-          );
-        } else if (nodeDefLayer(def) !== 'deployment') {
-          findings.push(
-            integrityFinding('zone-type-wrong-layer', 'warning', `${where} has type '${zone.type}', which is a logical-layer type, not a deployment type`, loc),
-          );
-        }
       }
       if (zone.decision !== undefined && !URL_RE.test(zone.decision)) {
         await checkPath(zone.decision, `Decision path (${where})`, 'decision-missing', loc);

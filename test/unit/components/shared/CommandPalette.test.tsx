@@ -214,7 +214,6 @@ const allNodeDefs = [
       icon: 'Boxes',
       shape: 'container',
       version: '1.0.0',
-      layer: 'deployment',
     },
     kind: 'NodeDef',
     apiVersion: 'v1',
@@ -401,14 +400,11 @@ describe('CommandPalette', () => {
     expect(typesGroup.textContent).toContain('Database');
   });
 
-  it('the CommandPalette node-type results exclude zone/* for the queries "" and "zone"', async () => {
+  it('the CommandPalette node-type results include zone/* types', async () => {
     renderPalette(true);
-    expect(screen.getByTestId('cmdk-group-Node types').textContent).not.toContain('Cluster');
-    await setQuery('+zone');
-    const group = screen.queryByTestId('cmdk-group-Node types');
-    expect(group?.textContent ?? '').not.toContain('Cluster');
+    expect(screen.getByTestId('cmdk-group-Node types').textContent).toContain('Cluster');
     await setQuery('zone');
-    expect(screen.queryByTestId('cmdk-group-Node types')?.textContent ?? '').not.toContain('Cluster');
+    expect(screen.getByTestId('cmdk-group-Node types').textContent).toContain('Cluster');
   });
 
   it('shows entity results in Entities group', () => {

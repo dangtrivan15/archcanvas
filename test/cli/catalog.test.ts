@@ -67,22 +67,10 @@ describe('catalog', () => {
     expect(other.source).toBe('builtin');
   });
 
-  it('--layer deployment returns exactly the six zone types', async () => {
-    const { doc } = await catalogJson(['--layer', 'deployment']);
-    expect(doc.result.types.map((t: any) => t.key)).toEqual([
-      'zone/cluster',
-      'zone/environment',
-      'zone/host',
-      'zone/namespace',
-      'zone/network',
-      'zone/region',
-    ]);
-    expect(doc.result.types.every((t: any) => t.layer === 'deployment')).toBe(true);
-  });
-
-  it('--layer logical excludes zone types', async () => {
-    const { doc } = await catalogJson(['--layer', 'logical']);
-    expect(doc.result.types.some((t: any) => t.key.startsWith('zone/'))).toBe(false);
+  it('entries carry no layer field and zone types are listed', async () => {
+    const { doc } = await catalogJson();
+    expect(doc.result.types.some((t: any) => 'layer' in t)).toBe(false);
+    expect(doc.result.types.filter((t: any) => t.key.startsWith('zone/'))).toHaveLength(6);
   });
 
   it('maps args and ports from the definition', async () => {
@@ -102,8 +90,8 @@ describe('catalog', () => {
     for (const a of entry.args) expect(typeof a.required).toBe('boolean');
   });
 
-  it('--layer bogus: exit 2', async () => {
-    const r = await cli(['catalog', '--layer', 'bogus']);
+  it('--layer is an unknown flag: exit 2', async () => {
+    const r = await cli(['catalog', '--layer', 'deployment']);
     expect(r.code).toBe(2);
   });
 

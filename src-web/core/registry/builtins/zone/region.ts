@@ -11,7 +11,6 @@ export const regionZoneDef: NodeDef = {
     description: "A geographic or provider region.",
     icon: 'Globe',
     shape: 'container',
-    layer: 'deployment',
   },
   spec: {
     ai: {

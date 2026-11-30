@@ -11,7 +11,6 @@ export const environmentZoneDef: NodeDef = {
     description: "A named stage or estate, such as production or a customer's own premises.",
     icon: 'Cloud',
     shape: 'container',
-    layer: 'deployment',
   },
   spec: {
     ai: {

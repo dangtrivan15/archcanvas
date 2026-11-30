@@ -11,7 +11,6 @@ export const clusterZoneDef: NodeDef = {
     description: "An orchestrated compute cluster.",
     icon: 'Boxes',
     shape: 'container',
-    layer: 'deployment',
   },
   spec: {
     ai: {

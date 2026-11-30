@@ -6,7 +6,6 @@ import { useNavigationStore } from '@/store/navigationStore';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { startDrag, isDragging } from '@/lib/pointerDrag';
 import { resolveIcon } from '@/components/nodes/iconMap';
-import { nodeDefLayer } from '@/types/nodeDefSchema';
 import { ShapePreview } from '@/components/nodes/ShapePreview';
 
 interface NodeTypeOverlayProps {
@@ -31,9 +30,7 @@ export function NodeTypeOverlay({
 
   const types = useMemo(() => {
     const store = useRegistryStore.getState();
-    const defs = (filter ? store.search(filter) : store.list()).filter(
-      (def) => nodeDefLayer(def) !== 'deployment',
-    );
+    const defs = filter ? store.search(filter) : store.list();
     // Group by namespace, preserving order
     const grouped = new Map<string, typeof defs>();
     for (const def of defs) {

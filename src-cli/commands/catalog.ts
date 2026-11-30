@@ -1,16 +1,12 @@
-import { nodeDefLayer, type NodeDef } from '@/types/nodeDefSchema';
+import type { NodeDef } from '@/types/nodeDefSchema';
 import { openProject, type RegistrySource } from '../project';
-import { CliError } from '../output';
 import type { CommandSpec } from '../run';
-
-const LAYERS = ['logical', 'deployment'] as const;
 
 interface CatalogEntry {
   key: string;
   version: string;
   displayName: string;
   description: string;
-  layer: 'logical' | 'deployment';
   tags: string[];
   args: { name: string; type: string; required: boolean; options?: string[]; default?: string | number | boolean; description?: string }[];
   ports: { name: string; direction: string; protocols: string[]; description?: string }[];
@@ -25,7 +21,6 @@ function toEntry(def: NodeDef, source: RegistrySource): CatalogEntry {
     version: metadata.version,
     displayName: metadata.displayName,
     description: metadata.description,
-    layer: nodeDefLayer(def),
     tags: metadata.tags ?? [],
     args: (spec.args ?? []).map((a) => ({
       name: a.name,
@@ -71,13 +66,9 @@ function renderText(types: CatalogEntry[]): string {
 export const catalogCommand: CommandSpec = {
   name: 'catalog',
   summary: 'List the node types available to the project',
-  flags: [{ name: 'layer', takesValue: true, values: LAYERS }],
+  flags: [],
   positionals: { min: 0, max: 0 },
   async run(ctx) {
-    const layer = ctx.args.flags.layer as (typeof LAYERS)[number] | undefined;
-    if (layer !== undefined && !LAYERS.includes(layer)) {
-      throw new CliError('usage', `--layer must be one of: ${LAYERS.join(', ')}`);
-    }
     const project = await openProject(ctx.root());
     const types = project.registry
       .list()
@@ -85,7 +76,6 @@ export const catalogCommand: CommandSpec = {
         const key = `${def.metadata.namespace}/${def.metadata.name}`;
         return toEntry(def, project.registrySources.get(key) ?? 'builtin');
       })
-      .filter((t) => layer === undefined || t.layer === layer)
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     return { result: { types }, text: renderText(types), exitCode: 0 };
   },

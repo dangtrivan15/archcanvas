@@ -11,7 +11,6 @@ export const networkZoneDef: NodeDef = {
     description: "A network segment or virtual private network.",
     icon: 'Network',
     shape: 'container',
-    layer: 'deployment',
   },
   spec: {
     ai: {

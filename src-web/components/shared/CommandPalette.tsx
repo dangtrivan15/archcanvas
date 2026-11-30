@@ -15,7 +15,6 @@ import { useToolStore } from '@/store/toolStore';
 import { useDiffStore } from '@/store/diffStore';
 import { useValidationStore } from '@/store/validationStore';
 import { toggleDiffOverlay } from '@/core/diff/orchestrator';
-import { nodeDefLayer } from '@/types/nodeDefSchema';
 import { resolveIcon } from '@/components/nodes/iconMap';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
@@ -206,7 +205,6 @@ const NodeTypeProvider: PaletteProvider = {
   search(query: string): PaletteResult[] {
     const results = useRegistryStore.getState().search(query === '' ? '' : query);
     return results
-      .filter((nodeDef) => nodeDefLayer(nodeDef) !== 'deployment')
       .map((nodeDef) => ({
         id: `nodetype:${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
         title: nodeDef.metadata.displayName ?? nodeDef.metadata.name,

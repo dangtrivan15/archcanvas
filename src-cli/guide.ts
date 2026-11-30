@@ -93,11 +93,10 @@ edges:
 
 ## 5. Node types
 
-Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols, and \`--layer deployment\` for zone types). Format is \`namespace/name\`, for example \`compute/service\`.
+Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Format is \`namespace/name\`, for example \`compute/service\`.
 
 - Use the catalog entry's arg names, enum options and port names exactly.
 - A type that is not in the catalog gives \`unknown-node-type\`; a bad arg gives \`invalid-arg\`; a bad port gives \`unknown-port\` (all warnings).
-- A deployment-layer type (a zone type) used for a canvas node gives \`node-type-wrong-layer\` (warning).
 - The \`source\` field says where the type came from: \`project\` beats \`community\`, \`official\` and \`builtin\`.
 - Prefer a project-specific type over a generic one when it matches the domain.
 
@@ -114,7 +113,7 @@ trustLevels: [tenant, platform]      # lowest trust first
 default: platform                    # zone for anything not placed (optional)
 zones:
   - id: cluster
-    type: zone/cluster               # optional; must be a deployment-layer type
+    type: zone/cluster               # optional
     zones:
       - id: platform
         type: zone/namespace
@@ -138,7 +137,7 @@ crossings:                           # optional notes on specific crossings
 
 **Files.** The file name is the deployment's name, so \`cluster.yaml\` and \`cluster.yml\` cannot both exist: the second in sorted order gives \`deployment-duplicate\` (error) and is skipped.
 
-**Zones.** Nest zones freely. A zone with \`trust\` is a trust zone; a node's trust zone is the nearest trust-bearing zone at or above where it is placed. Every \`trust\` value must appear in \`trustLevels\` (\`trust-level-undeclared\`, error). Zone ids are unique in the file (\`zone-duplicate\`, error). \`default\` and every \`acceptsFrom\` id must name a zone (\`zone-unknown\`, error). A zone \`type\` must be a deployment-layer type (\`zone-type-wrong-layer\`, warning).
+**Zones.** Nest zones freely. A zone with \`trust\` is a trust zone; a node's trust zone is the nearest trust-bearing zone at or above where it is placed. Every \`trust\` value must appear in \`trustLevels\` (\`trust-level-undeclared\`, error). Zone ids are unique in the file (\`zone-duplicate\`, error). \`default\` and every \`acceptsFrom\` id must name a zone (\`zone-unknown\`, error).
 
 **Placement.** \`place\` lists addresses. A canvas address or a ref-node address places the whole subtree; the most specific entry wins. Two entries naming different zones for one node give \`placement-conflict\` (error); an entry that matches nothing gives \`placement-unresolved\` (error); a node with no zone and no \`default\` gives \`node-unplaced\` (warning). Placement is per deployment, one zone per node.
 
@@ -197,7 +196,7 @@ nodes:
 
 ~~~
 archcanvas validate [--require-projects] [--fail-on error|critical|warning] [--min-severity error|critical|warning|info]
-archcanvas catalog [--layer logical|deployment]
+archcanvas catalog
 archcanvas guide
 archcanvas deployments
 archcanvas crossings --deployment <name> [--unenforced]

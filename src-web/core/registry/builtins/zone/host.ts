@@ -11,7 +11,6 @@ export const hostZoneDef: NodeDef = {
     description: "A single machine or virtual machine.",
     icon: 'Server',
     shape: 'container',
-    layer: 'deployment',
   },
   spec: {
     ai: {

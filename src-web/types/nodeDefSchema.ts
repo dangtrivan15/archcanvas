@@ -104,7 +104,6 @@ export const NodeDefMetadata = z.looseObject({
   icon: z.string(),
   tags: z.array(z.string()).optional(),
   shape: Shape,
-  layer: z.enum(['logical', 'deployment']).optional(),
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
 export type NodeDefMetadata = Omit<KnownKeys<z.infer<typeof NodeDefMetadata>>, 'shape'> & {
@@ -138,8 +137,3 @@ export type NodeDef = Omit<KnownKeys<z.infer<typeof NodeDef>>, 'metadata' | 'spe
   spec: NodeDefSpec;
   variants?: Variant[];
 };
-
-/** The layer a NodeDef belongs to; absent means logical. */
-export function nodeDefLayer(def: NodeDef): 'logical' | 'deployment' {
-  return def.metadata.layer ?? 'logical';
-}

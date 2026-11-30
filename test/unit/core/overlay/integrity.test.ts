@@ -45,7 +45,7 @@ describe('a ref node with a stray type key', () => {
       { nodes: [{ id: 'sub', ref: 'sub.yaml', type: 'zone/cluster' }] },
       { extra: { 'sub.yaml': { nodes: [] } } },
     );
-    expect(findings.filter((f) => f.ruleId === 'node-type-wrong-layer')).toEqual([]);
+    expect(findings.filter((f) => f.ruleId.endsWith('wrong-layer'))).toEqual([]);
   });
 });
 
@@ -134,20 +134,6 @@ describe('checkIntegrity', () => {
       'warning',
       { deployment: 'prod' },
     ],
-    [
-      'node-type-wrong-layer',
-      () => run({ nodes: [{ id: 'a', type: 'zone/cluster' }] }),
-      'node-type-wrong-layer',
-      'warning',
-      { canvasId: 'main', address: 'main:a' },
-    ],
-    [
-      'zone-type-wrong-layer',
-      () => run({}, { deployment: { zones: [{ id: 'z', type: 'compute/service' }] } }),
-      'zone-type-wrong-layer',
-      'warning',
-      { deployment: 'prod' },
-    ],
   ];
 
   it.each(cases)('%s', async (_n, make, ruleId, severity, loc) => {
@@ -228,12 +214,12 @@ describe('checkIntegrity', () => {
     expect(findings.filter((f) => f.ruleId === 'edge-endpoint-missing')).toEqual([]);
   });
 
-  it('unknown vs logical zone type messages differ', async () => {
-    const { findings } = await run({}, { deployment: { zones: [{ id: 'a', type: 'nope/thing' }, { id: 'b', type: 'compute/service' }] } });
-    const [unknown, logical] = findings.filter((f) => f.ruleId === 'zone-type-wrong-layer');
-    expect(unknown.message).not.toBe(logical.message);
-    expect(unknown.message).toMatch(/unknown|not found|doesn't resolve/i);
-    expect(logical.message).toMatch(/logical/i);
+  it('emits no wrong-layer findings for zone-typed nodes or zones', async () => {
+    const { findings } = await run(
+      { nodes: [{ id: 'a', type: 'zone/cluster' }] },
+      { deployment: { zones: [{ id: 'a', type: 'nope/thing' }, { id: 'b', type: 'compute/service' }] } },
+    );
+    expect(findings.filter((f) => f.ruleId.endsWith('wrong-layer'))).toEqual([]);
   });
 
   it('orders findings by canvas, then node', async () => {

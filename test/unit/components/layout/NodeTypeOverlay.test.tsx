@@ -60,7 +60,6 @@ const allNodeDefs = [
       icon: 'Boxes',
       shape: 'container',
       version: '1.0.0',
-      layer: 'deployment',
     },
     spec: {},
   },
@@ -183,15 +182,15 @@ describe('NodeTypeOverlay', () => {
     expect(overlay.getAttribute('data-pinned')).toBe('true');
   });
 
-  it('NodeTypeOverlay lists no zone/* types', async () => {
+  it('NodeTypeOverlay lists zone/* types', async () => {
     render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
     const overlay = screen.getByTestId('node-type-overlay');
-    expect(overlay.textContent).not.toContain('Cluster');
-    expect(overlay.textContent).not.toContain('zone');
+    expect(overlay.textContent).toContain('Cluster');
+    expect(overlay.textContent).toContain('zone');
     const input = screen.getByPlaceholderText('Filter types...');
     await act(async () => {
       fireEvent.change(input, { target: { value: 'zone' } });
     });
-    expect(screen.getByTestId('node-type-overlay').textContent).not.toContain('Cluster');
+    expect(screen.getByTestId('node-type-overlay').textContent).toContain('Cluster');
   });
 });

@@ -11,7 +11,6 @@ export const namespaceZoneDef: NodeDef = {
     description: "An isolation unit inside a cluster.",
     icon: 'Layers',
     shape: 'container',
-    layer: 'deployment',
   },
   spec: {
     ai: {
