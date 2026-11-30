@@ -351,6 +351,69 @@ describe('loadProject typed issues', () => {
   });
 });
 
+describe('loadProject byFile', () => {
+  it('keeps two canvases whose ref nodes share an id in different parents', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': yamlOf({
+        project: { name: 'T' },
+        nodes: [{ id: 'orders', ref: 'orders.yaml' }, { id: 'users', ref: 'users.yaml' }],
+      }),
+      '.archcanvas/orders.yaml': yamlOf({ nodes: [{ id: 'db', ref: 'orders-db.yaml' }] }),
+      '.archcanvas/users.yaml': yamlOf({ nodes: [{ id: 'db', ref: 'users-db.yaml' }] }),
+      '.archcanvas/orders-db.yaml': yamlOf({ nodes: [{ id: 'pg', type: 'data/database' }] }),
+      '.archcanvas/users-db.yaml': yamlOf({ nodes: [{ id: 'pg2', type: 'data/database' }] }),
+    });
+    const project = await loadProject(fs);
+    expect(project.errors).toEqual([]);
+    expect([...project.byFile.keys()].sort()).toEqual([
+      '.archcanvas/main.yaml',
+      '.archcanvas/orders-db.yaml',
+      '.archcanvas/orders.yaml',
+      '.archcanvas/users-db.yaml',
+      '.archcanvas/users.yaml',
+    ]);
+    expect(project.byFile.get('.archcanvas/main.yaml')).toBe(project.root);
+  });
+
+  it('resolves @ref/node through the second parent of a diamond', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': yamlOf({
+        project: { name: 'T' },
+        nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }],
+      }),
+      '.archcanvas/a.yaml': yamlOf({ nodes: [{ id: 's1', ref: 'shared.yaml' }] }),
+      '.archcanvas/b.yaml': yamlOf({
+        nodes: [{ id: 's2', ref: 'shared.yaml' }, { id: 'client', type: 'compute/worker' }],
+        edges: [{ from: { node: 'client' }, to: { node: '@s2/w' } }],
+      }),
+      '.archcanvas/shared.yaml': yamlOf({ nodes: [{ id: 'w', type: 'compute/worker' }] }),
+    });
+    const project = await loadProject(fs);
+    expect(project.errors).toEqual([]);
+    expect(project.byFile.has('.archcanvas/shared.yaml')).toBe(true);
+  });
+
+  it('still reports a missing node behind the second parent of a diamond', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': yamlOf({
+        project: { name: 'T' },
+        nodes: [{ id: 's1', ref: 'shared.yaml' }, { id: 'b', ref: 'b.yaml' }],
+      }),
+      '.archcanvas/b.yaml': yamlOf({
+        nodes: [{ id: 's2', ref: 'shared.yaml' }, { id: 'client', type: 'compute/worker' }],
+        edges: [{ from: { node: 'client' }, to: { node: '@s2/nope' } }],
+      }),
+      '.archcanvas/shared.yaml': yamlOf({ nodes: [{ id: 'w', type: 'compute/worker' }] }),
+    });
+    const project = await loadProject(fs);
+    expect(project.errors.map((e) => [e.code, e.file])).toEqual([['cross-scope-ref-unresolved', '.archcanvas/b.yaml']]);
+    expect(project.errors[0].message).toContain("'nope'");
+  });
+});
+
 describe('saveCanvas', () => {
   it('writes canvas back to the file system', async () => {
     const fs = new InMemoryFileSystem();

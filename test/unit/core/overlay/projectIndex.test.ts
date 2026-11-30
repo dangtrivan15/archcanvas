@@ -77,6 +77,34 @@ describe('buildProjectIndex', () => {
     expect(idx.edges[0]).toMatchObject({ from: 'main:db', to: null });
   });
 
+  it('indexes every canvas when two parents use the same ref-node id', async () => {
+    const idx = await indexOf({
+      'main.yaml': { project: { name: 'T' }, nodes: [{ id: 'orders', ref: 'orders.yaml' }, { id: 'users', ref: 'users.yaml' }] },
+      'orders.yaml': { nodes: [{ id: 'db', ref: 'orders-db.yaml' }] },
+      'users.yaml': { nodes: [{ id: 'db', ref: 'users-db.yaml' }] },
+      'orders-db.yaml': { nodes: [{ id: 'pg', type: 'data/database' }] },
+      'users-db.yaml': { nodes: [{ id: 'pg2', type: 'data/database' }] },
+    });
+    expect([...idx.canvases.keys()].sort()).toEqual(['main', 'orders', 'orders-db', 'users', 'users-db']);
+    expect(idx.nodes.has('orders-db:pg')).toBe(true);
+    expect(idx.nodes.get('orders:db')?.childCanvas).toBe('orders-db');
+    expect(idx.nodes.get('users:db')?.childCanvas).toBe('users-db');
+  });
+
+  it('resolves @ref/node through either parent of a diamond', async () => {
+    const idx = await indexOf({
+      'main.yaml': { project: { name: 'T' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] },
+      'a.yaml': { nodes: [{ id: 's1', ref: 'shared.yaml' }] },
+      'b.yaml': {
+        nodes: [{ id: 's2', ref: 'shared.yaml' }, { id: 'client', type: 'compute/worker' }],
+        edges: [{ from: { node: 'client' }, to: { node: '@s2/w' } }],
+      },
+      'shared.yaml': { nodes: [{ id: 'w', type: 'compute/worker' }] },
+    });
+    expect(idx.resolveEndpoint('a', '@s1/w')).toBe('shared:w');
+    expect(idx.edges).toEqual([expect.objectContaining({ canvas: 'b', from: 'b:client', to: 'shared:w' })]);
+  });
+
   it('the chain of a ref-node address starts at its child canvas', async () => {
     const idx = await indexOf({
       'main.yaml': { project: { name: 'T' }, nodes: [{ id: 'orders', ref: 'svc-orders.yaml' }] },
@@ -96,6 +124,7 @@ describe('buildProjectIndex', () => {
     const project: ResolvedProject = {
       root: a,
       canvases: new Map([['__root__', a], ['toB', b]]),
+      byFile: new Map([[a.filePath, a], [b.filePath, b]]),
       errors: [],
     };
     const idx = buildProjectIndex(project);

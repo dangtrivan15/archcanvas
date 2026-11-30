@@ -1,0 +1,81 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { run, type CliIo } from '../../src-cli/run';
+
+// Small projects that reproduce defects found by the final review, run through the real CLI.
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+/** Writes `files` (paths relative to `.archcanvas/`) into a fresh project root. */
+function project(files: Record<string, string>): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-regression-')));
+  dirs.push(root);
+  for (const [rel, text] of Object.entries(files)) {
+    const p = join(root, '.archcanvas', rel);
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, text);
+  }
+  return root;
+}
+
+async function cli(argv: string[], cwd = tmpdir()) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: CliIo = { stdout: (s) => out.push(s), stderr: (s) => err.push(s), cwd };
+  const code = await run(argv, io);
+  return { code, out: out.join(''), err: err.join('') };
+}
+
+async function json(argv: string[]) {
+  const r = await cli([...argv, '--json']);
+  return { code: r.code, doc: JSON.parse(r.out) };
+}
+
+type Finding = { id: string; severity: string; message: string; file?: string; address?: string; deployment?: string };
+const findingsOf = (doc: { result: { findings: Finding[] } }) => doc.result.findings;
+
+describe('canvases are indexed by file', () => {
+  const TWO_PARENTS = {
+    'main.yaml': 'project: { name: P }\nnodes:\n  - id: orders\n    ref: orders.yaml\n  - id: users\n    ref: users.yaml\n',
+    'orders.yaml': 'nodes:\n  - id: db\n    ref: orders-db.yaml\n',
+    'users.yaml': 'nodes:\n  - id: db\n    ref: users-db.yaml\n',
+    'orders-db.yaml': 'nodes:\n  - id: pg\n    type: data/database\n    codeRefs: [does/not/exist]\n',
+    'users-db.yaml': 'nodes:\n  - id: pg2\n    type: data/database\n    codeRefs: [also/missing]\n',
+  };
+
+  it('validates both canvases behind same-named ref nodes', async () => {
+    const root = project(TWO_PARENTS);
+    const { doc } = await json(['validate', '--root', root]);
+    const coderefs = findingsOf(doc)
+      .filter((f) => f.id === 'coderef-missing')
+      .map((f) => f.address)
+      .sort();
+    expect(coderefs).toEqual(['orders-db:pg', 'users-db:pg2']);
+  });
+
+  it('placement finds a node behind the overwritten ref-node id', async () => {
+    const root = project(TWO_PARENTS);
+    const { code, doc } = await json(['placement', 'orders-db:pg', '--root', root]);
+    expect(code).toBe(0);
+    expect(doc.result.address).toBe('orders-db:pg');
+  });
+
+  it('a valid @ref/node edge through the second parent of a diamond is clean', async () => {
+    const root = project({
+      'main.yaml': 'project: { name: P }\nnodes:\n  - id: a\n    ref: a.yaml\n  - id: b\n    ref: b.yaml\n',
+      'a.yaml': 'nodes:\n  - id: s1\n    ref: shared.yaml\n',
+      'b.yaml':
+        'nodes:\n  - id: s2\n    ref: shared.yaml\n  - id: client\n    type: compute/worker\n' +
+        'edges:\n  - from: { node: client }\n    to: { node: "@s2/w" }\n',
+      'shared.yaml': 'nodes:\n  - id: w\n    type: compute/worker\n',
+    });
+    const { code, doc } = await json(['validate', '--root', root]);
+    expect(findingsOf(doc).filter((f) => f.severity === 'error')).toEqual([]);
+    expect(code).toBe(0);
+  });
+});

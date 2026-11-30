@@ -194,7 +194,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const root: LoadedCanvas = { filePath: '', data, doc: undefined };
     const canvases = new Map<string, LoadedCanvas>();
     canvases.set(ROOT_CANVAS_KEY, root);
-    set({ project: { root, canvases, errors: [] }, status: 'loaded', dirtyCanvases: new Set(), error: null });
+    const byFile = new Map([[root.filePath, root]]);
+    set({ project: { root, canvases, byFile, errors: [] }, status: 'loaded', dirtyCanvases: new Set(), error: null });
   },
 
   openProject: async (fs) => {
@@ -309,6 +310,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // equality check detects the change and triggers a re-render.
     const nextCanvases = new Map(project.canvases);
     nextCanvases.set(canvasId, updatedCanvas);
+    const nextByFile = new Map(project.byFile);
+    nextByFile.set(updatedCanvas.filePath, updatedCanvas);
 
     // Keep project.root in sync when the root canvas is updated.
     const nextRoot = canvasId === ROOT_CANVAS_KEY ? updatedCanvas : project.root;
@@ -316,7 +319,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const nextDirty = new Set(get().dirtyCanvases);
     nextDirty.add(canvasId);
     set({
-      project: { ...project, root: nextRoot, canvases: nextCanvases },
+      project: { ...project, root: nextRoot, canvases: nextCanvases, byFile: nextByFile },
       dirtyCanvases: nextDirty,
     });
   },
@@ -342,12 +345,14 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const entry = { filePath, data, doc: undefined };
     const nextCanvases = new Map(project.canvases);
     nextCanvases.set(canvasId, entry);
+    const nextByFile = new Map(project.byFile);
+    nextByFile.set(filePath, entry);
 
     const nextDirty = new Set(get().dirtyCanvases);
     nextDirty.add(canvasId);
 
     set({
-      project: { ...project, canvases: nextCanvases },
+      project: { ...project, canvases: nextCanvases, byFile: nextByFile },
       dirtyCanvases: nextDirty,
     });
 

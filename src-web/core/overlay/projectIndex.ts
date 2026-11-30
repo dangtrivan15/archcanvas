@@ -41,7 +41,9 @@ export function buildProjectIndex(project: ResolvedProject): ProjectIndex {
   const canvases = new Map<string, CanvasEntry>();
   const nodes = new Map<string, NodeEntry>();
 
-  for (const loaded of project.canvases.values()) {
+  // By file, not by ref-node id: a canvas reached through two parents, or through
+  // ref nodes that share an id, must be indexed exactly once.
+  for (const loaded of project.byFile.values()) {
     const name = canvasNameOf(loaded.filePath);
     canvases.set(name, { name, filePath: loaded.filePath, loaded, parents: [] });
   }

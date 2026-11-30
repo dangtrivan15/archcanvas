@@ -12,7 +12,14 @@ export interface LoadedCanvas {
 
 export interface ResolvedProject {
   root: LoadedCanvas;
+  /**
+   * Keyed by ref-node id (root under ROOT_CANVAS_KEY), as the app addresses canvases.
+   * Ref-node ids are unique only within one parent, so a canvas reached through a
+   * second parent, or through a reused id, is missing here; use `byFile` for analysis.
+   */
   canvases: Map<string, LoadedCanvas>;
+  /** Every loaded canvas, root included, keyed by repo-relative file path. */
+  byFile: Map<string, LoadedCanvas>;
   errors: LoadIssue[];
 }
 
@@ -60,6 +67,7 @@ export async function loadProject(
 ): Promise<ResolvedProject> {
   const errors: LoadIssue[] = [];
   const canvases = new Map<string, LoadedCanvas>();
+  const byFile = new Map<string, LoadedCanvas>();
   const loaded = new Set<string>(); // already loaded (skip re-loading)
   const ancestors = new Set<string>(); // current DFS path (detect cycles)
 
@@ -86,17 +94,24 @@ export async function loadProject(
     doc: mainParsed.doc,
   };
   canvases.set(ROOT_CANVAS_KEY, root);
+  byFile.set(mainPath, root);
 
-  await resolveRefs(fs, root, canvases, errors, loaded, ancestors);
-  validateCrossScopeRefs(canvases, root, errors);
+  await resolveRefs(fs, root, canvases, byFile, errors, loaded, ancestors);
+  validateCrossScopeRefs(byFile, errors);
 
-  return { root, canvases, errors };
+  return { root, canvases, byFile, errors };
+}
+
+/** '.archcanvas/svc-orders.yaml' -> 'svc-orders' */
+function canvasNameOf(filePath: string): string {
+  return filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.yaml$/, '');
 }
 
 async function resolveRefs(
   fs: FileSystem,
   canvas: LoadedCanvas,
   canvases: Map<string, LoadedCanvas>,
+  byFile: Map<string, LoadedCanvas>,
   errors: LoadIssue[],
   loaded: Set<string>,
   ancestors: Set<string>,
@@ -159,7 +174,8 @@ async function resolveRefs(
           doc: parsed.doc,
         };
         canvases.set(node.id, loadedCanvas);
-        await resolveRefs(fs, loadedCanvas, canvases, errors, loaded, ancestors);
+        byFile.set(filePath, loadedCanvas);
+        await resolveRefs(fs, loadedCanvas, canvases, byFile, errors, loaded, ancestors);
       }
     }
 
@@ -168,14 +184,11 @@ async function resolveRefs(
 }
 
 function validateCrossScopeRefs(
-  canvases: Map<string, LoadedCanvas>,
-  root: LoadedCanvas,
+  byFile: Map<string, LoadedCanvas>,
   errors: LoadIssue[],
 ): void {
-  const allCanvases = new Map(canvases);
-  allCanvases.set(ROOT_CANVAS_KEY, root);
-
-  for (const [canvasId, canvas] of allCanvases) {
+  for (const canvas of byFile.values()) {
+    const canvasName = canvasNameOf(canvas.filePath);
     for (const edge of canvas.data.edges ?? []) {
       for (const side of ['from', 'to'] as const) {
         const endpoint = edge[side];
@@ -187,7 +200,7 @@ function validateCrossScopeRefs(
             code: 'cross-scope-ref-unresolved',
             severity: 'error',
             file: canvas.filePath,
-            message: `Invalid cross-scope ref '${endpoint.node}' in canvas '${canvasId}' — missing /nodeId`,
+            message: `Invalid cross-scope ref '${endpoint.node}' in canvas '${canvasName}' — missing /nodeId`,
           });
           continue;
         }
@@ -197,28 +210,26 @@ function validateCrossScopeRefs(
 
         // Check ref-node-id exists in this canvas's nodes
         const nodes = canvas.data.nodes ?? [];
-        const refNode = nodes.find(
-          (n) => n.id === refNodeId && 'ref' in n,
-        );
-        if (!refNode) {
+        const refNode = nodes.find((n) => n.id === refNodeId && 'ref' in n && n.ref);
+        if (!refNode || !('ref' in refNode)) {
           // Agent-written YAML never passes through the engine's edge-add check.
           errors.push({
             code: 'cross-scope-ref-unresolved',
             severity: 'error',
             file: canvas.filePath,
-            message: `Cross-scope ref '${endpoint.node}' — no ref node '${refNodeId}' in canvas '${canvasId}'`,
+            message: `Cross-scope ref '${endpoint.node}' — no ref node '${refNodeId}' in canvas '${canvasName}'`,
           });
           continue;
         }
 
-        // Check target node exists in the referenced canvas
-        const targetCanvas = canvases.get(refNodeId);
+        // The ref node's own file, not its id: ids repeat across parents.
+        const targetCanvas = byFile.get(`.archcanvas/${refNode.ref}`);
         if (!targetCanvas) {
           errors.push({
             code: 'cross-scope-ref-unresolved',
             severity: 'error',
             file: canvas.filePath,
-            message: `Cross-scope ref '@${refNodeId}/${targetNodeId}' — canvas '${refNodeId}' not loaded`,
+            message: `Cross-scope ref '@${refNodeId}/${targetNodeId}' — canvas '${refNode.ref}' not loaded`,
           });
           continue;
         }
@@ -229,7 +240,7 @@ function validateCrossScopeRefs(
             code: 'cross-scope-ref-unresolved',
             severity: 'error',
             file: canvas.filePath,
-            message: `Cross-scope ref '@${refNodeId}/${targetNodeId}' — node '${targetNodeId}' not found in canvas '${refNodeId}'`,
+            message: `Cross-scope ref '@${refNodeId}/${targetNodeId}' — node '${targetNodeId}' not found in canvas '${canvasNameOf(targetCanvas.filePath)}'`,
           });
         }
       }

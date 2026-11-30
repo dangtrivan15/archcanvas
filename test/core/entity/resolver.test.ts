@@ -26,7 +26,8 @@ function makeProject(canvases: Record<string, { entities?: any[]; edges?: any[];
     root = { filePath: '.archcanvas/main.yaml', data: { nodes: [], edges: [], entities: [], displayName: 'Root' } };
     map.set(ROOT_CANVAS_KEY, root);
   }
-  return { root, canvases: map, errors: [] };
+  const byFile = new Map([...map.values()].map((c) => [c.filePath, c]));
+  return { root, canvases: map, byFile, errors: [] };
 }
 
 describe('getEntitiesForCanvas', () => {

@@ -101,7 +101,7 @@ function makeProject(opts: {
     }));
   }
 
-  return { root, canvases, errors: [] };
+  return { root, canvases, byFile: new Map([...canvases.values()].map((c) => [c.filePath, c])), errors: [] };
 }
 
 // ---------------------------------------------------------------------------
