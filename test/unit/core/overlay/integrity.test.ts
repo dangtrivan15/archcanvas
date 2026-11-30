@@ -6,7 +6,7 @@ import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolv
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildZoneTree } from '@/core/overlay/zones';
-import { checkIntegrityResolved, normalizeRepoPath } from '@/core/overlay/integrity';
+import { checkIntegrity, normalizeRepoPath } from '@/core/overlay/integrity';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -25,7 +25,7 @@ async function run(
   const view = await loadResolvedProject(fs, null, new Map());
   const index = buildProjectIndex(view.project);
   const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
-  return { fs, findings: await checkIntegrityResolved(view, index, tree) };
+  return { fs, findings: await checkIntegrity(view, index, tree) };
 }
 
 describe('a ref node with a stray type key', () => {
@@ -129,7 +129,7 @@ describe('checkIntegrity: canvas content', () => {
     const view = await loadResolvedProject(fs, null, new Map());
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
-    const findings = await checkIntegrityResolved(view, index, tree);
+    const findings = await checkIntegrity(view, index, tree);
     expect(findings.map((f) => f.ruleId)).toEqual(['coderef-outside-root', 'coderef-outside-root', 'coderef-outside-root']);
     expect(spy).not.toHaveBeenCalled();
   });
@@ -169,7 +169,7 @@ describe('checkIntegrity: canvas content', () => {
   });
 });
 
-describe('checkIntegrityResolved', () => {
+describe('checkIntegrity', () => {
   const ys = (d: Record<string, unknown>) => stringify(d);
   const mem = (name: string, files: Record<string, string>) => {
     const fs = new InMemoryFileSystem(name);
@@ -209,7 +209,7 @@ describe('checkIntegrityResolved', () => {
     const view = await loadResolvedProject(self, open, new Map());
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
-    return checkIntegrityResolved(view, index, tree);
+    return checkIntegrity(view, index, tree);
   }
   const ids = (fs: { ruleId: string; address?: string }[], rule: string) =>
     fs.filter((f) => f.ruleId === rule).map((f) => f.address);
@@ -287,7 +287,7 @@ describe('checkIntegrityResolved', () => {
     const view = await loadResolvedProject(fs, null, new Map());
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
-    const f = await checkIntegrityResolved(view, index, tree);
+    const f = await checkIntegrity(view, index, tree);
     expect(ids(f, 'coderef-missing').sort()).toEqual(['main:bad', 'main:enr']);
     expect(ids(f, 'decision-missing')).toEqual(['main:zb']);
   });

@@ -110,7 +110,7 @@ function nested(tree: Tree, inner: Zone, loc: FindingLocation): ValidationFindin
  * `ZoneEntry.holdsNodes` says so; a zone node as an edge endpoint is the zone
  * itself. Findings carry the file of the canvas the zone or edge sits on.
  */
-export function checkAccessRulesResolved(
+export function checkAccessRules(
   index: ProjectIndex,
   tree: ZoneTree,
   placements: Map<string, Placement>,

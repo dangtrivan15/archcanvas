@@ -86,7 +86,7 @@ export async function selfPatchFiles(view: ResolvedView): Promise<Map<string, st
  * everything is `self`'s. A path is checked in the folder of the project that
  * wrote it (spec rule 7).
  */
-export async function checkIntegrityResolved(
+export async function checkIntegrity(
   view: ResolvedView,
   index: ProjectIndex,
   tree: ZoneTree,

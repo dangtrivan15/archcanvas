@@ -161,6 +161,9 @@ export type RefNode = Omit<KnownKeys<z.infer<typeof RefNode>>, 'position' | 'enf
 export const Node = z.union([RefNode, InlineNode]);
 export type Node = RefNode | InlineNode;
 
+/** A zone is a place, not something placed: any node with `contains` or `trust`. */
+export const isZoneNode = (n: Node) => n.contains !== undefined || n.trust !== undefined;
+
 /** A node entry in a patch file: like InlineNode, but `type` is optional (enrich or remove). */
 export const PatchNode = InlineNode.extend({ type: TypeRefString.optional() });
 export type PatchNode = Omit<InlineNode, 'type'> & { type?: string };

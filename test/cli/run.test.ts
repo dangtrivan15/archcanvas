@@ -28,7 +28,7 @@ describe('run', () => {
     const t = makeIo(tmp);
     expect(await run(['version', '--json'], t.io)).toBe(0);
     const doc = JSON.parse(t.out());
-    expect(doc.result.formats.canvas).toEqual(['v0', 'v1']);
+    expect(doc.result.formats).toEqual({ canvas: ['v0', 'v1'], layout: ['v1'] });
     expect(doc.result.json).toBe('v1');
   });
 

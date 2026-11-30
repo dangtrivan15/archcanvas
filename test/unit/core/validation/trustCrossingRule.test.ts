@@ -5,7 +5,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { loadResolvedProject } from '@/storage/extendsResolver';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildZoneTree } from '@/core/overlay/zones';
-import { trustCrossingFindingsResolved } from '@/core/validation/trustCrossingRule';
+import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
 
 const crossing = (direction: Crossing['direction'], enforced = false): Crossing => ({
   canvas: 'main',
@@ -21,7 +21,7 @@ const crossing = (direction: Crossing['direction'], enforced = false): Crossing 
 });
 
 // ---------------------------------------------------------------------------
-// trustCrossingFindingsResolved: trust values come from the zone tree.
+// trustCrossingFindings: trust values come from the zone tree.
 // ---------------------------------------------------------------------------
 
 
@@ -42,24 +42,24 @@ async function treeOf() {
   return buildZoneTree(buildProjectIndex(view.project), view.project.root.data, view.project.root.filePath).tree;
 }
 
-describe('trustCrossingFindingsResolved', () => {
+describe('trustCrossingFindings', () => {
   it.each([
     ['up', 'critical'],
     ['lateral', 'warning'],
     ['unknown', 'warning'],
     ['down', 'info'],
   ] as const)('%s crossing is %s', async (direction, severity) => {
-    const [f] = trustCrossingFindingsResolved([crossing(direction)], await treeOf(), '.archcanvas/main.yaml');
+    const [f] = trustCrossingFindings([crossing(direction)], await treeOf(), '.archcanvas/main.yaml');
     expect(f.severity).toBe(severity);
     expect(f.ruleId).toBe(TRUST_CROSSING_RULE_ID);
   });
 
   it('reports nothing for an enforced crossing', async () => {
-    expect(trustCrossingFindingsResolved([crossing('up', true)], await treeOf(), 'f')).toEqual([]);
+    expect(trustCrossingFindings([crossing('up', true)], await treeOf(), 'f')).toEqual([]);
   });
 
   it('takes trust values from the tree, falls back to the root file, and has no deployment', async () => {
-    const [f] = trustCrossingFindingsResolved([crossing('up')], await treeOf(), '.archcanvas/main.yaml');
+    const [f] = trustCrossingFindings([crossing('up')], await treeOf(), '.archcanvas/main.yaml');
     expect(f).toMatchObject({
       file: '.archcanvas/main.yaml',
       edgeKey: 'main:a→main:b',
@@ -74,20 +74,20 @@ describe('trustCrossingFindingsResolved', () => {
   });
 
   it('prefers the file of the canvas the edge sits on', async () => {
-    const [f] = trustCrossingFindingsResolved([{ ...crossing('up'), file: '.archcanvas/svc.yaml' }], await treeOf(), '.archcanvas/main.yaml');
+    const [f] = trustCrossingFindings([{ ...crossing('up'), file: '.archcanvas/svc.yaml' }], await treeOf(), '.archcanvas/main.yaml');
     expect(f.file).toBe('.archcanvas/svc.yaml');
   });
 
   it('names an unassigned side and a trust-less zone by path', async () => {
     const tree = await treeOf();
-    const [a] = trustCrossingFindingsResolved([{ ...crossing('unknown'), toTrustZone: undefined }], tree, 'f');
+    const [a] = trustCrossingFindings([{ ...crossing('unknown'), toTrustZone: undefined }], tree, 'f');
     expect(a.message).toContain('into an unassigned zone');
-    const [b] = trustCrossingFindingsResolved([{ ...crossing('unknown'), toTrustZone: 'plain' }], tree, 'f');
+    const [b] = trustCrossingFindings([{ ...crossing('unknown'), toTrustZone: 'plain' }], tree, 'f');
     expect(b.message).toContain('into plain with');
   });
 
   it('keeps ports in the edge key', async () => {
-    const [f] = trustCrossingFindingsResolved([{ ...crossing('up'), fromPort: 'p' }], await treeOf(), 'f');
+    const [f] = trustCrossingFindings([{ ...crossing('up'), fromPort: 'p' }], await treeOf(), 'f');
     expect(f.edgeKey).toBe('main:a#p→main:b');
   });
 });

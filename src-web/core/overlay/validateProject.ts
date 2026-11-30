@@ -7,17 +7,17 @@ import { firstLine } from '@/storage/errorText';
 import { validateCanvas } from '@/core/graph/validation';
 import type { EngineWarning } from '@/core/graph/types';
 import { validateArchitecture, SEVERITY_ORDER, emptySummary } from '@/core/validation/engine';
-import { trustCrossingFindingsResolved } from '@/core/validation/trustCrossingRule';
+import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { Severity, Summary, ValidationFinding } from '@/core/validation/types';
 import { formatAddress, edgeKeyOf } from './address';
 import { buildProjectIndex, type ProjectIndex } from './projectIndex';
 import { buildZoneTree, type ZoneTree } from './zones';
 import { resolvePlacements, type Placement } from './placement';
-import { deriveCrossingsResolved, type Crossing } from './crossings';
-import { checkAccessRulesResolved } from './accessRules';
+import { deriveCrossings, type Crossing } from './crossings';
+import { checkAccessRules } from './accessRules';
 import { checkLinks, type LinkCheckOptions, type LinkResult } from './links';
-import { checkIntegrityResolved, selfPatchFiles } from './integrity';
+import { checkIntegrity, selfPatchFiles } from './integrity';
 
 export interface ProjectModel {
   view: ResolvedView;
@@ -43,13 +43,13 @@ export function buildProjectModel(view: ResolvedView, registry: NodeDefRegistry)
   const file = MAIN_CANVAS_FILE;
   const { tree, findings: zoneFindings } = buildZoneTree(index, view.project.root.data, file);
   const { placements, findings: placementFindings } = resolvePlacements(index, tree);
-  const { crossings, findings: crossingFindings } = deriveCrossingsResolved(index, tree, placements, registry, file);
+  const { crossings, findings: crossingFindings } = deriveCrossings(index, tree, placements, registry, file);
   const trustFindings = [
     ...zoneFindings,
     ...placementFindings,
     ...crossingFindings,
-    ...trustCrossingFindingsResolved(crossings, tree, file),
-    ...checkAccessRulesResolved(index, tree, placements, file),
+    ...trustCrossingFindings(crossings, tree, file),
+    ...checkAccessRules(index, tree, placements, file),
   ];
   return { view, index, tree, placements, crossings, trustFindings, loadIssues: view.issues };
 }
@@ -199,7 +199,7 @@ export async function validateProject(
   }
 
   // 4. Integrity, already scoped to what self touched.
-  all.push(...(await checkIntegrityResolved(view, index, model.tree, extending ? patchFiles : undefined)));
+  all.push(...(await checkIntegrity(view, index, model.tree, extending ? patchFiles : undefined)));
 
   // 5. replace-incompatible (spec rule 3).
   all.push(...(replaceIncompatible(model, opts.registry, patchFiles)));

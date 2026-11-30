@@ -22,7 +22,7 @@ function sideIn(tree: ZoneTree, trustZone: string | undefined): string {
  * Findings for the unenforced crossings of a resolved view. `file` is the
  * fallback for a crossing that names no canvas file.
  */
-export function trustCrossingFindingsResolved(crossings: Crossing[], tree: ZoneTree, file: string): ValidationFinding[] {
+export function trustCrossingFindings(crossings: Crossing[], tree: ZoneTree, file: string): ValidationFinding[] {
   return crossings
     .filter((c) => !c.enforced)
     .map((c) => ({

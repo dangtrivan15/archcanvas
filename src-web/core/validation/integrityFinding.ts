@@ -6,7 +6,6 @@ export interface FindingLocation {
   nodeId?: string;
   file?: string;
   address?: string;
-  deployment?: string;
   edgeKey?: string;
   suggestion?: string;
 }

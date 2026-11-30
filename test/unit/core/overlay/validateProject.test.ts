@@ -97,11 +97,6 @@ describe('extends/ fixtures (README outcomes)', () => {
     expect(hits[0].severity).toBe('info');
     expect(r.result.findings.filter((f) => f.severity === 'error')).toEqual([]);
   });
-
-  it('findings carry no deployment field', async () => {
-    const r = await runDisk('extends', 'remote-worker');
-    for (const f of r.result.findings) expect(f.deployment).toBeUndefined();
-  });
 });
 
 describe('extends-chain/ fixtures', () => {

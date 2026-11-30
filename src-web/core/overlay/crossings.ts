@@ -174,7 +174,7 @@ function deriveCore(inp: CoreInput): { crossings: Crossing[]; findings: Validati
  * base like any other field), and a `trust-enforcer` target. An edge that
  * carries `enforcedBy` but crosses nothing gives `edge-enforcement-unused`.
  */
-export function deriveCrossingsResolved(
+export function deriveCrossings(
   index: ProjectIndex,
   tree: ZoneTree,
   placements: Map<string, Placement>,

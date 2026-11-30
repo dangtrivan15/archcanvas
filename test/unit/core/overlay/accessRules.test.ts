@@ -4,7 +4,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildZoneTree } from '@/core/overlay/zones';
 import { resolvePlacements } from '@/core/overlay/placement';
-import { checkAccessRulesResolved } from '@/core/overlay/accessRules';
+import { checkAccessRules } from '@/core/overlay/accessRules';
 import { loadResolvedProject } from '@/storage/extendsResolver';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -19,7 +19,7 @@ const LEVELS = ['tenant', 'platform', 'control'];
 const ENF = [{ kind: 'network-policy' }];
 
 // ---------------------------------------------------------------------------
-// checkAccessRulesResolved: the same rules over containment.
+// checkAccessRules: the same rules over containment.
 // ---------------------------------------------------------------------------
 
 
@@ -34,11 +34,11 @@ async function runR(nodes: unknown[], edges: unknown[] = [], extra: Record<strin
   const file = view.project.root.filePath;
   const { tree } = buildZoneTree(idx, view.project.root.data, file);
   const { placements } = resolvePlacements(idx, tree);
-  return checkAccessRulesResolved(idx, tree, placements, file);
+  return checkAccessRules(idx, tree, placements, file);
 }
 const lv = { trustLevels: LEVELS };
 
-describe('checkAccessRulesResolved: access-rule-unenforced', () => {
+describe('checkAccessRules: access-rule-unenforced', () => {
   it('reports nothing without acceptsFrom', async () => {
     expect(await runR([zn('a', { trust: 'platform', contains: [] }), zn('b', { trust: 'tenant', contains: [] })], [], lv)).toEqual([]);
   });
@@ -119,7 +119,7 @@ describe('checkAccessRulesResolved: access-rule-unenforced', () => {
   });
 });
 
-describe('checkAccessRulesResolved: access-rule-violated', () => {
+describe('checkAccessRules: access-rule-violated', () => {
   const nodes = [
     zn('web-zone', { contains: ['web'] }),
     zn('worker-zone', { contains: ['worker'] }),
@@ -179,7 +179,7 @@ describe('checkAccessRulesResolved: access-rule-violated', () => {
   });
 });
 
-describe('checkAccessRulesResolved: trust-zone-nested', () => {
+describe('checkAccessRules: trust-zone-nested', () => {
   it('warns on a trust zone nested in a different trust level, on the inner zone canvas file', async () => {
     const f = await runR(
       [zn('p', { trust: 'platform', contains: ['t'] }), zn('t', { trust: 'tenant', contains: [] })],

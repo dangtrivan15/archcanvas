@@ -4,7 +4,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildZoneTree } from '@/core/overlay/zones';
 import { resolvePlacements } from '@/core/overlay/placement';
-import { deriveCrossingsResolved } from '@/core/overlay/crossings';
+import { deriveCrossings } from '@/core/overlay/crossings';
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
 import type { FileSystem } from '@/platform/fileSystem';
-import { trustCrossingFindingsResolved } from '@/core/validation/trustCrossingRule';
+import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -35,7 +35,7 @@ const c = (from: string, to: string, direction: string, enforced = false, source
 const waf = { kind: 'waf', description: 'edge gateway' };
 
 // ---------------------------------------------------------------------------
-// deriveCrossingsResolved: crossings from containment in the resolved view.
+// deriveCrossings: crossings from containment in the resolved view.
 // ---------------------------------------------------------------------------
 
 
@@ -44,7 +44,7 @@ async function deriveFrom(view: Awaited<ReturnType<typeof loadResolvedProject>>)
   const file = view.project.root.filePath;
   const { tree } = buildZoneTree(index, view.project.root.data, file);
   const { placements } = resolvePlacements(index, tree);
-  const r = deriveCrossingsResolved(index, tree, placements, registry, file);
+  const r = deriveCrossings(index, tree, placements, registry, file);
   return { ...r, tree, file, ids: r.findings.map((f) => f.ruleId).sort() };
 }
 
@@ -237,7 +237,7 @@ const rCases: RCase[] = [
   },
 ];
 
-describe('deriveCrossingsResolved', () => {
+describe('deriveCrossings', () => {
   it.each(rCases)('$name', async (cs) => {
     const r = await runR(cs.files);
     expect(
@@ -327,10 +327,10 @@ describe('deriveCrossingsResolved', () => {
     expect(r.crossings).toEqual([]);
   });
 
-  describe('trustCrossingFindingsResolved', () => {
+  describe('trustCrossingFindings', () => {
     it('reports an unenforced crossing from the tree, with the canvas file and no deployment', async () => {
       const r = await runR(mainR(lowHigh(), [edge('a', 'b')], withLevels));
-      const [f] = trustCrossingFindingsResolved(r.crossings, r.tree, r.file);
+      const [f] = trustCrossingFindings(r.crossings, r.tree, r.file);
       expect(f).toMatchObject({
         ruleId: 'trust-crossing-unenforced',
         severity: 'critical',
@@ -342,7 +342,7 @@ describe('deriveCrossingsResolved', () => {
 
     it('is quiet for an edge-enforced crossing', async () => {
       const r = await runR(mainR(lowHigh(), [edge('a', 'b', { enforcedBy: [waf] })], withLevels));
-      expect(trustCrossingFindingsResolved(r.crossings, r.tree, r.file)).toEqual([]);
+      expect(trustCrossingFindings(r.crossings, r.tree, r.file)).toEqual([]);
     });
   });
 });
@@ -358,7 +358,7 @@ function memChain(base: Record<string, unknown>, ext: Record<string, unknown>) {
   return loadResolvedProject(fs as FileSystem, open, new Map());
 }
 
-describe('deriveCrossingsResolved through extends', () => {
+describe('deriveCrossings through extends', () => {
   const baseWith = (edgeExtra: Record<string, unknown>) => ({
     project: { name: 'Base' },
     nodes: [svc('a'), svc('b')],
@@ -415,7 +415,7 @@ describe('extends fixtures', () => {
       ['main:api', 'main:agent-runtime', 'down', ['zone:cluster/tenant:network-policy']],
     ]);
     expect(r.crossings.every((x) => x.enforced)).toBe(true);
-    expect(trustCrossingFindingsResolved(r.crossings, r.tree, r.file)).toEqual([]);
+    expect(trustCrossingFindings(r.crossings, r.tree, r.file)).toEqual([]);
     expect(r.ids).toEqual([]);
   });
 
@@ -426,7 +426,7 @@ describe('extends fixtures', () => {
       ['main:api', 'main:agent-runtime', 'down', []],
     ]);
     expect(r.crossings.some((x) => x.from === 'main:edge-waf')).toBe(false);
-    const found = trustCrossingFindingsResolved(r.crossings, r.tree, r.file);
+    const found = trustCrossingFindings(r.crossings, r.tree, r.file);
     expect(found.map((f) => [f.ruleId, f.severity, f.address])).toEqual([['trust-crossing-unenforced', 'info', 'main:api']]);
     expect(r.ids).toEqual([]);
   });

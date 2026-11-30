@@ -1,7 +1,7 @@
 import type { EnforcedBy } from '@/types';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
-import type { Canvas, Node } from '@/types';
+import { isZoneNode, type Canvas, type Node } from '@/types';
 import type { ProjectIndex } from './projectIndex';
 
 /** Fields every zone entry carries, whichever builder made it. */
@@ -106,9 +106,6 @@ function assembleTree<E extends ZoneEntryBase>(
   if (defaultPath !== undefined) tree.defaultPath = defaultPath;
   return tree;
 }
-
-/** A zone is a place, not something placed: any node with `contains` or `trust`. */
-export const isZoneNode = (n: Node) => n.contains !== undefined || n.trust !== undefined;
 
 /**
  * Builds the zone tree from containment in the resolved view. A zone is any

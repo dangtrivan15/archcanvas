@@ -49,7 +49,6 @@ export interface LoadIssue {
   file: string;
   message: string;
   address?: string;
-  deployment?: string;
   /** Set when the issue is in a base project's files: the name its extending project gave it. */
   project?: string;
 }

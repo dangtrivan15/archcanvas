@@ -1,7 +1,7 @@
+import { isZoneNode } from '@/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { RuleContext, ValidationFinding, ValidationRule } from './types';
 import { findCycles, isOrphan } from './graph';
-import { isZoneNode } from '@/core/overlay/zones';
 
 // ---------------------------------------------------------------------------
 // Shared helpers

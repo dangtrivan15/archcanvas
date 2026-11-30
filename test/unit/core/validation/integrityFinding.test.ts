@@ -3,7 +3,7 @@ import { integrityFinding } from '@/core/validation';
 
 describe('integrityFinding', () => {
   it('builds a finding with a humanized title', () => {
-    const f = integrityFinding('placement-conflict', 'error', 'm', { deployment: 'd' });
+    const f = integrityFinding('placement-conflict', 'error', 'm', { file: 'f.yaml' });
     expect(f).toMatchObject({
       ruleId: 'placement-conflict',
       title: 'Placement conflict',
@@ -11,7 +11,7 @@ describe('integrityFinding', () => {
       message: 'm',
       source: 'integrity',
       canvasId: '__root__',
-      deployment: 'd',
+      file: 'f.yaml',
     });
   });
 

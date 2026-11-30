@@ -41,7 +41,7 @@ const versionCommand: CommandSpec = {
     const result = {
       cli: pkg.version,
       json: 'v1',
-      formats: { canvas: ['v0', 'v1'], layout: ['v1'], deployment: ['v1'] },
+      formats: { canvas: ['v0', 'v1'], layout: ['v1'] },
     };
     return { result, text: `archcanvas ${pkg.version}`, exitCode: 0 };
   },

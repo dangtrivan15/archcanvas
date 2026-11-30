@@ -35,8 +35,6 @@ export interface ValidationFinding {
   file?: string;
   /** Address of the node this finding targets, if any. */
   address?: string;
-  /** Name of the deployment this finding targets, if any. */
-  deployment?: string;
   /** Built-in rule, authored NodeDef review hint, or a project integrity check. */
   source: 'builtin-rule' | 'review-hint' | 'integrity';
 }
