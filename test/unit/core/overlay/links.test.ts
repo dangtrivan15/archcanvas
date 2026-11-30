@@ -1,0 +1,174 @@
+import { describe, it, expect } from 'vitest';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import type { FileSystem } from '@/platform/fileSystem';
+import { loadProject } from '@/storage/fileResolver';
+import { serializeCanvas } from '@/storage/yamlCodec';
+import { buildProjectIndex } from '@/core/overlay/projectIndex';
+import { checkLinks, type LinkCheckOptions } from '@/core/overlay/links';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
+const node = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'compute/service', ...extra });
+const link = (project: string, n: string) => ({ link: { project, node: n } });
+
+const PROJECTS = {
+  core: { path: '../core' },
+  old: { path: '../old' },
+  broken: { path: '../broken' },
+  gone: { path: '../gone' },
+};
+
+async function indexOf(main: Record<string, unknown>, extra: Record<string, Record<string, unknown>> = {}) {
+  const fs = new InMemoryFileSystem();
+  fs.seed({
+    '.archcanvas/main.yaml': y({ project: { name: 'Down' }, ...main }),
+    ...Object.fromEntries(Object.entries(extra).map(([p, d]) => [`.archcanvas/${p}`, y(d)])),
+  });
+  return buildProjectIndex(await loadProject(fs));
+}
+
+function linked(files: Record<string, string>) {
+  const reads: string[] = [];
+  const opened: { name: string; declaredPath: string; override?: string }[] = [];
+  const openProject: NonNullable<LinkCheckOptions['openProject']> = async (p) => {
+    opened.push(p);
+    const files_ = files[p.name];
+    if (files_ === undefined) return null;
+    const fs = new InMemoryFileSystem();
+    if (files_ !== '') fs.seed({ '.archcanvas/main.yaml': files_ });
+    const orig = fs.readFile.bind(fs);
+    fs.readFile = async (path: string) => {
+      reads.push(`${p.name}:${path}`);
+      return orig(path);
+    };
+    return fs as FileSystem;
+  };
+  return { openProject, reads, opened };
+}
+
+const CORE = y({ project: { name: 'Core' }, nodes: [node('worker')] });
+const OLD = 'apiVersion: v9\nproject: { name: Old }\nnodes: []\n';
+const FILES = { core: CORE, old: OLD, broken: 'nodes: [: :', gone: '' };
+
+const opts = (openProject: LinkCheckOptions['openProject'], over: Partial<LinkCheckOptions> = {}): LinkCheckOptions => ({
+  openProject,
+  overrides: new Map(),
+  requireProjects: false,
+  ...over,
+});
+
+describe('checkLinks', () => {
+  it.each([
+    ['ok', 'core', 'worker', 'ok', undefined, undefined],
+    ['undeclared', 'nope', 'worker', 'link-project-undeclared', 'link-project-undeclared', 'error'],
+    ['unreachable (no main.yaml)', 'gone', 'worker', 'link-project-unreachable', 'link-project-unreachable', 'info'],
+    ['unsupported version', 'old', 'worker', 'link-project-unsupported-version', 'link-project-unsupported-version', 'warning'],
+    ['target missing', 'core', 'nope', 'link-target-missing', 'link-target-missing', 'error'],
+  ])('%s', async (_n, project, target, status, ruleId, severity) => {
+    const index = await indexOf({ projects: PROJECTS, nodes: [node('stand', link(project, target))] });
+    const { links, findings } = await checkLinks(index, opts(linked(FILES).openProject));
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ address: 'main:stand', project, node: target, status });
+    if (!ruleId) {
+      expect(findings).toEqual([]);
+    } else {
+      expect(findings).toHaveLength(1);
+      expect(findings[0]).toMatchObject({
+        ruleId,
+        severity,
+        source: 'integrity',
+        address: 'main:stand',
+        file: '.archcanvas/main.yaml',
+      });
+    }
+  });
+
+  it('requireProjects escalates unreachable and unsupported-version to error', async () => {
+    const index = await indexOf({
+      projects: PROJECTS,
+      nodes: [node('a', link('gone', 'x')), node('b', link('old', 'x'))],
+    });
+    const { findings } = await checkLinks(index, opts(linked(FILES).openProject, { requireProjects: true }));
+    expect(findings.map((f) => [f.ruleId, f.severity])).toEqual([
+      ['link-project-unreachable', 'error'],
+      ['link-project-unsupported-version', 'error'],
+    ]);
+  });
+
+  it('an override is passed to openProject', async () => {
+    const index = await indexOf({ projects: PROJECTS, nodes: [node('stand', link('core', 'worker'))] });
+    const l = linked(FILES);
+    const { links } = await checkLinks(index, opts(l.openProject, { overrides: new Map([['core', '/ci/core']]) }));
+    expect(l.opened).toEqual([{ name: 'core', declaredPath: '../core', override: '/ci/core' }]);
+    expect(links[0].resolvedPath).toBe('/ci/core');
+  });
+
+  it('resolvedPath is the declared path without an override', async () => {
+    const index = await indexOf({ projects: PROJECTS, nodes: [node('stand', link('core', 'worker'))] });
+    const { links } = await checkLinks(index, opts(linked(FILES).openProject));
+    expect(links[0].resolvedPath).toBe('../core');
+  });
+
+  it('two links into one project read main.yaml once', async () => {
+    const index = await indexOf({
+      projects: PROJECTS,
+      nodes: [node('a', link('core', 'worker')), node('b', link('core', 'nope'))],
+    });
+    const l = linked(FILES);
+    const { links } = await checkLinks(index, opts(l.openProject));
+    expect(links.map((r) => r.status)).toEqual(['ok', 'link-target-missing']);
+    expect(l.reads).toEqual(['core:.archcanvas/main.yaml']);
+    expect(l.opened).toHaveLength(1);
+  });
+
+  it('openProject null → every link unchecked, no findings', async () => {
+    const index = await indexOf({
+      projects: PROJECTS,
+      nodes: [node('a', link('core', 'worker')), node('b', link('gone', 'x'))],
+    });
+    const { links, findings } = await checkLinks(index, opts(null));
+    expect(links.map((r) => r.status)).toEqual(['unchecked', 'unchecked']);
+    expect(findings).toEqual([]);
+  });
+
+  it('an undeclared link is still an error when openProject is null', async () => {
+    const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link('nope', 'x'))] });
+    const { links, findings } = await checkLinks(index, opts(null));
+    expect(links[0].status).toBe('link-project-undeclared');
+    expect(findings).toHaveLength(1);
+  });
+
+  it('openProject returning null → unreachable', async () => {
+    const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link('core', 'worker'))] });
+    const { links } = await checkLinks(index, opts(async () => null));
+    expect(links[0].status).toBe('link-project-unreachable');
+  });
+
+  it('a link on a subsystem node', async () => {
+    const index = await indexOf(
+      { projects: PROJECTS, nodes: [{ id: 'sub', ref: 'sub.yaml' }] },
+      { 'sub.yaml': { nodes: [node('inner', link('core', 'worker'))] } },
+    );
+    const { links, findings } = await checkLinks(index, opts(linked(FILES).openProject));
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ address: 'sub:inner', status: 'ok' });
+    expect(findings).toEqual([]);
+  });
+
+  it("a linked main.yaml that's unparseable → unreachable, with the reason in the message", async () => {
+    const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link('broken', 'x'))] });
+    const { links, findings } = await checkLinks(index, opts(linked(FILES).openProject));
+    expect(links[0].status).toBe('link-project-unreachable');
+    expect(findings[0].ruleId).toBe('link-project-unreachable');
+    expect(findings[0].message).toMatch(/Invalid YAML|unparseable|invalid/i);
+  });
+
+  it('sorts results by address', async () => {
+    const index = await indexOf({
+      projects: PROJECTS,
+      nodes: [node('z', link('core', 'worker')), node('a', link('core', 'worker'))],
+    });
+    const { links } = await checkLinks(index, opts(linked(FILES).openProject));
+    expect(links.map((r) => r.address)).toEqual(['main:a', 'main:z']);
+  });
+});
