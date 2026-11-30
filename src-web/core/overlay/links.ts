@@ -41,9 +41,10 @@ type ProjectState =
 
 const MAIN_FILE = '.archcanvas/main.yaml';
 
-async function readLinkedProject(fs: FileSystem | null): Promise<ProjectState> {
-  if (!fs) return { kind: 'unreachable', reason: 'project could not be opened' };
+async function readLinkedProject(open: () => Promise<FileSystem | null>): Promise<ProjectState> {
   try {
+    const fs = await open();
+    if (!fs) return { kind: 'unreachable', reason: 'project could not be opened' };
     if (!(await fs.exists(MAIN_FILE))) return { kind: 'unreachable', reason: `no ${MAIN_FILE}` };
     const text = await fs.readFile(MAIN_FILE);
     const { data } = parseCanvas(text);
@@ -72,7 +73,9 @@ export async function checkLinks(
     let p = cache.get(name);
     if (!p) {
       const open = opts.openProject!;
-      p = open({ name, declaredPath, ...(override !== undefined ? { override } : {}) }).then(readLinkedProject);
+      p = readLinkedProject(async () =>
+        open({ name, declaredPath, ...(override !== undefined ? { override } : {}) }),
+      );
       cache.set(name, p);
     }
     return p;

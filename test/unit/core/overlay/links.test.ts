@@ -163,6 +163,31 @@ describe('checkLinks', () => {
     expect(findings[0].message).toMatch(/Invalid YAML|unparseable|invalid/i);
   });
 
+  it('an opener that throws makes that project unreachable and other links are still checked', async () => {
+    const index = await indexOf({
+      projects: PROJECTS,
+      nodes: [node('a', link('broken', 'x')), node('b', link('broken', 'y')), node('c', link('core', 'worker'))],
+    });
+    const l = linked(FILES);
+    let calls = 0;
+    const openProject: NonNullable<LinkCheckOptions['openProject']> = async (p) => {
+      if (p.name === 'broken') {
+        calls++;
+        throw new Error('ENOENT: no such directory');
+      }
+      return l.openProject(p);
+    };
+    const { links, findings } = await checkLinks(index, opts(openProject));
+    expect(links.map((r) => [r.address, r.status])).toEqual([
+      ['main:a', 'link-project-unreachable'],
+      ['main:b', 'link-project-unreachable'],
+      ['main:c', 'ok'],
+    ]);
+    expect(findings).toHaveLength(2);
+    expect(findings[0].message).toContain('ENOENT: no such directory');
+    expect(calls).toBe(1);
+  });
+
   it('sorts results by address', async () => {
     const index = await indexOf({
       projects: PROJECTS,
