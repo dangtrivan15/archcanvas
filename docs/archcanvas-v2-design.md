@@ -27,6 +27,8 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 
 **The core loop**: AI uses ArchCanvas as the source of truth for code implementation and maintenance. Humans work only with the visualization. The architecture and codebase evolve together.
 
+**Direction: files are the only integration point.** The in-app AI (chat panel, in-process MCP tools) is slated for removal in a later milestone. External agents will work through the YAML files plus a read-only command-line tool that checks their work (see [The Headless CLI](#the-headless-cli)); the app watches the files and reloads. The reason is coupling: an in-app agent ties every integration to one provider and one session, while files and a CLI work with any agent, in CI, and under code review. Sections 4 and 5 are the contract that direction rests on. Section 7 describes the current in-app implementation.
+
 ### Target Users
 
 - Software engineers designing systems
@@ -44,7 +46,7 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 ### What ArchCanvas IS
 
 - A visual architecture design tool backed by human-readable YAML files
-- An AI-native tool where AI interacts via in-process MCP tools (no external binary needed)
+- An AI-native tool: today AI interacts via in-process MCP tools; the direction is external agents editing the files and checking them with the CLI
 - A community-extensible platform through NodeDef definitions and a registry
 
 ### What ArchCanvas is NOT
@@ -176,9 +178,7 @@ args:
   replicas: 2
 
 # Optional instance-level metadata
-codeRefs:
-  - path: src/services/order/
-    role: source
+codeRefs: [src/services/order/]
 notes:
   - author: van
     content: "Needs circuit breaker for payment calls"
@@ -211,7 +211,7 @@ edges:
     label: validate order
     entities: [CreateOrderRequest]
   - from: { node: order-processor, port: db-out }
-    to: { node: @root/db-postgres, port: query-in }
+    to: { node: "@root/db-postgres", port: query-in }
     protocol: SQL
     label: persist order
     entities: [Order]
@@ -230,24 +230,24 @@ Leaf nodes have no `nodes`, `entities`, or `edges` sections — just their ident
     version: "16"
     storageGB: 100
     replication: primary-replica
-  codeRefs:
-    - path: src/db/migrations/
-      role: schema
+  codeRefs: [src/db/migrations/]
 ```
+
+`codeRefs` are plain strings, relative to the repo root, read literally (no globs). An earlier draft of this document used `{path, role}` objects; that form is not part of the format. A bare string is enough because the reader only needs to find the code, and a `role` taxonomy invites inconsistent labels that nothing consumes.
 
 ### Cross-Scope References
 
-A child subsystem's edges can reference nodes in the parent scope using `@root/`:
+An edge reaches into a subsystem with `@<ref-node-id>/<node-id>`, where the first part is the id of a ref node in the current canvas and the second is a node inside the canvas it points to:
 
 ```yaml
-# Inside svc-order-service.yaml
+# Inside main.yaml, which has a ref node "svc-order-service"
 edges:
-  - from: { node: order-processor, port: db-out }
-    to: { node: @root/db-postgres, port: query-in }    # parent scope
-    protocol: SQL
+  - from: { node: api-gateway }
+    to: { node: "@svc-order-service/api-handler" }
+    protocol: HTTPS
 ```
 
-`@root/` means "resolve from the root scope." The app resolves these at load time by scanning the project. Broken references show a warning.
+The reference is resolved at load time, and an unresolvable one is reported rather than silently dropped. Why this shape and not `@root/<id>` (the earlier draft): `@root/` only reaches upward, so it hardcodes the idea that a child may peek at the root, and it breaks as soon as a subsystem is reused or nested. Naming the ref node makes the path follow the same `ref:` pointers the loader already walks, and reaches downward, where the cross-boundary edges an architect actually draws (a gateway to a service's handler) live.
 
 ### Key Rules Summary
 
@@ -256,8 +256,56 @@ edges:
 3. **Leaf nodes are inline.** No file explosion for trivial components.
 4. **Flat directory.** No subdirectories regardless of nesting depth.
 5. **Edges are scoped.** Each file contains only the edges for its canvas level.
-6. **Cross-scope via `@root/`.** Child scopes can reference parent nodes.
+6. **Cross-scope via `@<ref-node-id>/<node-id>`.** An edge can end inside a subsystem it has a ref node for.
 7. **Entities are scoped.** Defined per canvas file, referenced by name on edges.
+
+### Versioning and Unknown Fields
+
+Canvases carry `apiVersion: v1`; a file without it is read as v0 and is still valid. Layout and deployment files carry `kind` and `apiVersion`. The version changes only for breaking changes. New optional fields are added without a bump.
+
+That policy only works if readers never destroy what they don't understand, so the format has an **unknown-field guarantee**: a reader preserves every field it doesn't recognise, at any level, through load and save. The alternative (strict schemas that drop or reject extras) would make every additive change a breaking one, and would let an older app silently delete data an agent or newer tool wrote. The cost is that **apps older than v1 strip unknown fields on save**, since they predate the guarantee; that is called out in the release notes. A file with an unsupported `apiVersion` is skipped with a finding rather than half-read.
+
+### Addresses
+
+Findings, queries and deployment files all need to name "a thing" in the project. An address has two forms: `main` is a whole canvas (and everything nested below it), and `main:api` is one node in that canvas. The canvas name is the file name without `.yaml`; the root is `main`. A ref node and the canvas it points to match the same address in crossing notes, so authors don't need to know which form a tool normalised to.
+
+The `:` separator is why ids containing `:`, `/`, `@` or whitespace get a warning instead of being rejected: rejecting would make existing nodes unaddressable, and a warning is enough to steer new ids to kebab-case.
+
+### Deployment Files
+
+The logical canvas says what exists and what talks to what. It deliberately says nothing about where things run, because the same edge can cross no boundary on a laptop and a trust boundary in a cluster. Deployments are separate, optional files in `.archcanvas/deployments/`, so the logical model stays untouched and one project can carry several environments.
+
+A deployment declares:
+
+- **Zones**, nested freely, optionally typed by a deployment-layer NodeDef (`zone/cluster`, `zone/namespace`, ...). Typing zones by NodeDefs reuses the registry instead of inventing a second type system.
+- **Trust levels**, an ordered list from lowest to highest trust, and a `trust` on zones that are trust boundaries. A node's trust zone is the nearest trust-bearing zone above where it is placed.
+- **Placement**: `place` lists addresses per zone. Placing a canvas or ref node places its whole subtree and the most specific entry wins; two entries that disagree are a conflict, not a silent pick. One zone per node per deployment.
+- **Derived crossings**: an edge crosses when its endpoints sit in different trust zones, with direction `up`, `down`, `lateral` or `unknown`. Crossings are computed, never written, so they can't drift from the edges. The alternative, authoring crossings by hand, duplicates the graph and goes stale.
+- **Enforcement**: how a crossing is controlled, declared as `enforcedBy` on a zone, as a note on a specific crossing, or implied by a `trust-enforcer`-tagged node type. An unenforced crossing is a finding whose severity grows with the trust gained (`up` is worst). Enforcement is a claim by the author that tooling can check for presence, not for truth.
+- **`acceptsFrom` allow-lists**: a zone can list the only zones allowed to reach it. This answers "who may call this" directly, where trust levels only answer "how far apart". A drawn edge from a denied zone is an error. Listing a zone admits only its own trust domain, so a trust zone nested inside a listed zone must itself be listed; otherwise nesting a low-trust zone inside a high-trust one would quietly inherit its access.
+- **`decision`**: a repo path or URL on a zone or enforcement entry saying why. It is documentation only and never counts as enforcement; a missing path is a finding.
+
+The agent-facing rules, finding ids and modelling patterns (such as modelling the outside world as a lowest-trust zone) live in [src-cli/guide.ts](../src-cli/guide.ts), which is also what `archcanvas guide` prints. They are not repeated here so there is one place to keep current.
+
+### Project Links
+
+A project that builds on another can stand in for one of its top-level nodes with `link: { project, node }` on an inline node, resolved through a `projects:` map in `main.yaml`. The stand-in is an ordinary node of the local project (it can be placed and connected), and only top-level nodes of the linked project are addressable. Linking is shallow on purpose: following links into nested subsystems would make one project's validity depend on another's internals. An unreachable linked project is information by default and an error under `--require-projects`, because a local checkout often legitimately lacks its neighbours while CI should insist on them.
+
+### The Headless CLI
+
+`archcanvas` is a read-only command-line tool for agents and CI, compiled to a single binary. It never writes: agents edit the YAML, and the tool says whether the result is sound. Read-only keeps a second writer out of the file format and keeps the git history as the only record of change.
+
+| Command | Purpose |
+|---------|---------|
+| `validate` | Check the whole project and report findings |
+| `catalog` | List node types (arguments, ports, source) |
+| `guide` | Print the agent-facing format guide |
+| `deployments` | List deployments, zones and trust levels |
+| `crossings` | List derived crossings with direction and enforcement |
+| `placement` | Show where an address sits in each deployment |
+| `version` | Print the version |
+
+With `--json` stdout is a single versioned document, so a pipeline never has to parse prose. Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated. It shares its core with the app (parsing, registry, graph and deployment logic) rather than reimplementing it, so the CLI and the canvas cannot disagree about what is valid. The format reference an agent reads is [src-cli/guide.ts](../src-cli/guide.ts).
 
 ---
 
@@ -613,6 +661,8 @@ Some modules from the current v1 codebase may be stable enough to reuse in the r
 ---
 
 ## 7. AI Integration
+
+> **Direction.** The in-app AI described in this section is planned for removal in a later milestone. Files become the only integration point: external agents edit the YAML under `.archcanvas/` and check it with [the headless CLI](#the-headless-cli), and the app watches the files and reloads. The section stays as a record of the current implementation.
 
 ### Five Providers, One Chat UI
 

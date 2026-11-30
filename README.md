@@ -131,6 +131,32 @@ npm run build
 npm run tauri build
 ```
 
+### Command-line Tool
+
+`archcanvas` is a read-only command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never writes. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-cli/guide.ts](src-cli/guide.ts) (also printed by `archcanvas guide`).
+
+```bash
+# Requires Bun. Builds dist-cli/archcanvas for this machine
+npm run build:cli
+
+# Linux x64, Linux arm64 and macOS arm64 binaries
+npm run build:cli:all
+```
+
+| Command | Purpose |
+|---------|---------|
+| `validate` | Check the project; `--fail-on error\|critical\|warning`, `--require-projects` |
+| `catalog` | List node types, with `--layer logical\|deployment` |
+| `guide` | Print the format guide for agents |
+| `deployments` | List deployments, zones and trust levels |
+| `crossings` | List derived trust crossings (`--deployment <name>`, `--unenforced`) |
+| `placement` | Show where a node or canvas sits in each deployment |
+| `version` | Print the version |
+
+Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--project <name>=<path>`, `--help`.
+
+Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`).
+
 ### Running Tests
 
 ```bash
