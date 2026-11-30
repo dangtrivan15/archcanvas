@@ -352,3 +352,29 @@ describe('SubsystemCanvas', () => {
     expect(result.success).toBe(false);
   });
 });
+
+describe('unknown fields and v1 additions', () => {
+  it('InlineNode keeps unknown keys at runtime', () => {
+    const parsed = InlineNode.parse({ id: 'a', type: 'compute/service', 'x-extra': { keep: true } });
+    expect((parsed as Record<string, unknown>)['x-extra']).toEqual({ keep: true });
+  });
+
+  it('an inline node with an unknown key parses as inline, not as a ref', () => {
+    const parsed = Node.parse({ id: 'a', type: 'compute/service', 'x-extra': 1 });
+    expect('ref' in parsed).toBe(false);
+    expect(parsed.id).toBe('a');
+    expect((parsed as Record<string, unknown>).type).toBe('compute/service');
+  });
+
+  it('Canvas parses apiVersion, projects and link', () => {
+    const parsed = Canvas.parse({
+      apiVersion: 'v1',
+      projects: { other: { path: '../other', description: 'Sibling' } },
+      nodes: [{ id: 'a', type: 'compute/service', link: { project: 'other', node: 'b' } }],
+    });
+    expect(parsed.apiVersion).toBe('v1');
+    expect(parsed.projects?.other.path).toBe('../other');
+    const node = parsed.nodes![0];
+    expect('type' in node && node.link).toEqual({ project: 'other', node: 'b' });
+  });
+});

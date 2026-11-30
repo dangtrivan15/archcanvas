@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import { Canvas } from '../../types';
+import { Canvas, type Canvas as CanvasType } from '../../types';
 
 // ---------------------------------------------------------------------------
 // Template metadata
@@ -23,4 +23,7 @@ export const ArchTemplateSchema = z.object({
   tags: z.array(z.string()),
   canvas: Canvas,
 });
-export type ArchTemplate = z.infer<typeof ArchTemplateSchema>;
+// z.infer would carry the loose Canvas index signature; use the narrowed Canvas type.
+export type ArchTemplate = Omit<z.infer<typeof ArchTemplateSchema>, 'canvas'> & {
+  canvas: CanvasType;
+};

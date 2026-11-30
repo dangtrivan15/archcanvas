@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import type { KnownKeys } from './knownKeys';
 
 // --- Primitives ---
 
@@ -15,44 +16,44 @@ export type PropertyMap = z.infer<typeof PropertyMap>;
 
 // --- Annotations ---
 
-export const Note = z.object({
+export const Note = z.looseObject({
   id: z.string().optional(),
   author: z.string(),
   content: z.string(),
   tags: z.array(z.string()).optional(),
   createdAt: z.string().optional(),
 });
-export type Note = z.infer<typeof Note>;
+export type Note = KnownKeys<z.infer<typeof Note>>;
 
 // --- Spatial ---
 
-export const Position = z.object({
+export const Position = z.looseObject({
   x: z.number(),
   y: z.number(),
   width: z.number().optional(),
   height: z.number().optional(),
   autoSize: z.boolean().optional(),
 });
-export type Position = z.infer<typeof Position>;
+export type Position = KnownKeys<z.infer<typeof Position>>;
 
 // --- Data Pillar ---
 
-export const Entity = z.object({
+export const Entity = z.looseObject({
   name: z.string(),
   description: z.string().optional(),
   codeRefs: z.array(z.string()).optional(),
 });
-export type Entity = z.infer<typeof Entity>;
+export type Entity = KnownKeys<z.infer<typeof Entity>>;
 
 // --- Connections Pillar ---
 
-export const EdgeEndpoint = z.object({
+export const EdgeEndpoint = z.looseObject({
   node: z.string(),
   port: z.string().optional(),
 });
-export type EdgeEndpoint = z.infer<typeof EdgeEndpoint>;
+export type EdgeEndpoint = KnownKeys<z.infer<typeof EdgeEndpoint>>;
 
-export const Edge = z.object({
+export const Edge = z.looseObject({
   from: EdgeEndpoint,
   to: EdgeEndpoint,
   protocol: z.string().optional(),
@@ -60,7 +61,12 @@ export const Edge = z.object({
   entities: z.array(z.string()).optional(),
   notes: z.array(Note).optional(),
 });
-export type Edge = z.infer<typeof Edge>;
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type Edge = Omit<KnownKeys<z.infer<typeof Edge>>, 'from' | 'to' | 'notes'> & {
+  from: EdgeEndpoint;
+  to: EdgeEndpoint;
+  notes?: Note[];
+};
 
 // --- Type References ---
 
@@ -75,9 +81,23 @@ export const TypeRefString = z.string().regex(
   'Type reference must be namespace/name or namespace/name@version (e.g., data/database@^1.0.0)',
 );
 
+// --- Cross-project links ---
+
+export const NodeLink = z.looseObject({
+  project: z.string(),
+  node: z.string(),
+});
+export type NodeLink = KnownKeys<z.infer<typeof NodeLink>>;
+
+export const ProjectLink = z.looseObject({
+  path: z.string(),
+  description: z.string().optional(),
+});
+export type ProjectLink = KnownKeys<z.infer<typeof ProjectLink>>;
+
 // --- Software Pillar ---
 
-export const InlineNode = z.object({
+export const InlineNode = z.looseObject({
   id: z.string(),
   type: TypeRefString,
   displayName: z.string().optional(),
@@ -86,33 +106,43 @@ export const InlineNode = z.object({
   position: Position.optional(),
   codeRefs: z.array(z.string()).optional(),
   notes: z.array(Note).optional(),
+  link: NodeLink.optional(),
   /** Per-instance color override (hex string, e.g. "#ff6b6b") */
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Must be a 6-digit hex color (e.g. "#ff6b6b")').optional(),
 });
-export type InlineNode = z.infer<typeof InlineNode>;
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type InlineNode = Omit<KnownKeys<z.infer<typeof InlineNode>>, 'position' | 'notes' | 'link'> & {
+  position?: Position;
+  notes?: Note[];
+  link?: NodeLink;
+};
 
-export const RefNode = z.object({
+export const RefNode = z.looseObject({
   id: z.string(),
   ref: z.string(),
   position: Position.optional(),
 });
-export type RefNode = z.infer<typeof RefNode>;
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type RefNode = Omit<KnownKeys<z.infer<typeof RefNode>>, 'position'> & {
+  position?: Position;
+};
 
 export const Node = z.union([RefNode, InlineNode]);
-export type Node = z.infer<typeof Node>;
+export type Node = RefNode | InlineNode;
 
 // --- Project ---
 
-export const ProjectMetadata = z.object({
+export const ProjectMetadata = z.looseObject({
   name: z.string(),
   description: z.string().optional(),
   version: z.string().optional(),
 });
-export type ProjectMetadata = z.infer<typeof ProjectMetadata>;
+export type ProjectMetadata = KnownKeys<z.infer<typeof ProjectMetadata>>;
 
 // --- Canvas File ---
 
-export const Canvas = z.object({
+export const Canvas = z.looseObject({
+  apiVersion: z.string().optional(),
   id: z.string().optional(),
   type: TypeRefString.optional(),
   displayName: z.string().optional(),
@@ -121,11 +151,20 @@ export const Canvas = z.object({
   codeRefs: z.array(z.string()).optional(),
   notes: z.array(Note).optional(),
   project: ProjectMetadata.optional(),
+  projects: z.record(z.string(), ProjectLink).optional(),
   nodes: z.array(Node).optional(),
   entities: z.array(Entity).optional(),
   edges: z.array(Edge).optional(),
 });
-export type Canvas = z.infer<typeof Canvas>;
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type Canvas = Omit<KnownKeys<z.infer<typeof Canvas>>, 'notes' | 'project' | 'projects' | 'nodes' | 'entities' | 'edges'> & {
+  notes?: Note[];
+  project?: ProjectMetadata;
+  projects?: Record<string, ProjectLink>;
+  nodes?: Node[];
+  entities?: Entity[];
+  edges?: Edge[];
+};
 
 // --- Refinements ---
 

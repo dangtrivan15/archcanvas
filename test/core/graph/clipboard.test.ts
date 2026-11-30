@@ -310,3 +310,14 @@ describe('generateNodeId', () => {
     expect(ids.size).toBe(100);
   });
 });
+
+describe('unknown keys', () => {
+  it('paste clones keep unknown keys', () => {
+    const node = { ...makeNode({ id: 'n1', position: { x: 0, y: 0, 'x-extra': 2 } as never }), 'x-extra': { keep: true } };
+    const canvas = makeCanvas({ nodes: [node] });
+    const payload = serializeSelection(canvas, new Set(['n1']), 'root')!;
+    const { nodes } = deserializeForPaste(payload);
+    expect((nodes[0] as Record<string, unknown>)['x-extra']).toEqual({ keep: true });
+    expect((nodes[0].position as Record<string, unknown>)['x-extra']).toBe(2);
+  });
+});

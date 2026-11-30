@@ -77,3 +77,29 @@ describe('serializeCanvas', () => {
     expect(reparsed.data).toEqual(parsed.data);
   });
 });
+
+describe('unknown key round-trip', () => {
+  const extra = '  x-extra:\n    keep: true\n';
+  const cases: Array<[string, string, (d: any) => any]> = [
+    ['top-level', `x-extra:\n  keep: true\nproject:\n  name: P\n`, (d) => d],
+    ['inline node', `project:\n  name: P\nnodes:\n  - id: a\n    type: compute/service\n    x-extra:\n      keep: true\n`, (d) => d.nodes[0]],
+    ['ref node', `project:\n  name: P\nnodes:\n  - id: a\n    ref: sub\n    x-extra:\n      keep: true\n`, (d) => d.nodes[0]],
+    ['edge', `project:\n  name: P\nedges:\n  - from: { node: a }\n    to: { node: b }\n    x-extra:\n      keep: true\n`, (d) => d.edges[0]],
+    ['edge endpoint', `project:\n  name: P\nedges:\n  - from:\n      node: a\n      x-extra:\n        keep: true\n    to: { node: b }\n`, (d) => d.edges[0].from],
+    ['note', `project:\n  name: P\nnotes:\n  - author: me\n    content: hi\n    x-extra:\n      keep: true\n`, (d) => d.notes[0]],
+    ['entity', `project:\n  name: P\nentities:\n  - name: E\n    x-extra:\n      keep: true\n`, (d) => d.entities[0]],
+    ['position', `project:\n  name: P\nnodes:\n  - id: a\n    type: compute/service\n    position:\n      x: 1\n      y: 2\n      x-extra:\n        keep: true\n`, (d) => d.nodes[0].position],
+    ['project', `project:\n  name: P\n${extra}`, (d) => d.project],
+    ['projects entry', `project:\n  name: P\nprojects:\n  other:\n    path: ../o\n    x-extra:\n      keep: true\n`, (d) => d.projects.other],
+    ['link', `project:\n  name: P\nnodes:\n  - id: a\n    type: compute/service\n    link:\n      project: o\n      node: b\n      x-extra:\n        keep: true\n`, (d) => d.nodes[0].link],
+  ];
+
+  it.each(cases)('round-trips an unknown key at %s', (_level, yaml, pick) => {
+    const { data, doc } = parseCanvas(yaml);
+    expect(pick(data)['x-extra']).toEqual({ keep: true });
+    const out = serializeCanvas(data, doc);
+    expect(pick(parseCanvas(out).data)['x-extra']).toEqual({ keep: true });
+    // also via the doc-less path
+    expect(pick(parseCanvas(serializeCanvas(data)).data)['x-extra']).toEqual({ keep: true });
+  });
+});
