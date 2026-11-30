@@ -9,8 +9,9 @@ function listYamlFiles(): string[] {
   return readdirSync(FIXTURE_ROOT, { recursive: true })
     .map(String)
     .filter((name) => name.endsWith('.yaml'))
-    // Deliberately malformed; the CLI validate tests assert how they fail.
+    // Deliberately malformed (base-broken: an unparseable base main.yaml); the CLI tests assert how they fail.
     .filter((name) => !/(^|[\\/])broken[\\/]\.archcanvas[\\/](bad-yaml|conflict)\.yaml$/.test(name))
+    .filter((name) => !/(^|[\\/])extends-chain[\\/]base-broken[\\/]/.test(name))
     .map((name) => join(FIXTURE_ROOT, name));
 }
 

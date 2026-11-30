@@ -69,7 +69,7 @@ export const catalogCommand: CommandSpec = {
   flags: [],
   positionals: { min: 0, max: 0 },
   async run(ctx) {
-    const project = await openProject(ctx.root());
+    const project = await openProject(ctx.root(), ctx.args.global, ctx.io.cwd);
     const types = project.registry
       .list()
       .map((def) => {

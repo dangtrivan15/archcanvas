@@ -1,11 +1,12 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
+import type { NodeDef } from '@/types';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { ProjectLoadError } from '@/storage/fileResolver';
-import { loadResolvedProject, type ProjectHandle, type ProjectOpener } from '@/storage/extendsResolver';
+import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '@/storage/extendsResolver';
 import { buildProjectModel, type ProjectModel, type LinkCheckOptions } from '@/core/overlay';
-import { loadBuiltins, loadProjectLocal } from '@/core/registry/loader';
+import { loadBuiltins, loadProjectLocal, type LoadProjectLocalResult } from '@/core/registry/loader';
 import { createRegistry, type NodeDefRegistry } from '@/core/registry/core';
 import { loadLockfile } from '@/core/registry/lockfile';
 import { CliError } from './output';
@@ -39,30 +40,75 @@ export function findRoot(cwd: string, explicit?: string): string {
   }
 }
 
-export type RegistrySource = 'project' | 'community' | 'official' | 'builtin';
+export type RegistrySource = 'project' | 'community' | 'official' | 'base' | 'builtin';
 
 export interface CliProject {
   root: string;
   fs: FileSystem;
+  /** The project resolved over its whole `extends` chain; resolved once, when the project opens. */
+  view: ResolvedView;
+  /** Built-ins, then each base's type definitions (outermost first), then this project's own. */
   registry: NodeDefRegistry;
+  /** This project's own type-definition problems; a base's belong to the base (spec rule 5). */
   nodeDefIssues: { file: string; message: string }[];
   /** Where each node type key comes from; the highest tier wins, as in the registry. */
   registrySources: Map<string, RegistrySource>;
-  /**
-   * Load the resolved project and its model. A `main.yaml` that cannot load becomes `project-unloadable`;
-   * a base that cannot be reached, loaded, or loops becomes `base-unreachable`, `base-unloadable` or `extends-cycle`.
-   */
-  loadModel(global: GlobalOptions, cwd?: string): Promise<ProjectModel>;
-  linkOptions(global: GlobalOptions, requireProjects: boolean, chain: ProjectHandle[], cwd?: string): LinkCheckOptions;
+  /** The model over the resolved view. */
+  loadModel(): ProjectModel;
+  linkOptions(requireProjects: boolean): LinkCheckOptions;
 }
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Assemble the registry (no network, no store); the canvases load lazily via `loadModel()`. */
-export async function openProject(root: string): Promise<CliProject> {
+/** A project folder is `<dir>/.archcanvas/main.yaml`; anything else cannot be opened as a base. */
+function hasMainCanvas(dir: string): boolean {
+  try {
+    return statSync(join(dir, PROJECT_DIR, 'main.yaml')).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Resolves `--project` overrides against `cwd` and declared paths against the declaring project's folder. */
+function chainOpener(root: string, cwd: string): ProjectOpener {
+  return async ({ declaredPath, override, from }) => {
+    const dir = override !== undefined ? resolve(cwd, override) : resolve(from.getPath() ?? root, declaredPath);
+    return hasMainCanvas(dir) ? new NodeFileSystem(dir) : null;
+  };
+}
+
+/** One project's type definitions, all tiers merged lowest first. A project whose definitions cannot load adds none. */
+async function inheritedTypes(base: FileSystem): Promise<Map<string, NodeDef>> {
+  let local: LoadProjectLocalResult;
+  try {
+    local = await loadProjectLocal(base, await loadLockfile(base));
+  } catch {
+    return new Map();
+  }
+  return new Map([...local.remoteOfficialNodeDefs, ...local.remoteInstalledNodeDefs, ...local.nodeDefs]);
+}
+
+/**
+ * Resolves the project and its `extends` chain once, then builds the registry from that chain (no network, no store).
+ * A `main.yaml` that cannot load becomes `project-unloadable`; a base that cannot be reached, loaded, or loops
+ * becomes `base-unreachable`, `base-unloadable` or `extends-cycle`.
+ */
+export async function openProject(root: string, global: GlobalOptions, cwd: string = process.cwd()): Promise<CliProject> {
   const fs = new NodeFileSystem(root);
+  const open = chainOpener(root, cwd);
+
+  let view: ResolvedView;
+  try {
+    view = await loadResolvedProject(fs, open, global.projects);
+  } catch (e) {
+    if (e instanceof ProjectLoadError) {
+      const base = e.reason === 'base-unreachable' || e.reason === 'base-unloadable' || e.reason === 'extends-cycle';
+      throw new CliError(base ? e.reason : 'project-unloadable', e.message);
+    }
+    throw e;
+  }
 
   let lockfile: Awaited<ReturnType<typeof loadLockfile>>;
   let local: Awaited<ReturnType<typeof loadProjectLocal>>;
@@ -72,52 +118,40 @@ export async function openProject(root: string): Promise<CliProject> {
   } catch (e) {
     throw new CliError('project-unloadable', message(e));
   }
+
+  // Effective built-ins: built-ins, overridden by the outermost base, then each base inward.
   const builtins = loadBuiltins();
+  const effective = new Map(builtins);
+  const registrySources = new Map<string, RegistrySource>();
+  for (const k of builtins.keys()) registrySources.set(k, 'builtin');
+  for (const base of view.chain.slice(0, -1)) {
+    for (const [k, def] of await inheritedTypes(base.fs)) {
+      effective.set(k, def);
+      registrySources.set(k, 'base');
+    }
+  }
+
   const { registry } = createRegistry(
-    builtins,
+    effective,
     local.nodeDefs,
     lockfile,
     local.remoteOfficialNodeDefs,
     local.remoteInstalledNodeDefs,
   );
 
-  // Lowest tier first so higher tiers overwrite.
-  const registrySources = new Map<string, RegistrySource>();
-  for (const k of builtins.keys()) registrySources.set(k, 'builtin');
+  // This project's own tiers, lowest first so higher tiers overwrite.
   for (const k of local.remoteOfficialNodeDefs.keys()) registrySources.set(k, 'official');
   for (const k of local.remoteInstalledNodeDefs.keys()) registrySources.set(k, 'community');
   for (const k of local.nodeDefs.keys()) registrySources.set(k, 'project');
 
-  const opener = (cwd: string): ProjectOpener => async ({ declaredPath, override, from }) => {
-    const dir = override !== undefined ? resolve(cwd, override) : resolve(from.getPath() ?? root, declaredPath);
-    try {
-      if (!statSync(dir).isDirectory()) return null;
-    } catch {
-      return null;
-    }
-    return new NodeFileSystem(dir);
-  };
-
   return {
     root,
     fs,
+    view,
     registry,
     nodeDefIssues: local.errors,
     registrySources,
-    async loadModel(global, cwd = process.cwd()) {
-      try {
-        const view = await loadResolvedProject(fs, opener(cwd), global.projects);
-        return buildProjectModel(view, registry);
-      } catch (e) {
-        if (e instanceof ProjectLoadError) {
-          const base = e.reason === 'base-unreachable' || e.reason === 'base-unloadable' || e.reason === 'extends-cycle';
-          throw new CliError(base ? e.reason : 'project-unloadable', e.message);
-        }
-        throw e;
-      }
-    },
-    linkOptions(global, requireProjects, chain, cwd = process.cwd()) {
-      return { overrides: global.projects, requireProjects, chain, openProject: opener(cwd) };
-    },
+    loadModel: () => buildProjectModel(view, registry),
+    linkOptions: (requireProjects) => ({ overrides: global.projects, requireProjects, chain: view.chain, openProject: open }),
   };
 }

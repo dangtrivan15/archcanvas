@@ -13,6 +13,8 @@ nodes:
     ref: svc.yaml
   - id: billing
     ref: billing.yaml
+  - id: books
+    type: acme/ledger
 edges:
   - from: { node: gateway }
     to: { node: api }
