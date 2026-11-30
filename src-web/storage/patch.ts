@@ -21,6 +21,8 @@ export interface CanvasProvenance {
   pathFields: Map<string, Map<string, string>>;
   /** Edge key -> project that last set enforcedBy. */
   edgePathFields: Map<string, string>;
+  /** Canvas-level path fields ('codeRefs') -> project that last set them. */
+  rootPathFields: Map<string, string>;
 }
 
 export interface PatchResult {
@@ -60,6 +62,7 @@ export function baseProvenance(canvas: Canvas, project: string): CanvasProvenanc
     entities: new Map((canvas.entities ?? []).map((e) => [e.name, touch()])),
     pathFields: new Map(),
     edgePathFields: new Map(),
+    rootPathFields: new Map(canvas.codeRefs != null ? [['codeRefs', project]] : []),
   };
 }
 
@@ -70,6 +73,7 @@ function cloneProvenance(p: CanvasProvenance): CanvasProvenance {
     entities: new Map(p.entities),
     pathFields: new Map([...p.pathFields].map(([k, v]) => [k, new Map(v)])),
     edgePathFields: new Map(p.edgePathFields),
+    rootPathFields: new Map(p.rootPathFields),
   };
 }
 
@@ -251,6 +255,10 @@ export function applyPatch(
   const baseRoot = without(base, ...STRUCTURAL);
   const patchRoot = without(patch, ...STRUCTURAL);
   const canvas = mergePatch(baseRoot, patchRoot) as Canvas;
+  if ('codeRefs' in patchRoot) {
+    if (patchRoot.codeRefs === null) prov.rootPathFields.delete('codeRefs');
+    else if (patchRoot.codeRefs !== undefined) prov.rootPathFields.set('codeRefs', ctx.project);
+  }
   if (base.nodes !== undefined || nodes.length > 0) canvas.nodes = nodes;
   if (base.edges !== undefined || edges.length > 0) canvas.edges = edges;
   if (base.entities !== undefined || entities.length > 0) canvas.entities = entities;

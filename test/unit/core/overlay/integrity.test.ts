@@ -242,7 +242,7 @@ describe('checkIntegrityResolved', () => {
     return fs as FileSystem;
   };
 
-  const baseMain = {
+  const baseMain: Record<string, unknown> = {
     apiVersion: 'v1',
     project: { name: 'Base' },
     trustLevels: ['low'],
@@ -311,6 +311,24 @@ describe('checkIntegrityResolved', () => {
   it('zone enforcedBy: unresolved enforcer node on an enriched zone', async () => {
     const f = await run({ nodes: [{ id: 'zb', enforcedBy: [{ kind: 'x', node: 'main:ghost' }] }] });
     expect(f.filter((x) => x.ruleId === 'enforcer-node-unresolved')).toHaveLength(1);
+  });
+
+  it('self-written canvas-level codeRefs in an extending project are checked', async () => {
+    const f = await run({ codeRefs: ['nope/root.ts'] });
+    const hits = f.filter((x) => x.ruleId === 'coderef-missing' && x.address === undefined);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].message).toContain('nope/root.ts');
+    expect(hits[0].file).toBe('.archcanvas/main.yaml');
+  });
+
+  it('inherited canvas-level codeRefs are not reported in the extending project', async () => {
+    baseMain.codeRefs = ['nope/base-root.ts'];
+    try {
+      const f = await run({ nodes: [{ id: 'enr', displayName: 'E' }] });
+      expect(f.filter((x) => x.ruleId === 'coderef-missing')).toEqual([]);
+    } finally {
+      delete baseMain.codeRefs;
+    }
   });
 
   it('a finding on a subsystem points at self patch file', async () => {

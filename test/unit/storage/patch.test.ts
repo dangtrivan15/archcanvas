@@ -251,6 +251,19 @@ describe('applyPatch entities and root', () => {
   });
 });
 
+describe('rootPathFields', () => {
+  it('base canvas codeRefs belong to the base; a patch takes them over; null drops them', () => {
+    const b = { ...base(), codeRefs: ['x.ts'] } as Canvas;
+    expect(baseProvenance(b, 'base').rootPathFields.get('codeRefs')).toBe('base');
+    const none = applyPatch(b, { nodes: [] }, baseProvenance(b, 'base'), CTX);
+    expect(none.provenance.rootPathFields.get('codeRefs')).toBe('base');
+    const set = applyPatch(b, { codeRefs: ['y.ts'] } as PatchCanvas, baseProvenance(b, 'base'), CTX);
+    expect(set.provenance.rootPathFields.get('codeRefs')).toBe('self');
+    const del = applyPatch(b, { codeRefs: null } as unknown as PatchCanvas, baseProvenance(b, 'base'), CTX);
+    expect(del.provenance.rootPathFields.has('codeRefs')).toBe(false);
+  });
+});
+
 describe('provenance', () => {
   it('baseProvenance marks everything base', () => {
     const p = baseProvenance(base(), 'base');

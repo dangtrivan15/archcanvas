@@ -343,10 +343,18 @@ export async function checkIntegrityResolved(
       }
     }
 
-    // Canvas-level codeRefs carry no provenance; only a project with no extends owns them outright.
-    if (!extending) {
+    // Canvas-level codeRefs: checked when self wrote them (always, without extends).
+    const rootOwner = prov?.rootPathFields.get('codeRefs') ?? (extending ? undefined : view.self);
+    if (rootOwner === view.self) {
       for (const ref of canvas.codeRefs ?? []) {
-        await checkPath(ref, 'codeRef', 'coderef-missing', { file: entry.filePath, canvasId: entry.name }, view.self, view.self);
+        await checkPath(
+          ref,
+          'codeRef',
+          'coderef-missing',
+          { file: fileFor(entry.filePath, view.self), canvasId: entry.name },
+          view.self,
+          view.self,
+        );
       }
     }
   }
