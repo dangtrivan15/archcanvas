@@ -1,0 +1,26 @@
+kind: Deployment
+apiVersion: v1
+description: Multi-tenant cluster
+trustLevels: [tenant, platform]        # ordered, lowest trust first
+default: platform                      # zone id for anything not placed explicitly (optional)
+zones:
+  - id: cluster
+    type: zone/cluster                 # optional; must resolve to a deployment-layer type
+    zones:
+      - id: platform
+        type: zone/namespace
+        trust: platform
+        place: [main:api, main:object-store]
+      - id: tenant
+        type: zone/namespace
+        trust: tenant
+        enforcedBy:
+          - kind: network-policy
+            description: Tenant namespaces accept traffic only from the platform namespace
+            decision: docs/adr/0003-tenant-isolation.md
+        place: [main:agent-runtime]
+crossings:                             # optional notes on specific crossings
+  - edge: { from: main:agent-runtime, to: main:object-store }
+    enforcedBy:
+      - kind: presigned-url
+        decision: docs/adr/0004-artifact-access.md

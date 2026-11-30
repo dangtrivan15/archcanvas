@@ -1,0 +1,6 @@
+apiVersion: v1
+project:
+  name: Upstream
+nodes:
+  - id: worker
+    type: compute/worker
