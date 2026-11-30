@@ -30,6 +30,10 @@ try {
   assert.ok(Array.isArray(validate.doc.result.findings));
   assert.deepEqual(Object.keys(validate.doc.result.summary).sort(), ['critical', 'error', 'info', 'warning']);
 
+  const worked = exec(['validate', '--json', '--root', resolve(import.meta.dir, '..', 'test/fixtures/format-v1/worked-example')]);
+  assert.equal(worked.code, 0);
+  assert.equal(worked.doc.result.summary.error, 0);
+
   console.log('cli binary smoke: ok');
 } catch (e) {
   console.error(e);

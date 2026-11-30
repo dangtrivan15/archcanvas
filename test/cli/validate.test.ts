@@ -1,0 +1,118 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { run, type CliIo } from '../../src-cli/run';
+
+const FIX = resolve(__dirname, '../fixtures/format-v1');
+let tmp: string;
+
+beforeEach(() => {
+  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-validate-')));
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+async function cli(argv: string[], cwd = tmp) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: CliIo = { stdout: (s) => out.push(s), stderr: (s) => err.push(s), cwd };
+  const code = await run(argv, io);
+  return { code, out: out.join(''), err: err.join('') };
+}
+
+async function validateJson(argv: string[], cwd?: string) {
+  const r = await cli(['validate', '--json', ...argv], cwd);
+  return { code: r.code, doc: JSON.parse(r.out) };
+}
+
+const ids = (doc: any) => doc.result.findings.map((f: any) => f.id as string);
+
+describe('validate', () => {
+  it('worked example: exit 0, no error findings', async () => {
+    const { code, doc } = await validateJson(['--root', join(FIX, 'worked-example')]);
+    expect(code).toBe(0);
+    expect(doc.result.summary.error).toBe(0);
+  });
+
+  it('worked example --fail-on critical: exit 1', async () => {
+    const { code } = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'critical']);
+    expect(code).toBe(1);
+  });
+
+  it('downstream: exit 1 with link-project-undeclared and link-target-missing', async () => {
+    const { code, doc } = await validateJson(['--root', join(FIX, 'linked/downstream')]);
+    expect(code).toBe(1);
+    expect(ids(doc)).toContain('link-project-undeclared');
+    expect(ids(doc)).toContain('link-target-missing');
+  });
+
+  it('downstream --require-projects: gone-node is error', async () => {
+    const { doc } = await validateJson(['--root', join(FIX, 'linked/downstream'), '--require-projects']);
+    const f = doc.result.findings.find((x: any) => x.id === 'link-project-unreachable');
+    expect(f.severity).toBe('error');
+  });
+
+  it('--project upstream=<abs path> is used', async () => {
+    const up = join(tmp, 'up');
+    cpSync(join(FIX, 'linked/upstream'), up, { recursive: true });
+    writeFileSync(join(up, '.archcanvas', 'main.yaml'), 'apiVersion: v1\nproject:\n  name: Up\nnodes:\n  - id: other\n    type: compute/service\n');
+    const { doc } = await validateJson(['--root', join(FIX, 'linked/downstream'), '--project', `upstream=${up}`]);
+    const hit = doc.result.findings.filter((f: any) => f.id === 'link-target-missing' && /up-worker/.test(JSON.stringify(f)));
+    expect(hit.length).toBe(1);
+  });
+
+  it('broken fixture: file-unparseable x2, version-unsupported, ref-load-failed; exit 1', async () => {
+    const { code, doc } = await validateJson(['--root', join(FIX, 'broken')]);
+    expect(code).toBe(1);
+    const got = ids(doc);
+    expect(got.filter((i: string) => i === 'file-unparseable')).toHaveLength(2);
+    expect(got).toContain('version-unsupported');
+    expect(got).toContain('ref-load-failed');
+    expect(doc.result.findings.find((f: any) => f.id === 'ref-load-failed').file).toBe('.archcanvas/main.yaml');
+  });
+
+  it('main.yaml apiVersion v9: exit 2, project-unloadable, envelope under --json', async () => {
+    mkdirSync(join(tmp, '.archcanvas'));
+    writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');
+    const { code, doc } = await validateJson(['--root', tmp]);
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('project-unloadable');
+    expect(doc.apiVersion).toBe('v1');
+    expect(doc.command).toBe('validate');
+  });
+
+  it('--fail-on bogus: exit 2 usage', async () => {
+    const { code, doc } = await validateJson(['--root', join(FIX, 'worked-example'), '--fail-on', 'bogus']);
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('usage');
+  });
+
+  it('a v0 project with inline positions and no deployments: exit 0, no version or deployment ids', async () => {
+    mkdirSync(join(tmp, '.archcanvas'));
+    writeFileSync(
+      join(tmp, '.archcanvas', 'main.yaml'),
+      'project:\n  name: V0\nnodes:\n  - id: svc\n    type: compute/service\n    position: { x: 10, y: 20 }\n',
+    );
+    const { code, doc } = await validateJson(['--root', tmp]);
+    expect(code).toBe(0);
+    expect(ids(doc).filter((i: string) => /version|deployment/.test(i))).toEqual([]);
+  });
+
+  it('CLI findings have no null-valued keys and only contract keys', async () => {
+    for (const fx of ['worked-example', 'linked/downstream', 'broken']) {
+      const { doc } = await validateJson(['--root', join(FIX, fx)]);
+      for (const f of doc.result.findings) {
+        for (const [k, v] of Object.entries(f)) {
+          expect(v).not.toBeNull();
+          expect(['id', 'severity', 'message', 'file', 'address', 'deployment', 'suggestion']).toContain(k);
+        }
+      }
+    }
+  });
+
+  it('text mode ends with a summary line', async () => {
+    const r = await cli(['validate', '--root', join(FIX, 'broken')]);
+    expect(r.code).toBe(1);
+    expect(r.out.trimEnd().split('\n').pop()).toMatch(/^Summary: \d+ error, \d+ critical, \d+ warning, \d+ info$/);
+  });
+});

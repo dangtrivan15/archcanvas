@@ -1,30 +1,46 @@
-import { validateArchitecture } from '@/core/validation/engine';
+import { validateProject } from '@/core/overlay';
 import { openProject } from '../project';
+import { renderFindingsText, toCliFinding } from '../findings';
 import type { CommandSpec } from '../run';
 
-/** Walking skeleton: replaced by the full validate command later. */
+const THRESHOLDS = ['error', 'critical', 'warning'] as const;
+type FailOn = (typeof THRESHOLDS)[number];
+
+// Severities that trip each threshold; the order is error > critical > warning.
+const FAILS: Record<FailOn, readonly string[]> = {
+  error: ['error'],
+  critical: ['error', 'critical'],
+  warning: ['error', 'critical', 'warning'],
+};
+
 export const validateCommand: CommandSpec = {
   name: 'validate',
-  summary: 'Validate the project architecture',
-  flags: [],
+  summary: 'Validate the project and print findings',
+  flags: [
+    { name: 'require-projects', takesValue: false },
+    { name: 'fail-on', takesValue: true, values: THRESHOLDS },
+  ],
   positionals: { min: 0, max: 0 },
   async run(ctx) {
+    const failOn = (ctx.args.flags['fail-on'] as FailOn | undefined) ?? 'error';
+    const requireProjects = ctx.args.flags['require-projects'] === true;
+
     const project = await openProject(ctx.root());
-    const findings: { id: string; severity: string; message: string; canvas: string; node?: string }[] = [];
-    for (const [key, loaded] of project.project.canvases) {
-      const report = validateArchitecture(loaded.data, project.registry, { canvasId: key });
-      for (const f of report.findings) {
-        findings.push({ id: f.ruleId, severity: f.severity, message: f.message, canvas: key, node: f.nodeId });
-      }
-    }
-    const summary = { error: 0, critical: 0, warning: 0, info: 0 };
-    for (const f of findings) {
-      if (f.severity in summary) summary[f.severity as keyof typeof summary]++;
-    }
-    const failing = summary.error + summary.critical > 0;
-    const text = findings.length
-      ? findings.map((f) => `${f.severity} ${f.id} [${f.canvas}${f.node ? `/${f.node}` : ''}] ${f.message}`).join('\n')
-      : 'No findings.';
-    return { result: { findings, summary }, text, exitCode: failing ? 1 : 0 };
+    const model = await project.loadModel();
+    const { findings, summary } = await validateProject(model, {
+      registry: project.registry,
+      fs: project.fs,
+      links: project.linkOptions(ctx.args.global, requireProjects, ctx.io.cwd),
+      nodeDefIssues: project.nodeDefIssues,
+    });
+
+    const cli = findings.map(toCliFinding);
+    const out = { error: summary.error, critical: summary.critical, warning: summary.warning, info: summary.info };
+    const failing = cli.some((f) => FAILS[failOn].includes(f.severity));
+    return {
+      result: { findings: cli, summary: out },
+      text: renderFindingsText(cli, summary),
+      exitCode: failing ? 1 : 0,
+    };
   },
 };

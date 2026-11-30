@@ -2,11 +2,13 @@ import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
-import { loadProject, type ResolvedProject } from '@/storage/fileResolver';
+import { ProjectLoadError } from '@/storage/fileResolver';
+import { loadProjectModel, type ProjectModel, type LinkCheckOptions } from '@/core/overlay';
 import { loadBuiltins, loadProjectLocal } from '@/core/registry/loader';
 import { createRegistry, type NodeDefRegistry } from '@/core/registry/core';
 import { loadLockfile } from '@/core/registry/lockfile';
 import { CliError } from './output';
+import type { GlobalOptions } from './args';
 
 const PROJECT_DIR = '.archcanvas';
 
@@ -36,34 +38,80 @@ export function findRoot(cwd: string, explicit?: string): string {
   }
 }
 
+export type RegistrySource = 'project' | 'community' | 'official' | 'builtin';
+
 export interface CliProject {
   root: string;
   fs: FileSystem;
   registry: NodeDefRegistry;
   nodeDefIssues: { file: string; message: string }[];
-  project: ResolvedProject;
+  /** Where each node type key comes from; the highest tier wins, as in the registry. */
+  registrySources: Map<string, RegistrySource>;
+  /** Load the project model; a `main.yaml` that cannot load becomes `project-unloadable`. */
+  loadModel(): Promise<ProjectModel>;
+  linkOptions(global: GlobalOptions, requireProjects: boolean, cwd?: string): LinkCheckOptions;
 }
 
-/** Load canvases and assemble the registry (no network, no store). */
+function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Assemble the registry (no network, no store); the canvases load lazily via `loadModel()`. */
 export async function openProject(root: string): Promise<CliProject> {
   const fs = new NodeFileSystem(root);
 
-  let project: ResolvedProject;
+  let lockfile: Awaited<ReturnType<typeof loadLockfile>>;
+  let local: Awaited<ReturnType<typeof loadProjectLocal>>;
   try {
-    project = await loadProject(fs);
+    lockfile = await loadLockfile(fs);
+    local = await loadProjectLocal(fs, lockfile);
   } catch (e) {
-    throw new CliError('project-unloadable', e instanceof Error ? e.message : String(e));
+    throw new CliError('project-unloadable', message(e));
   }
-
-  const lockfile = await loadLockfile(fs);
-  const local = await loadProjectLocal(fs, lockfile);
+  const builtins = loadBuiltins();
   const { registry } = createRegistry(
-    loadBuiltins(),
+    builtins,
     local.nodeDefs,
     lockfile,
     local.remoteOfficialNodeDefs,
     local.remoteInstalledNodeDefs,
   );
 
-  return { root, fs, registry, nodeDefIssues: local.errors, project };
+  // Lowest tier first so higher tiers overwrite.
+  const registrySources = new Map<string, RegistrySource>();
+  for (const k of builtins.keys()) registrySources.set(k, 'builtin');
+  for (const k of local.remoteOfficialNodeDefs.keys()) registrySources.set(k, 'official');
+  for (const k of local.remoteInstalledNodeDefs.keys()) registrySources.set(k, 'community');
+  for (const k of local.nodeDefs.keys()) registrySources.set(k, 'project');
+
+  return {
+    root,
+    fs,
+    registry,
+    nodeDefIssues: local.errors,
+    registrySources,
+    async loadModel() {
+      try {
+        return await loadProjectModel(fs, registry);
+      } catch (e) {
+        if (e instanceof ProjectLoadError) throw new CliError('project-unloadable', e.message);
+        throw e;
+      }
+    },
+    linkOptions(global, requireProjects, cwd = process.cwd()) {
+      return {
+        overrides: global.projects,
+        requireProjects,
+        async openProject({ declaredPath, override }) {
+          const dir = override !== undefined ? resolve(cwd, override) : resolve(root, declaredPath);
+          try {
+            if (!statSync(dir).isDirectory()) return null;
+          } catch {
+            return null;
+          }
+          return new NodeFileSystem(dir);
+        },
+      };
+    },
+  };
 }

@@ -1,0 +1,4 @@
+apiVersion: v9
+nodes:
+  - id: a
+    type: compute/service
