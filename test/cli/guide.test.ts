@@ -36,8 +36,30 @@ describe('guide', () => {
   });
 
   it('documents every CLI error code', () => {
-    const codes = ['usage', 'internal', 'project-not-found', 'project-unloadable', 'deployment-unknown', 'deployment-unloadable', 'address-invalid', 'address-unknown'];
+    // Literal codes thrown anywhere in the CLI, plus the base codes it passes through from the resolver.
+    const thrown = sourcesUnder('src-cli').flatMap((text) => [...text.matchAll(/new CliError\('([a-z-]+)'/g)].map((m) => m[1]));
+    const codes = new Set([...thrown, 'internal', 'base-unreachable', 'base-unloadable', 'extends-cycle']);
+    expect(codes).toEqual(
+      new Set(['usage', 'internal', 'project-not-found', 'project-unloadable', 'base-unreachable', 'base-unloadable', 'extends-cycle', 'canvas-unknown', 'address-invalid', 'address-unknown']),
+    );
     for (const code of codes) expect(GUIDE_MARKDOWN).toContain(`\`${code}\``);
+  });
+
+  it('names only commands and flags that exist', async () => {
+    const commands = new Set(COMMANDS.map((c) => c.name));
+    for (const m of GUIDE_MARKDOWN.matchAll(/\barchcanvas ([a-z][a-z-]*)/g)) expect(commands).toContain(m[1]);
+
+    const usage = (await cli(['--help'])).out;
+    const flags = new Set([
+      ...[...usage.matchAll(/--([a-z][a-z-]*)/g)].map((m) => m[1]),
+      ...COMMANDS.flatMap((c) => c.flags.map((f) => f.name)),
+    ]);
+    for (const m of GUIDE_MARKDOWN.matchAll(/--([a-z][a-z-]*)/g)) expect(flags).toContain(m[1]);
+  });
+
+  it('has no deployment-overlay vocabulary left', () => {
+    expect(GUIDE_MARKDOWN).not.toMatch(/deployments\/|`deployments`|--deployment|deployment-|\bplace:|crossings\[\]|--layer|`explicit`/);
+    expect(GUIDE_MARKDOWN).toContain('### Terms you may know');
   });
 
   it('does not describe later releases as current', () => {
@@ -53,32 +75,50 @@ describe('guide', () => {
   });
 
   it('every finding id the guide names is emitted by the source', () => {
-    const sources: string[] = [];
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const p = join(dir, name);
-        if (statSync(p).isDirectory()) walk(p);
-        else if (/\.tsx?$/.test(name)) sources.push(readFileSync(p, 'utf-8'));
-      }
-    };
     // src-cli emits the CLI error codes; the guide itself is not evidence.
-    for (const d of ['src-web/core', 'src-web/storage', 'src-cli']) walk(resolve(__dirname, '../..', d));
-    const all = sources.filter((text) => text !== GUIDE_SOURCE).join('\n');
+    const all = ['src-web/core', 'src-web/storage', 'src-cli']
+      .flatMap(sourcesUnder)
+      .filter((text) => text !== GUIDE_SOURCE)
+      .join('\n');
 
     // Backticked kebab-case tokens, minus node types (a/b), flags, and non-finding vocabulary.
     const NOT_FINDINGS = new Set(['trust-enforcer', 'main-yaml']);
     const ids = new Set<string>();
     for (const m of GUIDE_MARKDOWN.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)) ids.add(m[1]);
-    const FINDING_SUFFIX = /-(missing|unresolved|conflict|duplicate|unknown|unplaced|unassigned|stale|undeclared|violated|unenforced|nested|unsafe-id|invalid|unparseable|unloadable|not-found|failed|cycle|unreachable|orphan|mismatch|unsupported|wrong-layer|unsupported-version|unreferenced|outside-root|unused)$/;
+    const FINDING_SUFFIX = /-(missing|unresolved|conflict|duplicate|unknown|unplaced|unassigned|stale|undeclared|violated|unenforced|nested|unsafe-id|invalid|incompatible|unparseable|unloadable|not-found|failed|cycle|unreachable|orphan|mismatch|unsupported|wrong-layer|unsupported-version|unreferenced|outside-root|unused)$/;
     const named = [...ids].filter((id) => !NOT_FINDINGS.has(id) && FINDING_SUFFIX.test(id));
     expect(named.length).toBeGreaterThan(15);
-    expect(named).toEqual(expect.arrayContaining(['deployment-duplicate', 'link-override-unused', 'project-not-found']));
-    // Emitted by the deployment query commands, removed until Task 12 adds the replacements; Task 14 rewrites the guide.
-    // placement-unresolved and crossing-note-stale were emitted only by the deployment-file path (removed in Task 15).
-    const PENDING_GUIDE_REWRITE = new Set(['deployment-unknown', 'deployment-unloadable', 'address-invalid', 'address-unknown', 'placement-unresolved', 'crossing-note-stale']);
-    const missing = named
-      .filter((id) => !PENDING_GUIDE_REWRITE.has(id))
-      .filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));
+    expect(named).toEqual(
+      expect.arrayContaining([
+        'link-override-unused',
+        'project-not-found',
+        'patch-target-missing',
+        'patch-edge-missing',
+        'patch-ref-conflict',
+        'replace-incompatible',
+        'zone-member-unknown',
+        'edge-enforcement-unused',
+        'base-unreachable',
+        'base-unloadable',
+        'extends-cycle',
+        'canvas-unknown',
+      ]),
+    );
+    const missing = named.filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));
     expect(missing).toEqual([]);
   });
 });
+
+/** The text of every .ts/.tsx file under a repo-relative folder. */
+function sourcesUnder(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(name)) out.push(readFileSync(p, 'utf-8'));
+    }
+  };
+  walk(resolve(__dirname, '../..', dir));
+  return out;
+}

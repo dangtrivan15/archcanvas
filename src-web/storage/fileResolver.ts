@@ -38,7 +38,6 @@ export type LoadIssueCode =
   | 'ref-load-failed'
   | 'ref-cycle'
   | 'cross-scope-ref-unresolved'
-  | 'deployment-duplicate'
   | 'patch-target-missing'
   | 'patch-edge-missing'
   | 'patch-ref-conflict';

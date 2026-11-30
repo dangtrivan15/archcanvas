@@ -143,19 +143,22 @@ npm run build:cli
 npm run build:cli:all
 ```
 
+A project can extend another project: its canvas files are then patches over the base's, and the commands that read a project work on the resolved view, with every patch applied down the `extends` chain. Zones (any node with `contains` or `trust`) say where things run and how trusted each place is, and the CLI derives the trust crossings from them. The guide covers both.
+
 | Command | Purpose |
 |---------|---------|
-| `validate` | Check the project; `--fail-on error\|critical\|warning`, `--require-projects`, `--min-severity error\|critical\|warning\|info` (hides lower findings from the list; the summary and exit code still count them) |
-| `catalog` | List node types, with `--layer logical\|deployment` |
+| `validate` | Check the resolved project; `--fail-on error\|critical\|warning`, `--require-projects`, `--min-severity error\|critical\|warning\|info` (hides lower findings from the list; the summary and exit code still count them) |
+| `catalog` | List node types, including those inherited from a base project (`source: base`) |
 | `guide` | Print the format guide for agents |
-| `deployments` | List deployments, zones and trust levels |
-| `crossings` | List derived trust crossings (`--deployment <name>`, `--unenforced`) |
-| `placement` | Show where a node or canvas sits in each deployment |
+| `zones` | Show the zone tree, trust levels, default zone and `extends` chain |
+| `crossings` | List derived trust crossings and what enforces them (`--unenforced`) |
+| `placement <address>` | Show the zone a node sits in, and why |
+| `resolve` | Print a resolved canvas as YAML (`--canvas <name>`; the root by default) |
 | `version` | Print the version |
 
-Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--project <name>=<path>`, `--help`.
+Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--project <name>=<path>` (applies to the whole `extends` chain), `--help`.
 
-Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`).
+Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
 
 With `--json`, an exit-`2` failure prints an `error` object instead of `result`. Its `code` is one of:
 
@@ -164,8 +167,10 @@ With `--json`, an exit-`2` failure prints an `error` object instead of `result`.
 | `usage` | A bad command, flag or argument, or no command |
 | `project-not-found` | No `.archcanvas/` folder at `--root` or above the working directory |
 | `project-unloadable` | `main.yaml` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read |
-| `deployment-unknown` | `crossings --deployment` names no deployment |
-| `deployment-unloadable` | `crossings --deployment` names a deployment whose file was skipped |
+| `base-unreachable` | No project at the path (or `--project` override) of the base named by `extends` |
+| `base-unloadable` | The base's `main.yaml` is unparseable, invalid or of an unsupported version, or `extends` names no `projects:` entry |
+| `extends-cycle` | The `extends` chain loops back on itself |
+| `canvas-unknown` | `resolve --canvas` names no canvas in the resolved project |
 | `address-invalid` | `placement` got a malformed address |
 | `address-unknown` | `placement` got an address that names no node |
 | `internal` | An unexpected failure inside the CLI |
