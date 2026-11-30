@@ -9,8 +9,8 @@ function listYamlFiles(): string[] {
   return readdirSync(FIXTURE_ROOT, { recursive: true })
     .map(String)
     .filter((name) => name.endsWith('.yaml'))
-    // `broken/` is deliberately malformed; the CLI validate tests assert how it fails.
-    .filter((name) => !name.split(/[\\/]/).includes('broken'))
+    // Deliberately malformed; the CLI validate tests assert how they fail.
+    .filter((name) => !/(^|[\\/])broken[\\/]\.archcanvas[\\/](bad-yaml|conflict)\.yaml$/.test(name))
     .map((name) => join(FIXTURE_ROOT, name));
 }
 
