@@ -2,6 +2,8 @@ import { parseArgs, type FlagSpec, type ParsedArgs } from './args';
 import { CliError, EXIT, envelope } from './output';
 import { findRoot } from './project';
 import { validateCommand } from './commands/validate';
+import { catalogCommand } from './commands/catalog';
+import { guideCommand } from './commands/guide';
 import pkg from '../package.json';
 
 export interface CliIo {
@@ -45,7 +47,7 @@ const versionCommand: CommandSpec = {
   },
 };
 
-export const COMMANDS: CommandSpec[] = [versionCommand, validateCommand];
+export const COMMANDS: CommandSpec[] = [versionCommand, validateCommand, catalogCommand, guideCommand];
 
 function helpText(commands: readonly CommandSpec[]): string {
   const width = Math.max(...commands.map((c) => c.name.length));
