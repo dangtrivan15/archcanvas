@@ -98,7 +98,7 @@ export async function run(
 
     if (args.global.help) {
       const usage = helpText(commands);
-      io.stdout((json ? envelope(command, null, { result: { usage } }) : usage) + '\n');
+      io.stdout((json ? envelope(command, undefined, { result: { usage } }) : usage) + '\n');
       return EXIT.OK;
     }
     if (!args.command) {
@@ -115,11 +115,11 @@ export async function run(
       root: () => (memo ??= findRoot(io.cwd, args.global.root)),
     };
     const outcome = await spec.run(ctx);
-    io.stdout((json ? envelope(command, memo ?? null, { result: outcome.result }) : outcome.text) + '\n');
+    io.stdout((json ? envelope(command, memo, { result: outcome.result }) : outcome.text) + '\n');
     return outcome.exitCode;
   } catch (e) {
     const err = e instanceof CliError ? e : new CliError('internal', e instanceof Error ? e.message : String(e));
-    if (json) io.stdout(envelope(command, memo ?? null, { error: { code: err.code, message: err.message } }) + '\n');
+    if (json) io.stdout(envelope(command, memo, { error: { code: err.code, message: err.message } }) + '\n');
     else io.stderr(`error (${err.code}): ${err.message}\n`);
     return EXIT.CANNOT_EVALUATE;
   } finally {

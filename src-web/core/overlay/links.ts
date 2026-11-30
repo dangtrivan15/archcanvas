@@ -148,5 +148,17 @@ export async function checkLinks(
     }
   }
 
+  for (const [name, path] of [...opts.overrides].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (Object.hasOwn(declared, name)) continue;
+    findings.push(
+      integrityFinding(
+        'link-override-unused',
+        'warning',
+        `--project ${name}=${path} names no project declared under projects: in main.yaml, so it is ignored`,
+        { suggestion: `Declare '${name}' under projects: in main.yaml, or drop the --project flag.` },
+      ),
+    );
+  }
+
   return { links, findings };
 }

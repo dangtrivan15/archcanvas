@@ -92,7 +92,8 @@ export async function checkIntegrity(input: IntegrityInput): Promise<ValidationF
         );
       }
 
-      if ('type' in node && node.type) {
+      // A ref node may carry a stray `type` (loose schema); only the `ref` key tells the kinds apart.
+      if (!('ref' in node) && node.type) {
         const def = registry.resolve(node.type);
         if (def && nodeDefLayer(def) === 'deployment') {
           findings.push(

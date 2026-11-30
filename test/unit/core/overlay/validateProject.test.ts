@@ -218,4 +218,20 @@ describe('in-memory projects', () => {
     ]);
     expect(new Set(hits.map((f) => f.message)).size).toBe(2);
   });
+
+  it('a multi-line nodedef message keeps its first line and its classification', async () => {
+    const { result } = await runMem({ '.archcanvas/main.yaml': y({ project: { name: 'P' } }) }, [
+      { file: 'broken.yaml', message: 'Invalid YAML: Flow sequence must end with a ] at line 6, column 1:\n\n  bad: [\n\n^\n' },
+      { file: 'invalid.yaml', message: 'Schema validation failed: metadata.name: required\nmore detail' },
+    ]);
+    const byFile = (f: string) => result.findings.find((x) => x.file === `.archcanvas/nodedefs/${f}`);
+    expect(byFile('broken.yaml')).toMatchObject({
+      ruleId: 'file-unparseable',
+      message: 'Invalid YAML: Flow sequence must end with a ] at line 6, column 1:',
+    });
+    expect(byFile('invalid.yaml')).toMatchObject({
+      ruleId: 'file-invalid',
+      message: 'Schema validation failed: metadata.name: required',
+    });
+  });
 });

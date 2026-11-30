@@ -80,6 +80,20 @@ describe('loadProjectLocal', () => {
     expect(result.errors).toHaveLength(1);
   });
 
+  it('reads files in sorted order, whatever order the file system lists them in', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/nodedefs/b.yaml': invalidNodeDefYaml,
+      '.archcanvas/nodedefs/a.yaml': invalidNodeDefYaml,
+      '.archcanvas/nodedefs/d.yaml': validNodeDefYaml.replace('A custom node', 'from d'),
+      '.archcanvas/nodedefs/c.yaml': validNodeDefYaml.replace('A custom node', 'from c'),
+    });
+    const result = await loadProjectLocal(fs);
+    expect(result.errors.map((e) => e.file)).toEqual(['a.yaml', 'b.yaml']);
+    // Two files define custom/custom-node; the later one in sorted order wins.
+    expect(result.nodeDefs.get('custom/custom-node')?.metadata.description).toBe('from d');
+  });
+
   it('ignores non-YAML files', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({

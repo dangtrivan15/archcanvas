@@ -8,10 +8,11 @@ export class CliError extends Error {
   }
 }
 
+/** `root` is omitted when no project root was resolved; JSON keys are omitted, never null. */
 export function envelope(
   command: string,
-  root: string | null,
+  root: string | undefined,
   body: { result: unknown } | { error: { code: string; message: string } },
 ): string {
-  return JSON.stringify({ apiVersion: 'v1', command, root, ...body }, null, 2);
+  return JSON.stringify({ apiVersion: 'v1', command, ...(root !== undefined ? { root } : {}), ...body }, null, 2);
 }

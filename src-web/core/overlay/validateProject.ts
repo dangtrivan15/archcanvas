@@ -3,6 +3,7 @@ import type { NodeDefRegistry } from '@/core/registry/core';
 import type { ResolvedProject, LoadIssue } from '@/storage/fileResolver';
 import { loadProject } from '@/storage/fileResolver';
 import { loadDeployments, type LoadedDeployment } from '@/storage/deploymentLoader';
+import { firstLine } from '@/storage/errorText';
 import { validateCanvas } from '@/core/graph/validation';
 import type { EngineWarning } from '@/core/graph/types';
 import { validateArchitecture, SEVERITY_ORDER, emptySummary } from '@/core/validation/engine';
@@ -142,8 +143,10 @@ export async function validateProject(
 
   // 2. NodeDef issues.
   for (const issue of opts.nodeDefIssues ?? []) {
-    const code = issue.message.startsWith('Invalid YAML') ? 'file-unparseable' : 'file-invalid';
-    all.push(integrityFinding(code, 'error', issue.message, { file: `.archcanvas/nodedefs/${issue.file}` }));
+    // The 'Invalid YAML' / 'Schema validation failed' prefix sits on the first line, so it survives.
+    const message = firstLine(issue.message);
+    const code = message.startsWith('Invalid YAML') ? 'file-unparseable' : 'file-invalid';
+    all.push(integrityFinding(code, 'error', message, { file: `.archcanvas/nodedefs/${issue.file}` }));
   }
 
   // 3. Per canvas.

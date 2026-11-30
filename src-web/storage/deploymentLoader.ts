@@ -44,11 +44,20 @@ export async function loadDeployments(
     return { deployments, issues };
   }
 
+  const claimedBy = new Map<string, string>();
   for (const fileName of names.filter((n) => YAML_EXT.test(n)).sort()) {
     const name = fileName.replace(YAML_EXT, '');
     const filePath = `${DEPLOYMENTS_DIR}/${fileName}`;
     const issue = (code: LoadIssue['code'], message: string) =>
       issues.push({ code, severity: 'error', file: filePath, deployment: name, message });
+
+    // `d.yaml` and `d.yml` both name deployment `d`; the first in sorted order keeps it.
+    const first = claimedBy.get(name);
+    if (first !== undefined) {
+      issue('deployment-duplicate', `Deployment '${name}' is already defined by ${first}; this file is skipped`);
+      continue;
+    }
+    claimedBy.set(name, filePath);
 
     let content: string;
     try {

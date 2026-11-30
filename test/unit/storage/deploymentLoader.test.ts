@@ -76,4 +76,18 @@ describe('loadDeployments', () => {
     expect(r.issues[0]).toMatchObject({ code: 'file-unparseable', severity: 'error', file: DEPLOYMENTS_DIR });
     expect(r.issues[0].message).toContain('EACCES');
   });
+
+  it('a second file with the same name is deployment-duplicate and skipped', async () => {
+    const r = await loadDeployments(fsWith({ 'd.yml': 'kind: Deployment\napiVersion: v1\nzones: []\n', 'd.yaml': GOOD }));
+    expect(r.deployments.map((d) => d.filePath)).toEqual([`${DEPLOYMENTS_DIR}/d.yaml`]);
+    expect(r.issues).toEqual([
+      {
+        code: 'deployment-duplicate',
+        severity: 'error',
+        file: `${DEPLOYMENTS_DIR}/d.yml`,
+        deployment: 'd',
+        message: `Deployment 'd' is already defined by ${DEPLOYMENTS_DIR}/d.yaml; this file is skipped`,
+      },
+    ]);
+  });
 });

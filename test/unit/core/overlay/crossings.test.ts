@@ -148,6 +148,16 @@ const cases: Case[] = [
     ids: [],
   },
   {
+    name: 'a ref node with a stray trust-enforcer type does not enforce',
+    files: {
+      'main.yaml': { project: { name: 'T' }, nodes: [svc('a'), { id: 'b', ref: 'b.yaml', type: 'security/waf' }], edges: [edge('a', 'b')] },
+      'b.yaml': { nodes: [] },
+    },
+    dep: twoZones(),
+    expect: [c('main:a', 'main:b', 'up', false, [])],
+    ids: [],
+  },
+  {
     name: 'all three combine',
     files: proj([svc('a'), svc('b', 'security/waf')], [edge('a', 'b')]),
     dep: { ...twoZones([], [waf]), crossings: [{ edge: { from: 'main:a', to: 'main:b' }, enforcedBy: [waf] }] },

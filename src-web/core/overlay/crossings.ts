@@ -140,7 +140,7 @@ export function deriveCrossings(
     }
 
     const target = index.nodes.get(ie.to)?.node;
-    if (target && 'type' in target && target.type) {
+    if (target && !('ref' in target) && target.type) {
       const tags = registry.resolve(target.type)?.metadata.tags ?? [];
       if (tags.includes(TRUST_ENFORCER_TAG)) {
         enforcedBy.push({ source: 'node', node: ie.to, type: target.type, kind: TRUST_ENFORCER_TAG });

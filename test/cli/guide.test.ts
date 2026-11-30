@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { run, COMMANDS, type CliIo } from '../../src-cli/run';
 import { GUIDE_MARKDOWN } from '../../src-cli/guide';
 
+const GUIDE_SOURCE = readFileSync(resolve(__dirname, '../../src-cli/guide.ts'), 'utf-8');
+
 async function cli(argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
@@ -33,6 +35,17 @@ describe('guide', () => {
     expect(doc.result.content).toBe(GUIDE_MARKDOWN);
   });
 
+  it('documents every CLI error code', () => {
+    const codes = ['usage', 'internal', 'project-not-found', 'project-unloadable', 'deployment-unknown', 'deployment-unloadable', 'address-invalid', 'address-unknown'];
+    for (const code of codes) expect(GUIDE_MARKDOWN).toContain(`\`${code}\``);
+  });
+
+  it('does not describe later releases as current', () => {
+    expect(GUIDE_MARKDOWN).not.toMatch(/placed automatically/);
+    expect(GUIDE_MARKDOWN).not.toMatch(/A running app watches/);
+    expect(GUIDE_MARKDOWN).toMatch(/planned/);
+  });
+
   it('covers the in-app AI leftovers and stays generic', () => {
     expect(GUIDE_MARKDOWN).not.toMatch(/auto-saved|add_node|read_project_file/);
     expect(GUIDE_MARKDOWN).toContain('acceptsFrom');
@@ -48,16 +61,18 @@ describe('guide', () => {
         else if (/\.tsx?$/.test(name)) sources.push(readFileSync(p, 'utf-8'));
       }
     };
-    for (const d of ['src-web/core', 'src-web/storage']) walk(resolve(__dirname, '../..', d));
-    const all = sources.join('\n');
+    // src-cli emits the CLI error codes; the guide itself is not evidence.
+    for (const d of ['src-web/core', 'src-web/storage', 'src-cli']) walk(resolve(__dirname, '../..', d));
+    const all = sources.filter((text) => text !== GUIDE_SOURCE).join('\n');
 
     // Backticked kebab-case tokens, minus node types (a/b), flags, and non-finding vocabulary.
     const NOT_FINDINGS = new Set(['trust-enforcer', 'main-yaml']);
     const ids = new Set<string>();
     for (const m of GUIDE_MARKDOWN.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)) ids.add(m[1]);
-    const FINDING_SUFFIX = /-(missing|unresolved|conflict|duplicate|unknown|unplaced|unassigned|stale|undeclared|violated|unenforced|nested|unsafe-id|invalid|unparseable|failed|cycle|unreachable|orphan|mismatch|unsupported|wrong-layer|unsupported-version|unreferenced|outside-root)$/;
+    const FINDING_SUFFIX = /-(missing|unresolved|conflict|duplicate|unknown|unplaced|unassigned|stale|undeclared|violated|unenforced|nested|unsafe-id|invalid|unparseable|unloadable|not-found|failed|cycle|unreachable|orphan|mismatch|unsupported|wrong-layer|unsupported-version|unreferenced|outside-root|unused)$/;
     const named = [...ids].filter((id) => !NOT_FINDINGS.has(id) && FINDING_SUFFIX.test(id));
     expect(named.length).toBeGreaterThan(15);
+    expect(named).toEqual(expect.arrayContaining(['deployment-duplicate', 'link-override-unused', 'project-not-found']));
     const missing = named.filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));
     expect(missing).toEqual([]);
   });

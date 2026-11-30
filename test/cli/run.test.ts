@@ -135,4 +135,15 @@ describe('run', () => {
     expect(doc.command).toBe('validate');
     expect(doc.result.summary.warning).toBeGreaterThan(0);
   });
+
+  it('the envelope omits root when no project was resolved', async () => {
+    for (const argv of [['--json'], ['version', '--json'], ['nope', '--json']]) {
+      const t = makeIo(tmp);
+      await run(argv, t.io);
+      expect(JSON.parse(t.out())).not.toHaveProperty('root');
+    }
+    const t = makeIo(tmp);
+    await run(['validate', '--json'], t.io);
+    expect(JSON.parse(t.out()).root).toBe(tmp);
+  });
 });

@@ -157,6 +157,19 @@ Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--project
 
 Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`).
 
+With `--json`, an exit-`2` failure prints an `error` object instead of `result`. Its `code` is one of:
+
+| Code | Meaning |
+|------|---------|
+| `usage` | A bad command, flag or argument, or no command |
+| `project-not-found` | No `.archcanvas/` folder at `--root` or above the working directory |
+| `project-unloadable` | `main.yaml` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read |
+| `deployment-unknown` | `crossings --deployment` names no deployment |
+| `deployment-unloadable` | `crossings --deployment` names a deployment whose file was skipped |
+| `address-invalid` | `placement` got a malformed address |
+| `address-unknown` | `placement` got an address that names no node |
+| `internal` | An unexpected failure inside the CLI |
+
 ### Running Tests
 
 ```bash

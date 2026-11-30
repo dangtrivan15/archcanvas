@@ -210,12 +210,9 @@ edges:
     to: { node: order-validator, port: in }
     label: validate order
     entities: [CreateOrderRequest]
-  - from: { node: order-processor, port: db-out }
-    to: { node: "@root/db-postgres", port: query-in }
-    protocol: SQL
-    label: persist order
-    entities: [Order]
 ```
+
+Edges stay within their canvas, so this file cannot point at `db-postgres` in `main.yaml`. That edge is drawn in `main.yaml`, from `@svc-order-service/order-processor` to `db-postgres` (see Cross-Scope References below).
 
 ### Leaf Node (Inline)
 
@@ -993,7 +990,7 @@ To be resolved during implementation:
 
 | Decision | Context |
 |----------|---------|
-| **Cross-scope reference syntax** | `@root/` is proposed. May need `@parent/` or relative paths. Decide when implementing recursive loader. |
+| **Cross-scope reference syntax** | Decided: `@<ref-node-id>/<node-id>`, written in the parent canvas, reaches one level into a subsystem through its ref node. See Cross-Scope References. |
 | **NodeDef shape extensibility** | Current enum has 9 shapes. Community may want custom SVGs. Decide when building remote registry. |
 | **AI system prompt tuning** | Onboarding init prompt needs iteration with real projects. Post-v1. |
 | **API key provider implementation** | In-browser tool execution via `storeActionDispatcher` — no bridge needed. Target: v2 (additional AI models). |

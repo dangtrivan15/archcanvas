@@ -27,7 +27,8 @@ export type LoadIssueCode =
   | ParseErrorCode
   | 'ref-load-failed'
   | 'ref-cycle'
-  | 'cross-scope-ref-unresolved';
+  | 'cross-scope-ref-unresolved'
+  | 'deployment-duplicate';
 
 export interface LoadIssue {
   code: LoadIssueCode;

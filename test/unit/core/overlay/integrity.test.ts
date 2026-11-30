@@ -39,6 +39,16 @@ async function run(
   return { fs, findings: await checkIntegrity({ index, deployments, registry, fs }) };
 }
 
+describe('a ref node with a stray type key', () => {
+  it('is not checked as an inline node', async () => {
+    const { findings } = await run(
+      { nodes: [{ id: 'sub', ref: 'sub.yaml', type: 'zone/cluster' }] },
+      { extra: { 'sub.yaml': { nodes: [] } } },
+    );
+    expect(findings.filter((f) => f.ruleId === 'node-type-wrong-layer')).toEqual([]);
+  });
+});
+
 describe('normalizeRepoPath', () => {
   it.each([
     ['a/../b', 'b'],

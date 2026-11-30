@@ -11,7 +11,7 @@ The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`ar
 ## 1. Files and the loop
 
 - Every file is plain YAML. Edit it like source code and commit it with git.
-- A running app watches the files and reloads them. There is nothing to notify and no save step.
+- There is nothing to notify and no save step. Having a running app watch the files and reload them is planned.
 - \`archcanvas validate\` exits \`0\` (clean), \`1\` (findings at or above \`--fail-on\`) or \`2\` (cannot evaluate).
 - Fields you do not know are preserved. Never delete a field only because you do not recognise it.
 
@@ -25,11 +25,11 @@ The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`ar
     local.yaml
     cluster.yaml
   nodedefs/            project-local node types (optional)
-  layout/              node positions (arrives in a later release)
+  layout/              node positions (planned for a later release)
 ~~~
 
 - Subsystem files are flat: \`.archcanvas/<name>.yaml\`, never nested folders. File names are unique across the project.
-- Do not write node positions. Nodes without a position are placed automatically.
+- Do not write node positions. Today a node without a position is drawn at (0,0) until someone moves it in the app; automatic placement arrives in a later release.
 - Leave \`nodedefs/\` and \`registry.lock.yaml\` alone unless you are defining a new type.
 
 ## 3. Canvas format
@@ -136,6 +136,8 @@ crossings:                           # optional notes on specific crossings
       - kind: presigned-url
 ~~~
 
+**Files.** The file name is the deployment's name, so \`cluster.yaml\` and \`cluster.yml\` cannot both exist: the second in sorted order gives \`deployment-duplicate\` (error) and is skipped.
+
 **Zones.** Nest zones freely. A zone with \`trust\` is a trust zone; a node's trust zone is the nearest trust-bearing zone at or above where it is placed. Every \`trust\` value must appear in \`trustLevels\` (\`trust-level-undeclared\`, error). Zone ids are unique in the file (\`zone-duplicate\`, error). \`default\` and every \`acceptsFrom\` id must name a zone (\`zone-unknown\`, error). A zone \`type\` must be a deployment-layer type (\`zone-type-wrong-layer\`, warning).
 
 **Placement.** \`place\` lists addresses. A canvas address or a ref-node address places the whole subtree; the most specific entry wins. Two entries naming different zones for one node give \`placement-conflict\` (error); an entry that matches nothing gives \`placement-unresolved\` (error); a node with no zone and no \`default\` gives \`node-unplaced\` (warning). Placement is per deployment, one zone per node.
@@ -182,7 +184,7 @@ nodes:
 - The target is a top-level node in the linked project's \`.archcanvas/main.yaml\`. Nothing deeper is addressable.
 - The stand-in is an ordinary node: place it, draw edges to it. Its type and name belong to this project.
 - Findings: \`link-project-undeclared\` and \`link-target-missing\` (errors); \`link-project-unreachable\` (info; error with \`--require-projects\`); \`link-project-unsupported-version\` (warning; error with \`--require-projects\`).
-- Link only to projects you depend on. Use \`--project <name>=<path>\` to point at a CI checkout.
+- Link only to projects you depend on. Use \`--project <name>=<path>\` to point at a CI checkout. An override for a name that \`projects:\` does not declare gives \`link-override-unused\` (warning) and is ignored.
 
 ## 8. Versioning and unknown fields
 
@@ -218,6 +220,13 @@ Global: --root <dir>  --json  --project <name>=<path>  --help
     "summary": { "error": 1, "critical": 0, "warning": 0, "info": 0 } } }
 ~~~
 
-- A failure with exit \`2\` prints \`{ "apiVersion": "v1", "command": "...", "root": ..., "error": { "code": "...", "message": "..." } }\` instead of \`result\`.
+- \`root\` is the project root; it is omitted when none was resolved (for example on a usage error). \`--help --json\` returns \`{ "result": { "usage": "..." } }\`.
+- A failure with exit \`2\` prints \`{ "apiVersion": "v1", "command": "...", "root": "...", "error": { "code": "...", "message": "..." } }\` instead of \`result\`. Error codes:
+  - \`usage\`: a bad command, flag or argument, or no command;
+  - \`project-not-found\`: no \`.archcanvas/\` folder at \`--root\` or above the working directory;
+  - \`project-unloadable\`: \`main.yaml\` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read;
+  - \`deployment-unknown\`, \`deployment-unloadable\`: \`crossings --deployment\` names no deployment, or one whose file was skipped;
+  - \`address-invalid\`, \`address-unknown\`: \`placement\` got a malformed address, or one that names no node;
+  - \`internal\`: an unexpected failure inside the CLI.
 - Findings of severity \`error\` fail \`validate\` (exit \`1\`) under the default \`--fail-on error\`; lower severities fail only if you lower the threshold.
 - Severities, highest first: \`error\`, \`critical\`, \`warning\`, \`info\`. A finding has \`id\`, \`severity\` and \`message\`, plus \`file\`, \`address\`, \`deployment\` and \`suggestion\` when they apply.`;

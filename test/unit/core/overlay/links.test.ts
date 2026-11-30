@@ -150,6 +150,19 @@ describe('checkLinks', () => {
     },
   );
 
+  it('an override for a project not declared under projects: is link-override-unused', async () => {
+    const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link('core', 'worker'))] });
+    const { openProject } = linked(FILES);
+    const overrides = new Map([['zeta', '/z'], ['core', '/c'], ['alpha', '/a']]);
+    const { findings } = await checkLinks(index, opts(openProject, { overrides }));
+    const unused = findings.filter((f) => f.ruleId === 'link-override-unused');
+    expect(unused.map((f) => f.severity)).toEqual(['warning', 'warning']);
+    expect(unused.map((f) => f.message)).toEqual([
+      "--project alpha=/a names no project declared under projects: in main.yaml, so it is ignored",
+      "--project zeta=/z names no project declared under projects: in main.yaml, so it is ignored",
+    ]);
+  });
+
   it('openProject returning null → unreachable', async () => {
     const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link('core', 'worker'))] });
     const { links } = await checkLinks(index, opts(async () => null));

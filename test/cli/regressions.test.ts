@@ -175,3 +175,38 @@ describe('declared projects are own keys only', () => {
     expect(links.map((f) => [f.id, f.severity, f.address])).toEqual([['link-project-undeclared', 'error', 'main:stand-in']]);
   });
 });
+
+describe('contract polish', () => {
+  it('a multi-line nodedef parse error is reported on one line', async () => {
+    const root = project({
+      'main.yaml': 'project: { name: P }\nnodes: []\n',
+      'nodedefs/broken.yaml': 'kind: NodeDef\napiVersion: v1\nmetadata:\n  name: x\n  bad: [\n',
+    });
+    const { doc } = await json(['validate', '--root', root]);
+    const f = findingsOf(doc).find((x) => x.file === '.archcanvas/nodedefs/broken.yaml');
+    expect(f?.id).toBe('file-unparseable');
+    expect(f?.message).toMatch(/^Invalid YAML: /);
+    expect(f?.message).not.toContain('\n');
+  });
+
+  it('d.yaml and d.yml: the second is deployment-duplicate and only one deployment d is listed', async () => {
+    const root = project({
+      'main.yaml': 'project: { name: P }\nnodes: []\n',
+      'deployments/d.yaml': 'kind: Deployment\napiVersion: v1\nzones:\n  - id: z\n',
+      'deployments/d.yml': 'kind: Deployment\napiVersion: v1\nzones: []\n',
+    });
+    const v = await json(['validate', '--root', root]);
+    expect(findingsOf(v.doc).filter((f) => f.id === 'deployment-duplicate').map((f) => [f.severity, f.file, f.deployment])).toEqual([
+      ['error', '.archcanvas/deployments/d.yml', 'd'],
+    ]);
+    const d = await json(['deployments', '--root', root]);
+    expect(d.doc.result.deployments.map((x: { file: string }) => x.file)).toEqual(['.archcanvas/deployments/d.yaml']);
+  });
+
+  it('an override for an undeclared project is link-override-unused', async () => {
+    const root = project({ 'main.yaml': 'project: { name: P }\nnodes: []\n' });
+    const { code, doc } = await json(['validate', '--root', root, '--project', 'nope=../nope']);
+    expect(code).toBe(0);
+    expect(findingsOf(doc).map((f) => [f.id, f.severity])).toContainEqual(['link-override-unused', 'warning']);
+  });
+});
