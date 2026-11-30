@@ -145,7 +145,7 @@ npm run build:cli:all
 
 | Command | Purpose |
 |---------|---------|
-| `validate` | Check the project; `--fail-on error\|critical\|warning`, `--require-projects` |
+| `validate` | Check the project; `--fail-on error\|critical\|warning`, `--require-projects`, `--min-severity error\|critical\|warning\|info` (hides lower findings from the list; the summary and exit code still count them) |
 | `catalog` | List node types, with `--layer logical\|deployment` |
 | `guide` | Print the format guide for agents |
 | `deployments` | List deployments, zones and trust levels |

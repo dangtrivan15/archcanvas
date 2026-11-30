@@ -128,4 +128,50 @@ describe('validate', () => {
     expect(r.code).toBe(1);
     expect(r.out.trimEnd().split('\n').pop()).toMatch(/^Summary: \d+ error, \d+ critical, \d+ warning, \d+ info$/);
   });
+
+  describe('--min-severity', () => {
+    const root = () => join(FIX, 'worked-example');
+
+    it('warning: no info findings; summary and exit code unchanged', async () => {
+      const all = await validateJson(['--root', root()]);
+      const floor = await validateJson(['--root', root(), '--min-severity', 'warning']);
+      expect(all.doc.result.summary.info).toBeGreaterThan(0);
+      expect(floor.doc.result.findings.filter((f: any) => f.severity === 'info')).toEqual([]);
+      expect(floor.doc.result.findings).toEqual(all.doc.result.findings.filter((f: any) => f.severity !== 'info'));
+      expect(floor.doc.result.summary).toEqual(all.doc.result.summary);
+      expect(floor.code).toBe(all.code);
+    });
+
+    it('the exit code still counts findings below the floor', async () => {
+      const { code, doc } = await validateJson(['--root', root(), '--min-severity', 'error', '--fail-on', 'warning']);
+      expect(doc.result.findings).toEqual([]);
+      expect(doc.result.summary.warning).toBeGreaterThan(0);
+      expect(code).toBe(1);
+    });
+
+    it('the default is info: output identical to an explicit --min-severity info, nothing hidden', async () => {
+      for (const json of [true, false]) {
+        const extra = json ? ['--json'] : [];
+        const def = await cli(['validate', '--root', root(), ...extra]);
+        const info = await cli(['validate', '--root', root(), '--min-severity', 'info', ...extra]);
+        expect(info.out).toBe(def.out);
+      }
+      const { doc } = await validateJson(['--root', root()]);
+      const s = doc.result.summary;
+      expect(doc.result.findings).toHaveLength(s.error + s.critical + s.warning + s.info);
+    });
+
+    it('text output filters the list and keeps the full summary line', async () => {
+      const def = await cli(['validate', '--root', root()]);
+      const r = await cli(['validate', '--root', root(), '--min-severity', 'critical']);
+      expect(r.out).not.toMatch(/^(warning|info) \(\d+\)$/m);
+      expect(r.out.trimEnd().split('\n').pop()).toBe(def.out.trimEnd().split('\n').pop());
+    });
+
+    it('rejects an unknown severity', async () => {
+      const { code, doc } = await validateJson(['--root', root(), '--min-severity', 'loud']);
+      expect(code).toBe(2);
+      expect(doc.error.code).toBe('usage');
+    });
+  });
 });

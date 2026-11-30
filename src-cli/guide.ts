@@ -196,7 +196,7 @@ nodes:
 ## 9. Command reference
 
 ~~~
-archcanvas validate [--require-projects] [--fail-on error|critical|warning]
+archcanvas validate [--require-projects] [--fail-on error|critical|warning] [--min-severity error|critical|warning|info]
 archcanvas catalog [--layer logical|deployment]
 archcanvas guide
 archcanvas deployments
@@ -229,4 +229,5 @@ Global: --root <dir>  --json  --project <name>=<path>  --help
   - \`address-invalid\`, \`address-unknown\`: \`placement\` got a malformed address, or one that names no node;
   - \`internal\`: an unexpected failure inside the CLI.
 - Findings of severity \`error\` fail \`validate\` (exit \`1\`) under the default \`--fail-on error\`; lower severities fail only if you lower the threshold.
+- \`--min-severity\` (default \`info\`) hides findings below that severity from the \`findings\` list, in JSON and text. It is a display floor only: \`summary\` and the exit code still count every finding. Use \`--min-severity warning\` to hide info-level hints.
 - Severities, highest first: \`error\`, \`critical\`, \`warning\`, \`info\`. A finding has \`id\`, \`severity\` and \`message\`, plus \`file\`, \`address\`, \`deployment\` and \`suggestion\` when they apply.`;
