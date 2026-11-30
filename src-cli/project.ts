@@ -49,7 +49,7 @@ export interface CliProject {
   registrySources: Map<string, RegistrySource>;
   /** Load the project model; a `main.yaml` that cannot load becomes `project-unloadable`. */
   loadModel(): Promise<ProjectModel>;
-  linkOptions(global: GlobalOptions, requireProjects: boolean, cwd?: string): LinkCheckOptions;
+  linkOptions(global: GlobalOptions, requireProjects: boolean, cwd?: string): Omit<LinkCheckOptions, 'chain'>;
 }
 
 function message(e: unknown): string {
@@ -102,8 +102,8 @@ export async function openProject(root: string): Promise<CliProject> {
       return {
         overrides: global.projects,
         requireProjects,
-        async openProject({ declaredPath, override }) {
-          const dir = override !== undefined ? resolve(cwd, override) : resolve(root, declaredPath);
+        async openProject({ declaredPath, override, from }) {
+          const dir = override !== undefined ? resolve(cwd, override) : resolve(from.getPath() ?? root, declaredPath);
           try {
             if (!statSync(dir).isDirectory()) return null;
           } catch {

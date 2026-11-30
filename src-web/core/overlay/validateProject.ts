@@ -122,7 +122,8 @@ export async function validateProject(
   opts: {
     registry: NodeDefRegistry;
     fs: FileSystem;
-    links: LinkCheckOptions;
+    /** The chain is the opened project alone until Task 10 passes a resolved view. */
+    links: Omit<LinkCheckOptions, 'chain'>;
     nodeDefIssues?: { file: string; message: string }[];
   },
 ): Promise<ProjectValidation> {
@@ -188,7 +189,10 @@ export async function validateProject(
   for (const d of model.deployments) all.push(...d.findings);
 
   // 6. Links.
-  const { links, findings: linkFindings } = await checkLinks(model.index, opts.links);
+  const { links, findings: linkFindings } = await checkLinks(model.index, {
+    ...opts.links,
+    chain: [{ name: 'self', fs: opts.fs }],
+  });
   all.push(...linkFindings);
 
   const findings = dedupeAndSort(all);

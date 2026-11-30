@@ -1,10 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { stringify } from 'yaml';
+import type { FileSystem } from '@/platform/fileSystem';
+import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
 import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
-import { buildDeploymentZoneTree } from '@/core/overlay/zones';
-import { checkIntegrity, normalizeRepoPath } from '@/core/overlay/integrity';
+import { buildDeploymentZoneTree, buildZoneTree } from '@/core/overlay/zones';
+import { checkIntegrity, checkIntegrityResolved, normalizeRepoPath } from '@/core/overlay/integrity';
 import { createRegistry, loadBuiltins } from '@/core/registry';
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import { Deployment } from '@/types/deploymentSchema';
@@ -228,5 +231,111 @@ describe('checkIntegrity', () => {
       { extra: { 'sub.yaml': { nodes: [node('c d')] } } },
     );
     expect(findings.map((f) => f.address ?? f.canvasId)).toEqual(['main:a x', 'main:a x', 'main:b y', 'sub:c d']);
+  });
+});
+
+describe('checkIntegrityResolved', () => {
+  const ys = (d: Record<string, unknown>) => stringify(d);
+  const mem = (name: string, files: Record<string, string>) => {
+    const fs = new InMemoryFileSystem(name);
+    fs.seed(files);
+    return fs as FileSystem;
+  };
+
+  const baseMain = {
+    apiVersion: 'v1',
+    project: { name: 'Base' },
+    trustLevels: ['low'],
+    nodes: [
+      node('bad', { codeRefs: ['nope/bad.ts'] }),
+      node('enr', { codeRefs: ['src/enr.ts'] }),
+      node('a'),
+      node('b'),
+      node('zb', { trust: 'low', decision: 'docs/adr.md' }),
+      node('zc', { trust: 'low' }),
+      { id: 'svc', ref: 'svc.yaml' },
+    ],
+    edges: [{ from: { node: 'a' }, to: { node: 'b' } }],
+  };
+  const baseSvc = { apiVersion: 'v1', id: 'svc', type: 'compute/service', nodes: [node('worker')] };
+
+  async function run(selfMain: Record<string, unknown>, selfFiles: Record<string, string> = {}) {
+    const base = mem('base', {
+      '.archcanvas/main.yaml': ys(baseMain),
+      '.archcanvas/svc.yaml': ys(baseSvc),
+      'docs/adr.md': '# adr',
+      'src/enr.ts': '',
+    });
+    const self = mem('self', {
+      '.archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'base-x', projects: { 'base-x': { path: 'base' } }, ...selfMain }),
+      ...selfFiles,
+    });
+    const open: ProjectOpener = async () => base;
+    const view = await loadResolvedProject(self, open, new Map());
+    const index = buildProjectIndex(view.project);
+    const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
+    return checkIntegrityResolved(view, index, tree);
+  }
+  const ids = (fs: { ruleId: string; address?: string }[], rule: string) =>
+    fs.filter((f) => f.ruleId === rule).map((f) => f.address);
+
+  it('reports only what self touched: an enriched node, not an untouched base node', async () => {
+    const f = await run({ nodes: [{ id: 'enr', codeRefs: ['nope/enr.ts'] }] });
+    expect(ids(f, 'coderef-missing')).toEqual(['main:enr']);
+    expect(f.find((x) => x.ruleId === 'coderef-missing')!.file).toBe('.archcanvas/main.yaml');
+  });
+
+  it('a path set by the base is checked in the base folder; set by the patch, in the patch folder', async () => {
+    const f = await run({
+      nodes: [
+        { id: 'zb', displayName: 'Zone B' },
+        { id: 'zc', decision: 'docs/adr.md' },
+      ],
+    });
+    expect(ids(f, 'decision-missing')).toEqual(['main:zc']);
+  });
+
+  it('a codeRef kept from the base on an enriched node passes against the base folder', async () => {
+    const f = await run({ nodes: [{ id: 'enr', displayName: 'Enriched' }] });
+    expect(ids(f, 'coderef-missing')).toEqual([]);
+  });
+
+  it('edge enforcedBy: missing decision and unresolved enforcer node', async () => {
+    const f = await run({
+      edges: [{ from: { node: 'a' }, to: { node: 'b' }, enforcedBy: [{ kind: 'x', decision: 'docs/adr.md', node: 'main:ghost' }] }],
+    });
+    expect(f.filter((x) => x.ruleId === 'decision-missing')).toHaveLength(1);
+    expect(f.filter((x) => x.ruleId === 'enforcer-node-unresolved')).toHaveLength(1);
+  });
+
+  it('zone enforcedBy: unresolved enforcer node on an enriched zone', async () => {
+    const f = await run({ nodes: [{ id: 'zb', enforcedBy: [{ kind: 'x', node: 'main:ghost' }] }] });
+    expect(f.filter((x) => x.ruleId === 'enforcer-node-unresolved')).toHaveLength(1);
+  });
+
+  it('a finding on a subsystem points at self patch file', async () => {
+    const f = await run(
+      { nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] },
+      { '.archcanvas/svc-patch.yaml': ys({ nodes: [{ id: 'worker', codeRefs: ['nope/w.ts'] }] }) },
+    );
+    const hit = f.find((x) => x.ruleId === 'coderef-missing')!;
+    expect(hit.address).toBe('svc:worker');
+    expect(hit.file).toBe('.archcanvas/svc-patch.yaml');
+  });
+
+  it('an added node is reported with its unsafe id and outside-root path', async () => {
+    const f = await run({ nodes: [node('bad id', { codeRefs: ['../x'] })] });
+    expect(ids(f, 'address-unsafe-id')).toEqual(['main:bad id']);
+    expect(ids(f, 'coderef-outside-root')).toEqual(['main:bad id']);
+  });
+
+  it('in a project with no extends everything is reported', async () => {
+    const fs = mem('p', { '.archcanvas/main.yaml': ys(baseMain) });
+    const view = await loadResolvedProject(fs, null, new Map());
+    const index = buildProjectIndex(view.project);
+    const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
+    const f = await checkIntegrityResolved(view, index, tree);
+    expect(ids(f, 'coderef-missing').sort()).toEqual(['main:bad', 'main:enr']);
+    expect(ids(f, 'decision-missing')).toEqual(['main:zb']);
   });
 });

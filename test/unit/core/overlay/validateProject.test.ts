@@ -12,7 +12,7 @@ import type { LinkCheckOptions } from '@/core/overlay';
 const FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1');
 const { registry } = createRegistry(loadBuiltins(), new Map());
 
-function linkOpts(root: string, over: Partial<LinkCheckOptions> = {}): LinkCheckOptions {
+function linkOpts(root: string, over: Partial<Omit<LinkCheckOptions, 'chain'>> = {}): Omit<LinkCheckOptions, 'chain'> {
   return {
     openProject: async ({ declaredPath, override }) => {
       const dir = path.resolve(root, override ?? declaredPath);
@@ -25,7 +25,7 @@ function linkOpts(root: string, over: Partial<LinkCheckOptions> = {}): LinkCheck
   };
 }
 
-async function runFixture(name: string, over: Partial<LinkCheckOptions> = {}) {
+async function runFixture(name: string, over: Partial<Omit<LinkCheckOptions, 'chain'>> = {}) {
   const root = path.join(FIXTURES, name);
   const fs = new NodeFileSystem(root);
   const model = await loadProjectModel(fs, registry);

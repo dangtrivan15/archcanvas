@@ -4,12 +4,18 @@ import type { FileSystem } from '@/platform/fileSystem';
 import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { NodeFileSystem } from '@/platform/nodeFileSystem';
+import type { ProjectOpener } from '@/storage/extendsResolver';
 import { checkLinks, type LinkCheckOptions } from '@/core/overlay/links';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
 const node = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'compute/service', ...extra });
 const link = (project: string, n: string) => ({ link: { project, node: n } });
+
+const SELF_FS = new InMemoryFileSystem('down') as FileSystem;
 
 const PROJECTS = {
   core: { path: '../core' },
@@ -29,7 +35,7 @@ async function indexOf(main: Record<string, unknown>, extra: Record<string, Reco
 
 function linked(files: Record<string, string>) {
   const reads: string[] = [];
-  const opened: { name: string; declaredPath: string; override?: string }[] = [];
+  const opened: { name: string; declaredPath: string; override?: string; from: FileSystem }[] = [];
   const openProject: NonNullable<LinkCheckOptions['openProject']> = async (p) => {
     opened.push(p);
     const files_ = files[p.name];
@@ -52,6 +58,7 @@ const FILES = { core: CORE, old: OLD, broken: 'nodes: [: :', gone: '' };
 
 const opts = (openProject: LinkCheckOptions['openProject'], over: Partial<LinkCheckOptions> = {}): LinkCheckOptions => ({
   openProject,
+  chain: [{ name: 'self', fs: SELF_FS }],
   overrides: new Map(),
   requireProjects: false,
   ...over,
@@ -99,7 +106,7 @@ describe('checkLinks', () => {
     const index = await indexOf({ projects: PROJECTS, nodes: [node('stand', link('core', 'worker'))] });
     const l = linked(FILES);
     const { links } = await checkLinks(index, opts(l.openProject, { overrides: new Map([['core', '/ci/core']]) }));
-    expect(l.opened).toEqual([{ name: 'core', declaredPath: '../core', override: '/ci/core' }]);
+    expect(l.opened).toEqual([{ name: 'core', declaredPath: '../core', override: '/ci/core', from: SELF_FS }]);
     expect(links[0].resolvedPath).toBe('/ci/core');
   });
 
@@ -220,5 +227,57 @@ describe('checkLinks', () => {
     });
     const { links } = await checkLinks(index, opts(linked(FILES).openProject));
     expect(links.map((r) => r.address)).toEqual(['main:a', 'main:z']);
+  });
+});
+
+describe('checkLinks — extending targets and chains', () => {
+  const LINKED = path.resolve(__dirname, '../../../fixtures/format-v1/linked');
+  const disk: ProjectOpener = async ({ declaredPath, from }) => {
+    const dir = path.resolve(from.getPath() ?? path.join(LINKED, 'downstream'), declaredPath);
+    return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(dir) : null;
+  };
+  const PROJ = { 'upstream-ext': { path: '../upstream-ext' }, orphan: { path: '../orphan' } };
+  const orphanMain = 'apiVersion: v1\nextends: nowhere\nprojects:\n  nowhere:\n    path: ../nowhere\n';
+  const open: ProjectOpener = async (p) =>
+    p.name === 'orphan' ? (() => { const f = new InMemoryFileSystem('orphan'); f.seed({ '.archcanvas/main.yaml': orphanMain }); return f as FileSystem; })() : disk(p);
+
+  it.each([
+    ['an own top-level node', 'extra', 'ok'],
+    ['an inherited node', 'worker', 'ok'],
+    ['a missing node', 'nope', 'link-target-missing'],
+  ])('upstream-ext: %s', async (_n, target, status) => {
+    const index = await indexOf({ projects: PROJ, nodes: [node('stand', link('upstream-ext', target))] });
+    const { links } = await checkLinks(index, opts(open));
+    expect(links[0].status).toBe(status);
+  });
+
+  it('an unreachable base of the target maps to link-project-unreachable with the reason', async () => {
+    const index = await indexOf({ projects: PROJ, nodes: [node('stand', link('orphan', 'x'))] });
+    const { links, findings } = await checkLinks(index, opts(open));
+    expect(links[0].status).toBe('link-project-unreachable');
+    expect(findings[0].message).toMatch(/Base project 'nowhere'/);
+  });
+
+  it('anchors a link declared by a base project to that base, and passes its fs as from', async () => {
+    const mk = (files: Record<string, string>, name: string) => {
+      const f = new InMemoryFileSystem(name);
+      f.seed(files);
+      return f as FileSystem;
+    };
+    const baseFs = mk({ '.archcanvas/main.yaml': y({ project: { name: 'B' }, projects: { core: { path: '../core' } }, nodes: [] }) }, 'b');
+    const selfFs = mk({ '.archcanvas/main.yaml': 'apiVersion: v1\nextends: b\nprojects:\n  b:\n    path: ../b\n' }, 's');
+    const l = linked(FILES);
+    const index = await indexOf({ projects: PROJECTS, nodes: [node('stand', link('core', 'worker'))] });
+    const { links } = await checkLinks(
+      index,
+      opts(l.openProject, {
+        chain: [
+          { name: 'b', fs: baseFs },
+          { name: 'self', fs: selfFs },
+        ],
+      }),
+    );
+    expect(links[0].status).toBe('ok');
+    expect(l.opened[0].from).toBe(baseFs);
   });
 });

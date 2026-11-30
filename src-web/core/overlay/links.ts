@@ -1,5 +1,8 @@
 import type { FileSystem } from '@/platform/fileSystem';
+import { parse as parseYaml } from 'yaml';
 import { ParseError, parseCanvas } from '@/storage/yamlCodec';
+import { ProjectLoadError } from '@/storage/fileResolver';
+import { loadResolvedProject, type ProjectHandle, type ProjectOpener } from '@/storage/extendsResolver';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
 import type { ProjectIndex } from './projectIndex';
@@ -7,13 +10,13 @@ import type { ProjectIndex } from './projectIndex';
 export interface LinkCheckOptions {
   /**
    * Opens a FileSystem rooted at a project folder, or returns null when this
-   * platform can't reach it (the web app). `declaredPath` is the `projects:` value
-   * (relative to this repo's root); `override` is a `--project` value when given.
-   * Path arithmetic is the caller's job; core never touches node:path.
+   * platform can't reach it (the web app). `declaredPath` is the `projects:` value,
+   * relative to `from`, the project that declared it; `override` is a `--project`
+   * value when given. Path arithmetic is the caller's job; core never touches node:path.
    */
-  openProject:
-    | ((p: { name: string; declaredPath: string; override?: string }) => Promise<FileSystem | null>)
-    | null;
+  openProject: ProjectOpener | null;
+  /** The linking project's chain, outermost base first, the opened project last (one handle without `extends`). */
+  chain: ProjectHandle[];
   overrides: Map<string, string>;
   requireProjects: boolean;
 }
@@ -41,12 +44,40 @@ type ProjectState =
 
 const MAIN_FILE = '.archcanvas/main.yaml';
 
-async function readLinkedProject(open: () => Promise<FileSystem | null>): Promise<ProjectState> {
+/** The `extends` value of a root, read without choosing a schema; undefined when it has none or won't parse. */
+function extendsOf(text: string): string | undefined {
+  try {
+    const raw: unknown = parseYaml(text);
+    const v = typeof raw === 'object' && raw !== null ? (raw as { extends?: unknown }).extends : undefined;
+    return typeof v === 'string' ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readLinkedProject(
+  open: () => Promise<FileSystem | null>,
+  resolveOpen: ProjectOpener,
+  overrides: Map<string, string>,
+): Promise<ProjectState> {
   try {
     const fs = await open();
     if (!fs) return { kind: 'unreachable', reason: 'project could not be opened' };
     if (!(await fs.exists(MAIN_FILE))) return { kind: 'unreachable', reason: `no ${MAIN_FILE}` };
     const text = await fs.readFile(MAIN_FILE);
+    if (extendsOf(text) !== undefined) {
+      try {
+        const view = await loadResolvedProject(fs, resolveOpen, overrides);
+        return { kind: 'ok', ids: new Set((view.project.root.data.nodes ?? []).map((n) => n.id)) };
+      } catch (e) {
+        if (e instanceof ProjectLoadError) {
+          return e.reason === 'version-unsupported'
+            ? { kind: 'unsupported-version', reason: e.message }
+            : { kind: 'unreachable', reason: e.message };
+        }
+        throw e;
+      }
+    }
     const { data } = parseCanvas(text);
     return { kind: 'ok', ids: new Set((data.nodes ?? []).map((n) => n.id)) };
   } catch (e) {
@@ -69,14 +100,47 @@ export async function checkLinks(
   const findings: ValidationFinding[] = [];
   const escalate = opts.requireProjects;
 
-  const stateOf = (name: string, declaredPath: string, override?: string) => {
+  const stateOf = (name: string, declaredPath: string, from: FileSystem, override?: string) => {
     let p = cache.get(name);
     if (!p) {
       const open = opts.openProject!;
-      p = readLinkedProject(async () =>
-        open({ name, declaredPath, ...(override !== undefined ? { override } : {}) }),
+      p = readLinkedProject(
+        async () => open({ name, declaredPath, from, ...(override !== undefined ? { override } : {}) }),
+        open,
+        opts.overrides,
       );
       cache.set(name, p);
+    }
+    return p;
+  };
+
+  /**
+   * The project that declared `projects.<name>`, innermost first (the resolved root merges the maps).
+   * Falls back to the merged entry anchored to the opened project.
+   */
+  const selfHandle = opts.chain[opts.chain.length - 1];
+  const declarers = new Map<string, Promise<{ path: string; from: FileSystem } | undefined>>();
+  const declarerOf = (name: string, merged: { path: string }) => {
+    let p = declarers.get(name);
+    if (!p) {
+      p = (async () => {
+        if (opts.chain.length > 1) {
+          for (const h of [...opts.chain].reverse()) {
+            try {
+              const raw: unknown = parseYaml(await h.fs.readFile(MAIN_FILE));
+              const map = typeof raw === 'object' && raw !== null ? (raw as { projects?: unknown }).projects : undefined;
+              if (typeof map === 'object' && map !== null && Object.hasOwn(map, name)) {
+                const path = (map as Record<string, { path?: unknown }>)[name]?.path;
+                if (typeof path === 'string') return { path, from: h.fs };
+              }
+            } catch {
+              // An unreadable root has already been reported by the loader.
+            }
+          }
+        }
+        return { path: merged.path, from: selfHandle.fs };
+      })();
+      declarers.set(name, p);
     }
     return p;
   };
@@ -105,14 +169,16 @@ export async function checkLinks(
     }
 
     const override = opts.overrides.get(link.project);
-    const resolvedPath = override ?? decl.path;
+    const anchored = await declarerOf(link.project, decl);
+    const declaredPath = anchored?.path ?? decl.path;
+    const resolvedPath = override ?? declaredPath;
 
     if (!opts.openProject) {
       links.push({ ...base, status: 'unchecked', resolvedPath });
       continue;
     }
 
-    const state = await stateOf(link.project, decl.path, override);
+    const state = await stateOf(link.project, declaredPath, anchored?.from ?? selfHandle.fs, override);
     if (state.kind === 'unreachable') {
       links.push({ ...base, status: 'link-project-unreachable', resolvedPath });
       findings.push(
