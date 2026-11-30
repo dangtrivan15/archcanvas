@@ -198,9 +198,10 @@ nodes:
 archcanvas validate [--require-projects] [--fail-on error|critical|warning] [--min-severity error|critical|warning|info]
 archcanvas catalog
 archcanvas guide
-archcanvas deployments
-archcanvas crossings --deployment <name> [--unenforced]
+archcanvas zones
+archcanvas crossings [--unenforced]
 archcanvas placement <address>
+archcanvas resolve [--canvas <name>]
 archcanvas version
 
 Global: --root <dir>  --json  --project <name>=<path>  --help

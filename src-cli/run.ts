@@ -4,6 +4,10 @@ import { findRoot } from './project';
 import { validateCommand } from './commands/validate';
 import { catalogCommand } from './commands/catalog';
 import { guideCommand } from './commands/guide';
+import { zonesCommand } from './commands/zones';
+import { crossingsCommand } from './commands/crossings';
+import { placementCommand } from './commands/placement';
+import { resolveCommand } from './commands/resolve';
 import pkg from '../package.json';
 
 export interface CliIo {
@@ -52,6 +56,10 @@ export const COMMANDS: CommandSpec[] = [
   validateCommand,
   catalogCommand,
   guideCommand,
+  zonesCommand,
+  crossingsCommand,
+  placementCommand,
+  resolveCommand,
 ];
 
 function helpText(commands: readonly CommandSpec[]): string {

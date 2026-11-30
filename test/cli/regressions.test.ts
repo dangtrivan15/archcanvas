@@ -58,6 +58,15 @@ describe('canvases are indexed by file', () => {
     expect(coderefs).toEqual(['orders-db:pg', 'users-db:pg2']);
   });
 
+  it('placement finds a node behind the overwritten ref-node id', async () => {
+    const root = project(TWO_PARENTS);
+    for (const address of ['orders-db:pg', 'users-db:pg2']) {
+      const { code, doc } = await json(['placement', address, '--root', root]);
+      expect(code).toBe(0);
+      expect(doc.result).toEqual({ address, via: 'unplaced' });
+    }
+  });
+
   it('a valid @ref/node edge through the second parent of a diamond is clean', async () => {
     const root = project({
       'main.yaml': 'project: { name: P }\nnodes:\n  - id: a\n    ref: a.yaml\n  - id: b\n    ref: b.yaml\n',

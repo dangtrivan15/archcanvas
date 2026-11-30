@@ -34,6 +34,10 @@ try {
   assert.equal(worked.code, 0);
   assert.equal(worked.doc.result.summary.error, 0);
 
+  const crossings = exec(['crossings', '--json', '--root', resolve(import.meta.dir, '..', 'test/fixtures/format-v1/extends/cluster')]);
+  assert.equal(crossings.code, 0);
+  assert.equal(crossings.doc.result.crossings.length, 2);
+
   console.log('cli binary smoke: ok');
 } catch (e) {
   console.error(e);
