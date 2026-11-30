@@ -68,8 +68,8 @@ entities:
 - **Edges.** \`from\` and \`to\` are \`{node, port?}\`. \`protocol\`, \`label\`, \`entities\` and \`notes\` are optional. Ports must exist on the node type, with the right direction.
 - **Entities** are domain objects (\`Order\`, \`Artifact\`) defined once per canvas and referenced by name from edges.
 - **Notes** are \`{author, content, tags?}\`. Use them for decisions and caveats worth keeping.
-- **\`codeRefs\`** are plain strings relative to the repo root, read literally (no globs). A missing path gives \`coderef-missing\`.
-- Keep ids kebab-case. Ids containing \`:\`, \`/\`, \`@\` or whitespace give \`address-unsafe-id\`.
+- **\`codeRefs\`** are plain strings relative to the repo root, read literally (no globs). A missing path gives \`coderef-missing\` (warning); an absolute path or one that climbs above the repo root gives \`coderef-outside-root\` (warning).
+- Keep ids kebab-case. Ids containing \`:\`, \`/\`, \`@\` or whitespace give \`address-unsafe-id\` (warning).
 
 ## 4. Addresses and cross-scope endpoints
 
@@ -88,7 +88,7 @@ edges:
     to: { node: "@agent-runtime/worker" }
 ~~~
 
-- An unresolvable endpoint gives \`cross-scope-ref-unresolved\` or \`edge-endpoint-missing\` (errors). Duplicate ids in one canvas give \`node-id-duplicate\`.
+- An unresolvable endpoint gives \`cross-scope-ref-unresolved\` or \`edge-endpoint-missing\` (errors). Duplicate ids in one canvas give \`node-id-duplicate\` (error).
 - When you name a ref node in a crossing note, both \`main:agent-runtime\` and the canvas name \`agent-runtime\` match.
 
 ## 5. Node types
@@ -96,7 +96,8 @@ edges:
 Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols, and \`--layer deployment\` for zone types). Format is \`namespace/name\`, for example \`compute/service\`.
 
 - Use the catalog entry's arg names, enum options and port names exactly.
-- A type that is not in the catalog gives \`unknown-node-type\`; a bad arg gives \`invalid-arg\`; a bad port gives \`unknown-port\`.
+- A type that is not in the catalog gives \`unknown-node-type\`; a bad arg gives \`invalid-arg\`; a bad port gives \`unknown-port\` (all warnings).
+- A deployment-layer type (a zone type) used for a canvas node gives \`node-type-wrong-layer\` (warning).
 - The \`source\` field says where the type came from: \`project\` beats \`community\`, \`official\` and \`builtin\`.
 - Prefer a project-specific type over a generic one when it matches the domain.
 
@@ -135,24 +136,29 @@ crossings:                           # optional notes on specific crossings
       - kind: presigned-url
 ~~~
 
-**Zones.** Nest zones freely. A zone with \`trust\` is a trust zone; a node's trust zone is the nearest trust-bearing zone at or above where it is placed. Every \`trust\` value must appear in \`trustLevels\` (\`trust-level-undeclared\`). Zone ids are unique in the file (\`zone-duplicate\`). \`default\` must name a zone (\`zone-unknown\`).
+**Zones.** Nest zones freely. A zone with \`trust\` is a trust zone; a node's trust zone is the nearest trust-bearing zone at or above where it is placed. Every \`trust\` value must appear in \`trustLevels\` (\`trust-level-undeclared\`, error). Zone ids are unique in the file (\`zone-duplicate\`, error). \`default\` and every \`acceptsFrom\` id must name a zone (\`zone-unknown\`, error). A zone \`type\` must be a deployment-layer type (\`zone-type-wrong-layer\`, warning).
 
-**Placement.** \`place\` lists addresses. A canvas address or a ref-node address places the whole subtree; the most specific entry wins. Two entries naming different zones for one node give \`placement-conflict\` (error); an entry that matches nothing gives \`placement-unresolved\` (error); a node with no zone and no \`default\` gives \`node-unplaced\`. Placement is per deployment, one zone per node.
+**Placement.** \`place\` lists addresses. A canvas address or a ref-node address places the whole subtree; the most specific entry wins. Two entries naming different zones for one node give \`placement-conflict\` (error); an entry that matches nothing gives \`placement-unresolved\` (error); a node with no zone and no \`default\` gives \`node-unplaced\` (warning). Placement is per deployment, one zone per node.
 
-**Crossings** are derived, never written. An edge crosses when its endpoints sit in different trust zones. Direction is \`up\` (low to high trust), \`down\` (high to low) or \`lateral\`. If only one endpoint has a trust zone, the direction is \`unknown\` and the other endpoint gets \`trust-unassigned\`.
+**Crossings** are derived, never written. An edge crosses when its endpoints sit in different trust zones. Direction is \`up\` (low to high trust), \`down\` (high to low) or \`lateral\`. If only one endpoint has a trust zone, the direction is \`unknown\` and the other endpoint gets \`trust-unassigned\` (warning).
 
-**Enforcement.** A crossing counts as enforced when any of these applies: a zone entered by the target has \`enforcedBy\`; a \`crossings[]\` note matches the edge; or the target node's type carries the \`trust-enforcer\` tag. An unenforced crossing gives \`trust-crossing-unenforced\`: critical for \`up\`, warning for \`lateral\` and \`unknown\`, info for \`down\`. A note that matches no crossing gives \`crossing-note-stale\`. \`enforcedBy[].node\` names an enforcing node by address; one that does not resolve gives \`enforcer-node-unresolved\`.
+**Enforcement.** A crossing counts as enforced when any of these applies: a zone entered by the target has \`enforcedBy\`; a \`crossings[]\` note matches the edge; or the target node's type carries the \`trust-enforcer\` tag. An unenforced crossing gives \`trust-crossing-unenforced\`: critical for \`up\`, warning for \`lateral\` and \`unknown\`, info for \`down\`. A note that matches no crossing gives \`crossing-note-stale\` (warning). \`enforcedBy[].node\` names an enforcing node by address; one that does not resolve gives \`enforcer-node-unresolved\` (warning).
 
-**\`decision\`** on a zone or an \`enforcedBy\` entry is a repo-relative path or an http(s) URL explaining why. It is documentation only and never counts as enforcement. A missing path gives \`decision-missing\`.
+**\`decision\`** on a zone or an \`enforcedBy\` entry is a repo-relative path or an http(s) URL explaining why. It is documentation only and never counts as enforcement. A missing path gives \`decision-missing\` (warning).
 
 ### Modelling patterns
 
-**Access rules.** \`acceptsFrom: [zone ids]\` lists the only zones allowed to reach a zone; everything else is denied.
+**Access rules.** Each zone lists who may reach it, and everything else is denied. \`acceptsFrom: [zone ids]\` on a zone admits:
 
-- The zone's \`enforcedBy\` is what enforces the denial. Without it, \`validate\` reports \`access-rule-unenforced\`, with severity set by the lowest-trust zone the rule excludes.
-- A drawn edge from a denied zone is \`access-rule-violated\` (error).
-- Listing a zone admits only its own trust domain. A trust zone nested inside a listed zone must itself be listed.
-- A lower-trust zone nested inside a higher-trust one, with no \`acceptsFrom\` above it, gives \`trust-zone-nested\`. Prefer sibling zones; if you nest, add \`acceptsFrom\` on the outer zone.
+- the zone itself and its sub-zones (a zone always lists itself, so \`acceptsFrom: []\` admits only its own trust domain);
+- each listed zone and its sub-zones;
+- in both cases, except anything inside a nested trust zone (a sub-zone that sets its own \`trust\`). List that trust zone too.
+
+Nothing else is admitted: not a sibling zone, not a parent zone, and not another zone of the same trust level. A node with no placement is denied.
+
+- Every drawn edge whose target sits in or below a zone with \`acceptsFrom\` is checked, whether or not it crosses a trust boundary. An edge from a denied zone, or from an unplaced node, gives \`access-rule-violated\` (error).
+- The zone's \`enforcedBy\` is what enforces the denial. Without it, \`validate\` reports \`access-rule-unenforced\` and lists the denied zones. Its severity is the worst direction among the denied zones: \`up\` critical, \`lateral\` or \`unknown\` warning, \`down\` info. The direction is \`unknown\` when either zone has no trust level.
+- A lower-trust zone nested inside a higher-trust one, with no \`acceptsFrom\` above it, gives \`trust-zone-nested\` (warning). Prefer sibling zones; if you nest, add \`acceptsFrom\` on the outer zone.
 
 **External services.** Model the outside world as a lowest-trust zone such as \`internet\`, and place third-party nodes there. Outbound calls then derive \`down\` crossings and inbound webhooks derive \`up\` crossings, which is the intended reading.
 

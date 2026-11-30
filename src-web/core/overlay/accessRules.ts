@@ -3,6 +3,8 @@ import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { Severity, ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Crossing } from './crossings';
+import type { Placement } from './placement';
+import type { ProjectIndex } from './projectIndex';
 import type { ZoneEntry, ZoneTree } from './zones';
 
 export const ACCESS_RULE_UNENFORCED_ID = 'access-rule-unenforced';
@@ -21,29 +23,53 @@ const RANK: Record<Severity, number> = { critical: 3, error: 2, warning: 1, info
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function directionFrom(tree: ZoneTree, source: string, target: string | undefined): Direction {
-  if (target === undefined) return 'unknown';
+function directionFrom(tree: ZoneTree, source: string | undefined, target: string | undefined): Direction {
+  if (source === undefined || target === undefined) return 'unknown';
   const a = tree.levelOf(source);
   const b = tree.levelOf(target);
   if (a < 0 || b < 0) return 'unknown';
   return a < b ? 'up' : a > b ? 'down' : 'lateral';
 }
 
+/** "accepts only from a, b", or for an empty list "accepts only its own trust domain". */
+function acceptsText(zone: ZoneEntry): string {
+  const list = zone.acceptsFrom ?? [];
+  return list.length === 0 ? 'accepts only its own trust domain' : `accepts only from ${list.join(', ')}`;
+}
+
+/**
+ * The maximal zones `zone` denies, outside the path from the top of the tree
+ * down to it: a zone counts when it is not admitted and its parent is either
+ * admitted or an ancestor of `zone`. That includes nested zones of another
+ * trust domain inside `zone` itself.
+ */
+function deniedZones(tree: ZoneTree, zone: ZoneEntry): ZoneEntry[] {
+  const ancestors = new Set(tree.ancestorsOrSelf(zone.path).slice(1));
+  return [...tree.byPath.values()].filter((d) => {
+    if (d === zone || ancestors.has(d) || tree.admits(zone.path, d.path)) return false;
+    if (d.parentPath === undefined) return true;
+    const parent = tree.byPath.get(d.parentPath);
+    return parent !== undefined && (ancestors.has(parent) || tree.admits(zone.path, parent.path));
+  });
+}
+
 function unenforced(tree: ZoneTree, zone: ZoneEntry, base: { deployment: string; file: string }): ValidationFinding | undefined {
   if (zone.acceptsFrom === undefined || zone.enforcedBy.length > 0) return undefined;
-  const own = tree.trustZoneOf(zone.path);
-  const denied = [...tree.byPath.values()]
-    .filter((t) => t.trust !== undefined && t !== own && !tree.admits(zone.path, t.path))
+  const ownTrust = tree.trustZoneOf(zone.path)?.trust;
+  const denied = deniedZones(tree, zone)
     .sort((a, b) => cmp(a.path, b.path))
-    .map((t) => ({ path: t.path, trust: t.trust as string, direction: directionFrom(tree, t.trust as string, own?.trust) }));
+    .map((d) => {
+      const trust = tree.trustZoneOf(d.path)?.trust;
+      return { path: d.path, trust, direction: directionFrom(tree, trust, ownTrust) };
+    });
   if (denied.length === 0) return undefined;
   const severity = denied.map((d) => SEVERITY[d.direction]).reduce((w, s) => (RANK[s] > RANK[w] ? s : w));
-  const list = denied.map((d) => `${d.path} (${d.trust}, ${d.direction})`).join(', ');
+  const list = denied.map((d) => (d.trust === undefined ? d.path : `${d.path} (${d.trust}, ${d.direction})`)).join(', ');
   return {
     ruleId: ACCESS_RULE_UNENFORCED_ID,
     severity,
     title: 'Access rule unenforced',
-    message: `Zone '${zone.path}' accepts only from ${zone.acceptsFrom.join(', ')}, but nothing enforces it; ${list} could reach it`,
+    message: `Zone '${zone.path}' ${acceptsText(zone)}, but nothing enforces it; ${list} could reach it`,
     canvasId: '__root__',
     suggestion: `Add enforcedBy to zone '${zone.path}' (for example a network policy) so the allow-list is enforced.`,
     file: base.file,
@@ -70,7 +96,17 @@ function nested(tree: ZoneTree, inner: ZoneEntry, loc: { deployment: string; fil
   );
 }
 
-export function checkAccessRules(tree: ZoneTree, crossings: Crossing[], deployment: LoadedDeployment): ValidationFinding[] {
+/**
+ * Zone allow-lists for one deployment: `access-rule-unenforced` per zone whose
+ * `acceptsFrom` nothing enforces, `access-rule-violated` per drawn edge from a
+ * denied zone (trust crossing or not), and `trust-zone-nested`.
+ */
+export function checkAccessRules(
+  index: ProjectIndex,
+  tree: ZoneTree,
+  placements: Map<string, Placement>,
+  deployment: LoadedDeployment,
+): ValidationFinding[] {
   const loc = { deployment: deployment.name, file: deployment.filePath };
   const zones = [...tree.byPath.values()].sort((a, b) => cmp(a.path, b.path));
   const findings: ValidationFinding[] = [];
@@ -80,23 +116,41 @@ export function checkAccessRules(tree: ZoneTree, crossings: Crossing[], deployme
     if (f) findings.push(f);
   }
 
-  const sorted = [...crossings].sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to));
-  for (const c of sorted) {
-    if (c.toZone === undefined) continue;
-    const rule = tree.ancestorsOrSelf(c.toZone).find(
-      (z) => z.acceptsFrom !== undefined && (c.fromZone === undefined || !tree.admits(z.path, c.fromZone)),
+  const edges = index.edges
+    .flatMap((ie) => (ie.from === null || ie.to === null ? [] : [{ ...ie, from: ie.from, to: ie.to }]))
+    .sort(
+      (a, b) =>
+        cmp(a.from, b.from) ||
+        cmp(a.to, b.to) ||
+        cmp(a.edge.from.port ?? '', b.edge.from.port ?? '') ||
+        cmp(a.edge.to.port ?? '', b.edge.to.port ?? ''),
     );
+  for (const e of edges) {
+    if (index.inFailedCanvas(e.from) || index.inFailedCanvas(e.to)) continue;
+    const pf = placements.get(e.from);
+    const pt = placements.get(e.to);
+    if (pf?.via === 'conflict' || pt?.via === 'conflict') continue;
+    const toZone = pt?.zone;
+    if (toZone === undefined) continue;
+    const fromZone = pf?.zone;
+    // The nearest zone at or above the target whose allow-list rejects the source;
+    // an unplaced source is rejected by every allow-list.
+    const rule = tree
+      .ancestorsOrSelf(toZone)
+      .find((z) => z.acceptsFrom !== undefined && (fromZone === undefined || !tree.admits(z.path, fromZone)));
     if (!rule) continue;
+    const fromPort = e.edge.from.port;
+    const toPort = e.edge.to.port;
     findings.push(
       integrityFinding(
         ACCESS_RULE_VIOLATED_ID,
         'error',
-        `${edgeLabelOf(c.from, c.fromPort, c.to, c.toPort)} enters zone '${rule.path}', which accepts only from ${(rule.acceptsFrom ?? []).join(', ')}, from ${c.fromZone === undefined ? 'an unplaced node' : `zone '${c.fromZone}'`}`,
+        `${edgeLabelOf(e.from, fromPort, e.to, toPort)} enters zone '${rule.path}', which ${acceptsText(rule)}, from ${fromZone === undefined ? 'an unplaced node' : `zone '${fromZone}'`}`,
         {
           ...loc,
-          canvasId: c.canvas,
-          address: c.from,
-          edgeKey: edgeKeyOf(c.from, c.fromPort, c.to, c.toPort),
+          canvasId: e.canvas,
+          address: e.from,
+          edgeKey: edgeKeyOf(e.from, fromPort, e.to, toPort),
           suggestion: `Remove the edge, move a node into an admitted zone, or add the source zone to acceptsFrom on '${rule.path}'.`,
         },
       ),

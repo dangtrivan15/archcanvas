@@ -224,3 +224,32 @@ describe('admits: trust boundaries between a listed zone and the source', () => 
     expect(mk(['tenant']).admits('platform', 'cluster/tenant')).toBe(true);
   });
 });
+
+describe('admits: everything not listed is denied', () => {
+  const t = buildZoneTree(
+    dep({
+      trustLevels: ['platform'],
+      zones: [
+        {
+          id: 'platform',
+          trust: 'platform',
+          zones: [{ id: 'web' }, { id: 'worker' }, { id: 'db', acceptsFrom: ['web'], zones: [{ id: 'replica' }] }],
+        },
+      ],
+    }),
+  ).tree;
+
+  it('a sibling in the same trust domain is denied unless listed', () => {
+    expect(t.admits('platform/db', 'platform/web')).toBe(true);
+    expect(t.admits('platform/db', 'platform/worker')).toBe(false);
+  });
+
+  it('the parent zone is denied unless listed', () => {
+    expect(t.admits('platform/db', 'platform')).toBe(false);
+  });
+
+  it('the zone admits itself and its own sub-zones', () => {
+    expect(t.admits('platform/db', 'platform/db')).toBe(true);
+    expect(t.admits('platform/db', 'platform/db/replica')).toBe(true);
+  });
+});

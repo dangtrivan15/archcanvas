@@ -59,7 +59,7 @@ export async function loadProjectModel(fs: FileSystem, registry: NodeDefRegistry
         ...placementFindings,
         ...crossingFindings,
         ...trustCrossingFindings(loaded, crossings),
-        ...checkAccessRules(tree, crossings, loaded),
+        ...checkAccessRules(index, tree, placements, loaded),
       ];
       return { loaded, tree, placements, crossings, findings };
     });

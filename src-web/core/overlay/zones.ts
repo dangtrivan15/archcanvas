@@ -30,12 +30,13 @@ export interface ZoneTree {
   /** Index in `trustLevels`, -1 if undeclared. */
   levelOf(trust: string): number;
   /**
-   * Whether `zonePath` accepts traffic originating in `sourceZonePath`.
-   * True when any of: the zone has no `acceptsFrom`; the source shares the
-   * zone's trust zone; or a listed zone L is at or above the source AND the
-   * source's trust zone is undefined or at or above L. So listing L admits
-   * L's own trust domain only: a nested trust zone below L (including L's
-   * own lower-trust sub-zones) must itself be listed.
+   * Whether `zonePath` accepts traffic originating in `sourceZonePath`: each
+   * zone lists who may reach it, and everything else is denied. True when the
+   * zone has no `acceptsFrom`, or some zone L, either listed or the zone
+   * itself, is at or above the source AND the source's trust zone is undefined
+   * or at or above L. So L admits its own subtree except a nested zone of a
+   * different trust domain, which must itself be listed. A sibling or parent
+   * zone is denied even when it shares the zone's trust level.
    * Unknown `zonePath` has no known rule, so it admits. An unknown source
    * is admitted only when the zone has no `acceptsFrom`.
    */
@@ -130,15 +131,12 @@ export function buildZoneTree(d: LoadedDeployment): { tree: ZoneTree; findings: 
     admits(zonePath, sourceZonePath) {
       const zone = byPath.get(zonePath);
       if (!zone?.acceptsFrom) return true;
-      const own = trustZoneOf(zonePath);
-      const src = trustZoneOf(sourceZonePath);
-      if (own && src && own === src) return true;
       const chain = new Set(ancestorsOrSelf(sourceZonePath));
-      return zone.acceptsFrom.some((id) => {
-        const listed = byId.get(id);
-        if (listed === undefined || !chain.has(listed)) return false;
-        return src === undefined || ancestorsOrSelf(listed.path).includes(src);
-      });
+      const src = trustZoneOf(sourceZonePath);
+      const admittedBy = (listed: ZoneEntry | undefined) =>
+        listed !== undefined && chain.has(listed) && (src === undefined || ancestorsOrSelf(listed.path).includes(src));
+      // The zone implicitly lists itself.
+      return admittedBy(zone) || zone.acceptsFrom.some((id) => admittedBy(byId.get(id)));
     },
   };
   return { tree, findings };

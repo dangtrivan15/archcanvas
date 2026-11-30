@@ -129,3 +129,36 @@ describe('a canvas that fails to load does not cascade', () => {
     expect(related.map((f) => [f.id, f.file])).toEqual([['file-unparseable', '.archcanvas/svc.yaml']]);
   });
 });
+
+describe('acceptsFrom denies every zone it does not list', () => {
+  const MAIN =
+    'project: { name: P8 }\nnodes:\n' +
+    '  - id: web\n    type: compute/service\n    args: { language: Go }\n' +
+    '  - id: worker\n    type: compute/worker\n' +
+    '  - id: db\n    type: data/database\n    args: { engine: PostgreSQL }\n' +
+    'edges:\n  - from: { node: web }\n    to: { node: db }\n  - from: { node: worker }\n    to: { node: db }\n';
+
+  it.each([
+    [
+      'without trust levels',
+      'kind: Deployment\napiVersion: v1\nzones:\n' +
+        '  - { id: web-zone, place: [main:web] }\n  - { id: worker-zone, place: [main:worker] }\n' +
+        '  - { id: db-zone, acceptsFrom: [web-zone], place: [main:db] }\n',
+    ],
+    [
+      'inside one trust zone',
+      'kind: Deployment\napiVersion: v1\ntrustLevels: [platform]\nzones:\n  - id: platform\n    trust: platform\n    zones:\n' +
+        '      - { id: web-zone, place: [main:web] }\n      - { id: worker-zone, place: [main:worker] }\n' +
+        '      - { id: db-zone, acceptsFrom: [web-zone], place: [main:db] }\n',
+    ],
+  ])('%s: worker -> db is violated and the rule is unenforced', async (_n, deployment) => {
+    const root = project({ 'main.yaml': MAIN, 'deployments/d.yaml': deployment });
+    const { code, doc } = await json(['validate', '--root', root]);
+    expect(code).toBe(1);
+    const access = findingsOf(doc).filter((f) => f.id.startsWith('access-rule-'));
+    expect(access.map((f) => [f.id, f.severity, f.address])).toEqual([
+      ['access-rule-violated', 'error', 'main:worker'],
+      ['access-rule-unenforced', 'warning', undefined],
+    ]);
+  });
+});

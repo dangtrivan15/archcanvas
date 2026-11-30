@@ -1,9 +1,22 @@
 import { describe, it, expect } from 'vitest';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import type { FileSystem } from '@/platform/fileSystem';
+import { loadProject } from '@/storage/fileResolver';
+import { serializeCanvas } from '@/storage/yamlCodec';
+import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildZoneTree } from '@/core/overlay/zones';
+import { resolvePlacements } from '@/core/overlay/placement';
 import { checkAccessRules } from '@/core/overlay/accessRules';
-import type { Crossing } from '@/core/overlay/crossings';
+import { loadProjectModel } from '@/core/overlay/validateProject';
+import { createRegistry } from '@/core/registry/core';
+import { loadBuiltins } from '@/core/registry/loader';
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import { Deployment } from '@/types/deploymentSchema';
+import type { ValidationFinding } from '@/core/validation/types';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
+const { registry } = createRegistry(loadBuiltins(), new Map());
 
 function dep(raw: Record<string, unknown>): LoadedDeployment {
   return {
@@ -13,24 +26,29 @@ function dep(raw: Record<string, unknown>): LoadedDeployment {
   };
 }
 
-function run(raw: Record<string, unknown>, crossings: Crossing[] = []) {
+const node = (id: string) => ({ id, type: 'compute/service' });
+const edge = (from: string, to: string, fp?: string, tp?: string) => ({
+  from: { node: from, ...(fp ? { port: fp } : {}) },
+  to: { node: to, ...(tp ? { port: tp } : {}) },
+});
+
+/** Runs the rule on a deployment over main.yaml with `nodes` and `edges`. */
+async function run(raw: Record<string, unknown>, nodes: string[] = [], edges: unknown[] = []) {
+  const fs = new InMemoryFileSystem();
+  fs.seed({ '.archcanvas/main.yaml': y({ project: { name: 'T' }, nodes: nodes.map(node), edges }) });
+  const index = buildProjectIndex(await loadProject(fs));
   const d = dep(raw);
   const { tree } = buildZoneTree(d);
-  return checkAccessRules(tree, crossings, d);
-}
-
-function crossing(from: string, to: string, fromZone: string | undefined, toZone: string): Crossing {
-  const c: Crossing = { canvas: '__root__', from, to, toZone, direction: 'unknown', enforcedBy: [], enforced: false };
-  if (fromZone !== undefined) c.fromZone = fromZone;
-  return c;
+  const { placements } = resolvePlacements(index, tree, d);
+  return checkAccessRules(index, tree, placements, d);
 }
 
 const LEVELS = ['tenant', 'platform', 'control'];
 const ENF = [{ kind: 'network-policy' }];
 
 describe('access-rule-unenforced', () => {
-  it('reports nothing without acceptsFrom', () => {
-    const f = run({
+  it('reports nothing without acceptsFrom', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'a', trust: 'platform' },
@@ -40,8 +58,8 @@ describe('access-rule-unenforced', () => {
     expect(f).toEqual([]);
   });
 
-  it('reports nothing when the allow-list is enforced', () => {
-    const f = run({
+  it('reports nothing when the allow-list is enforced', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'a', trust: 'platform', acceptsFrom: ['a'], enforcedBy: ENF },
@@ -51,8 +69,8 @@ describe('access-rule-unenforced', () => {
     expect(f).toEqual([]);
   });
 
-  it('a lower-trust denied zone is "up": critical', () => {
-    const f = run({
+  it('a lower-trust denied zone is "up": critical', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'a', trust: 'platform', acceptsFrom: ['a'] },
@@ -70,8 +88,8 @@ describe('access-rule-unenforced', () => {
     expect(f[0].message).toContain('b (tenant, up)');
   });
 
-  it('a higher-trust denied zone is "down": info', () => {
-    const f = run({
+  it('a higher-trust denied zone is "down": info', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'a', trust: 'tenant', acceptsFrom: ['a'] },
@@ -82,8 +100,8 @@ describe('access-rule-unenforced', () => {
     expect(f[0].message).toContain('b (platform, down)');
   });
 
-  it('same level, different zone is "lateral": warning', () => {
-    const f = run({
+  it('same level, different zone is "lateral": warning', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'a', trust: 'platform', acceptsFrom: ['a'] },
@@ -94,8 +112,8 @@ describe('access-rule-unenforced', () => {
     expect(f[0].message).toContain('b (platform, lateral)');
   });
 
-  it('an undeclared trust level gives "unknown": warning', () => {
-    const f = run({
+  it('an undeclared trust level gives "unknown": warning', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'a', trust: 'platform', acceptsFrom: ['a'] },
@@ -106,8 +124,8 @@ describe('access-rule-unenforced', () => {
     expect(f[0].message).toContain('b (mystery, unknown)');
   });
 
-  it('the worst direction wins and denied zones are listed in sorted order', () => {
-    const f = run({
+  it('the worst direction wins and denied zones are listed in sorted order', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'a', trust: 'platform', acceptsFrom: ['a'] },
@@ -122,8 +140,8 @@ describe('access-rule-unenforced', () => {
     expect(m.indexOf('z (control, down)')).toBeGreaterThan(m.indexOf('b (tenant, up)'));
   });
 
-  it('a zone without a trust zone gets "unknown": warning', () => {
-    const f = run({
+  it('a zone without a trust zone gets "unknown": warning', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'a', acceptsFrom: ['a'] },
@@ -134,21 +152,40 @@ describe('access-rule-unenforced', () => {
     expect(f[0].message).toContain('b (tenant, unknown)');
   });
 
-  it('the same trust domain is implicitly admitted', () => {
-    const f = run({
+  it('listing the parent trust zone admits its whole domain', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         {
           id: 'p',
           trust: 'platform',
-          zones: [{ id: 'inner', acceptsFrom: ['p'] }],
+          zones: [{ id: 'inner', acceptsFrom: ['p'] }, { id: 'sib' }],
         },
       ],
     });
     expect(f).toEqual([]);
   });
 
-  it('a listed zone admits its own sub-zones but not a nested trust zone', () => {
+  it('a sibling in the same trust domain is denied unless listed', async () => {
+    const f = await run({
+      trustLevels: LEVELS,
+      zones: [
+        {
+          id: 'p',
+          trust: 'platform',
+          zones: [{ id: 'inner', acceptsFrom: [] }, { id: 'sib', zones: [{ id: 'deeper' }] }],
+        },
+      ],
+    });
+    expect(f).toHaveLength(1);
+    expect(f[0].severity).toBe('warning');
+    // The maximal denied zone only; its sub-zone and the enclosing 'p' are not listed.
+    expect(f[0].message).toBe(
+      "Zone 'p/inner' accepts only its own trust domain, but nothing enforces it; p/sib (platform, lateral) could reach it",
+    );
+  });
+
+  it('a listed zone admits its own sub-zones but not a nested trust zone', async () => {
     const base = (accepts: string[]) =>
       run({
         trustLevels: LEVELS,
@@ -163,33 +200,46 @@ describe('access-rule-unenforced', () => {
         ],
       });
     // 'other' is a lateral trust zone; listing it admits its own domain.
-    expect(base(['other'])).toEqual([]);
-    expect(base(['p'])).toHaveLength(1);
+    expect(await base(['other'])).toEqual([]);
+    expect(await base(['p'])).toHaveLength(1);
     // the listed ancestor 'cluster' has no trust: it admits nothing across a trust boundary
-    expect(base(['cluster'])).toHaveLength(1);
+    expect(await base(['cluster'])).toHaveLength(1);
   });
 
-  it('a nested lower-trust zone inside the listed zone counts as denied unless listed', () => {
-    const mk = (accepts: string[]) =>
-      run({
-        trustLevels: LEVELS,
-        zones: [
-          {
-            id: 'p',
-            trust: 'platform',
-            acceptsFrom: accepts,
-            zones: [{ id: 't', trust: 'tenant' }],
-          },
-        ],
-      }).filter((x) => x.ruleId === 'access-rule-unenforced');
-    const denied = mk(['p']);
+  it('a nested lower-trust zone inside the listed zone counts as denied unless listed', async () => {
+    const mk = async (accepts: string[]) =>
+      (
+        await run({
+          trustLevels: LEVELS,
+          zones: [
+            {
+              id: 'p',
+              trust: 'platform',
+              acceptsFrom: accepts,
+              zones: [{ id: 't', trust: 'tenant' }],
+            },
+          ],
+        })
+      ).filter((x) => x.ruleId === 'access-rule-unenforced');
+    const denied = await mk(['p']);
     expect(denied).toHaveLength(1);
     expect(denied[0].message).toContain('p/t (tenant, up)');
-    expect(mk(['p', 't'])).toEqual([]);
+    expect(await mk(['p', 't'])).toEqual([]);
+    // The zone lists itself implicitly, so an empty list denies the nested zone too.
+    expect((await mk([]))[0].message).toContain('p/t (tenant, up)');
   });
 
-  it('emits one finding per zone, sorted by zone path', () => {
-    const f = run({
+  it('zones without trust levels are denied with direction unknown: warning', async () => {
+    const f = await run({
+      zones: [{ id: 'web' }, { id: 'worker' }, { id: 'db', acceptsFrom: ['web'] }],
+    });
+    expect(f).toHaveLength(1);
+    expect(f[0].severity).toBe('warning');
+    expect(f[0].message).toBe("Zone 'db' accepts only from web, but nothing enforces it; worker could reach it");
+  });
+
+  it('emits one finding per zone, sorted by zone path', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         { id: 'z', trust: 'platform', acceptsFrom: ['z'] },
@@ -204,13 +254,14 @@ describe('access-rule-violated', () => {
   const RAW = {
     trustLevels: LEVELS,
     zones: [
-      { id: 'p', trust: 'platform', acceptsFrom: ['p'], enforcedBy: ENF },
-      { id: 't', trust: 'tenant' },
+      { id: 'p', trust: 'platform', acceptsFrom: ['p'], enforcedBy: ENF, place: ['main:db', 'main:b', 'main:x', 'main:y'] },
+      { id: 't', trust: 'tenant', place: ['main:web', 'main:a', 'main:z'] },
     ],
   };
+  const violated = (f: Awaited<ReturnType<typeof run>>) => f.filter((x) => x.ruleId === 'access-rule-violated');
 
-  it('reports a crossing from a denied zone, naming the zone', () => {
-    const f = run(RAW, [crossing('main:web', 'main:db', 't', 'p')]);
+  it('reports an edge from a denied zone, naming the zone', async () => {
+    const f = await run(RAW, ['web', 'db'], [edge('web', 'db')]);
     expect(f).toHaveLength(1);
     expect(f[0]).toMatchObject({
       ruleId: 'access-rule-violated',
@@ -218,62 +269,137 @@ describe('access-rule-violated', () => {
       source: 'integrity',
       address: 'main:web',
       edgeKey: 'main:web→main:db',
-      canvasId: '__root__',
+      canvasId: 'main',
       deployment: 'prod',
       file: '.archcanvas/deployments/prod.yaml',
     });
-    expect(f[0].message).toContain("'p'");
+    expect(f[0].message).toBe(
+      "main:web → main:db enters zone 'p', which accepts only from p, from zone 't'",
+    );
   });
 
-  it('admits a crossing from an allowed zone', () => {
-    expect(run(RAW, [crossing('main:a', 'main:b', 'p', 'p')])).toEqual([]);
+  it('admits an edge inside the zone', async () => {
+    expect(await run(RAW, ['db', 'b'], [edge('db', 'b')])).toEqual([]);
   });
 
-  it('flags an unplaced source into a zone with an allow-list', () => {
-    const f = run(RAW, [crossing('main:a', 'main:b', undefined, 'p')]);
-    expect(f.map((x) => x.ruleId)).toEqual(['access-rule-violated']);
+  it('flags an unplaced source into a zone with an allow-list', async () => {
+    const f = await run(RAW, ['free', 'db'], [edge('free', 'db')]);
+    expect(f.map((x) => [x.ruleId, x.address])).toEqual([['access-rule-violated', 'main:free']]);
+    expect(f[0].message).toContain('from an unplaced node');
   });
 
-  it('a rule on an ancestor applies to nested targets; reports once at the nearest', () => {
-    const f = run(
+  it('checks edges that cross no trust boundary', async () => {
+    const f = await run(
       {
         trustLevels: LEVELS,
         zones: [
           {
             id: 'p',
             trust: 'platform',
-            acceptsFrom: ['p'],
-            zones: [{ id: 'inner', acceptsFrom: ['p/none-such'] }],
+            zones: [
+              { id: 'web', place: ['main:web'] },
+              { id: 'worker', place: ['main:worker'] },
+              { id: 'db', acceptsFrom: ['web'], enforcedBy: ENF, place: ['main:db'] },
+            ],
           },
-          { id: 't', trust: 'tenant' },
         ],
       },
-      [crossing('main:a', 'main:b', 't', 'p/inner')],
-    ).filter((x) => x.ruleId === 'access-rule-violated');
+      ['web', 'worker', 'db'],
+      [edge('web', 'db'), edge('worker', 'db')],
+    );
+    expect(f.map((x) => [x.ruleId, x.address])).toEqual([['access-rule-violated', 'main:worker']]);
+  });
+
+  it('an empty acceptsFrom names the own trust domain in the message', async () => {
+    const f = await run(
+      { zones: [{ id: 'z', acceptsFrom: [], enforcedBy: ENF, place: ['main:db'] }, { id: 's', place: ['main:web'] }] },
+      ['web', 'db'],
+      [edge('web', 'db')],
+    );
+    expect(f.map((x) => x.message)).toEqual([
+      "main:web → main:db enters zone 'z', which accepts only its own trust domain, from zone 's'",
+    ]);
+  });
+
+  it('a nested lower-trust zone may not reach its parent unless listed', async () => {
+    const mk = (acceptsFrom: string[]) =>
+      run(
+        {
+          trustLevels: ['tenant', 'operator'],
+          zones: [
+            {
+              id: 'operator',
+              trust: 'operator',
+              acceptsFrom,
+              enforcedBy: ENF,
+              place: ['main:op'],
+              zones: [
+                { id: 'svc', place: ['main:helper'] },
+                { id: 'agent-pods', trust: 'tenant', place: ['main:agent'] },
+              ],
+            },
+          ],
+        },
+        ['op', 'helper', 'agent'],
+        [edge('helper', 'op'), edge('agent', 'op')],
+      );
+    expect(violated(await mk([])).map((x) => x.address)).toEqual(['main:agent']);
+    expect(violated(await mk(['agent-pods']))).toEqual([]);
+  });
+
+  it('a rule on an ancestor applies to nested targets; reports once at the nearest', async () => {
+    const f = violated(
+      await run(
+        {
+          trustLevels: LEVELS,
+          zones: [
+            {
+              id: 'p',
+              trust: 'platform',
+              acceptsFrom: ['p'],
+              enforcedBy: ENF,
+              zones: [{ id: 'inner', acceptsFrom: ['p/none-such'], enforcedBy: ENF, place: ['main:b'] }],
+            },
+            { id: 't', trust: 'tenant', place: ['main:a'] },
+          ],
+        },
+        ['a', 'b'],
+        [edge('a', 'b')],
+      ),
+    );
     expect(f).toHaveLength(1);
     expect(f[0].message).toContain("'p/inner'");
   });
 
-  it('sorts by from then to', () => {
-    const f = run(RAW, [
-      crossing('main:z', 'main:x', 't', 'p'),
-      crossing('main:a', 'main:y', 't', 'p'),
-      crossing('main:a', 'main:b', 't', 'p'),
-    ]);
+  it('skips a target with no placement and an endpoint in conflict', async () => {
+    const f = await run(
+      {
+        zones: [
+          { id: 'p', acceptsFrom: [], enforcedBy: ENF, place: ['main:db', 'main:x'] },
+          { id: 'q', place: ['main:x'] },
+        ],
+      },
+      ['a', 'db', 'x', 'free'],
+      [edge('a', 'free'), edge('x', 'db')],
+    );
+    expect(violated(f)).toEqual([]);
+  });
+
+  it('sorts by from then to', async () => {
+    const f = await run(RAW, ['a', 'b', 'x', 'y', 'z'], [edge('z', 'x'), edge('a', 'y'), edge('a', 'b')]);
     expect(f.map((x) => x.edgeKey)).toEqual(['main:a→main:b', 'main:a→main:y', 'main:z→main:x']);
   });
 
-  it('includes ports in the edge key', () => {
-    const c = crossing('main:web', 'main:db', 't', 'p');
-    c.fromPort = 'out';
-    c.toPort = 'in';
-    expect(run(RAW, [c])[0].edgeKey).toBe('main:web#out→main:db#in');
+  it('includes ports in the edge key and the message', async () => {
+    const f = await run(RAW, ['web', 'db'], [edge('web', 'db', 'out', 'in')]);
+    expect(f[0].edgeKey).toBe('main:web#out→main:db#in');
+    expect(f[0].message).toContain("main:web (port 'out') → main:db (port 'in')");
   });
 });
 
 describe('trust-zone-nested', () => {
-  it('warns on a trust zone nested in a different trust level', () => {
-    const f = run({
+  it('warns on a trust zone nested in a different trust level', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [{ id: 'p', trust: 'platform', zones: [{ id: 't', trust: 'tenant' }] }],
     });
@@ -291,8 +417,8 @@ describe('trust-zone-nested', () => {
     expect(f[0].suggestion).toMatch(/acceptsFrom/);
   });
 
-  it('is silent when the outer zone has acceptsFrom', () => {
-    const f = run({
+  it('is silent when the outer zone has acceptsFrom', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         {
@@ -307,8 +433,8 @@ describe('trust-zone-nested', () => {
     expect(f.filter((x) => x.ruleId === 'trust-zone-nested')).toEqual([]);
   });
 
-  it('is silent when an intermediate zone has acceptsFrom', () => {
-    const f = run({
+  it('is silent when an intermediate zone has acceptsFrom', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         {
@@ -321,15 +447,15 @@ describe('trust-zone-nested', () => {
     expect(f.filter((x) => x.ruleId === 'trust-zone-nested')).toEqual([]);
   });
 
-  it('is silent for the same trust level and for siblings under a trustless parent', () => {
+  it('is silent for the same trust level and for siblings under a trustless parent', async () => {
     expect(
-      run({
+      await run({
         trustLevels: LEVELS,
         zones: [{ id: 'p', trust: 'platform', zones: [{ id: 'q', trust: 'platform' }] }],
       }),
     ).toEqual([]);
     expect(
-      run({
+      await run({
         trustLevels: LEVELS,
         zones: [
           {
@@ -344,8 +470,8 @@ describe('trust-zone-nested', () => {
     ).toEqual([]);
   });
 
-  it('skips over a same-level ancestor to the nearest differing one', () => {
-    const f = run({
+  it('skips over a same-level ancestor to the nearest differing one', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [
         {
@@ -363,11 +489,122 @@ describe('trust-zone-nested', () => {
 });
 
 describe('unknown references', () => {
-  it('an acceptsFrom id that does not exist is not reported here', () => {
-    const f = run({
+  it('an acceptsFrom id that does not exist is not reported here', async () => {
+    const f = await run({
       trustLevels: LEVELS,
       zones: [{ id: 'a', trust: 'platform', acceptsFrom: ['ghost'], enforcedBy: ENF }],
     });
     expect(f).toEqual([]);
+  });
+});
+
+describe('end to end on a loaded project', () => {
+  const MAIN = y({
+    project: { name: 'P8' },
+    nodes: [
+      { id: 'web', type: 'compute/service', args: { language: 'Go' } },
+      { id: 'worker', type: 'compute/worker' },
+      { id: 'db', type: 'data/database', args: { engine: 'PostgreSQL' } },
+    ],
+    edges: [edge('web', 'db'), edge('worker', 'db')],
+  });
+
+  async function model(deployment: string, main = MAIN) {
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/main.yaml': main, '.archcanvas/deployments/d.yaml': deployment });
+    const m = await loadProjectModel(fs as FileSystem, registry);
+    expect(m.deployments).toHaveLength(1);
+    return m.deployments[0];
+  }
+  const rules = (fs: ValidationFinding[]) => fs.filter((f) => f.ruleId.startsWith('access-rule-'));
+
+  it('a deployment without trust levels: worker -> db is denied and the rule is unenforced', async () => {
+    const d = await model(
+      [
+        'kind: Deployment',
+        'apiVersion: v1',
+        'zones:',
+        '  - { id: web-zone, place: [main:web] }',
+        '  - { id: worker-zone, place: [main:worker] }',
+        '  - { id: db-zone, acceptsFrom: [web-zone], place: [main:db] }',
+      ].join('\n'),
+    );
+    expect(rules(d.findings).map((f) => [f.ruleId, f.severity, f.address])).toEqual([
+      ['access-rule-unenforced', 'warning', undefined],
+      ['access-rule-violated', 'error', 'main:worker'],
+    ]);
+    expect(d.findings[0].message).toBe(
+      "Zone 'db-zone' accepts only from web-zone, but nothing enforces it; worker-zone could reach it",
+    );
+  });
+
+  it('a single trust zone: same findings, the denied sibling is lateral', async () => {
+    const d = await model(
+      [
+        'kind: Deployment',
+        'apiVersion: v1',
+        'trustLevels: [platform]',
+        'zones:',
+        '  - id: platform',
+        '    trust: platform',
+        '    zones:',
+        '      - { id: web-zone, place: [main:web] }',
+        '      - { id: worker-zone, place: [main:worker] }',
+        '      - { id: db-zone, acceptsFrom: [web-zone], place: [main:db] }',
+      ].join('\n'),
+    );
+    expect(d.crossings).toEqual([]);
+    expect(rules(d.findings).map((f) => [f.ruleId, f.severity, f.address])).toEqual([
+      ['access-rule-unenforced', 'warning', undefined],
+      ['access-rule-violated', 'error', 'main:worker'],
+    ]);
+    expect(rules(d.findings)[0].message).toContain('platform/worker-zone (platform, lateral) could reach it');
+  });
+
+  it('crossings and access rules agree on a nested lower-trust source', async () => {
+    const d = await model(
+      [
+        'kind: Deployment',
+        'apiVersion: v1',
+        'trustLevels: [low, high]',
+        'zones:',
+        '  - id: core',
+        '    trust: high',
+        '    acceptsFrom: []',
+        '    enforcedBy: [{ kind: network-policy }]',
+        '    place: [main:db, main:web]',
+        '    zones:',
+        '      - { id: sandbox, trust: low, place: [main:worker] }',
+      ].join('\n'),
+    );
+    // worker sits inside 'core', so 'core' is not entered; its allow-list still governs the edge.
+    const c = d.crossings.find((x) => x.from === 'main:worker');
+    expect(c).toMatchObject({ direction: 'up', enforced: true });
+    expect(c?.enforcedBy).toEqual([{ source: 'zone', zone: 'core', kind: 'network-policy' }]);
+    expect(rules(d.findings).map((f) => [f.ruleId, f.address])).toEqual([['access-rule-violated', 'main:worker']]);
+    expect(d.findings.some((f) => f.ruleId === 'trust-crossing-unenforced')).toBe(false);
+  });
+
+  it('an unplaced source into an allow-list zone is a violation and an enforced crossing', async () => {
+    const d = await model(
+      [
+        'kind: Deployment',
+        'apiVersion: v1',
+        'trustLevels: [low, high]',
+        'zones:',
+        '  - { id: high, trust: high, acceptsFrom: [high], enforcedBy: [{ kind: netpol }], place: [main:db] }',
+        '  - { id: low, trust: low, place: [main:web] }',
+      ].join('\n'),
+    );
+    const c = d.crossings.find((x) => x.from === 'main:worker');
+    expect(c).toMatchObject({ direction: 'unknown', enforced: true });
+    expect(c?.fromZone).toBeUndefined();
+    expect(rules(d.findings).map((f) => [f.ruleId, f.address])).toEqual([
+      ['access-rule-violated', 'main:web'],
+      ['access-rule-violated', 'main:worker'],
+    ]);
+    expect(d.findings.find((f) => f.address === 'main:worker' && f.ruleId === 'access-rule-violated')?.message).toContain(
+      'from an unplaced node',
+    );
   });
 });
