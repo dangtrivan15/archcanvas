@@ -106,7 +106,8 @@ function dedupeAndSort(findings: ValidationFinding[]): ValidationFinding[] {
   const seen = new Set<string>();
   const out: ValidationFinding[] = [];
   for (const f of findings) {
-    const key = [f.ruleId, f.address ?? '', f.deployment ?? '', f.message].join('\u0000');
+    // File and edge are part of the identity: the same message can name two files or two port-distinct edges.
+    const key = [f.ruleId, f.file ?? '', f.address ?? '', f.deployment ?? '', f.edgeKey ?? '', f.message].join('\u0000');
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(f);

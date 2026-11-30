@@ -5,7 +5,7 @@ import { nodeDefLayer } from '@/types/nodeDefSchema';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
-import { formatAddress, isUnsafeId } from './address';
+import { edgeKeyOf, formatAddress, isUnsafeId } from './address';
 import type { ProjectIndex } from './projectIndex';
 import type { ZoneTree } from './zones';
 
@@ -127,6 +127,12 @@ export async function checkIntegrity(input: IntegrityInput): Promise<ValidationF
     const { from, to } = e.edge;
     const label = `Edge '${from.node}' -> '${to.node}' in canvas '${e.canvas}'`;
     const survivor = e.from ?? e.to ?? undefined;
+    const edgeKey = edgeKeyOf(
+      e.from ?? formatAddress({ canvas: e.canvas, node: from.node }),
+      from.port,
+      e.to ?? formatAddress({ canvas: e.canvas, node: to.node }),
+      to.port,
+    );
     for (const [side, resolved] of [
       [from.node, e.from],
       [to.node, e.to],
@@ -137,7 +143,7 @@ export async function checkIntegrity(input: IntegrityInput): Promise<ValidationF
             file: entry.filePath,
             canvasId: e.canvas,
             address: survivor,
-            edgeKey: `${from.node}->${to.node}`,
+            edgeKey,
           }),
         );
       }

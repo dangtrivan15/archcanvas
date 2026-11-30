@@ -79,3 +79,21 @@ describe('canvases are indexed by file', () => {
     expect(code).toBe(0);
   });
 });
+
+describe('findings are deduped by file and edge', () => {
+  it('two files with conflict markers give two findings', async () => {
+    const marked = 'nodes:\n<<<<<<< HEAD\n  - id: x\n    type: compute/service\n=======\n  - id: y\n    type: compute/service\n>>>>>>> other\n';
+    const root = project({
+      'main.yaml': 'project: { name: P }\nnodes:\n  - id: a\n    ref: a.yaml\n  - id: b\n    ref: b.yaml\n',
+      'a.yaml': marked,
+      'b.yaml': marked,
+    });
+    const { code, doc } = await json(['validate', '--root', root]);
+    expect(code).toBe(1);
+    const files = findingsOf(doc)
+      .filter((f) => f.id === 'file-unparseable')
+      .map((f) => f.file)
+      .sort();
+    expect(files).toEqual(['.archcanvas/a.yaml', '.archcanvas/b.yaml']);
+  });
+});

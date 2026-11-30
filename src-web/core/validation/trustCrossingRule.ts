@@ -1,6 +1,7 @@
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import type { Zone } from '@/types/deploymentSchema';
 import type { Crossing } from '@/core/overlay/crossings';
+import { edgeKeyOf, edgeLabelOf } from '@/core/overlay/address';
 import type { Severity, ValidationFinding } from './types';
 
 export const TRUST_CROSSING_RULE_ID = 'trust-crossing-unenforced';
@@ -29,8 +30,6 @@ function side(d: LoadedDeployment, trustZone: string | undefined): string {
   return trust === undefined ? trustZone : `${trustZone} (${trust})`;
 }
 
-const endpointKey = (address: string, port?: string) => (port === undefined ? address : `${address}#${port}`);
-
 export function trustCrossingFindings(deployment: LoadedDeployment, crossings: Crossing[]): ValidationFinding[] {
   return crossings
     .filter((c) => !c.enforced)
@@ -38,9 +37,9 @@ export function trustCrossingFindings(deployment: LoadedDeployment, crossings: C
       ruleId: TRUST_CROSSING_RULE_ID,
       severity: SEVERITY[c.direction],
       title: 'Trust crossing unenforced',
-      message: `${c.from} → ${c.to} crosses from ${side(deployment, c.fromTrustZone)} into ${side(deployment, c.toTrustZone)} with no enforcement`,
+      message: `${edgeLabelOf(c.from, c.fromPort, c.to, c.toPort)} crosses from ${side(deployment, c.fromTrustZone)} into ${side(deployment, c.toTrustZone)} with no enforcement`,
       canvasId: c.canvas,
-      edgeKey: `${endpointKey(c.from, c.fromPort)}→${endpointKey(c.to, c.toPort)}`,
+      edgeKey: edgeKeyOf(c.from, c.fromPort, c.to, c.toPort),
       suggestion:
         'Add enforcedBy to the zone being entered, add a crossings[] note for this edge, or route the edge through a trust-enforcer node.',
       file: deployment.filePath,

@@ -66,7 +66,7 @@ describe('checkIntegrity', () => {
       () => run({ nodes: [node('a')], edges: [{ from: { node: 'a' }, to: { node: 'ghost' } }] }),
       'edge-endpoint-missing',
       'error',
-      { file: '.archcanvas/main.yaml', canvasId: 'main', address: 'main:a', edgeKey: 'a->ghost' },
+      { file: '.archcanvas/main.yaml', canvasId: 'main', address: 'main:a', edgeKey: 'main:a→main:ghost' },
     ],
     [
       'address-unsafe-id (node)',

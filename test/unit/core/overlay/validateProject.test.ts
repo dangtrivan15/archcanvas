@@ -177,4 +177,45 @@ describe('in-memory projects', () => {
     expect(sevs).toEqual([...sevs].sort((a, b) => a - b));
     expect(result.summary.total).toBe(result.findings.length);
   });
+
+  it('conflict markers in two files give two findings', async () => {
+    const marked = 'nodes:\n<<<<<<< HEAD\n  - id: x\n    type: compute/service\n=======\n  - id: y\n    type: compute/service\n>>>>>>> other\n';
+    const { result } = await runMem({
+      '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
+      '.archcanvas/a.yaml': marked,
+      '.archcanvas/b.yaml': marked,
+    });
+    const hits = result.findings.filter((f) => f.ruleId === 'file-unparseable');
+    expect(hits.map((f) => f.file).sort()).toEqual(['.archcanvas/a.yaml', '.archcanvas/b.yaml']);
+  });
+
+  it('two edges between the same nodes on different ports give two trust findings', async () => {
+    const { result } = await runMem({
+      '.archcanvas/main.yaml': y({
+        project: { name: 'P' },
+        nodes: [
+          { id: 'web', type: 'compute/service', args: { language: 'Go' } },
+          { id: 'api', type: 'compute/service', args: { language: 'Go' } },
+        ],
+        edges: [
+          { from: { node: 'web', port: 'http-out' }, to: { node: 'api', port: 'http-in' } },
+          { from: { node: 'web', port: 'grpc-out' }, to: { node: 'api', port: 'grpc-in' } },
+        ],
+      }),
+      '.archcanvas/deployments/d.yaml': [
+        'kind: Deployment',
+        'apiVersion: v1',
+        'trustLevels: [low, high]',
+        'zones:',
+        '  - { id: low, trust: low, place: [main:web] }',
+        '  - { id: high, trust: high, place: [main:api] }',
+      ].join('\n'),
+    });
+    const hits = result.findings.filter((f) => f.ruleId === 'trust-crossing-unenforced');
+    expect(hits.map((f) => f.edgeKey).sort()).toEqual([
+      'main:web#grpc-out→main:api#grpc-in',
+      'main:web#http-out→main:api#http-in',
+    ]);
+    expect(new Set(hits.map((f) => f.message)).size).toBe(2);
+  });
 });

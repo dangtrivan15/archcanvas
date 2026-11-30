@@ -1,6 +1,7 @@
 import type { LoadedDeployment } from '@/storage/deploymentLoader';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { Severity, ValidationFinding } from '@/core/validation/types';
+import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Crossing } from './crossings';
 import type { ZoneEntry, ZoneTree } from './zones';
 
@@ -19,7 +20,6 @@ const SEVERITY: Record<Direction, Severity> = {
 const RANK: Record<Severity, number> = { critical: 3, error: 2, warning: 1, info: 0 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-const endpointKey = (address: string, port?: string) => (port === undefined ? address : `${address}#${port}`);
 
 function directionFrom(tree: ZoneTree, source: string, target: string | undefined): Direction {
   if (target === undefined) return 'unknown';
@@ -91,12 +91,12 @@ export function checkAccessRules(tree: ZoneTree, crossings: Crossing[], deployme
       integrityFinding(
         ACCESS_RULE_VIOLATED_ID,
         'error',
-        `${c.from} → ${c.to} enters zone '${rule.path}', which accepts only from ${(rule.acceptsFrom ?? []).join(', ')}, from ${c.fromZone === undefined ? 'an unplaced node' : `zone '${c.fromZone}'`}`,
+        `${edgeLabelOf(c.from, c.fromPort, c.to, c.toPort)} enters zone '${rule.path}', which accepts only from ${(rule.acceptsFrom ?? []).join(', ')}, from ${c.fromZone === undefined ? 'an unplaced node' : `zone '${c.fromZone}'`}`,
         {
           ...loc,
           canvasId: c.canvas,
           address: c.from,
-          edgeKey: `${endpointKey(c.from, c.fromPort)}→${endpointKey(c.to, c.toPort)}`,
+          edgeKey: edgeKeyOf(c.from, c.fromPort, c.to, c.toPort),
           suggestion: `Remove the edge, move a node into an admitted zone, or add the source zone to acceptsFrom on '${rule.path}'.`,
         },
       ),
