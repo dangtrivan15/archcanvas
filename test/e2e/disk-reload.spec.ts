@@ -8,14 +8,16 @@ const yaml = (ids: string[]) =>
 const WATCH_BANNER = 'This file changed on disk, and you have unsaved changes.';
 const SAVE_BANNER = 'Saving would overwrite it.';
 
-async function openProject(page: Page, ids: string[]) {
+const MAIN = '.archcanvas/main.yaml';
+
+async function openFiles(page: Page, seed: Record<string, string>, firstId: string) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.evaluate(async (content) => {
+  await page.evaluate(async (entries) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const w = window as any;
-    const files = new Map<string, string>([['.archcanvas/main.yaml', content]]);
+    const files = new Map<string, string>(entries);
     const fs = {
       getName: () => 'disk',
       getPath: () => null,
@@ -32,16 +34,43 @@ async function openProject(page: Page, ids: string[]) {
     };
     w.__files__ = files;
     await w.__archcanvas_fileStore__.getState().openProject(fs);
-  }, yaml(ids));
-  await expect(page.locator(`.react-flow__node[data-id="${ids[0]}"]`)).toBeVisible();
+  }, Object.entries(seed));
+  await expect(page.locator(`.react-flow__node[data-id="${firstId}"]`)).toBeVisible();
   return errors;
 }
 
-const writeDisk = (page: Page, content: string) =>
-  page.evaluate((c) => {
+const openProject = (page: Page, ids: string[]) => openFiles(page, { [MAIN]: yaml(ids) }, ids[0]);
+
+const writeFile = (page: Page, path: string, content: string | null) =>
+  page.evaluate(([p, c]) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__files__.set('.archcanvas/main.yaml', c);
-  }, content);
+    const files = (window as any).__files__ as Map<string, string>;
+    if (c === null) files.delete(p!);
+    else files.set(p!, c);
+  }, [path, content] as const);
+
+const readDisk = (page: Page, path: string) =>
+  page.evaluate(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (p) => (window as any).__files__.get(p) as string | undefined,
+    path,
+  );
+
+const canvasName = (page: Page, id: string) =>
+  page.evaluate(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (c) => (window as any).__archcanvas_fileStore__.getState().getCanvas(c)?.data.displayName as string | undefined,
+    id,
+  );
+
+/** A root with one inline node `api` and a subsystem `svc` in `svc.yaml`. */
+const SUB = '.archcanvas/svc.yaml';
+const rootWithSub = `apiVersion: v1\nproject:\n  name: disk\nnodes:\n  - id: api\n    type: compute/service\n  - id: svc\n    ref: svc.yaml\n`;
+const subYaml = (name: string) =>
+  `id: svc\ntype: compute/service\ndisplayName: ${name}\nnodes:\n  - id: inner\n    type: compute/service\n`;
+const openWithSub = (page: Page) => openFiles(page, { [MAIN]: rootWithSub, [SUB]: subYaml('Original') }, 'api');
+
+const writeDisk = (page: Page, content: string) => writeFile(page, MAIN, content);
 
 const addNode = async (page: Page) => {
   await page.keyboard.press('Meta+k');
@@ -155,4 +184,17 @@ test('a reload that removes the selected node does not crash', async ({ page }) 
   await expect(node(page, 'api')).toBeVisible();
   expect(errors).toEqual([]);
   await expect(detail).toHaveCount(0);
+});
+
+test("undo after a background reload of another canvas leaves that canvas's file alone", async ({ page }) => {
+  await openWithSub(page);
+  await addNode(page);
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  await writeFile(page, SUB, subYaml('Agent'));
+  await expect.poll(() => canvasName(page, 'svc'), { timeout: 6000 }).toBe('Agent');
+  await page.keyboard.press('Meta+z');
+  await expect(page.locator('.react-flow__node')).toHaveCount(2);
+  await save(page);
+  expect(await readDisk(page, SUB)).toBe(subYaml('Agent'));
+  expect(await canvasName(page, 'svc')).toBe('Agent');
 });

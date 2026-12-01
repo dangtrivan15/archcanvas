@@ -10,6 +10,7 @@ import type { DiskChange } from '../storage/diskWatcher';
 import { useFileStore } from './fileStore';
 import { useHistoryStore } from './historyStore';
 import { useDiffStore } from './diffStore';
+import { useNavigationStore } from './navigationStore';
 import {
   ancestorsOf,
   commitStaged,
@@ -105,18 +106,27 @@ function sameData(a: unknown, b: unknown): boolean {
   return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
 }
 
-/** Replace the canvas with the parsed disk version as one undoable step, leaving it clean. */
+/**
+ * Replace the canvas with the parsed disk version, leaving it clean. On screen, this is one
+ * undoable step. Off screen, it records none and drops the canvas's older entries: the undo
+ * stack is shared by every canvas, so Undo would revert a canvas the user cannot see.
+ */
 function reload(canvasId: string, parsed: ParsedCanvas, hash: string): void {
   const file = useFileStore.getState();
   const old = file.getCanvas(canvasId);
   if (!old) return;
   const [next, patches, inverse] = produceWithPatches(old.data, () => parsed.data);
   file.replaceFromDisk(canvasId, next, parsed.doc, hash);
+  const history = useHistoryStore.getState();
+  if (canvasId !== useNavigationStore.getState().currentCanvasId) {
+    history.forgetCanvas(canvasId);
+    return;
+  }
   // A text-only change (comments, formatting) leaves the data equal: nothing to undo.
   if (JSON.stringify(old.data) !== JSON.stringify(next)) {
-    useHistoryStore.getState().pushPatches(canvasId, patches, inverse);
+    history.pushPatches(canvasId, patches, inverse);
   }
-  useHistoryStore.getState().markSavePoint(canvasId);
+  history.markSavePoint(canvasId);
 }
 
 export const useDiskSyncStore = create<DiskSyncState>((set, get) => {

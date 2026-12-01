@@ -5,6 +5,7 @@ import { useGraphStore } from '@/store/graphStore';
 import { useHistoryStore } from '@/store/historyStore';
 import { useDiffStore } from '@/store/diffStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
+import { useNavigationStore } from '@/store/navigationStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
@@ -37,6 +38,7 @@ describe('diskSyncStore', () => {
   beforeEach(async () => {
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
     useHistoryStore.getState().clear();
+    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY });
     sync().reset();
     fs = new InMemoryFileSystem('Test');
     fs.seed({ [M]: mainWith(), [S]: svcYaml() });
@@ -59,6 +61,68 @@ describe('diskSyncStore', () => {
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
     useHistoryStore.getState().redo();
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+  });
+
+  describe('a reload of a canvas that is not on screen', () => {
+    const agent = () => svcYaml('Agent rename');
+
+    it("records no undo step and leaves the current canvas's undo and redo stacks alone", async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'r1', type: 'data/cache' });
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'r2', type: 'data/cache' });
+      useHistoryStore.getState().undo();
+      const { undoStack, redoStack } = useHistoryStore.getState();
+      fs.seed({ [S]: agent() });
+      await sync().applyBatch([await change(S)]);
+      expect(file().getCanvas('svc-api')!.data.displayName).toBe('Agent rename');
+      expect(file().dirtyCanvases.has('svc-api')).toBe(false);
+      expect(useHistoryStore.getState().undoStack).toEqual(undoStack);
+      expect(useHistoryStore.getState().redoStack).toEqual(redoStack);
+
+      useHistoryStore.getState().undo();
+      expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('r1');
+      expect(file().getCanvas('svc-api')!.data.displayName).toBe('Agent rename');
+      expect(file().dirtyCanvases.has('svc-api')).toBe(false);
+    });
+
+    it("undo then save keeps the agent's version of the off-screen file", async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [S]: agent() });
+      await sync().applyBatch([await change(S)]);
+      useHistoryStore.getState().undo();
+      await file().save();
+      expect(await fs.readFile(S)).toBe(agent());
+      expect(file().error).toBeNull();
+    });
+
+    it('drops older history entries of the reloaded canvas', async () => {
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      await file().saveCanvas(fs, 'svc-api');
+      expect(useHistoryStore.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(true);
+      fs.seed({ [S]: agent() });
+      await sync().applyBatch([await change(S)]);
+      expect(useHistoryStore.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(false);
+    });
+
+    it('loadFromDisk on an off-screen canvas records no undo step', async () => {
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      fs.seed({ [S]: agent() });
+      await sync().applyBatch([await change(S)]);
+      expect(sync().conflicts.has('svc-api')).toBe(true);
+      await sync().loadFromDisk('svc-api');
+      expect(file().getCanvas('svc-api')!.data.displayName).toBe('Agent rename');
+      expect(file().dirtyCanvases.has('svc-api')).toBe(false);
+      expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+    });
+
+    it('a reload of the subsystem on screen stays undoable', async () => {
+      useNavigationStore.setState({ currentCanvasId: 'svc-api' });
+      fs.seed({ [S]: agent() });
+      await sync().applyBatch([await change(S)]);
+      expect(useHistoryStore.getState().undoStack).toHaveLength(1);
+      useHistoryStore.getState().undo();
+      expect(file().getCanvas('svc-api')!.data.displayName).toBe('API Service');
+      expect(file().dirtyCanvases.has('svc-api')).toBe(true);
+    });
   });
 
   it('applying the same change twice leaves a single undo entry', async () => {
@@ -479,7 +543,8 @@ describe('diskSyncStore', () => {
       await sync().applyBatch([await change(C)]);
       expect(sync().conflicts.size).toBe(0);
       expect(file().project!.canvases.has('svc-api')).toBe(true);
-      expect(useHistoryStore.getState().undoStack.length).toBe(undo + 1);
+      // The cache reload is off screen, so it adds no undo step.
+      expect(useHistoryStore.getState().undoStack.length).toBe(undo);
       expect(useHistoryStore.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(true);
     });
 
