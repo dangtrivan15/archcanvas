@@ -10,6 +10,8 @@ import {
   hasConflictMarkers,
 } from '@/storage/yamlCodec';
 import { PatchCanvas } from '@/types';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { loadProject } from '@/storage/fileResolver';
 
 const fixture = (name: string) =>
   readFileSync(resolve(import.meta.dirname, '../../fixtures/yaml', name), 'utf-8');
@@ -198,5 +200,33 @@ describe('parseCanvas rejects __proto__ keys', () => {
     expect(caught).toBeInstanceOf(ParseError);
     expect((caught as ParseError).code).toBe('file-invalid');
     expect((caught as ParseError).message).toContain(where);
+  });
+});
+
+describe('a recursive YAML alias', () => {
+  // The parser returns a circular object; the schema check rejects it, as it did before the __proto__ walk.
+  const recursive = 'nodes:\n  - id: a\n    type: compute/service\n    args: &x { self: *x }\n';
+
+  it('in main.yaml content is file-invalid, not a RangeError', () => {
+    let caught: unknown;
+    try {
+      parseCanvas(`project: { name: P }\n${recursive}`);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).not.toBeInstanceOf(RangeError);
+    expect(caught).toBeInstanceOf(ParseError);
+    expect((caught as ParseError).code).toBe('file-invalid');
+  });
+
+  it('in a subsystem file is a file-invalid load issue on that file', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': 'project: { name: P }\nnodes:\n  - { id: s, ref: s.yaml }\n',
+      '.archcanvas/s.yaml': recursive,
+    });
+    const project = await loadProject(fs);
+    expect(project.errors.map((i) => [i.code, i.file])).toEqual([['file-invalid', '.archcanvas/s.yaml']]);
+    expect(project.errors[0].message).not.toContain('call stack');
   });
 });

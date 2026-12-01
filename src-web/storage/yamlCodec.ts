@@ -58,19 +58,22 @@ function formatPath(path: PropertyKey[]): string {
 /**
  * Where the first `__proto__` key sits, or undefined. Schema parsing copies keys
  * by assignment, which would install that value as the object's prototype.
+ * Each object is visited once: a recursive alias (`&x { self: *x }`) parses to a
+ * circular object, which the schema check then rejects.
  */
-function protoKeyPath(value: unknown, path: PropertyKey[] = []): string | undefined {
+function protoKeyPath(value: unknown, path: PropertyKey[] = [], seen = new WeakSet<object>()): string | undefined {
+  if (typeof value !== 'object' || value === null || seen.has(value)) return undefined;
+  seen.add(value);
   if (Array.isArray(value)) {
     for (const [i, item] of value.entries()) {
-      const at = protoKeyPath(item, [...path, i]);
+      const at = protoKeyPath(item, [...path, i], seen);
       if (at !== undefined) return at;
     }
     return undefined;
   }
-  if (typeof value !== 'object' || value === null) return undefined;
   if (Object.hasOwn(value, '__proto__')) return formatPath([...path, '__proto__']);
   for (const [key, item] of Object.entries(value)) {
-    const at = protoKeyPath(item, [...path, key]);
+    const at = protoKeyPath(item, [...path, key], seen);
     if (at !== undefined) return at;
   }
   return undefined;
