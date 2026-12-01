@@ -57,11 +57,9 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
     // Canvas map is keyed by node.id (the ref-node identity), not the ref filename
     const targetCanvasId = refNodeId;
 
-    // Verify the target canvas exists
+    // A subsystem whose file isn't loaded still opens: the canvas area then says why.
     const targetCanvas = fileStore.getCanvas(targetCanvasId);
-    if (!targetCanvas) return;
-
-    const displayName = targetCanvas.data.displayName ?? refNodeId;
+    const displayName = targetCanvas?.data.displayName ?? refNodeId;
 
     useHistoryStore.getState().clear();
     useCanvasStore.getState().clearHighlight();

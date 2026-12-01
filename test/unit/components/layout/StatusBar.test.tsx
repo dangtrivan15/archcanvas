@@ -74,7 +74,7 @@ vi.mock('@/store/fileStore', () => ({
     selector({
       dirtyCanvases: new Set(),
       getCanvas: () => ({ data: { nodes: [], edges: [] } }),
-      project: { root: { filePath: 'test.yml' } },
+      project: { root: { filePath: 'test.yml' }, canvases: new Map(), byFile: new Map(), errors: [] },
     }),
   ),
 }));

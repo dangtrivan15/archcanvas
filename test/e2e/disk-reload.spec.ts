@@ -213,3 +213,31 @@ test('Compare then Load from disk leaves no overlay and draws the disk node once
   await expect(node(page, 'disk-node')).toHaveCount(1);
   await expect(page.locator('.react-flow__node')).toHaveCount(2);
 });
+
+const notice = (page: Page) => page.getByRole('status').filter({ hasText: 'cannot be loaded' });
+
+test("deleting the open subsystem's file says why it is unavailable; Go to parent returns", async ({ page }) => {
+  const errors = await openWithSub(page);
+  await node(page, 'svc').dblclick();
+  await expect(node(page, 'inner')).toBeVisible();
+  await writeFile(page, SUB, null);
+  await expect(notice(page)).toContainText(
+    ".archcanvas/svc.yaml cannot be loaded: Failed to load ref 'svc.yaml': not found.",
+    { timeout: 6000 },
+  );
+  await expect(node(page, 'inner')).toHaveCount(0);
+  await notice(page).getByRole('button', { name: 'Go to parent' }).click();
+  await expect(node(page, 'api')).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+  await expect(page.getByTestId('unloadable-files-indicator')).toHaveText("1 file can't be loaded");
+  expect(errors).toEqual([]);
+});
+
+test('a subsystem whose file is missing at open opens to a notice', async ({ page }) => {
+  const errors = await openFiles(page, { [MAIN]: rootWithSub }, 'api');
+  await expect(page.getByTestId('unloadable-files-indicator')).toHaveText("1 file can't be loaded");
+  await node(page, 'svc').dblclick();
+  await expect(notice(page)).toContainText(".archcanvas/svc.yaml cannot be loaded:");
+  await expect(page.getByTestId('unloadable-files-indicator')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

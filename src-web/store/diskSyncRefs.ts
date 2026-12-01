@@ -1,6 +1,12 @@
 import type { z } from 'zod/v4';
 import type { FileSystem } from '../platform/fileSystem';
-import { loadCanvasFile, type LoadIssue, type LoadedCanvas } from '../storage/fileResolver';
+import {
+  loadCanvasFile,
+  MAIN_CANVAS_FILE,
+  type LoadIssue,
+  type LoadedCanvas,
+  type ResolvedProject,
+} from '../storage/fileResolver';
 import { useFileStore } from './fileStore';
 
 /** Structure sync: which ref nodes point at files the app has not loaded, and loading them. */
@@ -31,10 +37,63 @@ const PARSE_CODES = new Set(['file-unparseable', 'file-invalid', 'version-unsupp
 
 export const refPath = (ref: string) => `.archcanvas/${ref}`;
 
+/** The message the open path gives a ref that names one of its own ancestors. */
+const cycleMessage = (ref: string) => `Circular reference detected: ${ref}`;
+
+/** The issue says why the file at `path` could not be read or parsed. */
+export function isAboutFile(issue: LoadIssue, path: string): boolean {
+  return issue.target === path || (PARSE_CODES.has(issue.code) && issue.file === path);
+}
+
 export function refNodes(canvas: LoadedCanvas): RefNode[] {
   const out: RefNode[] = [];
   for (const node of canvas.data.nodes ?? []) {
     if ('ref' in node && typeof node.ref === 'string' && node.ref) out.push({ id: node.id, ref: node.ref });
+  }
+  return out;
+}
+
+/** A ref node whose canvas isn't loaded: the canvas holding it, the file it names, and why, when known. */
+export interface UnloadedRef {
+  id: string;
+  parentId: string;
+  path: string;
+  issue: LoadIssue | undefined;
+}
+
+function unloadedRefIn(project: ResolvedProject, parentId: string, parent: LoadedCanvas, node: RefNode): UnloadedRef {
+  const path = refPath(node.ref);
+  const issue = project.errors.find(
+    (e) =>
+      isAboutFile(e, path) ||
+      (e.code === 'ref-cycle' && e.file === parent.filePath && e.message === cycleMessage(node.ref)),
+  );
+  return { id: node.id, parentId, path, issue };
+}
+
+/** Why the canvas of ref node `id` isn't loaded; undefined when it is, or when no loaded canvas holds that ref. */
+export function unloadedRef(project: ResolvedProject, id: string): UnloadedRef | undefined {
+  if (project.canvases.has(id)) return undefined;
+  for (const [parentId, parent] of project.canvases) {
+    const node = refNodes(parent).find((n) => n.id === id);
+    if (node) return unloadedRefIn(project, parentId, parent, node);
+  }
+  return undefined;
+}
+
+/** Ref nodes whose file isn't loaded and has a load issue saying why, one per file. */
+export function unloadableRefs(project: ResolvedProject): UnloadedRef[] {
+  const out: UnloadedRef[] = [];
+  const files = new Set<string>();
+  for (const [parentId, parent] of project.canvases) {
+    for (const node of refNodes(parent)) {
+      const path = refPath(node.ref);
+      if (project.canvases.has(node.id) || project.byFile.has(path) || files.has(path)) continue;
+      const ref = unloadedRefIn(project, parentId, parent, node);
+      if (!ref.issue) continue;
+      files.add(path);
+      out.push(ref);
+    }
   }
   return out;
 }
@@ -102,12 +161,7 @@ export async function stageRefs(
   for (const node of nodes) {
     const path = refPath(node.ref);
     if (ancestors.has(path)) {
-      staged.issues.push({
-        code: 'ref-cycle',
-        severity: 'error',
-        file: parent.filePath,
-        message: `Circular reference detected: ${node.ref}`,
-      });
+      staged.issues.push({ code: 'ref-cycle', severity: 'error', file: parent.filePath, message: cycleMessage(node.ref) });
       continue;
     }
     if (project?.byFile.has(path) || staged.tried.has(path)) continue;
@@ -159,4 +213,62 @@ export function commitStaged(staged: Staged): void {
     }
     return kept;
   });
+}
+
+/** Ref cycles among the loaded canvases, found the way the open path finds them: depth first from the root. */
+function cycleIssues(project: ResolvedProject): LoadIssue[] {
+  const out: LoadIssue[] = [];
+  const seen = new Set<string>();
+  const path = new Set<string>();
+  const walk = (canvas: LoadedCanvas) => {
+    for (const node of refNodes(canvas)) {
+      const file = refPath(node.ref);
+      if (path.has(file)) {
+        out.push({ code: 'ref-cycle', severity: 'error', file: canvas.filePath, message: cycleMessage(node.ref) });
+        continue;
+      }
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const child = project.byFile.get(file);
+      if (!child) continue;
+      path.add(file);
+      walk(child);
+      path.delete(file);
+    }
+  };
+  walk(project.root);
+  return out;
+}
+
+/**
+ * Drops load issues whose cause is gone: a file that no loaded canvas refs any more, or that
+ * is loaded now, and a ref cycle that the current refs no longer form.
+ */
+export function settleIssues(): void {
+  const project = useFileStore.getState().project;
+  if (!project) return;
+  const referenced = new Set<string>();
+  for (const canvas of project.byFile.values()) {
+    for (const node of refNodes(canvas)) referenced.add(refPath(node.ref));
+  }
+  const key = (e: LoadIssue) => `${e.code}|${e.file}|${e.message}`;
+  const cycles = cycleIssues(project);
+  const current = new Set(cycles.map(key));
+
+  const keep = (e: LoadIssue): boolean => {
+    // Issues of a base project's files are not this module's to settle.
+    if (e.project !== undefined) return true;
+    if (e.code === 'ref-cycle') return current.has(key(e));
+    const file = e.code === 'ref-load-failed' ? e.target : PARSE_CODES.has(e.code) ? e.file : undefined;
+    if (file === undefined || file === MAIN_CANVAS_FILE) return true;
+    return referenced.has(file) && !project.byFile.has(file);
+  };
+  const next = project.errors.filter(keep);
+  const have = new Set(next.filter((e) => e.code === 'ref-cycle').map(key));
+  for (const cycle of cycles) {
+    if (!have.has(key(cycle))) next.push(cycle);
+    have.add(key(cycle));
+  }
+  if (next.length === project.errors.length && next.every((e, i) => e === project.errors[i])) return;
+  useFileStore.getState().updateErrors(() => next);
 }

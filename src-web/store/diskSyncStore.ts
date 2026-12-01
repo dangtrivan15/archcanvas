@@ -14,9 +14,11 @@ import { useNavigationStore } from './navigationStore';
 import {
   ancestorsOf,
   commitStaged,
+  isAboutFile,
   refNodes,
   refPath,
   referrerOf,
+  settleIssues,
   stageRefs,
   unresolvedRefPaths,
   type MissingRef,
@@ -304,10 +306,18 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     get().reset();
   }
 
+  /** The file of an unresolved ref is gone: whatever was wrong with it, it is now missing. */
+  function unresolvedGone(path: string): void {
+    const issue = deletedIssue(path);
+    if (!issue || !unresolvedRefPaths().has(path)) return;
+    useFileStore.getState().updateErrors((errors) => [...errors.filter((e) => !isAboutFile(e, path)), issue]);
+  }
+
   async function applyOne(change: DiskChange, fs: FileSystem): Promise<void> {
     const found = canvasAt(change.path);
     if (!found) {
       if (change.content !== null) await loadUnresolved(fs, change.path);
+      else unresolvedGone(change.path);
       return;
     }
     const [canvasId, canvas] = found;
@@ -413,6 +423,8 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
         if (!sameProject(fs)) return;
         await applyOne(change, fs);
       }
+      if (!sameProject(fs)) return;
+      settleIssues();
       scheduleRetry();
     },
 
@@ -436,6 +448,7 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
         pending.delete(item.path);
         commitStaged(staged);
       }
+      settleIssues();
     },
 
     keepMine(canvasId) {
@@ -487,6 +500,7 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
           .getState()
           .unloadCanvas(canvasId, conflict.kind === 'unlinked' ? undefined : deletedIssue(conflict.filePath));
         await dropUnreferenced(fs, children);
+        if (sameProject(fs)) settleIssues();
         return;
       }
       let parsed: ParsedCanvas;
@@ -500,6 +514,8 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       const before = refNodes(useFileStore.getState().getCanvas(canvasId) ?? ({ data: {} } as LoadedCanvas)).map((n) => refPath(n.ref));
       reload(canvasId, parsed, conflict.disk.hash);
       await syncStructure(fs, canvasId, before);
+      if (!sameProject(fs)) return;
+      settleIssues();
       scheduleRetry();
     },
 

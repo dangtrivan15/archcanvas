@@ -810,6 +810,81 @@ describe('diskSyncStore', () => {
       expect(errors().some((e) => e.code === 'ref-cycle')).toBe(true);
     });
 
+    describe('stale load issues are cleared once their cause is gone', () => {
+      const cycles = () => errors().filter((e) => e.code === 'ref-cycle');
+
+      it('ref-cycle, after the cycle is fixed', async () => {
+        fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml({ id: 'again', ref: 'cache.yaml' }) });
+        await sync().applyBatch([await change(M)]);
+        expect(cycles()).toHaveLength(1);
+        fs.seed({ [C]: cacheYaml() });
+        await sync().applyBatch([await change(C)]);
+        expect(cycles()).toEqual([]);
+      });
+
+      it('ref-cycle found at open, after the cycle is fixed; an unrelated change keeps it until then', async () => {
+        const A = '.archcanvas/a.yaml';
+        const B = '.archcanvas/b.yaml';
+        fs.seed({
+          [M]: mainWith({ id: 'a', ref: 'a.yaml' }),
+          [A]: yamlOf({ id: 'a', type: 'compute/service', nodes: [{ id: 'b', ref: 'b.yaml' }] }),
+          [B]: yamlOf({ id: 'b', type: 'compute/service', nodes: [{ id: 'back', ref: 'a.yaml' }] }),
+        });
+        await file().openProject(fs);
+        const atOpen = cycles();
+        expect(atOpen).toEqual([expect.objectContaining({ file: B, message: 'Circular reference detected: a.yaml' })]);
+        fs.seed({ [S]: svcYaml('Renamed') });
+        await sync().applyBatch([await change(S)]);
+        expect(cycles()).toEqual(atOpen);
+        fs.seed({ [B]: yamlOf({ id: 'b', type: 'compute/service' }) });
+        await sync().applyBatch([await change(B)]);
+        expect(cycles()).toEqual([]);
+      });
+
+      it('ref-load-failed, after the ref naming the file is removed', async () => {
+        fs.seed({ [M]: mainWith(cacheRef) });
+        await sync().applyBatch([await change(M)]);
+        await sync().retryPending();
+        expect(errors()).toContainEqual(expect.objectContaining({ code: 'ref-load-failed', target: C }));
+        fs.seed({ [M]: mainWith() });
+        await sync().applyBatch([await change(M)]);
+        expect(errors()).toEqual([]);
+      });
+
+      it.each([
+        ['file-unparseable', 'nodes: ['],
+        ['file-invalid', 'id: cache\nnodes: 5\n'],
+      ])('%s, after the ref naming the file is removed', async (code, broken) => {
+        fs.seed({ [M]: mainWith(cacheRef), [C]: broken });
+        await sync().applyBatch([await change(M)]);
+        expect(errors()).toContainEqual(expect.objectContaining({ code, file: C }));
+        fs.seed({ [M]: mainWith() });
+        await sync().applyBatch([await change(M)]);
+        expect(errors()).toEqual([]);
+      });
+
+      it("a dropped subsystem's own missing ref", async () => {
+        fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml({ id: 'cache-inner', ref: 'cache-inner.yaml' }) });
+        await file().openProject(fs);
+        expect(errors()).toContainEqual(expect.objectContaining({ code: 'ref-load-failed', target: I }));
+        fs.seed({ [M]: mainWith() });
+        await sync().applyBatch([await change(M)]);
+        expect(file().project!.canvases.has('cache')).toBe(false);
+        expect(errors()).toEqual([]);
+      });
+
+      it('a file broken at open that is then deleted is reported as missing', async () => {
+        fs.seed({ [S]: 'nodes: [' });
+        await file().openProject(fs);
+        expect(errors()).toContainEqual(expect.objectContaining({ code: 'file-unparseable', file: S }));
+        await fs.deleteFile(S);
+        await sync().applyBatch([gone(S)]);
+        expect(errors()).toEqual([
+          expect.objectContaining({ code: 'ref-load-failed', file: M, target: S, message: "Failed to load ref 'svc-api.yaml': not found" }),
+        ]);
+      });
+    });
+
     it('extends changed with nothing dirty reloads the whole project', async () => {
       const original = file().loadProject;
       const spy = vi.fn(async () => {});

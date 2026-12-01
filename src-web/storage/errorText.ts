@@ -18,3 +18,9 @@ export function reasonOf(err: unknown): string {
 export function yamlErrorsText(errors: readonly { message: string }[]): string {
   return errors.map((e) => firstLine(e.message)).join('; ');
 }
+
+/** `text` as a sentence: a period is added when it has no terminal punctuation. */
+export function asSentence(text: string): string {
+  const trimmed = text.trimEnd();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
