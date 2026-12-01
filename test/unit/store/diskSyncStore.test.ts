@@ -428,12 +428,78 @@ describe('diskSyncStore', () => {
       expect(errors()).toEqual([]);
     });
 
-    it('a dropped ref with unsaved edits raises a deleted conflict', async () => {
+    const droppedMain = () => yamlOf({ project: { name: 'Test' }, nodes: [db] });
+
+    it('a dropped ref with unsaved edits and a file still on disk raises an unlinked conflict', async () => {
       graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
-      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, nodes: [db] }) });
+      fs.seed({ [M]: droppedMain() });
       await sync().applyBatch([await change(M)]);
-      expect(sync().conflicts.get('svc-api')).toMatchObject({ kind: 'deleted' });
+      const disk = await fs.readFile(S);
+      expect(sync().conflicts.get('svc-api')).toMatchObject({
+        kind: 'unlinked',
+        disk: { content: disk, hash: contentHash(disk) },
+      });
       expect(file().project!.canvases.has('svc-api')).toBe(true);
+
+      sync().keepMine('svc-api');
+      expect(sync().watchedPaths().get(S)).toBe(contentHash(disk));
+      await file().saveCanvas(fs, 'svc-api');
+      expect(await fs.readFile(S)).toContain('inner');
+      expect(sync().conflicts.size).toBe(0);
+      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().conflicts.size).toBe(0);
+    });
+
+    it('loadFromDisk on an unlinked conflict unloads the canvas', async () => {
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      fs.seed({ [M]: droppedMain() });
+      await sync().applyBatch([await change(M)]);
+      await sync().loadFromDisk('svc-api');
+      expect(file().project!.canvases.has('svc-api')).toBe(false);
+      expect(errors()).toEqual([]);
+      expect(sync().conflicts.size).toBe(0);
+    });
+
+    it('a ref dropped and its file deleted in one batch, with unsaved edits, is deleted', async () => {
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      await fs.deleteFile(S);
+      fs.seed({ [M]: droppedMain() });
+      await sync().applyBatch([await change(M), gone(S)]);
+      expect(sync().conflicts.get('svc-api')).toMatchObject({ kind: 'deleted', disk: null });
+    });
+
+    it('removing a ref node in the app is not reported when another file changes', async () => {
+      fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml() });
+      await file().openProject(fs);
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      graph().removeNode(ROOT_CANVAS_KEY, 'svc-api');
+      const undo = useHistoryStore.getState().undoStack.length;
+      fs.seed({ [C]: cacheYaml({ id: 'more', type: 'data/cache' }) });
+      await sync().applyBatch([await change(C)]);
+      expect(sync().conflicts.size).toBe(0);
+      expect(file().project!.canvases.has('svc-api')).toBe(true);
+      expect(useHistoryStore.getState().undoStack.length).toBe(undo + 1);
+      expect(useHistoryStore.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(true);
+    });
+
+    it('a file still referenced by another canvas stays loaded when one ref is dropped', async () => {
+      const A = '.archcanvas/a.yaml';
+      const B = '.archcanvas/b.yaml';
+      const SH = '.archcanvas/shared.yaml';
+      const base = new InMemoryFileSystem('Test');
+      base.seed({
+        [M]: yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
+        [A]: yamlOf({ id: 'a', type: 'compute/service', nodes: [{ id: 'sa', ref: 'shared.yaml' }] }),
+        [B]: yamlOf({ id: 'b', type: 'compute/service', nodes: [{ id: 'sb', ref: 'shared.yaml' }] }),
+        [SH]: yamlOf({ id: 'shared', type: 'compute/service' }),
+      });
+      await file().openProject(base);
+      graph().addNode('sa', { id: 'inner', type: 'data/cache' });
+      base.seed({ [A]: yamlOf({ id: 'a', type: 'compute/service' }) });
+      await sync().applyBatch([{ path: A, content: await base.readFile(A) }]);
+      expect(sync().conflicts.size).toBe(0);
+      expect(file().project!.byFile.has(SH)).toBe(true);
     });
 
     it('a cycle in the new version is reported as ref-cycle', async () => {

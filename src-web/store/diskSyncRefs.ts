@@ -1,6 +1,6 @@
 import type { z } from 'zod/v4';
 import type { FileSystem } from '../platform/fileSystem';
-import { ROOT_CANVAS_KEY, loadCanvasFile, type LoadIssue, type LoadedCanvas } from '../storage/fileResolver';
+import { loadCanvasFile, type LoadIssue, type LoadedCanvas } from '../storage/fileResolver';
 import { useFileStore } from './fileStore';
 
 /** Structure sync: which ref nodes point at files the app has not loaded, and loading them. */
@@ -61,31 +61,6 @@ export function referrerOf(path: string): { canvas: LoadedCanvas; node: RefNode 
     }
   }
   return undefined;
-}
-
-/** Loaded subsystems that no ref node reachable from the root names any more. */
-export function orphanedCanvasIds(): string[] {
-  const project = useFileStore.getState().project;
-  if (!project) return [];
-  const expected = new Map<string, Set<string>>();
-  const visited = new Set<string>();
-  const walk = (canvas: LoadedCanvas) => {
-    if (visited.has(canvas.filePath)) return;
-    visited.add(canvas.filePath);
-    for (const node of refNodes(canvas)) {
-      const path = refPath(node.ref);
-      if (!expected.has(node.id)) expected.set(node.id, new Set());
-      expected.get(node.id)!.add(path);
-      const child = project.byFile.get(path);
-      if (child) walk(child);
-    }
-  };
-  walk(project.root);
-  const out: string[] = [];
-  for (const [id, canvas] of project.canvases) {
-    if (id !== ROOT_CANVAS_KEY && !expected.get(id)?.has(canvas.filePath)) out.push(id);
-  }
-  return out;
 }
 
 /** `filePath` and every loaded file that reaches it through refs. */

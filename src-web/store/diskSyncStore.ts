@@ -13,7 +13,6 @@ import { useDiffStore } from './diffStore';
 import {
   ancestorsOf,
   commitStaged,
-  orphanedCanvasIds,
   refNodes,
   refPath,
   referrerOf,
@@ -28,9 +27,10 @@ const RETRY_MS = 3000;
 export interface DiskConflict {
   canvasId: string;
   filePath: string;
-  kind: 'changed' | 'deleted';
+  kind: 'changed' | 'deleted' | 'unlinked';
   /** `watch`: found by polling. `save`: found when a save was about to overwrite it. */
   origin: 'watch' | 'save';
+  /** `unlinked`: the parent no longer refs this subsystem, which has unsaved edits. */
   /** The version on disk; null when the file is gone. */
   disk: { content: string; hash: string } | null;
   /** Set when the change also alters which files the project loads. */
@@ -148,30 +148,50 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     }, RETRY_MS);
   }
 
-  /** Unload loaded subsystems that no ref names any more; keep and flag those with unsaved edits. */
-  function dropOrphans(): void {
-    const file = useFileStore.getState();
-    for (const id of orphanedCanvasIds()) {
-      const canvas = file.getCanvas(id);
-      // A canvas never written to disk is the app's own creation, not something a ref dropped.
-      if (!canvas || canvas.diskHash === undefined) continue;
+  async function readDisk(fs: FileSystem, path: string): Promise<{ content: string; hash: string } | null> {
+    try {
+      if (!(await fs.exists(path))) return null;
+      const content = await fs.readFile(path);
+      return { content, hash: contentHash(content) };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The ref nodes naming `paths` were removed by a disk change. Unload each file's canvas when no
+   * loaded canvas names it any more, then do the same for what it referenced. A canvas with
+   * unsaved edits stays and is flagged instead.
+   */
+  async function dropUnreferenced(fs: FileSystem, paths: string[]): Promise<void> {
+    for (const path of paths) {
+      const found = canvasAt(path);
+      if (!found || referrerOf(path)) continue;
+      const [id, canvas] = found;
+      const file = useFileStore.getState();
       if (file.dirtyCanvases.has(id)) {
-        if (!get().conflicts.has(id)) {
-          setConflict({ canvasId: id, filePath: canvas.filePath, kind: 'deleted', origin: 'watch', disk: null });
-        }
+        // Never written to disk: the app's own creation, not something a ref dropped.
+        if (canvas.diskHash === undefined || get().conflicts.get(id)?.kind === 'deleted') continue;
+        const disk = await readDisk(fs, path);
+        if (!sameProject(fs)) return;
+        setConflict({ canvasId: id, filePath: path, kind: disk ? 'unlinked' : 'deleted', origin: 'watch', disk });
         continue;
       }
+      const children = refNodes(canvas).map((n) => refPath(n.ref));
       clear(id);
       file.unloadCanvas(id);
+      await dropUnreferenced(fs, children);
     }
   }
 
   /** Bring the loaded canvases in line with the refs of `canvasId`'s current version. */
-  async function syncStructure(fs: FileSystem, canvasId: string): Promise<void> {
-    dropOrphans();
+  async function syncStructure(fs: FileSystem, canvasId: string, before: string[]): Promise<void> {
     const project = useFileStore.getState().project;
     const canvas = project?.canvases.get(canvasId);
     if (!project || !canvas) return;
+    const after = new Set(refNodes(canvas).map((n) => refPath(n.ref)));
+    await dropUnreferenced(fs, before.filter((p) => !after.has(p)));
+    if (!sameProject(fs)) return;
     const nodes = refNodes(canvas).filter((n) => !project.byFile.has(refPath(n.ref)));
     if (nodes.length === 0) return;
     const staged = await stageRefs(fs, schemaNow(), canvas, nodes, ancestorsOf(canvas.filePath));
@@ -257,8 +277,9 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
         return;
       }
       clear(canvasId);
+      const children = refNodes(canvas).map((n) => refPath(n.ref));
       file.unloadCanvas(canvasId, deletedIssue(change.path));
-      dropOrphans();
+      await dropUnreferenced(fs, children);
       return;
     }
 
@@ -266,7 +287,7 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     if (hash === canvas.diskHash) {
       clear(canvasId);
       // A batch redelivered after a failure may have stopped before its structure step.
-      await syncStructure(fs, canvasId);
+      await syncStructure(fs, canvasId, []);
       return;
     }
 
@@ -293,8 +314,9 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       return;
     }
     clear(canvasId);
+    const before = refNodes(canvas).map((n) => refPath(n.ref));
     reload(canvasId, parsed, hash);
-    await syncStructure(fs, canvasId);
+    await syncStructure(fs, canvasId, before);
   }
 
   /** The issue for a subsystem file that is gone, or none when no ref names it any more. */
@@ -386,10 +408,14 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
         await reloadProject(fs);
         return;
       }
-      if (conflict.disk === null) {
+      if (conflict.kind === 'unlinked' || conflict.disk === null) {
+        const gone = useFileStore.getState().getCanvas(canvasId);
+        const children = gone ? refNodes(gone).map((n) => refPath(n.ref)) : [];
         clear(canvasId);
-        useFileStore.getState().unloadCanvas(canvasId, deletedIssue(conflict.filePath));
-        dropOrphans();
+        useFileStore
+          .getState()
+          .unloadCanvas(canvasId, conflict.kind === 'unlinked' ? undefined : deletedIssue(conflict.filePath));
+        await dropUnreferenced(fs, children);
         return;
       }
       let parsed: ParsedCanvas;
@@ -400,8 +426,9 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
         return;
       }
       clear(canvasId);
+      const before = refNodes(useFileStore.getState().getCanvas(canvasId) ?? ({ data: {} } as LoadedCanvas)).map((n) => refPath(n.ref));
       reload(canvasId, parsed, conflict.disk.hash);
-      await syncStructure(fs, canvasId);
+      await syncStructure(fs, canvasId, before);
       scheduleRetry();
     },
 
