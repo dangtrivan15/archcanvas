@@ -47,7 +47,10 @@ interface DiskSyncState {
   watchedPaths(): Map<string, string | undefined>;
   /** Idempotent: applying the same change again changes nothing. */
   applyBatch(changes: DiskChange[]): Promise<void>;
-  /** Keep the app's version; the disk version is acknowledged and the next save overwrites it. */
+  /**
+   * Keep the app's version; the disk version is acknowledged and the next save overwrites it.
+   * The canvas has unsaved changes afterwards, whatever its history: it differs from the disk.
+   */
   keepMine(canvasId: string): void;
   /** Take the disk version of a conflicted canvas as one undoable step. */
   loadFromDisk(canvasId: string): Promise<void>;
@@ -438,7 +441,10 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     keepMine(canvasId) {
       const conflict = get().conflicts.get(canvasId);
       if (!conflict) return;
-      useFileStore.getState().setDiskHash(canvasId, conflict.disk?.hash);
+      const file = useFileStore.getState();
+      file.setDiskHash(canvasId, conflict.disk?.hash);
+      file.markDirty(canvasId);
+      useHistoryStore.getState().dropSavePoint(canvasId);
       clear(canvasId);
     },
 

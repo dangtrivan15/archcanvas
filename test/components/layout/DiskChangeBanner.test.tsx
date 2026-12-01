@@ -141,6 +141,19 @@ describe('DiskChangeBanner', () => {
     expect(text).toBe('.archcanvas/main.yaml was deleted on disk. The canvas is read-only until the file is restored.');
   });
 
+  it('a full-reload conflict explains the reload and offers Keep mine and Load from disk only', () => {
+    setConflict(conflict({ fullReload: true }));
+    render(<DiskChangeBanner />);
+    const text = screen.getByRole('status').textContent;
+    expect(text).toContain(
+      "This project's extends or projects list changed on disk. Load from disk reloads the whole project and discards unsaved changes.",
+    );
+    expect(text).not.toContain('you have unsaved changes');
+    expect(screen.getByRole('button', { name: 'Keep mine' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load from disk' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+  });
+
   it("only the current canvas's state is shown", () => {
     setConflict(conflict({ canvasId: 'other' }));
     const { container } = render(<DiskChangeBanner />);

@@ -53,6 +53,8 @@ interface HistoryStoreState {
   clear(): void;
   /** Record that the canvas was just saved — current version becomes the save point. */
   markSavePoint(canvasId: string): void;
+  /** No version in the history matches the file on disk any more: undo and redo never mark it clean. */
+  dropSavePoint(canvasId: string): void;
   /** Drop every entry of a canvas that is no longer loaded, so undo and redo never stall on it. */
   forgetCanvas(canvasId: string): void;
 }
@@ -183,6 +185,10 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
 
   markSavePoint(canvasId) {
     savePointVersions.set(canvasId, getVersion(canvasId));
+  },
+
+  dropSavePoint(canvasId) {
+    savePointVersions.set(canvasId, Number.NaN);
   },
 
   forgetCanvas(canvasId) {

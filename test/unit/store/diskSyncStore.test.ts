@@ -188,6 +188,37 @@ describe('diskSyncStore', () => {
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
+  describe('Keep mine always leaves the canvas with unsaved changes', () => {
+    it('after the edits were undone back to the save point', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
+      await sync().applyBatch([await change(M)]);
+      useHistoryStore.getState().undo();
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+      sync().keepMine(ROOT_CANVAS_KEY);
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+      // No history state matches the disk version, so redo and undo never mark it clean.
+      useHistoryStore.getState().redo();
+      useHistoryStore.getState().undo();
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+      await file().save();
+      expect(await fs.readFile(M)).not.toContain('theirs');
+    });
+
+    it('for a full-reload conflict raised while only a subsystem has edits', async () => {
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, projects: { other: { path: '../other' } }, nodes: [svcRef, db] }) });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().conflicts.get(ROOT_CANVAS_KEY)?.fullReload).toBe(true);
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+      sync().keepMine(ROOT_CANVAS_KEY);
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+      await file().save();
+      expect(file().error).toBeNull();
+      expect(await fs.readFile(M)).not.toContain('projects');
+    });
+  });
+
   it('compare passes a base that differs only in the conflicted canvas', async () => {
     graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
     fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });

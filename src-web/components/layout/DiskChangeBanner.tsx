@@ -31,15 +31,16 @@ export function DiskChangeBanner() {
 
   if (conflict) {
     const verb = conflict.kind === 'deleted' ? 'was deleted' : 'changed';
-    const message =
-      conflict.kind === 'unlinked'
+    const message = conflict.fullReload
+      ? "This project's extends or projects list changed on disk. Load from disk reloads the whole project and discards unsaved changes."
+      : conflict.kind === 'unlinked'
         ? 'This subsystem was removed from its parent on disk, and you have unsaved changes.'
         : conflict.origin === 'save'
           ? conflict.kind === 'deleted'
             ? 'This file was deleted on disk since you opened it. Saving would recreate it.'
             : 'This file changed on disk since you opened it. Saving would overwrite it.'
           : `This file ${verb} on disk, and you have unsaved changes.`;
-    const showCompare = conflict.kind === 'changed';
+    const showCompare = conflict.kind === 'changed' && !conflict.fullReload;
     // A deleted main.yaml has nothing to load, and the project can't drop its root.
     const showLoad = !(conflict.canvasId === ROOT_CANVAS_KEY && conflict.disk === null);
     return (
