@@ -22,8 +22,7 @@ import { useAiProvider } from '@/components/hooks/useAiProvider';
 import { useRegistryStore } from '@/store/registryStore';
 import { createNodeDefWatcher, type NodeDefWatcher } from '@/core/registry';
 import { useFileStore } from '@/store/fileStore';
-import { useDiskSyncStore } from '@/store/diskSyncStore';
-import { createDiskWatcher, type DiskWatcher } from '@/storage/diskWatcher';
+import { watchProjectFiles } from '@/store/diskSyncWatch';
 import { useAiSettingsStore } from '@/store/aiSettingsStore';
 import { useChatStore } from '@/store/chatStore';
 import { loadSettings } from '@/storage/settingsCodec';
@@ -91,7 +90,7 @@ export function App() {
     useRegistryStore.getState().initialize();
 
     let watcher: NodeDefWatcher | null = null;
-    let diskWatcher: DiskWatcher | null = null;
+    const unwatchProjectFiles = watchProjectFiles();
 
     // When a project loads, re-initialize with project-local defs and start watcher
     const unsub = useFileStore.subscribe((state, prev) => {
@@ -108,16 +107,6 @@ export function App() {
         watcher = createNodeDefWatcher(currentFs, () =>
           useRegistryStore.getState().reloadProjectLocal(currentFs),
         );
-
-        // Watch the project's files for edits made outside the app. A full
-        // reload keeps status 'loaded', so this does not restart; the watcher
-        // reads its paths fresh on every tick.
-        diskWatcher?.stop();
-        useDiskSyncStore.getState().reset();
-        diskWatcher = createDiskWatcher(currentFs, {
-          watched: () => useDiskSyncStore.getState().watchedPaths(),
-          onBatch: (changes) => useDiskSyncStore.getState().applyBatch(changes),
-        });
 
         // Hydrate AI provider/model preferences from .archcanvas/settings.yaml
         // (task 16) — read-only load + store hydration; the store's own
@@ -138,7 +127,7 @@ export function App() {
     return () => {
       unsub();
       watcher?.stop();
-      diskWatcher?.stop();
+      unwatchProjectFiles();
       useRegistryStore.getState().disposeRemoteStatus();
     };
   }, []);

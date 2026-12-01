@@ -47,8 +47,11 @@ interface DiskSyncState {
 
   /** Path -> hash of the version the app holds, for every canvas that has a file. */
   watchedPaths(): Map<string, string | undefined>;
-  /** Idempotent: applying the same change again changes nothing. */
-  applyBatch(changes: DiskChange[]): Promise<void>;
+  /**
+   * Idempotent: applying the same change again changes nothing. `fs` is the filesystem the
+   * changes were read from; a batch from any other than the open project's applies nothing.
+   */
+  applyBatch(changes: DiskChange[], fs?: FileSystem): Promise<void>;
   /**
    * Keep the app's version; the disk version is acknowledged and the next save overwrites it.
    * The canvas has unsaved changes afterwards, whatever its history: it differs from the disk.
@@ -416,9 +419,9 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       return out;
     },
 
-    async applyBatch(changes) {
-      const fs = useFileStore.getState().fs;
-      if (!fs) return;
+    async applyBatch(changes, from) {
+      const fs = from ?? useFileStore.getState().fs;
+      if (!fs || !sameProject(fs)) return;
       for (const change of changes) {
         if (!sameProject(fs)) return;
         await applyOne(change, fs);

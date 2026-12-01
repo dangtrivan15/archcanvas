@@ -988,6 +988,18 @@ describe('diskSyncStore', () => {
       expect(errors().some((e) => e.target === S)).toBe(false);
     });
 
+    it('a batch read from another filesystem applies nothing', async () => {
+      const old = fs;
+      const current = new InMemoryFileSystem('Test');
+      current.seed({ [M]: mainWith(), [S]: svcYaml() });
+      await file().openProject(current);
+      old.seed({ [M]: mainWith({ id: 'stale', type: 'data/cache' }) });
+      await sync().applyBatch([await change(M)], old);
+      expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('stale');
+      expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+      expect(sync().conflicts.size).toBe(0);
+    });
+
     it('a batch whose project changed mid-load applies nothing', async () => {
       fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml() });
       const main = await change(M);
