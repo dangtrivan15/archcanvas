@@ -7,18 +7,15 @@ import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useUiStore } from '@/store/uiStore';
-import type { InlineNode } from '@/types';
+import { hasNodeType, type InlineNode, type Node } from '@/types';
 import { NodeDetailPanel } from '@/components/panels/NodeDetailPanel';
+import { PatchEntryPanel } from '@/components/panels/PatchEntryPanel';
 import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { ChatPanel } from '@/components/panels/ChatPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
 import { RegistryPanel } from '@/components/registry/RegistryPanel';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
 import { duration, ease } from '@/lib/motion';
-
-function isInlineNode(node: { id: string; ref?: string; type?: string }): node is InlineNode {
-  return 'type' in node && node.ref === undefined;
-}
 
 export function RightPanel() {
   const rightPanelCollapsed = useUiStore((s) => s.rightPanelCollapsed);
@@ -59,10 +56,11 @@ export function RightPanel() {
 
   const allNodes = canvas?.data.nodes ?? [];
 
-  // Collect selected InlineNodes (RefNodes are not editable in the detail panel)
-  const selectedInlineNodes = [...selectedNodeIds]
-    .map((id) => allNodes.find((n) => n.id === id))
-    .filter((n): n is InlineNode => n !== undefined && isInlineNode(n));
+  const selectedNodes = [...selectedNodeIds].flatMap((id) => allNodes.filter((n) => n.id === id).slice(0, 1));
+  // Only typed inline nodes get the type-driven form; RefNodes are not editable here.
+  const selectedInlineNodes = selectedNodes.filter((n): n is InlineNode => hasNodeType(n));
+  // In an extending project, an entry with neither `ref` nor `type` enriches a base node.
+  const selectedPatchEntries: Node[] = selectedNodes.filter((n: Node) => !('ref' in n) && !hasNodeType(n));
 
   const totalSelected = selectedNodeIds.size + selectedEdgeKeys.size;
 
@@ -124,6 +122,10 @@ export function RightPanel() {
     content = (
       <NodeDetailPanel key={node.id} node={node} nodeDef={nodeDef} canvasId={currentCanvasId} />
     );
+  } else if (selectedPatchEntries.length === 1) {
+    const node = selectedPatchEntries[0];
+    contentKey = `patch-${node.id}`;
+    content = <PatchEntryPanel key={node.id} node={node} />;
   } else {
     // Single RefNode selected — no inline editing
     contentKey = 'refnode';

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { enablePatches, applyPatches } from 'immer';
 import type { NodeDef } from '@/types/nodeDefSchema';
+import type { Node } from '@/types';
 import {
   addNode,
   removeNode,
@@ -958,5 +959,20 @@ describe('unknown keys survive edits', () => {
     expect(extraOf(node)).toEqual({ keep: true });
     expect(node.position).toMatchObject({ x: 10, y: 20 });
     expect(extraOf(node.position)).toEqual({ keep: true });
+  });
+});
+
+describe('addEdge — typeless patch entries', () => {
+  it('skips the protocol check when an endpoint has no type, instead of throwing', () => {
+    const registry = registryWith(['compute/service', serviceNodeDef]);
+    const canvas = makeCanvas({
+      nodes: [
+        makeNode({ id: 'api', args: { runtime: 'go' } }),
+        { id: 'store', args: { provider: 'MinIO' } } as unknown as Node,
+      ],
+    });
+    const edge = makeEdge({ from: { node: 'api', port: 'http-out' }, to: { node: 'store', port: 'in' } });
+    const result = addEdge(canvas, edge, registry);
+    expect(result.ok).toBe(true);
   });
 });

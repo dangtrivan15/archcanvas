@@ -3,6 +3,7 @@ import type { LoadIssue } from '@/storage/fileResolver';
 import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 import type { ResolvedView } from '@/storage/extendsResolver';
 import type { Touch } from '@/storage/patch';
+import { hasNodeType } from '@/types';
 import { firstLine } from '@/storage/errorText';
 import { validateCanvas } from '@/core/graph/validation';
 import type { EngineWarning } from '@/core/graph/types';
@@ -151,7 +152,7 @@ export async function validateProject(
     const touches = [...(prov?.nodes.values() ?? [])];
     const owned = !extending || (touches.length > 0 && touches.every((t) => t.project === self && t.origin === 'added'));
     const selfTypes = new Set(
-      (canvas.nodes ?? []).filter((n) => mine(n.id) && 'type' in n).map((n) => (n as { type: string }).type),
+      (canvas.nodes ?? []).filter((n) => mine(n.id) && hasNodeType(n)).map((n) => (n as { type: string }).type),
     );
 
     const fileOut = patchFiles.get(filePath) ?? filePath;
@@ -234,7 +235,7 @@ function replaceIncompatible(model: ProjectModel, registry: NodeDefRegistry, pat
     for (const node of canvas.nodes ?? []) {
       const touch = prov?.nodes.get(node.id);
       if (touch?.origin !== 'replaced' || touch.project !== view.self || touch.previousType === undefined) continue;
-      if (!('type' in node)) continue;
+      if (!hasNodeType(node)) continue;
       const oldDef = registry.resolve(touch.previousType);
       const newDef = registry.resolve(node.type);
       if (!oldDef || !newDef) continue;

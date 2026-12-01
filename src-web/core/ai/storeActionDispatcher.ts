@@ -15,7 +15,7 @@ import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useValidationStore } from '@/store/validationStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import type { Node, Edge, Entity } from '@/types/schema';
+import { hasNodeType, type Node, type Edge, type Entity } from '@/types/schema';
 import { validateAndBuildNode } from '@/core/validation/addNodeValidation';
 import { validateArchitecture } from '@/core/validation';
 import { validateRelativePath, isBinaryContent, truncateLines, globToRegex, DEFAULT_IGNORE } from './fileToolUtils';
@@ -223,16 +223,17 @@ function dispatchDescribe(args: Record<string, unknown>): unknown {
       .map((e: Edge) => ({ from: e.from.node, to: e.to.node, label: e.label, protocol: e.protocol }));
 
     const result: Record<string, unknown> = { id: node.id };
-    if ('type' in node) {
-      result.type = node.type;
+    if ('ref' in node) {
+      result.ref = node.ref;
+    } else {
+      // A patch entry that only enriches a base node has no type of its own.
+      if (hasNodeType(node)) result.type = node.type;
       result.displayName = node.displayName;
       result.args = node.args;
       result.notes = node.notes;
       result.codeRefs = node.codeRefs;
-      const nodeDef = useRegistryStore.getState().resolve(node.type);
+      const nodeDef = hasNodeType(node) ? useRegistryStore.getState().resolve(node.type) : undefined;
       if (nodeDef) { result.ports = nodeDef.spec.ports; }
-    } else if ('ref' in node) {
-      result.ref = node.ref;
     }
     result.connectedEdges = connectedEdges;
 

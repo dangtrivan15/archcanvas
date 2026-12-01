@@ -1,4 +1,4 @@
-import type { Canvas, InlineNode } from '@/types';
+import { hasNodeType, type Canvas } from '@/types';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import { buildAdjacency } from './graph';
 import { ALL_RULES } from './rules';
@@ -11,7 +11,8 @@ export function buildRuleContext(
   canvasId: string,
 ): RuleContext {
   const allNodes = canvas.nodes ?? [];
-  const inlineNodes = allNodes.filter((n): n is InlineNode => !('ref' in n));
+  // A typeless patch entry has nothing for the rules to analyse.
+  const inlineNodes = allNodes.filter(hasNodeType);
   const edges = canvas.edges ?? [];
   const nodeIds = new Set(allNodes.map((n) => n.id));
   const adjacency = buildAdjacency(edges, nodeIds);

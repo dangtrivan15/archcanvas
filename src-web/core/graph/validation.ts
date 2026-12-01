@@ -1,4 +1,4 @@
-import type { Node, Edge, Canvas } from '@/types';
+import { hasNodeType, type Node, type Edge, type Canvas } from '@/types';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EngineWarning } from './types';
 import { parseTypeRef, parseSemVer, versionSatisfies, formatConstraint } from '@/core/registry/version';
@@ -22,8 +22,8 @@ export function validateNode(
   node: Node,
   registry: NodeDefRegistry,
 ): EngineWarning[] {
-  // Ref nodes have no type or args to validate
-  if ('ref' in node) return [];
+  // Ref nodes, and patch entries that only enrich a base node, have no type to validate against
+  if (!hasNodeType(node)) return [];
 
   const warnings: EngineWarning[] = [];
   const nodeDef = registry.resolve(node.type);
@@ -126,7 +126,7 @@ export function validateEdge(
 
     // Find the node in canvas
     const node = nodes.find((n) => n.id === endpoint.node);
-    if (!node || 'ref' in node) continue;
+    if (!node || !hasNodeType(node)) continue;
 
     // Resolve node type
     const nodeDef = registry.resolve(node.type);

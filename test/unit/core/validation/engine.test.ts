@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { NodeDef } from '@/types/nodeDefSchema';
+import type { Node } from '@/types';
 import { validateArchitecture } from '@/core/validation/engine';
 import type { ValidationFinding, ValidationRule } from '@/core/validation/types';
 import { makeCanvas, makeNode, makeRefNode, makeEdge, registryWith, serviceNodeDef } from '../../../core/graph/helpers';
@@ -105,5 +106,37 @@ describe('validateArchitecture', () => {
     expect(report.summary.error).toBe(1);
     expect(report.summary.critical).toBe(1);
     expect(report.summary.total).toBe(2);
+  });
+});
+
+describe('validateArchitecture: typeless patch entries', () => {
+  // An extending project's root parsed in patch mode: object-store only enriches a base node.
+  const patchRoot = () =>
+    makeCanvas({
+      nodes: [
+        makeNode({ id: 'api', type: 'compute/service', args: { runtime: 'go' } }),
+        { id: 'object-store', args: { provider: 'MinIO' } } as unknown as Node,
+      ],
+      edges: [makeEdge({ from: { node: 'api' }, to: { node: 'object-store' } })],
+    });
+
+  it('does not throw, and leaves the typeless entry out of the analysed nodes', () => {
+    const seen: string[] = [];
+    const probe: ValidationRule = {
+      id: 'probe',
+      description: 'records the nodes rules see',
+      evaluate: (ctx) => {
+        seen.push(...ctx.inlineNodes.map((n) => n.id));
+        return [];
+      },
+    };
+    const registry = registryWith(['compute/service', serviceNodeDef]);
+    expect(() => validateArchitecture(patchRoot(), registry, { rules: [probe] })).not.toThrow();
+    expect(seen).toEqual(['api']);
+  });
+
+  it('runs the full rule set without throwing', () => {
+    const registry = registryWith(['compute/service', serviceNodeDef]);
+    expect(() => validateArchitecture(patchRoot(), registry)).not.toThrow();
   });
 });

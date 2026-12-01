@@ -1,5 +1,5 @@
 import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
-import type { Canvas, InlineNode } from '@/types';
+import { hasNodeType, type Canvas, type InlineNode } from '@/types';
 import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types';
 import { PROTOCOL_STYLES } from './types';
 import type { CanvasDiff } from '@/core/diff/types';
@@ -192,9 +192,7 @@ export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNode
     if (!baseNode) continue;
 
     const isRef = 'ref' in baseNode;
-    const nodeDef = isRef
-      ? undefined
-      : resolve((baseNode as { type: string }).type);
+    const nodeDef = hasNodeType(baseNode) ? resolve(baseNode.type) : undefined;
 
     ghosts.push({
       id: nodeId,

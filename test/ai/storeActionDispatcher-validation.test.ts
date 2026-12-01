@@ -55,3 +55,43 @@ describe('dispatchStoreAction — validateArchitecture', () => {
     expect(result).toMatchObject({ ok: false, error: { code: 'CANVAS_NOT_FOUND' } });
   });
 });
+
+describe('dispatchStoreAction — an extending project with a typeless patch entry', () => {
+  beforeEach(async () => {
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    useValidationStore.setState({ report: null, status: 'idle' });
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': [
+        'apiVersion: v1',
+        'extends: app',
+        'projects: { app: { path: ../base } }',
+        'nodes:',
+        '  - id: object-store',
+        '    args: { provider: MinIO }',
+        '  - id: edge-waf',
+        '    type: security/waf',
+        '    args: { provider: Cloudflare }',
+        'edges:',
+        '  - from: { node: edge-waf }',
+        '    to: { node: object-store }',
+        '    protocol: HTTPS',
+        '',
+      ].join('\n'),
+    });
+    await useFileStore.getState().openProject(fs);
+    await useRegistryStore.getState().initialize();
+  });
+
+  it('validateArchitecture reports instead of throwing', async () => {
+    expect(useFileStore.getState().status).toBe('loaded');
+    const result = await dispatchStoreAction('validateArchitecture', { canvasId: ROOT_CANVAS_KEY });
+    expect(result).toMatchObject({ canvasId: ROOT_CANVAS_KEY, findings: expect.any(Array) });
+  });
+
+  it('describe returns the typeless entry without a type', async () => {
+    const result = (await dispatchStoreAction('describe', { id: 'object-store' })) as { node: Record<string, unknown> };
+    expect(result.node).toMatchObject({ id: 'object-store', args: { provider: 'MinIO' } });
+    expect(result.node.type).toBeUndefined();
+  });
+});

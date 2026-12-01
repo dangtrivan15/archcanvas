@@ -65,3 +65,46 @@ test('an extending project opens with a banner and saves intact', async ({ page 
   }, saved);
   await expect(page.getByRole('status').filter({ hasText: 'This project extends app.' })).toBeVisible();
 });
+
+const REMOTE_WORKER = resolve(import.meta.dirname, '../fixtures/format-v1/extends/remote-worker/.archcanvas/main.yaml');
+
+test('a typeless patch entry validates and opens in the detail panel', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+
+  await page.evaluate(async (content) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const store = (window as any).__archcanvas_fileStore__;
+    const fs = {
+      getName: () => 'remote-worker',
+      getPath: () => null,
+      readFile: async (p: string) => {
+        if (p !== '.archcanvas/main.yaml') throw new Error('ENOENT ' + p);
+        return content;
+      },
+      writeFile: async () => {},
+      exists: async (p: string) => p === '.archcanvas' || p === '.archcanvas/main.yaml',
+      mkdir: async () => {},
+      listFiles: async () => ['.archcanvas/main.yaml'],
+    };
+    await store.getState().openProject(fs);
+  }, readFileSync(REMOTE_WORKER, 'utf-8'));
+
+  await expect(page.getByRole('status').filter({ hasText: 'This project extends app.' })).toBeVisible();
+
+  // Validation runs on open (debounced); it must finish instead of throwing.
+  await expect
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    .poll(() => page.evaluate(() => (window as any).__archcanvas_validationStore__.getState().status))
+    .toBe('done');
+
+  // object-store only enriches a base node, so it has no type of its own.
+  await page.locator('.react-flow__node[data-id="object-store"]').dispatchEvent('click');
+  const panel = page.getByTestId('patch-entry-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('object-store');
+  await expect(panel).toContainText('provider');
+  await expect(panel).toContainText('MinIO');
+  expect(errors).toEqual([]);
+});

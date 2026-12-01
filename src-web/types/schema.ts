@@ -164,6 +164,13 @@ export type Node = RefNode | InlineNode;
 /** A zone is a place, not something placed: any node with `contains` or `trust`. */
 export const isZoneNode = (n: Node) => n.contains !== undefined || n.trust !== undefined;
 
+/**
+ * An inline node whose type can be analysed. A patch entry that only enriches a
+ * base node has no type of its own, so the `Node` type overstates what it holds.
+ */
+export const hasNodeType = (n: Node): n is InlineNode =>
+  !('ref' in n) && typeof (n as { type?: unknown }).type === 'string';
+
 /** A node entry in a patch file: like InlineNode, but `type` is optional (enrich or remove). */
 export const PatchNode = InlineNode.extend({ type: TypeRefString.optional() });
 export type PatchNode = Omit<InlineNode, 'type'> & { type?: string };
