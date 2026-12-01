@@ -296,7 +296,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
 
     const sync = useDiskSyncStore.getState();
     if (sync.readOnly.has(canvasId)) {
-      throw new Error(`File changed on disk: ${canvas.filePath} cannot be read, so it is not overwritten`);
+      throw new Error(`Cannot save ${canvas.filePath}: the file on disk can't be read, so it is not overwritten`);
     }
 
     // An in-memory project with no file (filePath '') has nothing on disk to clash with.

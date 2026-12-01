@@ -309,7 +309,7 @@ describe('diskSyncStore', () => {
       useDiskSyncStore.setState({
         readOnly: new Map([[ROOT_CANVAS_KEY, { code: 'file-unparseable', severity: 'error', file: M, message: 'bad' }]]),
       });
-      await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow();
+      await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow(/^Cannot save /);
       expect(await fs.readFile(M)).toBe(before);
     });
 
@@ -317,6 +317,27 @@ describe('diskSyncStore', () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
       await file().saveCanvas(fs, ROOT_CANVAS_KEY);
       expect(sync().watchedPaths().get(M)).toBe(contentHash(await fs.readFile(M)));
+    });
+
+    it('save() reports a conflicted canvas in the error summary', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: other() });
+      await file().save();
+      expect(file().error).toContain('File changed on disk:');
+    });
+
+    it('an empty in-memory project saves without a conflict, even if the stub fs reads as empty', async () => {
+      const stub = {
+        exists: async () => false,
+        readFile: async () => '',
+        writeFile: vi.fn(async () => {}),
+        mkdir: async () => {},
+      } as unknown as InMemoryFileSystem;
+      file().initializeEmptyProject('Empty');
+      file().markDirty(ROOT_CANVAS_KEY);
+      await file().saveCanvas(stub, ROOT_CANVAS_KEY);
+      expect(sync().conflicts.size).toBe(0);
+      expect(stub.writeFile).toHaveBeenCalled();
     });
   });
 });
