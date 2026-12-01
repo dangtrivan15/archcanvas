@@ -110,9 +110,9 @@ function cloneProvenance(p: CanvasProvenance): CanvasProvenance {
 
 /**
  * The list fields that take `{ append }`, per kind of patch entry. `trustLevels` is
- * ordered, so it never does. The schema decides where `{ append }` is valid (a ref
- * entry has no `codeRefs` or `notes` of its own); every node list is expanded here
- * so no `{ append }` object ever reaches the resolved view.
+ * ordered, so it never does. The schema decides where `{ append }` is valid; every
+ * node list is expanded here, for inline and ref entries alike, so no `{ append }`
+ * object ever reaches the resolved view.
  */
 const APPEND_FIELDS = {
   node: ['codeRefs', 'notes', 'contains', 'acceptsFrom', 'enforcedBy'],
