@@ -687,4 +687,56 @@ describe('file-unreferenced', () => {
     expect(found.map((f) => f.file)).toEqual(['.archcanvas/old.yaml']);
     for (const f of found) expect(f).not.toHaveProperty('project');
   });
+
+  it('a deployments folder at any depth holds leftover overlays', async () => {
+    const p = mem({ p: { 'main.yaml': main, 'svc.yaml': svc, 'old/deployments/x.yaml': { apiVersion: 'v1', id: 'x' } } });
+    const found = unref(await validateView(p.fs('p'), null));
+    expect(found.map((f) => f.file)).toEqual(['.archcanvas/old/deployments/x.yaml']);
+    expect(found[0].message).toContain('overlay');
+  });
+
+  it('a patch file ignored for patch-ref-conflict is named by a ref, so it is not unreferenced', async () => {
+    const p = mem({
+      core: {
+        'main.yaml': { apiVersion: 'v1', project: { name: 'P' }, nodes: [{ id: 'a', ref: 'shared.yaml' }, { id: 'b', ref: 'shared.yaml' }] },
+        'shared.yaml': svc,
+      },
+      ext: {
+        'main.yaml': {
+          apiVersion: 'v1',
+          extends: 'core',
+          projects: { core: { path: 'core' } },
+          nodes: [{ id: 'a', ref: 'p1.yaml' }, { id: 'b', ref: 'p2.yaml' }],
+        },
+        'p1.yaml': { apiVersion: 'v1', description: 'one' },
+        'p2.yaml': { apiVersion: 'v1', description: 'two' },
+      },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).toContain('patch-ref-conflict');
+    expect(unref(r)).toEqual([]);
+  });
+
+  it('a patch for a base subsystem that failed to load is named by a ref, so it is not unreferenced', async () => {
+    const p = mem({
+      core: { 'main.yaml': main },
+      ext: {
+        'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] },
+        'svc-patch.yaml': { apiVersion: 'v1', description: 'patched' },
+      },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).toContain('ref-load-failed');
+    expect(unref(r)).toEqual([]);
+  });
+
+  it('a folder that cannot be listed skips the rule instead of failing validation', async () => {
+    const p = mem({ p: { 'main.yaml': main, 'svc.yaml': svc, 'stray.yaml': stray } });
+    const fs = p.fs('p');
+    fs.listFilesRecursive = async () => {
+      throw new Error('EACCES');
+    };
+    const r = await validateView(fs, null);
+    expect(unref(r)).toEqual([]);
+  });
 });
