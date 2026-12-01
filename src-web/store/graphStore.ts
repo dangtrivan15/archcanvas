@@ -14,6 +14,7 @@ import {
   removeEntity as engineRemoveEntity,
   updateEntity as engineUpdateEntity,
 } from '@/core/graph/engine';
+import { isPatchCanvas } from '@/storage/patchCanvases';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 import { useHistoryStore } from './historyStore';
@@ -53,6 +54,20 @@ function getRegistry() {
   return useRegistryStore.getState().registry ?? undefined;
 }
 
+/**
+ * An entry the user creates, as `canvasId` must hold it. In an extending project's
+ * patch file it is an addition: the app shows none of the base, so it says `add: true`
+ * (a clash with a base id is then `patch-target-exists`). Anywhere else `add` means
+ * nothing, so a copied one is dropped.
+ */
+function created<T extends { add?: boolean }>(canvasId: string, entry: T): T {
+  const project = useFileStore.getState().project;
+  if (project && isPatchCanvas(project, canvasId)) return { ...entry, add: true };
+  if (!('add' in entry)) return entry;
+  const { add: _add, ...rest } = entry;
+  return rest as T;
+}
+
 function applyResult(canvasId: string, result: EngineResult): EngineResult {
   if (result.ok) {
     useFileStore.getState().updateCanvasData(canvasId, result.data);
@@ -65,7 +80,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   addNode(canvasId, node) {
     const resolved = resolveCanvas(canvasId);
     if (resolved.error) return resolved.error;
-    return applyResult(canvasId, engineAddNode(resolved.data, node, getRegistry()));
+    return applyResult(canvasId, engineAddNode(resolved.data, created(canvasId, node), getRegistry()));
   },
 
   removeNode(canvasId, nodeId) {
@@ -89,7 +104,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   addEdge(canvasId, edge) {
     const resolved = resolveCanvas(canvasId);
     if (resolved.error) return resolved.error;
-    return applyResult(canvasId, engineAddEdge(resolved.data, edge, getRegistry()));
+    return applyResult(canvasId, engineAddEdge(resolved.data, created(canvasId, edge), getRegistry()));
   },
 
   removeEdge(canvasId, from, to) {
@@ -107,7 +122,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   addEntity(canvasId, entity) {
     const resolved = resolveCanvas(canvasId);
     if (resolved.error) return resolved.error;
-    return applyResult(canvasId, engineAddEntity(resolved.data, entity));
+    return applyResult(canvasId, engineAddEntity(resolved.data, created(canvasId, entity)));
   },
 
   removeEntity(canvasId, entityName) {
@@ -153,7 +168,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     }
 
     // 5. Add RefNode to parent canvas
-    const refNode = { id: input.id, ref: `${input.id}.yaml` };
+    const refNode = created(parentCanvasId, { id: input.id, ref: `${input.id}.yaml` } as Node);
     const engineResult = engineAddNode(resolved.data, refNode, getRegistry());
 
     // 6. Apply result (marks parent dirty + pushes undo patches)
