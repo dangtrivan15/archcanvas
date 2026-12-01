@@ -84,14 +84,23 @@ export function createNodeDefWatcher(
     return true;
   }
 
-  // Initialize previous snapshot
-  buildSnapshot().then(snap => { prevSnapshot = snap; });
+  // A slow read must not overlap the next tick's: one poll at a time, the first snapshot included.
+  let polling = true;
+  buildSnapshot()
+    .then(snap => { prevSnapshot = snap; })
+    .finally(() => { polling = false; });
 
   const intervalId = setInterval(async () => {
-    const currentSnapshot = await buildSnapshot();
-    if (!snapshotsEqual(prevSnapshot, currentSnapshot)) {
-      prevSnapshot = currentSnapshot;
-      debouncedReload.trigger();
+    if (polling) return;
+    polling = true;
+    try {
+      const currentSnapshot = await buildSnapshot();
+      if (!snapshotsEqual(prevSnapshot, currentSnapshot)) {
+        prevSnapshot = currentSnapshot;
+        debouncedReload.trigger();
+      }
+    } finally {
+      polling = false;
     }
   }, POLL_INTERVAL);
 

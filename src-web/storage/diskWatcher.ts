@@ -113,12 +113,23 @@ export function createDiskWatcher(fs: FileSystem, opts: DiskWatcherOptions): Dis
     return inFlight;
   }
 
-  const intervalId = setInterval(() => { void run(); }, intervalMs);
+  // A hidden tab skips its polls and catches up as soon as it is shown again.
+  const hasDocument = typeof document !== 'undefined';
+  const hidden = () => hasDocument && document.hidden;
+  const onVisibility = () => {
+    if (!stopped && !hidden()) void run();
+  };
+  if (hasDocument) document.addEventListener('visibilitychange', onVisibility);
+
+  const intervalId = setInterval(() => {
+    if (!hidden()) void run();
+  }, intervalMs);
 
   return {
     stop() {
       stopped = true;
       clearInterval(intervalId);
+      if (hasDocument) document.removeEventListener('visibilitychange', onVisibility);
       if (sleepTimer) clearTimeout(sleepTimer);
       wake?.();
       pending.clear();

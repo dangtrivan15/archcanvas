@@ -30,6 +30,48 @@ describe('createDiskWatcher', () => {
   afterEach(() => {
     w?.stop();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  describe('while the document is hidden', () => {
+    let hidden: boolean;
+    beforeEach(() => {
+      hidden = true;
+      vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    });
+    const show = () => {
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    it('does not poll', async () => {
+      const exists = vi.spyOn(fs, 'exists');
+      start();
+      fs.seed({ [M]: 'b' });
+      await vi.advanceTimersByTimeAsync(3 * CYCLE);
+      expect(exists).not.toHaveBeenCalled();
+      expect(onBatch).not.toHaveBeenCalled();
+    });
+
+    it('polls as soon as it is visible again, without waiting for the interval', async () => {
+      start();
+      fs.seed({ [M]: 'b' });
+      await vi.advanceTimersByTimeAsync(CYCLE);
+      expect(onBatch).not.toHaveBeenCalled();
+      show();
+      await vi.advanceTimersByTimeAsync(500 + 50);
+      expect(onBatch).toHaveBeenCalledWith([{ path: M, content: 'b' }]);
+    });
+
+    it('stop() removes the visibility listener', () => {
+      const add = vi.spyOn(document, 'addEventListener');
+      const remove = vi.spyOn(document, 'removeEventListener');
+      start();
+      const added = add.mock.calls.find(([type]) => type === 'visibilitychange');
+      expect(added).toBeDefined();
+      w.stop();
+      expect(remove).toHaveBeenCalledWith('visibilitychange', added![1]);
+    });
   });
 
   it('reports a changed file once, after settling', async () => {
