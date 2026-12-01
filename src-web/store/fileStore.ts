@@ -299,16 +299,17 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     if (!canvas) return;
 
     const sync = useDiskSyncStore.getState();
-    if (sync.readOnly.has(canvasId)) {
-      throw new Error(`Cannot save ${canvas.filePath}: the file on disk can't be read, so it is not overwritten`);
-    }
+    const unreadable = () =>
+      new Error(`Cannot save ${canvas.filePath}: the file on disk can't be read, so it is not overwritten`);
+    if (sync.readOnly.has(canvasId)) throw unreadable();
 
     // An in-memory project with no file (filePath '') has nothing on disk to clash with.
     if (canvas.filePath !== '') {
       const onDisk = await readDiskVersion(fs, canvas.filePath);
       const diskHash = onDisk === undefined ? undefined : contentHash(onDisk);
       if (diskHash !== canvas.diskHash) {
-        sync.raise(canvasId, canvas.filePath, onDisk === undefined ? null : { content: onDisk, hash: diskHash! });
+        const disk = onDisk === undefined ? null : { content: onDisk, hash: diskHash! };
+        if (sync.raise(canvasId, canvas.filePath, disk) === 'read-only') throw unreadable();
         throw new Error(
           `File changed on disk: ${canvas.filePath} was ${onDisk === undefined ? 'deleted' : 'modified'} outside the app`,
         );

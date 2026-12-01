@@ -364,6 +364,42 @@ describe('diskSyncStore', () => {
       expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
     });
 
+    it('save right after a broken write makes the canvas read-only and leaves the file alone', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: 'nodes: [' });
+      await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow(
+        "Cannot save .archcanvas/main.yaml: the file on disk can't be read, so it is not overwritten",
+      );
+      expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject({ code: 'file-unparseable', file: M });
+      expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(false);
+      // No conflict, so there is nothing to overwrite.
+      await sync().overwrite(ROOT_CANVAS_KEY);
+      expect(await fs.readFile(M)).toBe('nodes: [');
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    });
+
+    it('save right after a schema-invalid write makes the canvas read-only', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: 'apiVersion: v1\nnodes: 5\n' });
+      await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow(/^Cannot save /);
+      expect(sync().readOnly.get(ROOT_CANVAS_KEY)!.code).toBe('file-invalid');
+      expect(sync().conflicts.size).toBe(0);
+      expect(await fs.readFile(M)).toBe('apiVersion: v1\nnodes: 5\n');
+    });
+
+    it('compare logs a disk version that does not parse instead of ignoring it', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const compute = vi.spyOn(useDiffStore.getState(), 'computeFromCanvases').mockImplementation(() => {});
+      useDiskSyncStore.setState({
+        conflicts: new Map([[ROOT_CANVAS_KEY, {
+          canvasId: ROOT_CANVAS_KEY, filePath: M, kind: 'changed', origin: 'save', disk: { content: 'nodes: [', hash: 'h' },
+        }]]),
+      });
+      sync().compare(ROOT_CANVAS_KEY);
+      expect(compute).not.toHaveBeenCalled();
+      expect(err).toHaveBeenCalledWith(expect.stringContaining('[diskSync]'), expect.anything());
+    });
+
     it("overwrite writes the app's version", async () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
       fs.seed({ [M]: other() });

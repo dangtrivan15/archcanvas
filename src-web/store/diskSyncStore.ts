@@ -55,8 +55,11 @@ interface DiskSyncState {
   retryPending(): Promise<void>;
   /** Take the app's version over the disk's: acknowledge the disk, then save. */
   overwrite(canvasId: string): Promise<void>;
-  /** Record that a save found the disk version differs from the one the app holds. */
-  raise(canvasId: string, filePath: string, disk: { content: string; hash: string } | null): void;
+  /**
+   * Record that a save found the disk version differs from the one the app holds. A disk
+   * version that doesn't parse makes the canvas read-only instead of raising a conflict.
+   */
+  raise(canvasId: string, filePath: string, disk: { content: string; hash: string } | null): 'conflict' | 'read-only';
   /** Show the diff between the disk version and the current canvases. */
   compare(canvasId: string): void;
   reset(): void;
@@ -406,7 +409,16 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     },
 
     raise(canvasId, filePath, disk) {
+      if (disk !== null) {
+        try {
+          parseOnDisk(disk.content);
+        } catch (err) {
+          setReadOnly(canvasId, unreadable(filePath, err));
+          return 'read-only';
+        }
+      }
       setConflict({ canvasId, filePath, kind: disk === null ? 'deleted' : 'changed', origin: 'save', disk });
+      return 'conflict';
     },
 
     async loadFromDisk(canvasId) {
@@ -453,7 +465,9 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       } else {
         try {
           base.set(canvasId, parseOnDisk(conflict.disk.content).data as Canvas);
-        } catch {
+        } catch (err) {
+          // A disk version that doesn't parse makes the canvas read-only, never a conflict.
+          console.error('[diskSync] compare: the conflict\'s disk version does not parse', err);
           return;
         }
       }
