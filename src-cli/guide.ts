@@ -99,7 +99,7 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - The \`source\` field says where the type came from. From highest priority to lowest: \`project\`, \`community\`, \`official\`, \`base\`, \`builtin\`.
 - A project that extends another inherits the base's types (\`source: base\`), stacked from the outermost base inward. Its own \`nodedefs/\` definition of the same type wins.
 - \`catalog\` resolves the \`extends\` chain like \`validate\` does, so \`main.yaml\` and every base must load.
-- A base whose type definitions have problems gives one \`file-invalid\` finding at info in the extending project, with \`project\` set, because types it defines may be missing (then expect \`unknown-node-type\`). The problems themselves are reported by \`validate\` in that base.
+- A base whose type definitions have problems gives one \`file-invalid\` finding at info in the extending project, with \`project\` set, because types it defines may be missing, so \`unknown-node-type\` may follow. Run \`validate\` in that base to see the problems themselves.
 - Prefer a project-specific type over a generic one when it matches the domain.
 
 ## 6. Zones and trust
@@ -438,4 +438,4 @@ Exit codes and output:
   - \`internal\`: an unexpected failure inside the CLI.
 - Findings of severity \`error\` fail \`validate\` (exit \`1\`) under the default \`--fail-on error\`; lower severities fail only if you lower the threshold.
 - \`--min-severity\` (default \`info\`) hides findings below that severity from the \`findings\` list, in JSON and text. It is a display floor only: \`summary\` and the exit code still count every finding. Use \`--min-severity warning\` to hide info-level hints.
-- Severities, highest first: \`error\`, \`critical\`, \`warning\`, \`info\`. A finding has \`id\`, \`severity\` and \`message\`, plus \`file\`, \`address\`, \`suggestion\` and \`project\` when they apply. \`project\` names the base project that \`file\` belongs to (section 7); text mode shows it as \`[project <name>: <file> <address>]\`.`;
+- Severities, highest first: \`error\`, \`critical\`, \`warning\`, \`info\`. A finding has \`id\`, \`severity\` and \`message\`, plus \`file\`, \`address\`, \`suggestion\` and \`project\` when they apply. \`project\` names the base project a finding is about (section 7), and \`file\`, when present, is in that project; text mode shows it as \`[project <name>: <file> <address>]\`.`;
