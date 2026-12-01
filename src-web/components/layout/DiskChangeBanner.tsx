@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { useNavigationStore } from '@/store/navigationStore';
@@ -14,6 +15,16 @@ export function DiskChangeBanner() {
   const loadFromDisk = useDiskSyncStore((s) => s.loadFromDisk);
   const compare = useDiskSyncStore((s) => s.compare);
   const overwrite = useDiskSyncStore((s) => s.overwrite);
+
+  const [failure, setFailure] = useState<string | null>(null);
+
+  function run(label: string, action: () => Promise<void>) {
+    setFailure(null);
+    action().catch((err: unknown) => {
+      console.error(`[DiskChangeBanner] ${label} failed`, err);
+      setFailure(`Couldn't ${label}: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
 
   if (!conflict && !issue) return null;
 
@@ -32,22 +43,23 @@ export function DiskChangeBanner() {
       <AnimatedBanner visible variant="warning">
         {message}
         {conflict.origin === 'save' ? (
-          <button type="button" className={BUTTON} onClick={() => void overwrite(canvasId)}>
+          <button type="button" className={BUTTON} onClick={() => run('overwrite', () => overwrite(canvasId))}>
             Overwrite
           </button>
         ) : (
-          <button type="button" className={BUTTON} onClick={() => keepMine(canvasId)}>
+          <button type="button" className={BUTTON} onClick={() => { setFailure(null); keepMine(canvasId); }}>
             Keep mine
           </button>
         )}
-        <button type="button" className={BUTTON} onClick={() => void loadFromDisk(canvasId)}>
+        <button type="button" className={BUTTON} onClick={() => run('load from disk', () => loadFromDisk(canvasId))}>
           Load from disk
         </button>
         {showCompare && (
-          <button type="button" className={BUTTON} onClick={() => compare(canvasId)}>
+          <button type="button" className={BUTTON} onClick={() => { setFailure(null); compare(canvasId); }}>
             Compare
           </button>
         )}
+        {failure && <div role="alert" className="mt-1">{failure}</div>}
       </AnimatedBanner>
     );
   }

@@ -128,17 +128,31 @@ test('a broken file makes the canvas read-only', async ({ page }) => {
   await openProject(page, ['api']);
   await writeDisk(page, 'nodes: [');
   await expect(banner(page, 'read-only')).toBeVisible({ timeout: 6000 });
+  const rejected = await page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any;
+    const r = w.__archcanvas_graphStore__
+      .getState()
+      .addNode('__root__', { id: 'blocked', type: 'compute/service' });
+    return r.ok === false ? r.error.code : 'accepted';
+  });
+  expect(rejected).toBe('CANVAS_READ_ONLY');
   await addNode(page);
+  await expect
+    .poll(() => page.locator('.react-flow__node').count(), { timeout: 2000 })
+    .toBe(1);
+  await page.waitForTimeout(500);
   await expect(page.locator('.react-flow__node')).toHaveCount(1);
 });
 
 test('a reload that removes the selected node does not crash', async ({ page }) => {
   const errors = await openProject(page, ['api', 'db']);
   await node(page, 'db').dispatchEvent('click');
-  await expect(page.getByText('db').first()).toBeVisible();
+  const detail = page.getByRole('heading', { name: 'db', exact: true });
+  await expect(detail).toBeVisible();
   await writeDisk(page, yaml(['api']));
   await expect(node(page, 'db')).toHaveCount(0, { timeout: 6000 });
   await expect(node(page, 'api')).toBeVisible();
   expect(errors).toEqual([]);
-  await expect(page.getByText('db', { exact: true })).toHaveCount(0);
+  await expect(detail).toHaveCount(0);
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { DiskChangeBanner } from '@/components/layout/DiskChangeBanner';
 import { useDiskSyncStore, type DiskConflict } from '@/store/diskSyncStore';
 import { useNavigationStore } from '@/store/navigationStore';
@@ -114,5 +114,25 @@ describe('DiskChangeBanner', () => {
     setConflict(conflict({ canvasId: 'other' }));
     const { container } = render(<DiskChangeBanner />);
     expect(container.innerHTML).toBe('');
+  });
+
+  it('shows a failed Load from disk in the banner without an unhandled rejection', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    actions.loadFromDisk.mockRejectedValue(new Error('disk full'));
+    setConflict(conflict());
+    render(<DiskChangeBanner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Load from disk' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe("Couldn't load from disk: disk full"),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    process.off('unhandledRejection', unhandled);
+    spy.mockRestore();
   });
 });
