@@ -289,7 +289,7 @@ describe('checkIntegrity', () => {
   });
 
   it('an added node is reported with its unsafe id and outside-root path', async () => {
-    const f = await run({ nodes: [node('bad id', { codeRefs: ['../x'] })] });
+    const f = await run({ nodes: [node('bad id', { add: true, codeRefs: ['../x'] })] });
     expect(ids(f, 'address-unsafe-id')).toEqual(['main:bad id']);
     expect(ids(f, 'coderef-outside-root')).toEqual(['main:bad id']);
   });

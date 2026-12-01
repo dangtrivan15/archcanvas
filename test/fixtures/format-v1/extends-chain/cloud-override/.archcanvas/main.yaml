@@ -7,3 +7,4 @@ project:
 nodes:
   - id: books
     type: acme/ledger
+    add: true

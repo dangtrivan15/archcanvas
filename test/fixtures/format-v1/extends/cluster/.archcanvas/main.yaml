@@ -5,13 +5,16 @@ trustLevels: [tenant, platform]
 nodes:
   - id: cluster
     type: zone/cluster
+    add: true
     contains: [platform, tenant]
   - id: platform
     type: zone/namespace
+    add: true
     trust: platform
     contains: [api, object-store]
   - id: tenant
     type: zone/namespace
+    add: true
     trust: tenant
     enforcedBy:
       - { kind: network-policy, decision: docs/adr/0003-tenant-isolation.md }

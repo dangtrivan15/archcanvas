@@ -40,6 +40,8 @@ export type LoadIssueCode =
   | 'cross-scope-ref-unresolved'
   | 'patch-target-missing'
   | 'patch-edge-missing'
+  | 'patch-target-exists'
+  | 'patch-edge-exists'
   | 'patch-ref-conflict';
 
 export interface LoadIssue {

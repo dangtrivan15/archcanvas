@@ -51,6 +51,8 @@ export type EnforcedBy = KnownKeys<z.infer<typeof EnforcedBy>>;
 /** Fields shared by inline and ref nodes: patch removal and zone semantics. */
 const zoneFields = {
   remove: z.boolean().optional(),
+  /** Patch files only: states that the entry adds something the base lacks. */
+  add: z.boolean().optional(),
   contains: z.array(z.string()).optional(),
   trust: z.string().optional(),
   acceptsFrom: z.array(z.string()).optional(),
@@ -66,6 +68,8 @@ export const Entity = z.looseObject({
   description: z.string().optional(),
   codeRefs: z.array(z.string()).optional(),
   remove: z.boolean().optional(),
+  /** Patch files only: states that the entry adds something the base lacks. */
+  add: z.boolean().optional(),
 });
 export type Entity = KnownKeys<z.infer<typeof Entity>>;
 
@@ -85,6 +89,8 @@ export const Edge = z.looseObject({
   entities: z.array(z.string()).optional(),
   notes: z.array(Note).optional(),
   remove: z.boolean().optional(),
+  /** Patch files only: states that the entry adds something the base lacks. */
+  add: z.boolean().optional(),
   enforcedBy: z.array(EnforcedBy).optional(),
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.

@@ -222,8 +222,9 @@ projects:
 trustLevels: [operator]
 default: host
 nodes:
-  - id: host                       # not in the base, has a type: added
+  - id: host                       # add: true says the base has no such node, so this one is new
     type: zone/host
+    add: true
     trust: operator
 ~~~
 
@@ -231,7 +232,7 @@ nodes:
 - It goes only in the root \`main.yaml\`. Anywhere else it gives \`file-invalid\` (error).
 - It names an entry in \`projects:\`, the same table links use (section 9). A name that \`projects:\` does not declare makes the project unloadable (\`base-unloadable\`, exit \`2\`).
 - Chains are allowed: a base may itself extend another project. A loop gives \`extends-cycle\` (exit \`2\`).
-- The base knows nothing about the projects that extend it, and it is not pinned: it is whatever is checked out at its path. When the base renames or deletes something a patch names, the patch reports \`patch-target-missing\` or \`patch-edge-missing\`.
+- The base knows nothing about the projects that extend it, and it is not pinned: it is whatever is checked out at its path. When the base renames or deletes something a patch names, the patch reports \`patch-target-missing\` or \`patch-edge-missing\`. When the base gains something an \`add: true\` entry adds, the patch reports \`patch-target-exists\` or \`patch-edge-exists\`.
 - \`project:\` may be left out; it is inherited from the base.
 
 **Patch files.** \`main.yaml\` patches the base's \`main.yaml\`. Every other patch file is reached through a ref node, so the patch tree mirrors the base:
@@ -247,8 +248,11 @@ nodes:
 | Id is in the base; no \`type\` (or the same one), no \`remove\` | **Enrich.** The entry's fields are merged into the base node. |
 | Id is in the base; a different \`type\` | **Replace.** The type is swapped and the other fields are merged. The new type must be no worse for the node's edges on that canvas: for each edge with a \`protocol\`, if the old type had a port in that direction accepting it, the new type must have one too (\`replace-incompatible\`, error). |
 | Id is in the base; \`remove: true\` | **Remove** the node, every edge touching it, and its id from every \`contains\` list (no finding). |
-| Id is not in the base; \`type\` or \`ref\` | **Add** a node or subsystem that exists only in this project. |
-| Id is not in the base; neither, or \`remove: true\` | \`patch-target-missing\` (error). The base probably renamed or deleted the node, so the patch has drifted. |
+| Id is in the base; \`add: true\` | \`patch-target-exists\` (error), and the entry is not applied. The base has gained the node since the patch was written. |
+| Id is not in the base; \`add: true\` and a \`type\` or \`ref\` | **Add** a node or subsystem that exists only in this project. With \`ref\` and no \`type\` it adds a subsystem. Without either, \`file-invalid\` (error) and the entry is ignored. |
+| Id is not in the base; no \`add: true\` (an enrichment, a replacement or \`remove: true\`) | \`patch-target-missing\` (error); an entry that is not a removal also says \`; to add it, set add: true\`. The base probably renamed or deleted the node, so the patch has drifted. |
+
+\`add: true\` together with \`remove: true\` gives \`file-invalid\` (error), and the entry is ignored. \`add\` is a patch-only key, like \`remove\`: it never reaches the resolved view. Inside a subsystem the extending project adds, the file is a full canvas and \`add\` means nothing.
 
 A patch cannot change what kind of node a base node is. \`type\` on a base ref node, or \`ref\` on a base inline node, gives \`file-invalid\` (error), and the entry is ignored.
 
@@ -260,17 +264,18 @@ A patch cannot change what kind of node a base node is. \`type\` on a base ref n
 
 **Edges** are matched by \`from\` and \`to\`, plus ports when the entry gives them:
 - A matching base edge is merged (for example, to add \`enforcedBy\`) or removed with \`remove: true\`.
+- \`add: true\` adds an edge. It needs no \`protocol\`, and matches exactly: the same \`from.node\`, \`from.port\`, \`to.node\` and \`to.port\`, where a missing port equals only a missing port. So two edges between the same nodes on different ports are two edges. An exact match in the base gives \`patch-edge-exists\` (error), and the entry is not applied.
 - An entry without ports matches the portless base edge between those nodes, otherwise the only edge between them. If several remain, it gives \`patch-edge-missing\` (error) and is not applied; give the ports.
-- An entry that matches nothing is an added edge only if it states a \`protocol\`. Otherwise, or with \`remove: true\`, it gives \`patch-edge-missing\` (error). That catches an enrichment whose base edge has gone, which would otherwise quietly bring the edge back.
+- An entry without \`add: true\` that matches nothing gives \`patch-edge-missing\` (error); unless it removes, the message ends \`; to add it, set add: true\`. That catches an enrichment whose base edge has gone, which would otherwise quietly bring the edge back.
 - Added edges may use \`@<ref-node-id>/<node-id>\`.
 
-**Entities** are matched by \`name\`: merged, removed with \`remove: true\`, or added. Removing a name the base lacks gives \`patch-target-missing\` (error).
+**Entities** are matched by \`name\`: merged, removed with \`remove: true\`, or added with \`add: true\`. A name the base lacks, without \`add: true\`, gives \`patch-target-missing\` (error); \`add: true\` on a name the base has gives \`patch-target-exists\` (error).
 
 **Root fields** (\`project\`, \`projects\`, \`trustLevels\`, \`default\` and the rest) merge by the same rule. For example, an extending project's \`trustLevels\` replaces the base's list.
 
 **What \`validate\` reports for an extending project.** Findings split by what they describe:
 - **Installation-level findings cover the whole resolved view, inherited content included.** These are the zone, placement, trust and access findings (\`zone-*\`, \`placement-conflict\`, \`node-unplaced\`, \`trust-*\`, \`access-rule-*\`, \`edge-enforcement-unused\`), and the link findings (\`link-*\`). They describe this installation, so an unenforced crossing the base already has also fails this project's CI, because this installation carries the risk. Fix it here, for example by patching \`enforcedBy\` onto the base edge. Links count as installation-level because whether a linked project resolves depends on where this chain is checked out and on \`--project\` overrides, not on who wrote the node.
-- **Content-level findings cover only what this project added, replaced or enriched.** These are integrity checks (\`codeRefs\`, \`decision\` paths, ids, edge endpoints), type warnings (\`unknown-node-type\`, \`invalid-arg\` and the rest), design rules (\`orphan-node\`, cycles, review hints), and this project's own patch ids (\`patch-target-missing\`, \`patch-edge-missing\`, \`replace-incompatible\`, \`patch-ref-conflict\`). Untouched base content is the job of the base's own CI. A content finding that one of this project's removals causes on untouched base content is not reported: remove a node and a base node left with no edges gets no \`orphan-node\`.
+- **Content-level findings cover only what this project added, replaced or enriched.** These are integrity checks (\`codeRefs\`, \`decision\` paths, ids, edge endpoints), type warnings (\`unknown-node-type\`, \`invalid-arg\` and the rest), design rules (\`orphan-node\`, cycles, review hints), and this project's own patch ids (\`patch-target-missing\`, \`patch-edge-missing\`, \`patch-target-exists\`, \`patch-edge-exists\`, \`replace-incompatible\`, \`patch-ref-conflict\`). Untouched base content is the job of the base's own CI. A content finding that one of this project's removals causes on untouched base content is not reported: remove a node and a base node left with no edges gets no \`orphan-node\`.
 - **A base's own load and patch issues are reported at their severity,** because the resolved view is built from them. They keep the base's \`file\`, carry \`project: <name>\`, and their message starts with \`Base project '<name>':\`.
 - Each finding's \`file\` is the file to fix. When this project has a file for the finding's canvas (its \`main.yaml\`, a patch, or a subsystem it added), \`file\` is that file, even for inherited content: you fix an inherited finding by patching it there. Otherwise \`file\` is the nearest base's file for that canvas, and the finding also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it. A finding without \`project\` is about this project's own files.
 
@@ -297,13 +302,16 @@ trustLevels: [tenant, platform]
 nodes:
   - id: cluster
     type: zone/cluster
+    add: true
     contains: [platform, tenant]
   - id: platform
     type: zone/namespace
+    add: true
     trust: platform
     contains: [api, object-store]
   - id: tenant
     type: zone/namespace
+    add: true
     trust: tenant
     enforcedBy:
       - { kind: network-policy, decision: docs/adr/0003-tenant-isolation.md }
@@ -322,23 +330,28 @@ default: provider
 nodes:
   - id: provider
     type: zone/environment
+    add: true
     trust: platform
     contains: [api, object-store, edge-waf]
   - id: customer-host
     type: zone/host
+    add: true
     trust: untrusted
     contains: [agent-runtime]
   - id: object-store                     # in the base, no type: enrich
     args: { provider: MinIO }
-  - id: edge-waf                         # not in the base, has a type: add
+  - id: edge-waf                         # add: true, not in the base: a new node
     type: security/waf
+    add: true
     args: { provider: Cloudflare }
 edges:
-  - from: { node: agent-runtime }        # no base edge, states a protocol: add
+  - from: { node: agent-runtime }        # add: true, no such base edge: a new edge
     to: { node: edge-waf }
+    add: true
     protocol: HTTPS
   - from: { node: edge-waf }
     to: { node: object-store }
+    add: true
     protocol: HTTPS
   - from: { node: agent-runtime }        # remove the direct base edge
     to: { node: object-store }

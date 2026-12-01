@@ -6,6 +6,7 @@ trustLevels: [edge, internal]
 nodes:
   - id: outer
     type: zone/network
+    add: true
     trust: internal
     contains: [svc]
   - id: svc

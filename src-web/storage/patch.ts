@@ -82,13 +82,16 @@ function cloneProvenance(p: CanvasProvenance): CanvasProvenance {
   };
 }
 
-/** Drops the patch-only `remove` key (and optionally others) from an entry. */
+/** Drops the patch-only `remove` and `add` keys (and optionally others) from an entry. */
 function without<T extends object>(entry: T, ...keys: string[]): Obj {
   const out = { ...entry } as Obj;
   delete out.remove;
+  delete out.add;
   for (const k of keys) delete out[k];
   return out;
 }
+
+const ADD_HINT = '; to add it, set add: true';
 
 const touchesEdgeEndpoint = (address: string, id: string) => address === id || address.startsWith(`@${id}/`);
 
@@ -126,6 +129,12 @@ export function applyPatch(
   const addedRefs = new Map<string, string>();
   const issue = (code: LoadIssue['code'], message: string) =>
     issues.push({ code, severity: 'error', file: ctx.file, message });
+  /** True when the entry says both `add` and `remove`: it is reported and not applied. */
+  const addAndRemove = (what: string, entry: Obj): boolean => {
+    if (own(entry, 'add') !== true || own(entry, 'remove') !== true) return false;
+    issue('file-invalid', `Patch entry for ${what} sets both add and remove; the entry is ignored`);
+    return true;
+  };
   const mark = (origin: Origin, extra: Partial<Touch> = {}): Touch => ({ origin, project: ctx.project, ...extra });
 
   let nodes: Node[] = (base.nodes ?? []).map((n) => ({ ...n }) as Node);
@@ -146,11 +155,18 @@ export function applyPatch(
   for (const entry of patch.nodes ?? []) {
     const e = entry as Obj & { id: string };
     const remove = own(e, 'remove') === true;
+    const add = own(e, 'add') === true;
     const type = own(e, 'type');
     const ref = own(e, 'ref');
     const idx = nodes.findIndex((n) => n.id === e.id);
 
+    if (addAndRemove(`node '${e.id}'`, e)) continue;
+
     if (idx !== -1) {
+      if (add) {
+        issue('patch-target-exists', `Patch entry for node '${e.id}' sets add: true, but the base already has that node; the entry is not applied`);
+        continue;
+      }
       const current = nodes[idx] as Obj;
       if (remove) {
         nodes.splice(idx, 1);
@@ -180,8 +196,17 @@ export function applyPatch(
       continue;
     }
 
-    if (remove || (type === undefined && ref === undefined)) {
-      issue('patch-target-missing', `Patch entry for node '${e.id}' matches no base node and has no type or ref`);
+    if (!add) {
+      issue(
+        'patch-target-missing',
+        remove
+          ? `Patch entry for node '${e.id}' matches no base node`
+          : `Patch entry for node '${e.id}' matches no base node${ADD_HINT}`,
+      );
+      continue;
+    }
+    if (type === undefined && ref === undefined) {
+      issue('file-invalid', `Patch entry for node '${e.id}' sets add: true but has no type or ref; the entry is ignored`);
       continue;
     }
     const added = mergePatch({}, without(e)) as Node;
@@ -205,6 +230,20 @@ export function applyPatch(
   // --- edges ---
   for (const entry of patch.edges ?? []) {
     const sameEnds = (b: Edge) => b.from.node === entry.from.node && b.to.node === entry.to.node;
+    const label = `${entry.from.node} -> ${entry.to.node}`;
+    if (addAndRemove(`edge ${label}`, entry)) continue;
+    if (own(entry, 'add') === true) {
+      const key = edgeKey(entry as Edge);
+      if (edges.some((b) => edgeKey(b) === key)) {
+        issue('patch-edge-exists', `Patch entry for edge ${label} sets add: true, but the base already has that edge; the entry is not applied`);
+        continue;
+      }
+      const added = mergePatch({}, without(entry)) as Edge;
+      edges.push(added);
+      prov.edges.set(key, mark('added'));
+      if (added.enforcedBy !== undefined) prov.edgePathFields.set(key, ctx.project);
+      continue;
+    }
     let match: number;
     let ambiguous = 0;
     if (entry.from.port === undefined && entry.to.port === undefined) {
@@ -224,7 +263,6 @@ export function applyPatch(
           (entry.to.port === undefined || entry.to.port === b.to.port),
       );
     }
-    const label = `${entry.from.node} -> ${entry.to.node}`;
     if (match !== -1) {
       const key = edgeKey(edges[match]);
       if (own(entry, 'remove') === true) {
@@ -246,32 +284,39 @@ export function applyPatch(
       );
       continue;
     }
-    if (own(entry, 'remove') === true || own(entry, 'protocol') === undefined) {
-      issue('patch-edge-missing', `Patch entry for edge ${label} matches no base edge and has no protocol`);
-      continue;
-    }
-    const added = mergePatch({}, without(entry)) as Edge;
-    edges.push(added);
-    prov.edges.set(edgeKey(added), mark('added'));
-    if (added.enforcedBy !== undefined) prov.edgePathFields.set(edgeKey(added), ctx.project);
+    issue(
+      'patch-edge-missing',
+      own(entry, 'remove') === true
+        ? `Patch entry for edge ${label} matches no base edge`
+        : `Patch entry for edge ${label} matches no base edge${ADD_HINT}`,
+    );
   }
 
   // --- entities ---
   for (const entry of patch.entities ?? []) {
+    if (addAndRemove(`entity '${entry.name}'`, entry)) continue;
+    const add = own(entry, 'add') === true;
     const idx = entities.findIndex((x) => x.name === entry.name);
     if (idx !== -1) {
-      if (own(entry, 'remove') === true) {
+      if (add) {
+        issue('patch-target-exists', `Patch entry for entity '${entry.name}' sets add: true, but the base already has that entity; the entry is not applied`);
+      } else if (own(entry, 'remove') === true) {
         entities.splice(idx, 1);
         prov.entities.delete(entry.name);
       } else {
         entities[idx] = mergePatch(entities[idx], without(entry)) as Entity;
         prov.entities.set(entry.name, mark('enriched'));
       }
-    } else if (own(entry, 'remove') === true) {
-      issue('patch-target-missing', `Patch entry for entity '${entry.name}' matches no base entity`);
-    } else {
+    } else if (add) {
       entities.push(mergePatch({}, without(entry)) as Entity);
       prov.entities.set(entry.name, mark('added'));
+    } else {
+      issue(
+        'patch-target-missing',
+        own(entry, 'remove') === true
+          ? `Patch entry for entity '${entry.name}' matches no base entity`
+          : `Patch entry for entity '${entry.name}' matches no base entity${ADD_HINT}`,
+      );
     }
   }
 

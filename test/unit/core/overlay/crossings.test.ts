@@ -364,7 +364,7 @@ describe('deriveCrossings through extends', () => {
     nodes: [svc('a'), svc('b')],
     edges: [edge('a', 'b', edgeExtra)],
   });
-  const zones = { trustLevels: levels, nodes: [zn('out', { trust: 'low', contains: ['a'] }), zn('in', { trust: 'high', contains: ['b'] })] };
+  const zones = { trustLevels: levels, nodes: [zn('out', { add: true, trust: 'low', contains: ['a'] }), zn('in', { add: true, trust: 'high', contains: ['b'] })] };
 
   it('a base edge enforcedBy counts as enforcement in the extension', async () => {
     const r = await deriveFrom(await memChain(baseWith({ enforcedBy: [waf] }), zones));
@@ -383,7 +383,7 @@ describe('deriveCrossings through extends', () => {
     const r = await deriveFrom(
       await memChain(baseWith({ enforcedBy: [waf] }), {
         trustLevels: levels,
-        nodes: [zn('z', { trust: 'low', contains: ['a', 'b'] })],
+        nodes: [zn('z', { add: true, trust: 'low', contains: ['a', 'b'] })],
       }),
     );
     expect(r.ids).toEqual(['edge-enforcement-unused']);

@@ -362,7 +362,7 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const { fs, open } = memProjects({
       base: baseFiles,
       ext: {
-        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc.yaml' }, { id: 'web', type: 'client/web-app' }] }),
+        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc.yaml' }, { id: 'web', type: 'client/web-app', add: true }] }),
         '.archcanvas/svc.yaml': 'nodes:\n<<<<<<< HEAD\n  - id: worker\n=======\n  - id: queue\n>>>>>>> other\n',
       },
     });
@@ -418,7 +418,7 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const { fs, open } = memProjects({
       base: baseFiles,
       ext: {
-        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc2', ref: 'svc.yaml' }] }),
+        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc2', ref: 'svc.yaml', add: true }] }),
         '.archcanvas/svc.yaml': y({ apiVersion: 'v1', id: 'svc2', type: 'compute/service' }),
       },
     });

@@ -133,8 +133,8 @@ describe('installation-level findings on the resolved view', () => {
       projects: { core: { path: 'core' } },
       trustLevels: ['low', 'high'],
       nodes: [
-        { id: 'edge', type: 'zone/namespace', trust: 'low', contains: ['api'] },
-        { id: 'vault', type: 'zone/namespace', trust: 'high', contains: ['db'] },
+        { id: 'edge', type: 'zone/namespace', add: true, trust: 'low', contains: ['api'] },
+        { id: 'vault', type: 'zone/namespace', add: true, trust: 'high', contains: ['db'] },
       ],
     },
   };
@@ -450,7 +450,7 @@ describe('what the extending project wrote (fix round 1)', () => {
           apiVersion: 'v1',
           nodes: [
             { id: 'w', args: { bogus: 1 }, codeRefs: ['nope/w.ts'] },
-            { id: 'lonely', type: 'compute/service' },
+            { id: 'lonely', type: 'compute/service', add: true },
           ],
         },
       },
@@ -465,22 +465,22 @@ describe('what the extending project wrote (fix round 1)', () => {
   it('a self-added edge with a bogus port reports unknown-port', async () => {
     const base = mem({ core });
     expect(ids(await validateView(base.fs('core'), base.open))).not.toContain('unknown-port');
-    const p = mem({ core, ext: ext({ edges: [{ from: { node: 'a', port: 'bogus' }, to: { node: 'db' }, protocol: 'SQL' }] }) });
+    const p = mem({ core, ext: ext({ edges: [{ from: { node: 'a', port: 'bogus' }, to: { node: 'db' }, protocol: 'SQL', add: true }] }) });
     const r = await validateView(p.fs('ext'), p.open);
     expect(ids(r)).toContain('unknown-port');
   });
 
   it('a cycle self closes, or a node self adds inside a cycle, is reported; a base cycle is not repeated', async () => {
-    const closes = mem({ core, ext: ext({ edges: [{ from: { node: 'b' }, to: { node: 'a' }, protocol: 'HTTP' }] }) });
+    const closes = mem({ core, ext: ext({ edges: [{ from: { node: 'b' }, to: { node: 'a' }, protocol: 'HTTP', add: true }] }) });
     expect(ids(await validateView(closes.fs('ext'), closes.open))).toContain('circular-dependency');
 
     const inside = mem({
       core,
       ext: ext({
-        nodes: [{ id: 'x', type: 'compute/service' }],
+        nodes: [{ id: 'x', type: 'compute/service', add: true }],
         edges: [
-          { from: { node: 'a' }, to: { node: 'x' }, protocol: 'HTTP' },
-          { from: { node: 'x' }, to: { node: 'a' }, protocol: 'HTTP' },
+          { from: { node: 'a' }, to: { node: 'x' }, protocol: 'HTTP', add: true },
+          { from: { node: 'x' }, to: { node: 'a' }, protocol: 'HTTP', add: true },
         ],
       }),
     });
@@ -544,7 +544,7 @@ describe('each finding points at the file to fix', () => {
         'main.yaml': extending('core', { nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
         'svc-patch.yaml': {
           apiVersion: 'v1',
-          nodes: [{ id: 'mine', type: 'zone/namespace', trust: 'bogus', contains: ['w', 'ghost'] }],
+          nodes: [{ id: 'mine', type: 'zone/namespace', add: true, trust: 'bogus', contains: ['w', 'ghost'] }],
         },
       },
     });
@@ -593,7 +593,7 @@ describe('each finding points at the file to fix', () => {
   });
 
   it("this project's own findings carry no project", async () => {
-    const p = mem({ core, ext: { 'main.yaml': extending('core', { nodes: [{ id: 'lonely', type: 'compute/service' }, { id: 'ghost' }] }) } });
+    const p = mem({ core, ext: { 'main.yaml': extending('core', { nodes: [{ id: 'lonely', type: 'compute/service', add: true }, { id: 'ghost' }] }) } });
     const r = await validateView(p.fs('ext'), p.open);
     const own = r.result.findings.filter((f) => f.file === '.archcanvas/main.yaml');
     expect(own.map((f) => f.ruleId)).toEqual(expect.arrayContaining(['patch-target-missing', 'orphan-node']));
