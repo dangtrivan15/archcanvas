@@ -381,6 +381,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     byFile.delete(canvas.filePath);
     const nextDirty = new Set(get().dirtyCanvases);
     nextDirty.delete(canvasId);
+    useHistoryStore.getState().forgetCanvas(canvasId);
     set({
       project: { ...project, canvases, byFile, errors: issue ? [...project.errors, issue] : project.errors },
       dirtyCanvases: nextDirty,

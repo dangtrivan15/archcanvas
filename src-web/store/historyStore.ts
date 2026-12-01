@@ -47,6 +47,8 @@ interface HistoryStoreState {
   clear(): void;
   /** Record that the canvas was just saved — current version becomes the save point. */
   markSavePoint(canvasId: string): void;
+  /** Drop every entry of a canvas that is no longer loaded, so undo and redo never stall on it. */
+  forgetCanvas(canvasId: string): void;
 }
 
 export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
@@ -173,5 +175,19 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
 
   markSavePoint(canvasId) {
     savePointVersions.set(canvasId, getVersion(canvasId));
+  },
+
+  forgetCanvas(canvasId) {
+    canvasVersions.delete(canvasId);
+    savePointVersions.delete(canvasId);
+    const keep = (e: HistoryEntry) => e.canvasId !== canvasId;
+    const nextUndo = get().undoStack.filter(keep);
+    const nextRedo = get().redoStack.filter(keep);
+    set({
+      undoStack: nextUndo,
+      redoStack: nextRedo,
+      canUndo: nextUndo.length > 0,
+      canRedo: nextRedo.length > 0,
+    });
   },
 }));

@@ -198,6 +198,24 @@ describe('diskSyncStore', () => {
     expect(sync().conflicts.size).toBe(0);
   });
 
+  it('undo is not stuck on history entries of an unloaded canvas', async () => {
+    graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'r1', type: 'data/cache' });
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'r2', type: 'data/cache' });
+    await file().saveCanvas(fs, 'svc-api');
+    await sync().applyBatch([gone(S)]);
+    expect(file().project!.canvases.has('svc-api')).toBe(false);
+    expect(useHistoryStore.getState().undoStack.every((e) => e.canvasId === ROOT_CANVAS_KEY)).toBe(true);
+
+    useHistoryStore.getState().undo();
+    expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('r2');
+    useHistoryStore.getState().undo();
+    expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('r1');
+    expect(useHistoryStore.getState().canUndo).toBe(false);
+    useHistoryStore.getState().redo();
+    expect(nodeIds(ROOT_CANVAS_KEY)).toContain('r1');
+  });
+
   it('loadFromDisk on a deleted conflict unloads the canvas', async () => {
     graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
     await sync().applyBatch([gone(S)]);
