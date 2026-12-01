@@ -180,3 +180,23 @@ describe('serializeCanvas with PatchCanvas', () => {
     expect(() => serializeCanvas({ nodes: [{ id: 'a' }] } as never)).toThrow(SerializeError);
   });
 });
+
+describe('parseCanvas rejects __proto__ keys', () => {
+  // Schema parsing would install the value as the object's prototype, and inherited
+  // `remove` or `type` would then steer the patch applier.
+  it.each([
+    ['at the root', 'apiVersion: v1\n__proto__: { injected: yes }\n', '__proto__'],
+    ['on a node', 'apiVersion: v1\nnodes:\n  - id: a\n    __proto__: { remove: true }\n', 'nodes[0].__proto__'],
+    ['nested in args', 'apiVersion: v1\nnodes:\n  - id: a\n    args:\n      __proto__: { x: 1 }\n', 'nodes[0].args.__proto__'],
+  ])('%s: file-invalid naming where', (_name, text, where) => {
+    let caught: unknown;
+    try {
+      parseCanvas(text, PatchCanvas);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(ParseError);
+    expect((caught as ParseError).code).toBe('file-invalid');
+    expect((caught as ParseError).message).toContain(where);
+  });
+});

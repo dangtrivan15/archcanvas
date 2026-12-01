@@ -55,6 +55,27 @@ function formatPath(path: PropertyKey[]): string {
   }, '');
 }
 
+/**
+ * Where the first `__proto__` key sits, or undefined. Schema parsing copies keys
+ * by assignment, which would install that value as the object's prototype.
+ */
+function protoKeyPath(value: unknown, path: PropertyKey[] = []): string | undefined {
+  if (Array.isArray(value)) {
+    for (const [i, item] of value.entries()) {
+      const at = protoKeyPath(item, [...path, i]);
+      if (at !== undefined) return at;
+    }
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  if (Object.hasOwn(value, '__proto__')) return formatPath([...path, '__proto__']);
+  for (const [key, item] of Object.entries(value)) {
+    const at = protoKeyPath(item, [...path, key]);
+    if (at !== undefined) return at;
+  }
+  return undefined;
+}
+
 /** Validates against `Canvas` unless another schema is given (e.g. `PatchCanvas` for patch files). */
 export function parseCanvas(yamlContent: string): ParsedCanvas;
 export function parseCanvas<T>(yamlContent: string, schema: z.ZodType<T>): ParsedCanvas<T>;
@@ -84,6 +105,11 @@ export function parseCanvas(yamlContent: string, schema: z.ZodType = Canvas): Pa
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new ParseError('Document is empty or not a mapping', 'file-invalid');
+  }
+
+  const proto = protoKeyPath(raw);
+  if (proto !== undefined) {
+    throw new ParseError(`Key '__proto__' is not allowed (at ${proto})`, 'file-invalid');
   }
 
   const result = schema.safeParse(raw);

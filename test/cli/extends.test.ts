@@ -408,3 +408,39 @@ describe('validate: a finding about a base file carries project', () => {
     }
   });
 });
+
+describe('a __proto__ key in a patch', () => {
+  it('in a subsystem patch is file-invalid on that file, and the base node stays', async () => {
+    const dir = tempProjects({
+      ...NESTED_BASE,
+      'ext/.archcanvas/main.yaml': `${EXTENDS_BASE}nodes:\n  - { id: svc, ref: svc-patch.yaml }\n`,
+      'ext/.archcanvas/svc-patch.yaml': 'apiVersion: v1\nnodes:\n  - id: api\n    __proto__: { remove: true }\n',
+    });
+    try {
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      expect(code).toBe(1);
+      const hits = doc.result.findings.filter((f: any) => f.id === 'file-invalid');
+      expect(hits).toEqual([expect.objectContaining({ file: '.archcanvas/svc-patch.yaml' })]);
+      expect(hits[0].message).toContain('__proto__');
+      const svc = await json(['resolve', '--canvas', 'svc', '--root', join(dir, 'ext')]);
+      expect(svc.doc.result.content.nodes.map((n: any) => n.id)).toEqual(['api']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('in main.yaml makes the project unloadable (exit 2)', async () => {
+    const dir = tempProjects({
+      ...NESTED_BASE,
+      'ext/.archcanvas/main.yaml': `${EXTENDS_BASE}nodes:\n  - id: gateway\n    __proto__: { remove: true }\n`,
+    });
+    try {
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      expect(code).toBe(2);
+      expect(doc.error.code).toBe('project-unloadable');
+      expect(doc.error.message).toContain('__proto__');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

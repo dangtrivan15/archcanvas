@@ -329,3 +329,38 @@ describe('applyPatch: a patch cannot change what kind of node a base node is', (
     unchanged(r, 'sub');
   });
 });
+
+describe('applyPatch reads only own keys', () => {
+  /** An entry whose prototype carries `proto`: what a parsed __proto__ key would have produced. */
+  const inheriting = <T extends object>(proto: object, own: T): T => Object.assign(Object.create(proto), own);
+
+  it('an inherited remove neither removes a base node nor drops an added one', () => {
+    const r = run({
+      nodes: [inheriting({ remove: true }, { id: 'b', displayName: 'B' }), inheriting({ remove: true }, node('n'))] as any,
+    });
+    expect(r.issues).toEqual([]);
+    expect(r.canvas.nodes!.find((n) => n.id === 'b')).toMatchObject({ displayName: 'B' });
+    expect(r.canvas.nodes!.some((n) => n.id === 'n')).toBe(true);
+  });
+
+  it('an inherited type is not a replacement, and an inherited ref is not a ref patch', () => {
+    const r = run({
+      nodes: [inheriting({ type: 'evil/type' }, { id: 'a', displayName: 'X' }), inheriting({ ref: 'x.yaml' }, { id: 'b', displayName: 'Y' })] as any,
+    });
+    expect(r.issues).toEqual([]);
+    expect(r.provenance.nodes.get('a')?.origin).toBe('enriched');
+    expect(r.patchRefs.size).toBe(0);
+  });
+
+  it('an inherited protocol does not make an unmatched edge an added one', () => {
+    const r = run({ edges: [inheriting({ protocol: 'http' }, { from: { node: 'a' }, to: { node: 'zone' } })] as any });
+    expect(r.issues.map((i) => i.code)).toEqual(['patch-edge-missing']);
+  });
+
+  it('mergePatch never sets a prototype', () => {
+    const merged = mergePatch({ a: 1 }, JSON.parse('{"__proto__": {"x": 1}, "b": 2}')) as Record<string, unknown>;
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect(merged.x).toBeUndefined();
+    expect(merged).toEqual({ a: 1, b: 2 });
+  });
+});

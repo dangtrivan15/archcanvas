@@ -39,11 +39,16 @@ type Obj = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** A key's value only when the object holds it itself: a value reached through a prototype never steers a patch. */
+const own = (o: object, key: string): unknown => (Object.hasOwn(o, key) ? (o as Obj)[key] : undefined);
+
 /** RFC 7386 JSON Merge Patch. Pure: neither input is mutated. */
 export function mergePatch(target: unknown, patch: unknown): unknown {
   if (!isObj(patch)) return patch;
   const out: Obj = isObj(target) ? { ...target } : {};
   for (const [k, v] of Object.entries(patch)) {
+    // Assigning '__proto__' would set the result's prototype rather than a field.
+    if (k === '__proto__') continue;
     if (v === null) delete out[k];
     else out[k] = mergePatch(out[k], v);
   }
@@ -94,16 +99,16 @@ const touchesEdgeEndpoint = (address: string, id: string) => address === id || a
  * nothing loads.
  */
 function changedKind(base: Obj, entry: Obj): string | undefined {
-  if (typeof base.ref === 'string') {
-    if (entry.type !== undefined && entry.type !== null) {
+  if (typeof own(base, 'ref') === 'string') {
+    if (own(entry, 'type') !== undefined && own(entry, 'type') !== null) {
       return 'sets type, but the base node is a ref node; a patch cannot turn a subsystem into an inline node';
     }
-    if ('ref' in entry && typeof entry.ref !== 'string') {
+    if (Object.hasOwn(entry, 'ref') && typeof own(entry, 'ref') !== 'string') {
       return 'removes ref from a base ref node; a patch cannot turn a subsystem into an inline node';
     }
     return undefined;
   }
-  if (entry.ref !== undefined && entry.ref !== null) {
+  if (own(entry, 'ref') !== undefined && own(entry, 'ref') !== null) {
     return 'sets ref, but the base node is an inline node; a patch cannot turn an inline node into a subsystem';
   }
   return undefined;
@@ -139,12 +144,15 @@ export function applyPatch(
 
   // --- nodes ---
   for (const entry of patch.nodes ?? []) {
-    const e = entry as Obj & { id: string; type?: string; ref?: string; remove?: boolean };
+    const e = entry as Obj & { id: string };
+    const remove = own(e, 'remove') === true;
+    const type = own(e, 'type');
+    const ref = own(e, 'ref');
     const idx = nodes.findIndex((n) => n.id === e.id);
 
     if (idx !== -1) {
       const current = nodes[idx] as Obj;
-      if (e.remove === true) {
+      if (remove) {
         nodes.splice(idx, 1);
         removedIds.add(e.id);
         prov.nodes.delete(e.id);
@@ -156,23 +164,23 @@ export function applyPatch(
         issue('file-invalid', `Patch entry for node '${e.id}' ${kindChange}; the entry is ignored`);
         continue;
       }
-      const isRefPatch = typeof current.ref === 'string' && typeof e.ref === 'string';
-      if (isRefPatch) patchRefs.set(e.id, e.ref as string);
+      const isRefPatch = typeof own(current, 'ref') === 'string' && typeof ref === 'string';
+      if (isRefPatch) patchRefs.set(e.id, ref as string);
       const rest = without(e, ...(isRefPatch ? ['ref'] : []));
       const refOnly = isRefPatch && Object.keys(rest).every((k) => k === 'id');
-      const replaced = typeof e.type === 'string' && e.type !== current.type;
+      const replaced = typeof type === 'string' && type !== own(current, 'type');
       nodes[idx] = mergePatch(current, rest) as Node;
       if (!refOnly) {
         prov.nodes.set(
           e.id,
-          replaced ? mark('replaced', { previousType: current.type as string }) : mark('enriched'),
+          replaced ? mark('replaced', { previousType: own(current, 'type') as string }) : mark('enriched'),
         );
         recordPathFields(e.id, rest);
       }
       continue;
     }
 
-    if (e.remove === true || (e.type === undefined && e.ref === undefined)) {
+    if (remove || (type === undefined && ref === undefined)) {
       issue('patch-target-missing', `Patch entry for node '${e.id}' matches no base node and has no type or ref`);
       continue;
     }
@@ -180,7 +188,7 @@ export function applyPatch(
     nodes.push(added);
     prov.nodes.set(e.id, mark('added'));
     recordPathFields(e.id, added as Obj);
-    if (typeof e.ref === 'string' && e.type === undefined) addedRefs.set(e.id, e.ref);
+    if (typeof ref === 'string' && type === undefined) addedRefs.set(e.id, ref);
   }
 
   // --- cascade of removed nodes ---
@@ -219,7 +227,7 @@ export function applyPatch(
     const label = `${entry.from.node} -> ${entry.to.node}`;
     if (match !== -1) {
       const key = edgeKey(edges[match]);
-      if (entry.remove === true) {
+      if (own(entry, 'remove') === true) {
         edges.splice(match, 1);
         prov.edges.delete(key);
         prov.edgePathFields.delete(key);
@@ -238,7 +246,7 @@ export function applyPatch(
       );
       continue;
     }
-    if (entry.remove === true || entry.protocol === undefined) {
+    if (own(entry, 'remove') === true || own(entry, 'protocol') === undefined) {
       issue('patch-edge-missing', `Patch entry for edge ${label} matches no base edge and has no protocol`);
       continue;
     }
@@ -252,14 +260,14 @@ export function applyPatch(
   for (const entry of patch.entities ?? []) {
     const idx = entities.findIndex((x) => x.name === entry.name);
     if (idx !== -1) {
-      if (entry.remove === true) {
+      if (own(entry, 'remove') === true) {
         entities.splice(idx, 1);
         prov.entities.delete(entry.name);
       } else {
         entities[idx] = mergePatch(entities[idx], without(entry)) as Entity;
         prov.entities.set(entry.name, mark('enriched'));
       }
-    } else if (entry.remove === true) {
+    } else if (own(entry, 'remove') === true) {
       issue('patch-target-missing', `Patch entry for entity '${entry.name}' matches no base entity`);
     } else {
       entities.push(mergePatch({}, without(entry)) as Entity);
