@@ -198,3 +198,18 @@ test("undo after a background reload of another canvas leaves that canvas's file
   expect(await readDisk(page, SUB)).toBe(subYaml('Agent'));
   expect(await canvasName(page, 'svc')).toBe('Agent');
 });
+
+test('Compare then Load from disk leaves no overlay and draws the disk node once', async ({ page }) => {
+  await openProject(page, ['api']);
+  await addNode(page);
+  await writeDisk(page, yaml(['api', 'disk-node']));
+  await expect(banner(page, WATCH_BANNER)).toBeVisible({ timeout: 6000 });
+  await page.getByRole('button', { name: 'Compare' }).click();
+  await expect(page.getByTestId('diff-indicator')).toContainText('vs disk');
+  await expect(node(page, 'disk-node')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Load from disk' }).click();
+  await expect(banner(page, WATCH_BANNER)).toHaveCount(0);
+  await expect(page.getByTestId('diff-indicator')).toHaveCount(0);
+  await expect(node(page, 'disk-node')).toHaveCount(1);
+  await expect(page.locator('.react-flow__node')).toHaveCount(2);
+});

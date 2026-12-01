@@ -602,10 +602,12 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     if (!fs) return; // No FileSystem — project guard ensures this is unreachable
     await get().saveAll(fs);
 
-    // Recompute diff overlay if active — the saved canvas data may differ from baseline
-    const { enabled, baseCanvases } = (await import('./diffStore')).useDiffStore.getState();
-    if (enabled && baseCanvases.size > 0) {
-      (await import('./diffStore')).useDiffStore.getState().computeFromCanvases(baseCanvases);
+    // Recompute a git diff overlay against the same ref: the saved data may differ from it.
+    // A disk compare belongs to a conflict, and ends with it, so it is never recomputed here.
+    const { useDiffStore } = await import('./diffStore');
+    const { enabled, baseCanvases, baseRef } = useDiffStore.getState();
+    if (enabled && baseRef !== 'disk' && baseCanvases.size > 0) {
+      useDiffStore.getState().computeFromCanvases(baseCanvases, baseRef);
     }
   },
 

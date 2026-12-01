@@ -39,6 +39,7 @@ describe('diskSyncStore', () => {
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
     useHistoryStore.getState().clear();
     useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY });
+    useDiffStore.getState().clear();
     sync().reset();
     fs = new InMemoryFileSystem('Test');
     fs.seed({ [M]: mainWith(), [S]: svcYaml() });
@@ -199,6 +200,115 @@ describe('diskSyncStore', () => {
     expect(base.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toContain('theirs');
     expect(base.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).not.toContain('mine');
     expect(base.get('svc-api')).toBe(file().getCanvas('svc-api')!.data);
+  });
+
+  describe('the disk compare overlay ends with its conflict', () => {
+    const diff = () => useDiffStore.getState();
+    const compared = async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
+      await sync().applyBatch([await change(M)]);
+      sync().compare(ROOT_CANVAS_KEY);
+      expect(diff().enabled).toBe(true);
+      expect(diff().baseRef).toBe('disk');
+    };
+
+    it('Keep mine', async () => {
+      await compared();
+      sync().keepMine(ROOT_CANVAS_KEY);
+      expect(diff().enabled).toBe(false);
+      expect(diff().canvasDiffs.size).toBe(0);
+    });
+
+    it('Load from disk', async () => {
+      await compared();
+      await sync().loadFromDisk(ROOT_CANVAS_KEY);
+      expect(diff().enabled).toBe(false);
+      expect(diff().baseCanvases.size).toBe(0);
+    });
+
+    it('Overwrite', async () => {
+      await compared();
+      await file().saveCanvas(fs, ROOT_CANVAS_KEY).catch(() => {});
+      await sync().overwrite(ROOT_CANVAS_KEY);
+      expect(diff().enabled).toBe(false);
+    });
+
+    it('a revert to the known version', async () => {
+      const original = await fs.readFile(M);
+      await compared();
+      await sync().applyBatch([{ path: M, content: original }]);
+      expect(sync().conflicts.size).toBe(0);
+      expect(diff().enabled).toBe(false);
+    });
+
+    it('a clean reload once the edits are undone', async () => {
+      await compared();
+      useHistoryStore.getState().undo();
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+      fs.seed({ [M]: mainWith({ id: 'newer', type: 'data/cache' }) });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().conflicts.size).toBe(0);
+      expect(diff().enabled).toBe(false);
+    });
+
+    it('a newer disk version replacing the conflict', async () => {
+      await compared();
+      fs.seed({ [M]: mainWith({ id: 'newer', type: 'data/cache' }) });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
+      expect(diff().enabled).toBe(false);
+    });
+
+    it('the file becoming unreadable', async () => {
+      await compared();
+      await sync().applyBatch([{ path: M, content: 'nodes: [' }]);
+      expect(diff().enabled).toBe(false);
+    });
+
+    it('reset', async () => {
+      await compared();
+      sync().reset();
+      expect(diff().enabled).toBe(false);
+    });
+
+    it('a full reload', async () => {
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      fs.seed({ [S]: svcYaml('Theirs') });
+      await sync().applyBatch([await change(S)]);
+      sync().compare('svc-api');
+      expect(diff().enabled).toBe(true);
+      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, projects: { other: { path: '../other' } }, nodes: [svcRef, db] }) });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().conflicts.get(ROOT_CANVAS_KEY)?.fullReload).toBe(true);
+      await sync().loadFromDisk(ROOT_CANVAS_KEY);
+      expect(diff().enabled).toBe(false);
+    });
+
+    it('leaves a git diff alone when a conflict ends', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
+      await sync().applyBatch([await change(M)]);
+      diff().computeFromCanvases(new Map(), 'main');
+      sync().keepMine(ROOT_CANVAS_KEY);
+      expect(diff().enabled).toBe(true);
+      expect(diff().baseRef).toBe('main');
+    });
+
+    it("save() recomputes a git diff against the same ref, and never recomputes the disk compare", async () => {
+      diff().computeFromCanvases(new Map([[ROOT_CANVAS_KEY, { nodes: [] }]]), 'main');
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'saved', type: 'data/cache' });
+      await file().save();
+      expect(diff().baseRef).toBe('main');
+      expect(diff().enabled).toBe(true);
+      expect(diff().canvasDiffs.get(ROOT_CANVAS_KEY)!.nodes.get('saved')?.status).toBe('added');
+
+      await compared();
+      const compute = vi.spyOn(useDiffStore.getState(), 'computeFromCanvases');
+      await file().save();
+      expect(compute).not.toHaveBeenCalled();
+      expect(diff().baseRef).toBe('disk');
+    });
   });
 
   it('an unparseable change makes the canvas read-only and keeps the last good data', async () => {

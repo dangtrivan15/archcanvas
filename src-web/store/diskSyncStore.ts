@@ -137,18 +137,36 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
   const pending = new Map<string, MissingRef>();
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const clear = (canvasId: string) =>
+  /**
+   * Compare shows one conflict's disk version over the canvases. Once a conflict ends or its
+   * disk version is replaced, that overlay is stale; its ghost nodes would share ids with real ones.
+   */
+  const endDiskCompare = () => {
+    const diff = useDiffStore.getState();
+    if (diff.baseRef === 'disk') diff.disable();
+  };
+
+  const clear = (canvasId: string) => {
+    const ended = get().conflicts.has(canvasId);
     set((s) => ({ conflicts: without(s.conflicts, canvasId), readOnly: without(s.readOnly, canvasId) }));
-  const setConflict = (conflict: DiskConflict) =>
+    if (ended) endDiskCompare();
+  };
+  const setConflict = (conflict: DiskConflict) => {
+    const replaced = get().conflicts.get(conflict.canvasId);
     set((s) => ({
       conflicts: new Map(s.conflicts).set(conflict.canvasId, conflict),
       readOnly: without(s.readOnly, conflict.canvasId),
     }));
-  const setReadOnly = (canvasId: string, issue: LoadIssue) =>
+    if (replaced && replaced.disk?.hash !== conflict.disk?.hash) endDiskCompare();
+  };
+  const setReadOnly = (canvasId: string, issue: LoadIssue) => {
+    const ended = get().conflicts.has(canvasId);
     set((s) => ({
       readOnly: new Map(s.readOnly).set(canvasId, issue),
       conflicts: without(s.conflicts, canvasId),
     }));
+    if (ended) endDiskCompare();
+  };
 
   const schemaNow = () => (useFileStore.getState().project?.extends ? PatchCanvas : Canvas);
   const sameProject = (fs: FileSystem) => useFileStore.getState().fs === fs;
@@ -478,7 +496,9 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       pending.clear();
       if (retryTimer !== undefined) clearTimeout(retryTimer);
       retryTimer = undefined;
+      const ended = get().conflicts.size > 0;
       set({ conflicts: new Map(), readOnly: new Map() });
+      if (ended) endDiskCompare();
     },
   };
 });
