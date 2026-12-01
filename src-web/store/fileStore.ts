@@ -151,6 +151,10 @@ interface FileStoreState {
   setDiskHash: (canvasId: string, hash: string | undefined) => void;
   /** Drop a canvas whose file is gone, recording why. */
   unloadCanvas: (canvasId: string, issue?: LoadIssue) => void;
+  /** Add a canvas read from disk. It is clean, and keeps its `doc` and `diskHash`. */
+  addLoadedCanvas: (canvasId: string, canvas: LoadedCanvas) => void;
+  /** Rewrite the project's load issues. */
+  updateErrors: (update: (errors: LoadIssue[]) => LoadIssue[]) => void;
   getCanvas: (canvasId: string) => LoadedCanvas | undefined;
   getRootCanvas: () => LoadedCanvas | undefined;
   /** Set the project's absolute filesystem path (for AI CWD and system prompt). */
@@ -417,6 +421,18 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       project: { ...project, canvases, byFile, errors: issue ? [...project.errors, issue] : project.errors },
       dirtyCanvases: nextDirty,
     });
+  },
+
+  addLoadedCanvas: (canvasId, canvas) => {
+    const { project } = get();
+    if (!project) return;
+    set({ project: withCanvas(project, canvasId, canvas) });
+  },
+
+  updateErrors: (update) => {
+    const { project } = get();
+    if (!project) return;
+    set({ project: { ...project, errors: update(project.errors) } });
   },
 
   getCanvas: (canvasId) => {

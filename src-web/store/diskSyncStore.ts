@@ -1,14 +1,28 @@
 import { create } from 'zustand';
 import { produceWithPatches } from 'immer';
 import { Canvas, PatchCanvas } from '../types';
-import { ROOT_CANVAS_KEY, type LoadIssue, type LoadedCanvas } from '../storage/fileResolver';
+import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY, type LoadIssue, type LoadedCanvas } from '../storage/fileResolver';
 import { ParseError, parseCanvas, type ParsedCanvas } from '../storage/yamlCodec';
 import { contentHash } from '../storage/contentHash';
+import type { FileSystem } from '../platform/fileSystem';
 import { firstLine, reasonOf } from '../storage/errorText';
 import type { DiskChange } from '../storage/diskWatcher';
 import { useFileStore } from './fileStore';
 import { useHistoryStore } from './historyStore';
 import { useDiffStore } from './diffStore';
+import {
+  ancestorsOf,
+  commitStaged,
+  orphanedCanvasIds,
+  refNodes,
+  refPath,
+  referrerOf,
+  stageRefs,
+  unresolvedRefPaths,
+  type MissingRef,
+} from './diskSyncRefs';
+
+const RETRY_MS = 3000;
 
 /** A disk version the app has not taken, because taking it would drop unsaved edits. */
 export interface DiskConflict {
@@ -36,6 +50,8 @@ interface DiskSyncState {
   keepMine(canvasId: string): void;
   /** Take the disk version of a conflicted canvas as one undoable step. */
   loadFromDisk(canvasId: string): Promise<void>;
+  /** Load the refs that were still missing a poll ago; report those that are still missing. */
+  retryPending(): Promise<void>;
   /** Take the app's version over the disk's: acknowledge the disk, then save. */
   overwrite(canvasId: string): Promise<void>;
   /** Record that a save found the disk version differs from the one the app holds. */
@@ -78,17 +94,15 @@ function canvasAt(path: string): [string, LoadedCanvas] | undefined {
   return undefined;
 }
 
-/** The canvas file that names `path` through a ref node. */
-function referrerFile(path: string): string {
-  const project = useFileStore.getState().project;
-  for (const canvas of project?.canvases.values() ?? []) {
-    for (const node of canvas.data.nodes ?? []) {
-      if ('ref' in node && typeof node.ref === 'string' && `.archcanvas/${node.ref}` === path) {
-        return canvas.filePath;
-      }
-    }
-  }
-  return project?.root.filePath ?? path;
+/** Two values hold the same data, whatever the key order. */
+function sameData(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(norm)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, norm(x)]))
+        : v;
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
 }
 
 /** Replace the canvas with the parsed disk version as one undoable step, leaving it clean. */
@@ -106,6 +120,10 @@ function reload(canvasId: string, parsed: ParsedCanvas, hash: string): void {
 }
 
 export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
+  /** Refs added this session whose file was not there yet; one retry decides. */
+  const pending = new Map<string, MissingRef>();
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
   const clear = (canvasId: string) =>
     set((s) => ({ conflicts: without(s.conflicts, canvasId), readOnly: without(s.readOnly, canvasId) }));
   const setConflict = (conflict: DiskConflict) =>
@@ -119,9 +137,104 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       conflicts: without(s.conflicts, canvasId),
     }));
 
-  function applyOne(change: DiskChange): void {
+  const schemaNow = () => (useFileStore.getState().project?.extends ? PatchCanvas : Canvas);
+  const sameProject = (fs: FileSystem) => useFileStore.getState().fs === fs;
+
+  function scheduleRetry(): void {
+    if (pending.size === 0 || retryTimer !== undefined) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      get().retryPending().catch((err) => console.error('[diskSync] retry failed', err));
+    }, RETRY_MS);
+  }
+
+  /** Unload loaded subsystems that no ref names any more; keep and flag those with unsaved edits. */
+  function dropOrphans(): void {
+    const file = useFileStore.getState();
+    for (const id of orphanedCanvasIds()) {
+      const canvas = file.getCanvas(id);
+      // A canvas never written to disk is the app's own creation, not something a ref dropped.
+      if (!canvas || canvas.diskHash === undefined) continue;
+      if (file.dirtyCanvases.has(id)) {
+        if (!get().conflicts.has(id)) {
+          setConflict({ canvasId: id, filePath: canvas.filePath, kind: 'deleted', origin: 'watch', disk: null });
+        }
+        continue;
+      }
+      clear(id);
+      file.unloadCanvas(id);
+    }
+  }
+
+  /** Bring the loaded canvases in line with the refs of `canvasId`'s current version. */
+  async function syncStructure(fs: FileSystem, canvasId: string): Promise<void> {
+    dropOrphans();
+    const project = useFileStore.getState().project;
+    const canvas = project?.canvases.get(canvasId);
+    if (!project || !canvas) return;
+    const nodes = refNodes(canvas).filter((n) => !project.byFile.has(refPath(n.ref)));
+    if (nodes.length === 0) return;
+    const staged = await stageRefs(fs, schemaNow(), canvas, nodes, ancestorsOf(canvas.filePath));
+    if (!sameProject(fs)) return;
+    for (const m of staged.missing) pending.set(m.path, m);
+    commitStaged(staged);
+  }
+
+  /** A ref that was unresolved (missing or broken) now has a file on disk. */
+  async function loadUnresolved(fs: FileSystem, path: string): Promise<void> {
+    const holder = referrerOf(path);
+    if (!holder || !unresolvedRefPaths().has(path)) return;
+    const staged = await stageRefs(fs, schemaNow(), holder.canvas, [holder.node], ancestorsOf(holder.canvas.filePath));
+    if (!sameProject(fs)) return;
+    // The file itself failed: replace its issue. Files below it get the one-retry rule.
+    for (const m of staged.missing) {
+      if (m.path === path) staged.issues.push(m.issue);
+      else pending.set(m.path, m);
+    }
+    pending.delete(path);
+    commitStaged(staged);
+  }
+
+  /** An `extends` or `projects` change alters which files the project is made of. */
+  async function fullReloadNeeded(fs: FileSystem, change: DiskChange & { content: string }): Promise<boolean> {
+    const project = useFileStore.getState().project;
+    if (!project) return false;
+    let lenient;
+    try {
+      lenient = parseCanvas(change.content, PatchCanvas).data;
+    } catch {
+      return false;
+    }
+    const root = project.root.data as { projects?: unknown };
+    if (lenient.extends === project.extends && sameData(lenient.projects, root.projects)) return false;
+
+    if (useFileStore.getState().dirtyCanvases.size > 0) {
+      setConflict({
+        canvasId: ROOT_CANVAS_KEY,
+        filePath: change.path,
+        kind: 'changed',
+        origin: 'watch',
+        disk: { content: change.content, hash: contentHash(change.content) },
+        fullReload: true,
+      });
+    } else {
+      await reloadProject(fs);
+    }
+    return true;
+  }
+
+  async function reloadProject(fs: FileSystem): Promise<void> {
+    await useFileStore.getState().loadProject(fs);
+    useHistoryStore.getState().clear();
+    get().reset();
+  }
+
+  async function applyOne(change: DiskChange, fs: FileSystem): Promise<void> {
     const found = canvasAt(change.path);
-    if (!found) return;
+    if (!found) {
+      if (change.content !== null) await loadUnresolved(fs, change.path);
+      return;
+    }
     const [canvasId, canvas] = found;
     const file = useFileStore.getState();
 
@@ -145,12 +258,19 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       }
       clear(canvasId);
       file.unloadCanvas(canvasId, deletedIssue(change.path));
+      dropOrphans();
       return;
     }
 
     const hash = contentHash(change.content);
     if (hash === canvas.diskHash) {
       clear(canvasId);
+      // A batch redelivered after a failure may have stopped before its structure step.
+      await syncStructure(fs, canvasId);
+      return;
+    }
+
+    if (change.path === MAIN_CANVAS_FILE && (await fullReloadNeeded(fs, change as DiskChange & { content: string }))) {
       return;
     }
 
@@ -174,14 +294,19 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     }
     clear(canvasId);
     reload(canvasId, parsed, hash);
+    await syncStructure(fs, canvasId);
   }
 
-  function deletedIssue(path: string): LoadIssue {
+  /** The issue for a subsystem file that is gone, or none when no ref names it any more. */
+  function deletedIssue(path: string): LoadIssue | undefined {
+    const holder = referrerOf(path);
+    if (!holder) return undefined;
     return {
       code: 'ref-load-failed',
       severity: 'error',
-      file: referrerFile(path),
-      message: `Failed to load ref '${path.replace(/^\.archcanvas\//, '')}': not found`,
+      file: holder.canvas.filePath,
+      message: `Failed to load ref '${holder.node.ref}': not found`,
+      target: path,
     };
   }
 
@@ -196,11 +321,42 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
         if (canvas.filePath === '') continue;
         out.set(canvas.filePath, canvas.diskHash);
       }
+      for (const path of unresolvedRefPaths()) {
+        if (!out.has(path)) out.set(path, undefined);
+      }
       return out;
     },
 
     async applyBatch(changes) {
-      for (const change of changes) applyOne(change);
+      const fs = useFileStore.getState().fs;
+      if (!fs) return;
+      for (const change of changes) {
+        if (!sameProject(fs)) return;
+        await applyOne(change, fs);
+      }
+      scheduleRetry();
+    },
+
+    async retryPending() {
+      if (retryTimer !== undefined) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
+      const fs = useFileStore.getState().fs;
+      if (!fs) return;
+      for (const item of [...pending.values()]) {
+        const holder = unresolvedRefPaths().has(item.path) ? referrerOf(item.path) : undefined;
+        if (!holder) {
+          pending.delete(item.path);
+          continue;
+        }
+        const staged = await stageRefs(fs, schemaNow(), holder.canvas, [holder.node], ancestorsOf(holder.canvas.filePath));
+        if (!sameProject(fs)) return;
+        // Still missing now: report it. Nothing is retried a second time.
+        for (const m of staged.missing) staged.issues.push(m.issue);
+        pending.delete(item.path);
+        commitStaged(staged);
+      }
     },
 
     keepMine(canvasId) {
@@ -224,9 +380,16 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     async loadFromDisk(canvasId) {
       const conflict = get().conflicts.get(canvasId);
       if (!conflict) return;
+      const fs = useFileStore.getState().fs;
+      if (!fs) return;
+      if (conflict.fullReload) {
+        await reloadProject(fs);
+        return;
+      }
       if (conflict.disk === null) {
         clear(canvasId);
         useFileStore.getState().unloadCanvas(canvasId, deletedIssue(conflict.filePath));
+        dropOrphans();
         return;
       }
       let parsed: ParsedCanvas;
@@ -238,6 +401,8 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       }
       clear(canvasId);
       reload(canvasId, parsed, conflict.disk.hash);
+      await syncStructure(fs, canvasId);
+      scheduleRetry();
     },
 
     compare(canvasId) {
@@ -259,6 +424,9 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     },
 
     reset() {
+      pending.clear();
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
+      retryTimer = undefined;
       set({ conflicts: new Map(), readOnly: new Map() });
     },
   };

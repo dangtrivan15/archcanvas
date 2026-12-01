@@ -5,6 +5,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas, parseCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { Canvas } from '@/types';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -572,6 +573,21 @@ describe('fileStore', () => {
       expect(s.project!.byFile.has('.archcanvas/svc-api.yaml')).toBe(false);
       expect(s.dirtyCanvases.has('svc-api')).toBe(false);
       expect(s.project!.errors).toContainEqual(issue);
+    });
+
+    it('addLoadedCanvas registers a clean canvas that keeps its doc and disk hash', async () => {
+      await useFileStore.getState().openProject(fs);
+      const doc = parseCanvas(yamlOf({ id: 'cache', type: 'compute/service' }), Canvas).doc;
+      useFileStore.getState().addLoadedCanvas('cache', {
+        filePath: '.archcanvas/cache.yaml',
+        data: { id: 'cache', type: 'compute/service' } as never,
+        doc,
+        diskHash: 'h1',
+      });
+      const s = useFileStore.getState();
+      expect(s.project!.canvases.get('cache')).toMatchObject({ doc, diskHash: 'h1' });
+      expect(s.project!.byFile.get('.archcanvas/cache.yaml')).toBe(s.project!.canvases.get('cache'));
+      expect(s.dirtyCanvases.has('cache')).toBe(false);
     });
   });
 });

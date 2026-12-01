@@ -340,4 +340,180 @@ describe('diskSyncStore', () => {
       expect(stub.writeFile).toHaveBeenCalled();
     });
   });
+
+  describe('structure changes', () => {
+    const C = '.archcanvas/cache.yaml';
+    const I = '.archcanvas/cache-inner.yaml';
+    const cacheRef = { id: 'cache', ref: 'cache.yaml' };
+    const cacheYaml = (...nodes: unknown[]) =>
+      yamlOf({ id: 'cache', type: 'compute/service', displayName: 'Cache', ...(nodes.length ? { nodes } : {}) });
+    const errors = () => file().project!.errors;
+    const withExtends = () => `${mainWith()}extends: base\n`;
+
+    it('an added subsystem and its file in one batch load clean', async () => {
+      fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml() });
+      await sync().applyBatch([await change(M), await change(C)]);
+      expect(file().project!.canvases.has('cache')).toBe(true);
+      expect(file().dirtyCanvases.has('cache')).toBe(false);
+      expect(file().getCanvas('cache')!.diskHash).toBeDefined();
+    });
+
+    it('nested refs of an added subsystem load too', async () => {
+      fs.seed({
+        [M]: mainWith(cacheRef),
+        [C]: cacheYaml({ id: 'cache-inner', ref: 'cache-inner.yaml' }),
+        [I]: yamlOf({ id: 'cache-inner', type: 'compute/service' }),
+      });
+      await sync().applyBatch([await change(M), await change(C)]);
+      expect(file().project!.canvases.has('cache')).toBe(true);
+      expect(file().project!.canvases.has('cache-inner')).toBe(true);
+    });
+
+    it('a ref whose file arrives on a later poll loads after one retry', async () => {
+      fs.seed({ [M]: mainWith(cacheRef) });
+      await sync().applyBatch([await change(M)]);
+      expect(errors().some((e) => e.code === 'ref-load-failed')).toBe(false);
+      expect(sync().watchedPaths().has(C)).toBe(true);
+      expect(sync().watchedPaths().get(C)).toBeUndefined();
+      fs.seed({ [C]: cacheYaml() });
+      await sync().applyBatch([await change(C)]);
+      expect(file().project!.canvases.has('cache')).toBe(true);
+      expect(errors().some((e) => e.code === 'ref-load-failed')).toBe(false);
+      await sync().retryPending();
+      expect(errors().some((e) => e.code === 'ref-load-failed')).toBe(false);
+    });
+
+    it('a ref whose file never arrives is reported after one retry', async () => {
+      fs.seed({ [M]: mainWith(cacheRef) });
+      await sync().applyBatch([await change(M)]);
+      await sync().retryPending();
+      expect(errors()).toContainEqual(expect.objectContaining({ code: 'ref-load-failed', target: C }));
+      await sync().retryPending();
+      expect(errors().filter((e) => e.target === C)).toHaveLength(1);
+    });
+
+    it('applyBatch schedules the retry itself', async () => {
+      vi.useFakeTimers();
+      try {
+        fs.seed({ [M]: mainWith(cacheRef) });
+        await sync().applyBatch([await change(M)]);
+        expect(errors().some((e) => e.code === 'ref-load-failed')).toBe(false);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(errors().some((e) => e.code === 'ref-load-failed' && e.target === C)).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a deleted subsystem that reappears loads and its issue clears', async () => {
+      await sync().applyBatch([gone(S)]);
+      expect(errors()).toContainEqual(expect.objectContaining({ code: 'ref-load-failed', target: S }));
+      fs.seed({ [S]: svcYaml() });
+      await sync().applyBatch([await change(S)]);
+      expect(file().project!.canvases.has('svc-api')).toBe(true);
+      expect(errors().some((e) => e.target === S)).toBe(false);
+    });
+
+    it('an added ref whose file does not parse is not loaded', async () => {
+      fs.seed({ [M]: mainWith(cacheRef), [C]: 'nodes: [' });
+      await sync().applyBatch([await change(M)]);
+      expect(file().project!.canvases.has('cache')).toBe(false);
+      expect(errors()).toContainEqual(expect.objectContaining({ code: 'file-unparseable', file: C }));
+    });
+
+    it('a dropped clean ref unloads its canvas', async () => {
+      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, nodes: [db] }) });
+      await sync().applyBatch([await change(M)]);
+      expect(file().project!.canvases.has('svc-api')).toBe(false);
+      expect(errors()).toEqual([]);
+    });
+
+    it('a dropped ref with unsaved edits raises a deleted conflict', async () => {
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, nodes: [db] }) });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().conflicts.get('svc-api')).toMatchObject({ kind: 'deleted' });
+      expect(file().project!.canvases.has('svc-api')).toBe(true);
+    });
+
+    it('a cycle in the new version is reported as ref-cycle', async () => {
+      fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml({ id: 'again', ref: 'cache.yaml' }) });
+      await sync().applyBatch([await change(M)]);
+      expect(errors().some((e) => e.code === 'ref-cycle')).toBe(true);
+    });
+
+    it('extends changed with nothing dirty reloads the whole project', async () => {
+      const original = file().loadProject;
+      const spy = vi.fn(async () => {});
+      useFileStore.setState({ loadProject: spy });
+      try {
+        useHistoryStore.getState().pushPatches(ROOT_CANVAS_KEY, [], []);
+        fs.seed({ [M]: withExtends() });
+        await sync().applyBatch([await change(M)]);
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+        expect(sync().conflicts.size).toBe(0);
+        expect(sync().readOnly.size).toBe(0);
+      } finally {
+        useFileStore.setState({ loadProject: original });
+      }
+    });
+
+    it('extends changed with a dirty canvas raises one root conflict for a full reload', async () => {
+      const original = file().loadProject;
+      const spy = vi.fn(async () => {});
+      useFileStore.setState({ loadProject: spy });
+      try {
+        graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+        fs.seed({ [M]: withExtends() });
+        await sync().applyBatch([await change(M)]);
+        expect(sync().conflicts.get(ROOT_CANVAS_KEY)!.fullReload).toBe(true);
+        expect(spy).not.toHaveBeenCalled();
+        await sync().loadFromDisk(ROOT_CANVAS_KEY);
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(sync().conflicts.size).toBe(0);
+      } finally {
+        useFileStore.setState({ loadProject: original });
+      }
+    });
+
+    it('a subsystem file broken at open loads once fixed on disk', async () => {
+      fs.seed({ [S]: 'nodes: [' });
+      await file().openProject(fs);
+      expect(errors()).toContainEqual(expect.objectContaining({ code: 'file-unparseable', file: S }));
+      expect(sync().watchedPaths().has(S)).toBe(true);
+      fs.seed({ [S]: svcYaml() });
+      await sync().applyBatch([await change(S)]);
+      expect(file().project!.canvases.has('svc-api')).toBe(true);
+      expect(errors().some((e) => e.file === S)).toBe(false);
+    });
+
+    it('a subsystem file missing at open loads once it appears', async () => {
+      const bare = new InMemoryFileSystem('Test');
+      bare.seed({ [M]: mainWith() });
+      await file().openProject(bare);
+      expect(errors()).toContainEqual(expect.objectContaining({ code: 'ref-load-failed', target: S }));
+      bare.seed({ [S]: svcYaml() });
+      await sync().applyBatch([{ path: S, content: await bare.readFile(S) }]);
+      expect(file().project!.canvases.has('svc-api')).toBe(true);
+      expect(errors().some((e) => e.target === S)).toBe(false);
+    });
+
+    it('a batch whose project changed mid-load applies nothing', async () => {
+      fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml() });
+      const main = await change(M);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const read = fs.readFile.bind(fs);
+      vi.spyOn(fs, 'readFile').mockImplementation(async (p: string) => {
+        if (p === C) await gate;
+        return read(p);
+      });
+      const running = sync().applyBatch([main]);
+      useFileStore.setState({ fs: new InMemoryFileSystem('Other') });
+      release();
+      await running;
+      expect(file().project!.canvases.has('cache')).toBe(false);
+    });
+  });
 });
