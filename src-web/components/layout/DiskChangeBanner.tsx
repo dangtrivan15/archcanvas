@@ -3,6 +3,7 @@ import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { asSentence } from '@/storage/errorText';
 
 const BUTTON =
   'ml-2 rounded border border-current px-1.5 py-0.5 font-medium hover:bg-white/10 cursor-pointer';
@@ -81,7 +82,7 @@ export function DiskChangeBanner() {
 
   return (
     <AnimatedBanner visible variant="error" role="status">
-      {issue!.file} cannot be loaded: {issue!.message} The canvas is read-only until the file is fixed.
+      {issue!.file} cannot be loaded: {asSentence(issue!.message)} The canvas is read-only until the file is fixed.
     </AnimatedBanner>
   );
 }

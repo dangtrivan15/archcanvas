@@ -42,6 +42,9 @@ describe('DiskChangeBanner', () => {
 
   beforeEach(() => {
     Object.values(actions).forEach((a) => a.mockReset());
+    // The banner chains .catch on these, as on the store's.
+    actions.loadFromDisk.mockResolvedValue(undefined);
+    actions.overwrite.mockResolvedValue(undefined);
     useNavigationStore.setState({ currentCanvasId: CURRENT });
     useDiskSyncStore.setState({ conflicts: new Map(), readOnly: new Map(), ...actions });
   });
@@ -97,6 +100,20 @@ describe('DiskChangeBanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load from disk' }));
     expect(actions.keepMine).toHaveBeenCalledWith(CURRENT);
     expect(actions.loadFromDisk).toHaveBeenCalledWith(CURRENT);
+  });
+
+  it.each([
+    ['bad flow sequence', 'bad flow sequence.'],
+    ['Unexpected end of input.', 'Unexpected end of input.'],
+    ['Is this a canvas?', 'Is this a canvas?'],
+  ])('read-only ends the issue message %j as one sentence', (message, sentence) => {
+    useDiskSyncStore.setState({
+      readOnly: new Map([[CURRENT, { code: 'file-unparseable', severity: 'error', file: '.archcanvas/main.yaml', message }]]),
+    });
+    render(<DiskChangeBanner />);
+    expect(screen.getByRole('status').textContent).toBe(
+      `.archcanvas/main.yaml cannot be loaded: ${sentence} The canvas is read-only until the file is fixed.`,
+    );
   });
 
   it('read-only shows the issue message and no buttons', () => {
