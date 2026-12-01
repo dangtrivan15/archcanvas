@@ -28,6 +28,14 @@ async function validateJson(argv: string[], cwd?: string) {
 const ids = (doc: any) => doc.result.findings.map((f: any) => f.id as string);
 
 describe('validate', () => {
+  it('reports stray files, naming the leftover overlay', async () => {
+    const { doc } = await validateJson(['--root', join(FIX, 'unreferenced')]);
+    const found = doc.result.findings.filter((f: any) => f.id === 'file-unreferenced');
+    expect(found.map((f: any) => f.file).sort()).toEqual(['.archcanvas/deployments/old.yaml', '.archcanvas/stray.yaml']);
+    expect(found.find((f: any) => f.file.endsWith('old.yaml')).message).toContain('overlay');
+    expect(found.every((f: any) => f.severity === 'warning')).toBe(true);
+  });
+
   it('extends/remote-worker: exit 0, no error findings', async () => {
     const { code, doc } = await validateJson(['--root', join(FIX, 'extends/remote-worker')]);
     expect(code).toBe(0);

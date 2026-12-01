@@ -152,7 +152,7 @@ A project can extend another project: its canvas files are then patches over the
 | `guide` | Print the format guide for agents |
 | `zones` | Show the zone tree, trust levels, default zone and `extends` chain |
 | `crossings` | List derived trust crossings and what enforces them (`--unenforced`) |
-| `placement <address>` | Show the zone a node sits in, and why |
+| `placement <address>` | Show the zone a node sits in, and why (text: a header row, then `ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA`) |
 | `resolve` | Print a resolved canvas as YAML (`--canvas <name>`; the root by default) |
 | `version` | Print the version |
 

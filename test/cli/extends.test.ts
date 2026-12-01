@@ -139,6 +139,16 @@ describe('crossings: enforcement written by a base', () => {
 });
 
 describe('placement', () => {
+  it('text mode prints a header row, then the row', async () => {
+    const r = await cli(['placement', 'main:agent-runtime', '--root', fixture('cluster')]);
+    expect(r.code).toBe(0);
+    const [head, row, ...rest] = r.out.trimEnd().split('\n');
+    expect(head).toBe('ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA');
+    expect(row.startsWith('main:agent-runtime  ')).toBe(true);
+    expect(rest).toEqual([]);
+    expect(r.out).toMatchSnapshot();
+  });
+
   it('cluster: agent-runtime is contained by the tenant zone', async () => {
     const { code, doc } = await json(['placement', 'main:agent-runtime', '--root', fixture('cluster')]);
     expect(code).toBe(0);

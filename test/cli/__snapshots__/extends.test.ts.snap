@@ -131,6 +131,12 @@ exports[`placement > remote-worker: agent-runtime sits in customer-host 1`] = `
 }
 `;
 
+exports[`placement > text mode prints a header row, then the row 1`] = `
+"ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA
+main:agent-runtime  cluster/tenant  cluster/tenant  tenant  contained
+"
+`;
+
 exports[`resolve > remote-worker: the merged root canvas 1`] = `
 {
   "apiVersion": "v1",
