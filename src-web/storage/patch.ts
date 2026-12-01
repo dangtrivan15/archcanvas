@@ -87,6 +87,28 @@ function without<T extends object>(entry: T, ...keys: string[]): Obj {
 
 const touchesEdgeEndpoint = (address: string, id: string) => address === id || address.startsWith(`@${id}/`);
 
+/**
+ * Why `entry` would turn the base node into another kind of node, or undefined.
+ * A ref node stays a subsystem and an inline node stays inline: replacing a ref
+ * node is not allowed, and a `ref` the base node never had would name a file
+ * nothing loads.
+ */
+function changedKind(base: Obj, entry: Obj): string | undefined {
+  if (typeof base.ref === 'string') {
+    if (entry.type !== undefined && entry.type !== null) {
+      return 'sets type, but the base node is a ref node; a patch cannot turn a subsystem into an inline node';
+    }
+    if ('ref' in entry && typeof entry.ref !== 'string') {
+      return 'removes ref from a base ref node; a patch cannot turn a subsystem into an inline node';
+    }
+    return undefined;
+  }
+  if (entry.ref !== undefined && entry.ref !== null) {
+    return 'sets ref, but the base node is an inline node; a patch cannot turn an inline node into a subsystem';
+  }
+  return undefined;
+}
+
 export function applyPatch(
   base: Canvas,
   patch: PatchCanvas,
@@ -127,6 +149,11 @@ export function applyPatch(
         removedIds.add(e.id);
         prov.nodes.delete(e.id);
         prov.pathFields.delete(e.id);
+        continue;
+      }
+      const kindChange = changedKind(current, e);
+      if (kindChange) {
+        issue('file-invalid', `Patch entry for node '${e.id}' ${kindChange}; the entry is ignored`);
         continue;
       }
       const isRefPatch = typeof current.ref === 'string' && typeof e.ref === 'string';

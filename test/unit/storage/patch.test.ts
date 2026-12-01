@@ -300,3 +300,32 @@ describe('provenance', () => {
     expect(r.provenance.pathFields.has('a')).toBe(false);
   });
 });
+
+describe('applyPatch: a patch cannot change what kind of node a base node is', () => {
+  const unchanged = (r: ReturnType<typeof run>, id: string) => {
+    expect(r.canvas.nodes!.find((n) => n.id === id)).toEqual(base().nodes!.find((n) => n.id === id));
+    expect(r.provenance.nodes.get(id)).toEqual({ origin: 'base', project: 'base' });
+    expect(r.patchRefs.size).toBe(0);
+    expect(r.addedRefs.size).toBe(0);
+  };
+
+  it('type on a base ref node is file-invalid and the entry is not applied', () => {
+    const r = run({ nodes: [{ id: 'sub', type: 'compute/worker', displayName: 'Sub' }] });
+    expect(r.issues).toEqual([expect.objectContaining({ code: 'file-invalid', severity: 'error', file: CTX.file })]);
+    expect(r.issues[0].message).toMatch(/'sub'.*ref node.*inline/);
+    unchanged(r, 'sub');
+  });
+
+  it('ref on a base inline node is file-invalid and the entry is not applied', () => {
+    const r = run({ nodes: [{ id: 'b', ref: 'b.yaml' }] });
+    expect(r.issues).toEqual([expect.objectContaining({ code: 'file-invalid', severity: 'error', file: CTX.file })]);
+    expect(r.issues[0].message).toMatch(/'b'.*inline node.*subsystem/);
+    unchanged(r, 'b');
+  });
+
+  it('a null ref on a base ref node is file-invalid too', () => {
+    const r = run({ nodes: [{ id: 'sub', ref: null } as any] });
+    expect(r.issues.map((i) => i.code)).toEqual(['file-invalid']);
+    unchanged(r, 'sub');
+  });
+});

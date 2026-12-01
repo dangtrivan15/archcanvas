@@ -222,3 +222,96 @@ describe('resolve', () => {
     expect(doc.error.code).toBe('canvas-unknown');
   });
 });
+
+/** Writes `files` (paths relative to a fresh temp folder) and returns the folder. */
+function tempProjects(files: Record<string, string>): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-extends-')));
+  for (const [rel, text] of Object.entries(files)) {
+    const p = join(dir, rel);
+    mkdirSync(join(p, '..'), { recursive: true });
+    writeFileSync(p, text);
+  }
+  return dir;
+}
+
+const NESTED_BASE = {
+  'base/.archcanvas/main.yaml': [
+    'apiVersion: v1',
+    'project: { name: Base }',
+    'nodes:',
+    '  - { id: gateway, type: network/api-gateway }',
+    '  - { id: svc, ref: svc.yaml }',
+    'edges:',
+    "  - { from: { node: gateway }, to: { node: '@svc/api' }, protocol: HTTPS }",
+    '',
+  ].join('\n'),
+  'base/.archcanvas/svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\nnodes:\n  - { id: api, type: compute/service }\n',
+};
+const EXTENDS_BASE = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\n';
+
+describe('a patch cannot change what kind of node a base node is', () => {
+  it('type on a base ref node is file-invalid on the patch', async () => {
+    const dir = tempProjects({
+      ...NESTED_BASE,
+      'ext/.archcanvas/main.yaml': `${EXTENDS_BASE}nodes:\n  - { id: svc, type: compute/worker }\n`,
+    });
+    try {
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      expect(code).toBe(1);
+      const hits = doc.result.findings.filter((f: any) => f.id === 'file-invalid');
+      expect(hits).toEqual([expect.objectContaining({ file: '.archcanvas/main.yaml' })]);
+      expect(hits[0].message).toContain("'svc'");
+      const resolved = await json(['resolve', '--root', join(dir, 'ext')]);
+      expect(resolved.doc.result.content.nodes.find((n: any) => n.id === 'svc')).toEqual({ id: 'svc', ref: 'svc.yaml' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('ref on a base inline node is file-invalid on the patch, and the base node is kept', async () => {
+    const dir = tempProjects({
+      ...NESTED_BASE,
+      'ext/.archcanvas/main.yaml': `${EXTENDS_BASE}nodes:\n  - { id: gateway, ref: gw.yaml }\n`,
+      'ext/.archcanvas/gw.yaml': 'apiVersion: v1\nnodes:\n  - { id: inner, type: compute/service }\n',
+    });
+    try {
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      expect(code).toBe(1);
+      const hits = doc.result.findings.filter((f: any) => f.id === 'file-invalid');
+      expect(hits).toEqual([expect.objectContaining({ file: '.archcanvas/main.yaml' })]);
+      expect(hits[0].message).toContain("'gateway'");
+      const resolved = await json(['resolve', '--root', join(dir, 'ext')]);
+      expect(resolved.doc.result.content.nodes.find((n: any) => n.id === 'gateway')).toEqual({ id: 'gateway', type: 'network/api-gateway' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a subsystem that fails to load is reported, not silently skipped', () => {
+  it('a base subsystem that is missing gives a finding, and its crossings are skipped', async () => {
+    const dir = tempProjects({
+      'base/.archcanvas/main.yaml': NESTED_BASE['base/.archcanvas/main.yaml'],
+      'ext/.archcanvas/main.yaml': [
+        EXTENDS_BASE.trimEnd(),
+        'trustLevels: [low, high]',
+        'nodes:',
+        '  - { id: edge, type: zone/network, trust: low, contains: [gateway] }',
+        '  - { id: core, type: zone/network, trust: high, contains: [svc] }',
+        '',
+      ].join('\n'),
+    });
+    try {
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      expect(code).toBe(1);
+      const ids = doc.result.findings.map((f: any) => f.id);
+      expect(ids).toContain('ref-load-failed');
+      expect(doc.result.findings.find((f: any) => f.id === 'ref-load-failed').message).toContain('svc.yaml');
+      expect(ids.filter((i: string) => /^(trust-|node-unplaced|access-rule)/.test(i))).toEqual([]);
+      const crossings = await json(['crossings', '--root', join(dir, 'ext')]);
+      expect(crossings.doc.result.crossings).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

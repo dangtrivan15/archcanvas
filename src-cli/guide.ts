@@ -249,6 +249,8 @@ nodes:
 | Id is not in the base; \`type\` or \`ref\` | **Add** a node or subsystem that exists only in this project. |
 | Id is not in the base; neither, or \`remove: true\` | \`patch-target-missing\` (error). The base probably renamed or deleted the node, so the patch has drifted. |
 
+A patch cannot change what kind of node a base node is. \`type\` on a base ref node, or \`ref\` on a base inline node, gives \`file-invalid\` (error), and the entry is ignored.
+
 **Merge rule: JSON Merge Patch (RFC 7386).**
 - Objects merge key by key, recursively (\`args\`, \`position\`, \`link\`, and so on).
 - Arrays and scalars replace: a patch's \`contains\`, \`enforcedBy\` or \`codeRefs\` replaces the whole list.
