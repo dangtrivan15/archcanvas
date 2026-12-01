@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { useNavigationStore } from '@/store/navigationStore';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 
 const BUTTON =
   'ml-2 rounded border border-current px-1.5 py-0.5 font-medium hover:bg-white/10 cursor-pointer';
@@ -39,6 +40,8 @@ export function DiskChangeBanner() {
             : 'This file changed on disk since you opened it. Saving would overwrite it.'
           : `This file ${verb} on disk, and you have unsaved changes.`;
     const showCompare = conflict.kind === 'changed';
+    // A deleted main.yaml has nothing to load, and the project can't drop its root.
+    const showLoad = !(conflict.canvasId === ROOT_CANVAS_KEY && conflict.disk === null);
     return (
       <AnimatedBanner visible variant="warning">
         {message}
@@ -51,15 +54,26 @@ export function DiskChangeBanner() {
             Keep mine
           </button>
         )}
-        <button type="button" className={BUTTON} onClick={() => run('load from disk', () => loadFromDisk(canvasId))}>
-          Load from disk
-        </button>
+        {showLoad && (
+          <button type="button" className={BUTTON} onClick={() => run('load from disk', () => loadFromDisk(canvasId))}>
+            Load from disk
+          </button>
+        )}
         {showCompare && (
           <button type="button" className={BUTTON} onClick={() => { setFailure(null); compare(canvasId); }}>
             Compare
           </button>
         )}
         {failure && <div role="alert" className="mt-1">{failure}</div>}
+      </AnimatedBanner>
+    );
+  }
+
+  // A read-only canvas whose file could not be read at all: it was deleted.
+  if (issue!.code === 'ref-load-failed') {
+    return (
+      <AnimatedBanner visible variant="error" role="status">
+        {issue!.target ?? issue!.file} was deleted on disk. The canvas is read-only until the file is restored.
       </AnimatedBanner>
     );
   }

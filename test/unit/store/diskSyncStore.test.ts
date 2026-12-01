@@ -432,8 +432,36 @@ describe('diskSyncStore', () => {
 
   it('deleting main.yaml makes the root read-only', async () => {
     await sync().applyBatch([gone(M)]);
-    expect(sync().readOnly.has(ROOT_CANVAS_KEY)).toBe(true);
+    expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject({ code: 'ref-load-failed', file: M, target: M });
     expect(file().project).not.toBeNull();
+  });
+
+  describe('main.yaml deleted while the root has unsaved edits', () => {
+    beforeEach(async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      await fs.deleteFile(M);
+      await sync().applyBatch([gone(M)]);
+    });
+
+    it('raises a deleted conflict, not read-only', () => {
+      expect(sync().conflicts.get(ROOT_CANVAS_KEY)).toMatchObject({ kind: 'deleted', disk: null, origin: 'watch' });
+      expect(sync().readOnly.size).toBe(0);
+    });
+
+    it('Keep mine re-creates main.yaml on save', async () => {
+      sync().keepMine(ROOT_CANVAS_KEY);
+      await file().save();
+      expect(file().error).toBeNull();
+      expect(await fs.readFile(M)).toContain('id: mine');
+      expect(sync().conflicts.size).toBe(0);
+    });
+
+    it('Load from disk does nothing: there is no root on disk to load', async () => {
+      await sync().loadFromDisk(ROOT_CANVAS_KEY);
+      expect(file().getRootCanvas()).toBeDefined();
+      expect(nodeIds(ROOT_CANVAS_KEY)).toContain('mine');
+      expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
+    });
   });
 
   it('changes to paths with no loaded canvas are ignored', async () => {

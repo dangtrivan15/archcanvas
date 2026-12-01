@@ -315,17 +315,19 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
         clear(canvasId);
         return;
       }
+      if (file.dirtyCanvases.has(canvasId)) {
+        setConflict({ canvasId, filePath: change.path, kind: 'deleted', origin: 'watch', disk: null });
+        return;
+      }
+      // The project can't exist without its root, so a clean one is kept, read-only.
       if (canvasId === ROOT_CANVAS_KEY) {
         setReadOnly(canvasId, {
           code: 'ref-load-failed',
           severity: 'error',
           file: change.path,
           message: `${change.path} was deleted`,
+          target: change.path,
         });
-        return;
-      }
-      if (file.dirtyCanvases.has(canvasId)) {
-        setConflict({ canvasId, filePath: change.path, kind: 'deleted', origin: 'watch', disk: null });
         return;
       }
       clear(canvasId);
@@ -465,6 +467,8 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       if (!conflict) return;
       const fs = useFileStore.getState().fs;
       if (!fs) return;
+      // There is no root on disk to load, and unloading the root would close the project.
+      if (canvasId === ROOT_CANVAS_KEY && conflict.disk === null) return;
       if (conflict.fullReload && conflict.disk) {
         await reloadProject(fs, conflict.disk.content);
         return;

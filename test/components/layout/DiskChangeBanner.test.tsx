@@ -110,6 +110,37 @@ describe('DiskChangeBanner', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
+  it('a deleted root offers Keep mine but not Load from disk', () => {
+    setConflict(conflict({ kind: 'deleted', disk: null }));
+    render(<DiskChangeBanner />);
+    expect(screen.getByRole('status').textContent).toContain(
+      'This file was deleted on disk, and you have unsaved changes.',
+    );
+    expect(screen.getByRole('button', { name: 'Keep mine' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load from disk' })).toBeNull();
+  });
+
+  it('a deleted subsystem still offers Load from disk', () => {
+    setConflict(conflict({ canvasId: 'svc', kind: 'deleted', disk: null }));
+    useNavigationStore.setState({ currentCanvasId: 'svc' });
+    render(<DiskChangeBanner />);
+    expect(screen.getByRole('button', { name: 'Load from disk' })).toBeTruthy();
+  });
+
+  it('read-only for a deleted file says it was deleted', () => {
+    useDiskSyncStore.setState({
+      readOnly: new Map([
+        [CURRENT, {
+          code: 'ref-load-failed', severity: 'error', file: '.archcanvas/main.yaml',
+          target: '.archcanvas/main.yaml', message: '.archcanvas/main.yaml was deleted',
+        }],
+      ]),
+    });
+    render(<DiskChangeBanner />);
+    const text = screen.getByRole('status').textContent;
+    expect(text).toBe('.archcanvas/main.yaml was deleted on disk. The canvas is read-only until the file is restored.');
+  });
+
   it("only the current canvas's state is shown", () => {
     setConflict(conflict({ canvasId: 'other' }));
     const { container } = render(<DiskChangeBanner />);
