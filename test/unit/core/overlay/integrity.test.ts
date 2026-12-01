@@ -304,3 +304,25 @@ describe('checkIntegrity', () => {
     expect(ids(f, 'decision-missing')).toEqual(['main:zb']);
   });
 });
+
+describe('checkIntegrity: nested zones', () => {
+  // `inner` sits in `outer`, so its path is 'outer/inner' while its id is 'inner'.
+  const nested = (inner: Record<string, unknown>) =>
+    run({ nodes: [node('outer', { contains: ['inner'] }), node('inner', { trust: 'low', ...inner })], trustLevels: ['low'] });
+
+  it('decision-missing on a nested zone', async () => {
+    const { findings } = await nested({ decision: 'docs/gone.md' });
+    expect(findings.map((f) => [f.ruleId, f.address])).toEqual([['decision-missing', 'main:inner']]);
+    expect(findings[0].message).toContain("zone 'outer/inner'");
+  });
+
+  it('coderef-outside-root on a nested zone', async () => {
+    const { findings } = await nested({ enforcedBy: [{ kind: 'k', decision: '../outside.md' }] });
+    expect(findings.map((f) => [f.ruleId, f.address])).toEqual([['coderef-outside-root', 'main:inner']]);
+  });
+
+  it('enforcer-node-unresolved on a nested zone', async () => {
+    const { findings } = await nested({ enforcedBy: [{ kind: 'k', node: 'main:ghost' }] });
+    expect(findings.map((f) => [f.ruleId, f.address])).toEqual([['enforcer-node-unresolved', 'main:inner']]);
+  });
+});

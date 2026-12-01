@@ -185,7 +185,8 @@ export async function checkIntegrity(
         }
       }
 
-      const zone = tree.byPath.get(node.id);
+      // By id: a nested zone's path ('outer/inner') is not its id. The address check skips a duplicate id.
+      const zone = tree.byId.get(node.id);
       if (zone && zone.address === address) {
         const where = `zone '${zone.path}'`;
         if (zone.decision !== undefined && !URL_RE.test(zone.decision)) {
