@@ -102,27 +102,28 @@ describe('findings are deduped by file and edge', () => {
 
 describe('a canvas that fails to load does not cascade', () => {
   it('one unparseable subsystem gives one finding about it', async () => {
+    // The subsystem's ref node sits in a lower-trust zone than api. Without the
+    // failed-canvas guard, svc -> api would be an unenforced up crossing.
     const root = project({
-      'main.yaml':
-        'project: { name: P }\nnodes:\n  - id: api\n    type: compute/service\n    args: { language: Go }\n' +
-        '  - id: svc\n    ref: svc.yaml\nedges:\n  - from: { node: api }\n    to: { node: "@svc/worker" }\n',
-      'svc.yaml': 'nodes:\n  - id: worker\n    type: compute/worker\n  bad: [\n',
-      'deployments/cluster.yaml': [
-        'kind: Deployment',
-        'apiVersion: v1',
+      'main.yaml': [
+        'project: { name: P }',
         'trustLevels: [low, high]',
-        'zones:',
-        '  - id: high',
-        '    trust: high',
-        '    place: [main:api]',
-        '  - id: low',
-        '    trust: low',
-        '    place: [svc:worker, svc]',
-        'crossings:',
-        '  - edge: { from: main:api, to: svc:worker }',
-        '    enforcedBy: [{ kind: mtls }]',
+        'nodes:',
+        '  - id: api',
+        '    type: compute/service',
+        '    args: { language: Go }',
+        '  - id: svc',
+        '    ref: svc.yaml',
+        '  - { id: high, type: zone/network, trust: high, contains: [api] }',
+        '  - { id: low, type: zone/network, trust: low, contains: [svc] }',
+        'edges:',
+        '  - from: { node: api }',
+        '    to: { node: "@svc/worker" }',
+        '  - from: { node: svc }',
+        '    to: { node: api }',
         '',
       ].join('\n'),
+      'svc.yaml': 'nodes:\n  - id: worker\n    type: compute/worker\n  bad: [\n',
     });
     const { code, doc } = await json(['validate', '--root', root]);
     expect(code).toBe(1);

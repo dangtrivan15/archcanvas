@@ -16,7 +16,7 @@ const crossing = (direction: Crossing['direction'], enforced = false): Crossing 
   fromTrustZone: 'out',
   toTrustZone: 'in',
   direction,
-  enforcedBy: enforced ? [{ source: 'crossing', kind: 'waf' }] : [],
+  enforcedBy: enforced ? [{ source: 'edge', kind: 'waf' }] : [],
   enforced,
 });
 

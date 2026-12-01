@@ -4,10 +4,7 @@ import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Crossing } from './crossings';
 import type { Placement } from './placement';
 import type { ProjectIndex } from './projectIndex';
-import type { ZoneEntryBase, ZoneTree, ZoneTreeOf } from './zones';
-
-type Tree = ZoneTreeOf<ZoneEntryBase>;
-type Zone = ZoneEntryBase;
+import type { ZoneEntry, ZoneTree } from './zones';
 
 export const ACCESS_RULE_UNENFORCED_ID = 'access-rule-unenforced';
 export const ACCESS_RULE_VIOLATED_ID = 'access-rule-violated';
@@ -25,7 +22,7 @@ const RANK: Record<Severity, number> = { critical: 3, error: 2, warning: 1, info
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function directionFrom(tree: Tree, source: string | undefined, target: string | undefined): Direction {
+function directionFrom(tree: ZoneTree, source: string | undefined, target: string | undefined): Direction {
   if (source === undefined || target === undefined) return 'unknown';
   const a = tree.levelOf(source);
   const b = tree.levelOf(target);
@@ -34,7 +31,7 @@ function directionFrom(tree: Tree, source: string | undefined, target: string | 
 }
 
 /** "accepts only from a, b", or for an empty list "accepts only its own trust domain". */
-function acceptsText(zone: Zone): string {
+function acceptsText(zone: ZoneEntry): string {
   const list = zone.acceptsFrom ?? [];
   return list.length === 0 ? 'accepts only its own trust domain' : `accepts only from ${list.join(', ')}`;
 }
@@ -47,7 +44,7 @@ function acceptsText(zone: Zone): string {
  * placed directly in it and `zone` does not admit it: those nodes sit outside
  * `zone`. A grouping-only ancestor, holding no nodes itself, stays out.
  */
-function deniedZones(tree: Tree, zone: Zone, holds: (path: string) => boolean): Zone[] {
+function deniedZones(tree: ZoneTree, zone: ZoneEntry, holds: (path: string) => boolean): ZoneEntry[] {
   const ancestors = new Set(tree.ancestorsOrSelf(zone.path).slice(1));
   return [...tree.byPath.values()].filter((d) => {
     if (d === zone || tree.admits(zone.path, d.path)) return false;
@@ -59,8 +56,8 @@ function deniedZones(tree: Tree, zone: Zone, holds: (path: string) => boolean): 
 }
 
 function unenforced(
-  tree: Tree,
-  zone: Zone,
+  tree: ZoneTree,
+  zone: ZoneEntry,
   holds: (path: string) => boolean,
   base: FindingLocation,
 ): ValidationFinding | undefined {
@@ -87,7 +84,7 @@ function unenforced(
   };
 }
 
-function nested(tree: Tree, inner: Zone, loc: FindingLocation): ValidationFinding | undefined {
+function nested(tree: ZoneTree, inner: ZoneEntry, loc: FindingLocation): ValidationFinding | undefined {
   if (inner.trust === undefined) return undefined;
   const chain = tree.ancestorsOrSelf(inner.path).slice(1);
   const at = chain.findIndex((z) => z.trust !== undefined && z.trust !== inner.trust);
@@ -106,7 +103,7 @@ function nested(tree: Tree, inner: Zone, loc: FindingLocation): ValidationFindin
 }
 
 /**
- * The same checks over a resolved view. A zone holds nodes when
+ * Access-rule and nesting checks over a resolved view. A zone holds nodes when
  * `ZoneEntry.holdsNodes` says so; a zone node as an edge endpoint is the zone
  * itself. Findings carry the file of the canvas the zone or edge sits on.
  */
@@ -132,10 +129,10 @@ export function checkAccessRules(
 
 function checkCore(
   index: ProjectIndex,
-  tree: Tree,
+  tree: ZoneTree,
   place: (address: string) => Placement | undefined,
-  holds: (zone: Zone) => boolean,
-  zoneLoc: (zone: Zone) => FindingLocation,
+  holds: (zone: ZoneEntry) => boolean,
+  zoneLoc: (zone: ZoneEntry) => FindingLocation,
   edgeLoc: (canvas: string) => FindingLocation,
 ): ValidationFinding[] {
   const zones = [...tree.byPath.values()].sort((a, b) => cmp(a.path, b.path));

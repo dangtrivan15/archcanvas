@@ -52,8 +52,6 @@ export interface LoadIssue {
   project?: string;
 }
 
-export type ResolutionError = LoadIssue;
-
 export type ProjectLoadReason =
   | 'missing'
   | 'unparseable'

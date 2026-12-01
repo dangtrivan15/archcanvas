@@ -1,16 +1,15 @@
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EnforcedBy } from '@/types';
-import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
+import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Placement } from './placement';
 import type { IndexedEdge, ProjectIndex } from './projectIndex';
-import type { ZoneEntryBase, ZoneTree, ZoneTreeOf } from './zones';
+import type { ZoneTree } from './zones';
 
 export type EnforcementSource =
   | { source: 'zone'; zone: string; kind: string; description?: string; decision?: string; node?: string }
   | { source: 'edge'; kind: string; description?: string; decision?: string; node?: string }
-  | { source: 'crossing'; kind: string; description?: string; decision?: string; node?: string }
   | { source: 'node'; node: string; type: string; kind: 'trust-enforcer' };
 
 export interface Crossing {
@@ -49,38 +48,41 @@ function cmp(a: string | undefined, b: string | undefined): number {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-interface CoreInput {
-  index: ProjectIndex;
-  tree: ZoneTreeOf<ZoneEntryBase>;
-  /** Where an endpoint sits; undefined when it has no placement. */
-  place: (address: string) => Placement | undefined;
-  registry: NodeDefRegistry;
-  /** Enforcement from outside the zones and the target type, per edge; sits between them in the result. */
-  extra: (ie: IndexedEdge & { from: string; to: string }, fromPort?: string, toPort?: string) => EnforcementSource[];
-  /** Location fields for a finding about the node at `address`. */
-  locate: (address: string) => FindingLocation;
-  /** Called for each edge that was judged and is not a crossing. */
-  onNotCrossing?: (ie: IndexedEdge & { from: string; to: string }) => void;
-  withFile: boolean;
-}
-
-function deriveCore(inp: CoreInput): { crossings: Crossing[]; findings: ValidationFinding[] } {
-  const { index, tree, place, registry } = inp;
+/**
+ * Crossings of a resolved view. Enforcement is the zones entered or whose
+ * allow-list rejects the source, the edge's own `enforcedBy` (inherited from a
+ * base like any other field), and a `trust-enforcer` target. An edge that
+ * carries `enforcedBy` but crosses nothing gives `edge-enforcement-unused`.
+ */
+export function deriveCrossings(
+  index: ProjectIndex,
+  tree: ZoneTree,
+  placements: Map<string, Placement>,
+  registry: NodeDefRegistry,
+  file: string,
+): { crossings: Crossing[]; findings: ValidationFinding[] } {
+  const fileOf = (canvas: string | undefined) => (canvas === undefined ? undefined : index.canvases.get(canvas)?.filePath) ?? file;
   const crossings: Crossing[] = [];
   const findings: ValidationFinding[] = [];
   const unassigned = new Set<string>();
+  /** Edges judged not to cross that still carry `enforcedBy`. */
+  const unused: (IndexedEdge & { from: string; to: string })[] = [];
 
   const reportUnassigned = (address: string) => {
     if (unassigned.has(address)) return;
     unassigned.add(address);
+    const canvas = index.nodes.get(address)?.canvas;
     findings.push(
       integrityFinding(
         'trust-unassigned',
         'warning',
         `Node '${address}' has no trust zone, but an edge connects it to a node that has one`,
-        { ...inp.locate(address), canvasId: index.nodes.get(address)?.canvas, address },
+        { file: fileOf(canvas), canvasId: canvas, address },
       ),
     );
+  };
+  const notCrossing = (ie: IndexedEdge & { from: string; to: string }) => {
+    if ((ie.edge.enforcedBy ?? []).length > 0) unused.push(ie);
   };
 
   for (const edgeEntry of index.edges) {
@@ -88,18 +90,18 @@ function deriveCore(inp: CoreInput): { crossings: Crossing[]; findings: Validati
     const ie = { ...edgeEntry, from: edgeEntry.from, to: edgeEntry.to };
     // A ref node whose canvas failed has no reliable placement while the file is broken.
     if (index.inFailedCanvas(ie.from) || index.inFailedCanvas(ie.to)) continue;
-    const pf = place(ie.from);
-    const pt = place(ie.to);
+    const pf = placements.get(ie.from);
+    const pt = placements.get(ie.to);
     if (pf?.via === 'conflict' || pt?.via === 'conflict') continue;
 
     const fromTz = pf?.trustZone;
     const toTz = pt?.trustZone;
     if (fromTz === undefined && toTz === undefined) {
-      inp.onNotCrossing?.(ie);
+      notCrossing(ie);
       continue;
     }
     if (fromTz !== undefined && fromTz === toTz) {
-      inp.onNotCrossing?.(ie);
+      notCrossing(ie);
       continue;
     }
 
@@ -110,7 +112,7 @@ function deriveCore(inp: CoreInput): { crossings: Crossing[]; findings: Validati
       if (lf >= 0 && lt >= 0) direction = lt > lf ? 'up' : lt < lf ? 'down' : 'lateral';
     } else {
       if (!tree.usesTrust) {
-        inp.onNotCrossing?.(ie);
+        notCrossing(ie);
         continue;
       }
       reportUnassigned(fromTz === undefined ? ie.from : ie.to);
@@ -138,7 +140,7 @@ function deriveCore(inp: CoreInput): { crossings: Crossing[]; findings: Validati
 
     const fromPort = ie.edge.from.port;
     const toPort = ie.edge.to.port;
-    enforcedBy.push(...inp.extra(ie, fromPort, toPort));
+    for (const e of ie.edge.enforcedBy ?? []) enforcedBy.push({ source: 'edge', ...entryFields(e) });
 
     const target = index.nodes.get(ie.to)?.node;
     if (target && !('ref' in target) && target.type) {
@@ -149,7 +151,7 @@ function deriveCore(inp: CoreInput): { crossings: Crossing[]; findings: Validati
     }
 
     const c: Crossing = { canvas: ie.canvas, from: ie.from, to: ie.to, direction, enforcedBy, enforced: enforcedBy.length > 0 };
-    const canvasFile = inp.withFile ? index.canvases.get(ie.canvas)?.filePath : undefined;
+    const canvasFile = index.canvases.get(ie.canvas)?.filePath;
     if (canvasFile !== undefined) c.file = canvasFile;
     if (fromZone !== undefined) c.fromZone = fromZone;
     if (fromPort !== undefined) c.fromPort = fromPort;
@@ -165,38 +167,9 @@ function deriveCore(inp: CoreInput): { crossings: Crossing[]; findings: Validati
   crossings.sort(
     (a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.fromPort, b.fromPort) || cmp(a.toPort, b.toPort),
   );
-  return { crossings, findings };
-}
 
-/**
- * Crossings of a resolved view. Enforcement is the zones entered or whose
- * allow-list rejects the source, the edge's own `enforcedBy` (inherited from a
- * base like any other field), and a `trust-enforcer` target. An edge that
- * carries `enforcedBy` but crosses nothing gives `edge-enforcement-unused`.
- */
-export function deriveCrossings(
-  index: ProjectIndex,
-  tree: ZoneTree,
-  placements: Map<string, Placement>,
-  registry: NodeDefRegistry,
-  file: string,
-): { crossings: Crossing[]; findings: ValidationFinding[] } {
-  const fileOf = (canvas: string | undefined) => (canvas === undefined ? undefined : index.canvases.get(canvas)?.filePath) ?? file;
-  const unused: Parameters<NonNullable<CoreInput['onNotCrossing']>>[0][] = [];
-  const result = deriveCore({
-    index,
-    tree,
-    place: (a) => placements.get(a),
-    registry,
-    withFile: true,
-    locate: (address) => ({ file: fileOf(index.nodes.get(address)?.canvas) }),
-    extra: (ie) => (ie.edge.enforcedBy ?? []).map((e): EnforcementSource => ({ source: 'edge', ...entryFields(e) })),
-    onNotCrossing: (ie) => {
-      if ((ie.edge.enforcedBy ?? []).length > 0) unused.push(ie);
-    },
-  });
   for (const ie of unused) {
-    result.findings.push(
+    findings.push(
       integrityFinding(
         'edge-enforcement-unused',
         'warning',
@@ -210,5 +183,5 @@ export function deriveCrossings(
       ),
     );
   }
-  return result;
+  return { crossings, findings };
 }

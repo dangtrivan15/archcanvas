@@ -4,8 +4,8 @@ import type { ValidationFinding } from '@/core/validation/types';
 import { isZoneNode, type Canvas, type Node } from '@/types';
 import type { ProjectIndex } from './projectIndex';
 
-/** Fields every zone entry carries, whichever builder made it. */
-export interface ZoneEntryBase {
+/** A zone: a node of the resolved view with `contains` or `trust`. */
+export interface ZoneEntry {
   id: string;
   /** Ids joined by '/' from the top, e.g. 'cluster/tenant'. */
   path: string;
@@ -16,10 +16,6 @@ export interface ZoneEntryBase {
   acceptsFrom?: string[];
   enforcedBy: EnforcedBy[];
   type?: string;
-}
-
-/** A zone that is a node of the resolved view. */
-export interface ZoneEntry extends ZoneEntryBase {
   /** '<canvas>:<id>' */
   address: string;
   canvas: string;
@@ -27,29 +23,18 @@ export interface ZoneEntry extends ZoneEntryBase {
   holdsNodes: boolean;
 }
 
-export type ZoneTree = ZoneTreeOf<ZoneEntry> & {
-  /**
-   * The closest zones holding the node at `address`: the zones listing it in
-   * `contains`, else those holding its canvas's ref node, walking up the parents.
-   * Distinct, in discovery order. A zone nested in another that also lists the
-   * node is still returned; callers reduce to the innermost. Empty for an
-   * unknown address or a node no zone holds.
-   */
-  containersOf(address: string): ZoneEntry[];
-};
-
-export interface ZoneTreeOf<E extends ZoneEntryBase> {
-  byPath: Map<string, E>;
+export interface ZoneTree {
+  byPath: Map<string, ZoneEntry>;
   /** Ids are unique per project; on duplicates the first wins. */
-  byId: Map<string, E>;
+  byId: Map<string, ZoneEntry>;
   trustLevels: string[];
   usesTrust: boolean;
   /** Path of the root's `default` zone, when it names a known zone. */
   defaultPath?: string;
   /** Self first, then each parent up to the top. Empty for an unknown path. */
-  ancestorsOrSelf(path: string): E[];
+  ancestorsOrSelf(path: string): ZoneEntry[];
   /** The nearest zone at or above `path` that sets `trust`. */
-  trustZoneOf(path: string): E | undefined;
+  trustZoneOf(path: string): ZoneEntry | undefined;
   /** Index in `trustLevels`, -1 if undeclared. */
   levelOf(trust: string): number;
   /**
@@ -64,17 +49,26 @@ export interface ZoneTreeOf<E extends ZoneEntryBase> {
    * is admitted only when the zone has no `acceptsFrom`.
    */
   admits(zonePath: string, sourceZonePath: string): boolean;
+  /**
+   * The closest zones holding the node at `address`: the zones listing it in
+   * `contains`, else those holding its canvas's ref node, walking up the parents.
+   * Distinct, in discovery order. A zone nested in another that also lists the
+   * node is still returned; callers reduce to the innermost. Empty for an
+   * unknown address or a node no zone holds.
+   */
+  containersOf(address: string): ZoneEntry[];
 }
 
-/** The lookups and `admits()`, shared by both builders. */
-function assembleTree<E extends ZoneEntryBase>(
-  byPath: Map<string, E>,
-  byId: Map<string, E>,
+/** The lookups and `admits()` over the finished paths. */
+function assembleTree(
+  byPath: Map<string, ZoneEntry>,
+  byId: Map<string, ZoneEntry>,
   trustLevels: string[],
+  containersOf: (address: string) => ZoneEntry[],
   defaultPath?: string,
-): ZoneTreeOf<E> {
-  const ancestorsOrSelf = (path: string): E[] => {
-    const out: E[] = [];
+): ZoneTree {
+  const ancestorsOrSelf = (path: string): ZoneEntry[] => {
+    const out: ZoneEntry[] = [];
     let cur = byPath.get(path);
     while (cur) {
       out.push(cur);
@@ -84,7 +78,7 @@ function assembleTree<E extends ZoneEntryBase>(
   };
   const trustZoneOf = (path: string) => ancestorsOrSelf(path).find((z) => z.trust !== undefined);
 
-  const tree: ZoneTreeOf<E> = {
+  const tree: ZoneTree = {
     byPath,
     byId,
     trustLevels,
@@ -97,11 +91,12 @@ function assembleTree<E extends ZoneEntryBase>(
       if (!zone?.acceptsFrom) return true;
       const chain = new Set(ancestorsOrSelf(sourceZonePath));
       const src = trustZoneOf(sourceZonePath);
-      const admittedBy = (listed: E | undefined) =>
+      const admittedBy = (listed: ZoneEntry | undefined) =>
         listed !== undefined && chain.has(listed) && (src === undefined || ancestorsOrSelf(listed.path).includes(src));
       // The zone implicitly lists itself.
       return admittedBy(zone) || zone.acceptsFrom.some((id) => admittedBy(byId.get(id)));
     },
+    containersOf,
   };
   if (defaultPath !== undefined) tree.defaultPath = defaultPath;
   return tree;
@@ -319,11 +314,10 @@ export function buildZoneTree(
     }
   }
 
-  const tree: ZoneTree = Object.assign(assembleTree(byPath, byId, trustLevels, defaultZone?.path), {
-    containersOf(address: string): ZoneEntry[] {
-      const n = index.nodes.get(address);
-      return n ? containersOf(n.canvas, n.node.id) : [];
-    },
-  });
+  const containersAt = (address: string): ZoneEntry[] => {
+    const n = index.nodes.get(address);
+    return n ? containersOf(n.canvas, n.node.id) : [];
+  };
+  const tree = assembleTree(byPath, byId, trustLevels, containersAt, defaultZone?.path);
   return { tree, findings };
 }
