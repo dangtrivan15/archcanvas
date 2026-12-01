@@ -786,6 +786,52 @@ describe('diskSyncStore', () => {
       }
     });
 
+    describe('a full reload whose new root fails the schema it implies', () => {
+      const extending =
+        'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\nnodes:\n  - id: api\n    displayName: Enriched\n';
+      // `extends` dropped, but the typeless entry kept: the strict schema rejects it.
+      const dropped = 'apiVersion: v1\nnodes:\n  - id: api\n    displayName: Enriched\n';
+      let ext: InMemoryFileSystem;
+
+      beforeEach(async () => {
+        ext = new InMemoryFileSystem('Ext');
+        ext.seed({ [M]: extending });
+        await file().openProject(ext);
+        expect(file().project?.extends).toBe('app');
+      });
+
+      it('makes the root read-only and reloads nothing', async () => {
+        useHistoryStore.getState().pushPatches(ROOT_CANVAS_KEY, [], []);
+        const project = file().project;
+        ext.seed({ [M]: dropped });
+        await sync().applyBatch([{ path: M, content: dropped }]);
+        expect(file().status).toBe('loaded');
+        expect(file().project).toBe(project);
+        expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject({ code: 'file-invalid', file: M });
+        expect(useHistoryStore.getState().undoStack).toHaveLength(1);
+      });
+
+      it('with unsaved edits, is read-only rather than a full-reload conflict', async () => {
+        file().markDirty(ROOT_CANVAS_KEY);
+        ext.seed({ [M]: dropped });
+        await sync().applyBatch([{ path: M, content: dropped }]);
+        expect(sync().conflicts.size).toBe(0);
+        expect(sync().readOnly.has(ROOT_CANVAS_KEY)).toBe(true);
+        expect(file().status).toBe('loaded');
+      });
+
+      it('a fixed root then reloads the whole project', async () => {
+        ext.seed({ [M]: dropped });
+        await sync().applyBatch([{ path: M, content: dropped }]);
+        const fixed = 'apiVersion: v1\nproject:\n  name: Plain\nnodes:\n  - id: api\n    type: compute/service\n';
+        ext.seed({ [M]: fixed });
+        await sync().applyBatch([{ path: M, content: fixed }]);
+        expect(file().status).toBe('loaded');
+        expect(file().project?.extends).toBeUndefined();
+        expect(sync().readOnly.size).toBe(0);
+      });
+    });
+
     it('a subsystem file broken at open loads once fixed on disk', async () => {
       fs.seed({ [S]: 'nodes: [' });
       await file().openProject(fs);

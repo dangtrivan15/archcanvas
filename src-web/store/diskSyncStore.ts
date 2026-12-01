@@ -259,6 +259,11 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
     const root = project.root.data as { projects?: unknown };
     if (lenient.extends === project.extends && sameData(lenient.projects, root.projects)) return false;
 
+    const invalid = rootIssue(change.content);
+    if (invalid) {
+      setReadOnly(ROOT_CANVAS_KEY, invalid);
+      return true;
+    }
     if (useFileStore.getState().dirtyCanvases.size > 0) {
       setConflict({
         canvasId: ROOT_CANVAS_KEY,
@@ -269,12 +274,28 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
         fullReload: true,
       });
     } else {
-      await reloadProject(fs);
+      await reloadProject(fs, change.content);
     }
     return true;
   }
 
-  async function reloadProject(fs: FileSystem): Promise<void> {
+  /** Why `content` can't be the root, read with the schema it implies (`extends` -> patch). */
+  function rootIssue(content: string): LoadIssue | undefined {
+    try {
+      if (!parseCanvas(content, PatchCanvas).data.extends) parseCanvas(content, Canvas);
+      return undefined;
+    } catch (err) {
+      return unreadable(MAIN_CANVAS_FILE, err);
+    }
+  }
+
+  /** Reload the project through the open path; a root that can't load makes it read-only instead. */
+  async function reloadProject(fs: FileSystem, content: string): Promise<void> {
+    const invalid = rootIssue(content);
+    if (invalid) {
+      setReadOnly(ROOT_CANVAS_KEY, invalid);
+      return;
+    }
     await useFileStore.getState().loadProject(fs);
     useHistoryStore.getState().clear();
     get().reset();
@@ -444,8 +465,8 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       if (!conflict) return;
       const fs = useFileStore.getState().fs;
       if (!fs) return;
-      if (conflict.fullReload) {
-        await reloadProject(fs);
+      if (conflict.fullReload && conflict.disk) {
+        await reloadProject(fs, conflict.disk.content);
         return;
       }
       if (conflict.kind === 'unlinked' || conflict.disk === null) {
