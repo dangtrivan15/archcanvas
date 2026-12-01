@@ -3,7 +3,7 @@ extends: cloud
 projects:
   cloud: { path: ../cloud }
 project:
-  name: Homelab
+  name: On-prem
 nodes:
   - id: db
     args: { engine: SQLite }

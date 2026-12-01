@@ -100,8 +100,8 @@ describe('extends/ fixtures (README outcomes)', () => {
 });
 
 describe('extends-chain/ fixtures', () => {
-  it('homelab validates over the whole chain without errors', async () => {
-    const r = await runDisk('extends-chain', 'homelab');
+  it('onprem validates over the whole chain without errors', async () => {
+    const r = await runDisk('extends-chain', 'onprem');
     expect(r.view.chain.map((h) => h.name)).toEqual(['core', 'cloud', 'self']);
     expect(r.result.findings.filter((f) => f.severity === 'error')).toEqual([]);
   });
@@ -138,13 +138,13 @@ describe('installation-level findings on the resolved view', () => {
       ],
     },
   };
-  const homelab = (extra: Record<string, unknown> = {}) => ({
+  const onprem = (extra: Record<string, unknown> = {}) => ({
     'main.yaml': { apiVersion: 'v1', extends: 'cloud', projects: { cloud: { path: 'cloud' } }, ...extra },
   });
 
   it('an inherited unenforced crossing is reported in the extending project', async () => {
-    const p = mem({ core, cloud, homelab: homelab() });
-    const r = await validateView(p.fs('homelab'), p.open);
+    const p = mem({ core, cloud, onprem: onprem() });
+    const r = await validateView(p.fs('onprem'), p.open);
     const hits = r.result.findings.filter((f) => f.ruleId === 'trust-crossing-unenforced');
     expect(hits).toHaveLength(1);
     expect(r.model.crossings).toHaveLength(1);
@@ -154,9 +154,9 @@ describe('installation-level findings on the resolved view', () => {
     const p = mem({
       core,
       cloud,
-      homelab: homelab({ edges: [{ from: { node: 'api' }, to: { node: 'db' }, enforcedBy: [{ kind: 'mtls' }] }] }),
+      onprem: onprem({ edges: [{ from: { node: 'api' }, to: { node: 'db' }, enforcedBy: [{ kind: 'mtls' }] }] }),
     });
-    const r = await validateView(p.fs('homelab'), p.open);
+    const r = await validateView(p.fs('onprem'), p.open);
     expect(ids(r)).not.toContain('trust-crossing-unenforced');
     expect(r.model.crossings[0].enforced).toBe(true);
   });

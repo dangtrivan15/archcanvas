@@ -37,8 +37,8 @@ describe('extending projects: inherited type definitions', () => {
     expect(doc.result.findings.map((f: any) => f.id)).not.toContain('unknown-node-type');
   });
 
-  it('catalog reaches the type through two bases (homelab -> cloud -> core)', async () => {
-    const { doc } = await json('catalog', ['--root', join(CHAIN, 'homelab')]);
+  it('catalog reaches the type through two bases (onprem -> cloud -> core)', async () => {
+    const { doc } = await json('catalog', ['--root', join(CHAIN, 'onprem')]);
     expect(entry(doc, 'acme/ledger').source).toBe('base');
   });
 
@@ -49,7 +49,7 @@ describe('extending projects: inherited type definitions', () => {
   });
 
   it('--project redirects a base for the whole chain, types included', async () => {
-    const { doc } = await json('catalog', ['--root', join(CHAIN, 'homelab'), '--project', `core=${join(CHAIN, 'core-fork')}`]);
+    const { doc } = await json('catalog', ['--root', join(CHAIN, 'onprem'), '--project', `core=${join(CHAIN, 'core-fork')}`]);
     expect(entry(doc, 'acme/ledger')).toMatchObject({ source: 'base', version: '2.0.0' });
   });
 

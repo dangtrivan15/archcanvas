@@ -34,10 +34,10 @@ describe('validate', () => {
     expect(doc.result.summary.error).toBe(0);
   });
 
-  it('extends-chain/homelab: --fail-on warning exits 1, --fail-on critical exits 0', async () => {
-    const warn = await validateJson(['--root', join(FIX, 'extends-chain/homelab'), '--fail-on', 'warning']);
+  it('extends-chain/onprem: --fail-on warning exits 1, --fail-on critical exits 0', async () => {
+    const warn = await validateJson(['--root', join(FIX, 'extends-chain/onprem'), '--fail-on', 'warning']);
     expect(warn.code).toBe(1);
-    const crit = await validateJson(['--root', join(FIX, 'extends-chain/homelab'), '--fail-on', 'critical']);
+    const crit = await validateJson(['--root', join(FIX, 'extends-chain/onprem'), '--fail-on', 'critical']);
     expect(crit.code).toBe(0);
     expect(crit.doc.result.summary.critical).toBe(0);
   });
@@ -180,7 +180,7 @@ describe('validate', () => {
   });
 
   describe('--min-severity', () => {
-    const root = () => join(FIX, 'extends-chain/homelab');
+    const root = () => join(FIX, 'extends-chain/onprem');
 
     it('warning: no info findings; summary and exit code unchanged', async () => {
       const all = await validateJson(['--root', root()]);

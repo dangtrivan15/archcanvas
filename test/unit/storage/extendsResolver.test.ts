@@ -109,10 +109,10 @@ describe('loadResolvedProject — chains', () => {
   });
 
   it('three-level chain: provenance shows the last-touching project', async () => {
-    const view = await resolveDisk(path.join(CHAIN, 'homelab'));
+    const view = await resolveDisk(path.join(CHAIN, 'onprem'));
     expect(view.chain.map((h) => h.name)).toEqual(['core', 'cloud', 'self']);
     expect(view.issues).toEqual([]);
-    expect(view.project.root.data.project?.name).toBe('Homelab');
+    expect(view.project.root.data.project?.name).toBe('On-prem');
     expect(nodeOf(view, 'main.yaml', 'db')?.args).toEqual({ engine: 'SQLite' });
     expect(touch(view, 'main', 'db')).toEqual({ origin: 'enriched', project: 'self' });
     expect(touch(view, 'main', 'gateway')).toEqual({ origin: 'added', project: 'cloud' });
@@ -129,10 +129,10 @@ describe('loadResolvedProject — chains', () => {
     expect(touch(cloud, 'billing', 'invoicer')).toEqual({ origin: 'added', project: 'self' });
     expect(touch(cloud, 'main', 'billing')).toEqual({ origin: 'added', project: 'self' });
 
-    const homelab = await resolveDisk(path.join(CHAIN, 'homelab'));
-    expect(touch(homelab, 'billing', 'invoicer')).toEqual({ origin: 'enriched', project: 'self' });
-    expect(touch(homelab, 'billing', 'ledger')).toEqual({ origin: 'added', project: 'cloud' });
-    expect(nodeOf(homelab, 'billing.yaml', 'invoicer')?.args).toEqual({ schedule: 'nightly' });
+    const onprem = await resolveDisk(path.join(CHAIN, 'onprem'));
+    expect(touch(onprem, 'billing', 'invoicer')).toEqual({ origin: 'enriched', project: 'self' });
+    expect(touch(onprem, 'billing', 'ledger')).toEqual({ origin: 'added', project: 'cloud' });
+    expect(nodeOf(onprem, 'billing.yaml', 'invoicer')?.args).toEqual({ schedule: 'nightly' });
   });
 
   it('nested patch refs apply, two levels deep', async () => {
@@ -150,7 +150,7 @@ describe('loadResolvedProject — chains', () => {
   });
 
   it('an unpatched subsystem is inherited unchanged', async () => {
-    const view = await resolveDisk(path.join(CHAIN, 'homelab'));
+    const view = await resolveDisk(path.join(CHAIN, 'onprem'));
     const core = await loadProject(new NodeFileSystem(path.join(CHAIN, 'core')));
     expect(canvas(view, 'jobs.yaml')).toEqual(core.byFile.get('.archcanvas/jobs.yaml')!.data);
     expect(touch(view, 'jobs', 'cron')).toEqual({ origin: 'base', project: 'core' });
@@ -158,9 +158,9 @@ describe('loadResolvedProject — chains', () => {
     expect(view.project.canvases.get(ROOT_CANVAS_KEY)?.filePath).toBe('.archcanvas/main.yaml');
   });
 
-  it('an override for core, given when resolving homelab, redirects the deepest base', async () => {
+  it('an override for core, given when resolving onprem, redirects the deepest base', async () => {
     const fork = path.join(CHAIN, 'core-fork');
-    const view = await resolveDisk(path.join(CHAIN, 'homelab'), new Map([['core', fork]]));
+    const view = await resolveDisk(path.join(CHAIN, 'onprem'), new Map([['core', fork]]));
     expect(nodeOf(view, 'main.yaml', 'cache')).toBeDefined();
     expect(view.chain[0].fs.getPath()).toBe(fork);
   });
@@ -171,9 +171,9 @@ describe('loadResolvedProject — chains', () => {
       calls.push({ name: p.name, declaredPath: p.declaredPath, override: p.override, from: p.from.getPath() });
       return diskOpener(p);
     };
-    await resolveDisk(path.join(CHAIN, 'homelab'), new Map([['core', path.join(CHAIN, 'core')]]), spy);
+    await resolveDisk(path.join(CHAIN, 'onprem'), new Map([['core', path.join(CHAIN, 'core')]]), spy);
     expect(calls).toEqual([
-      { name: 'cloud', declaredPath: '../cloud', override: undefined, from: path.join(CHAIN, 'homelab') },
+      { name: 'cloud', declaredPath: '../cloud', override: undefined, from: path.join(CHAIN, 'onprem') },
       { name: 'core', declaredPath: '../core', override: path.join(CHAIN, 'core'), from: path.join(CHAIN, 'cloud') },
     ]);
   });
@@ -212,7 +212,7 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
 
   it('base-unreachable: deep in the chain', async () => {
     const err = await loadError(
-      resolveDisk(path.join(CHAIN, 'homelab'), new Map([['core', path.join(CHAIN, 'nowhere')]])),
+      resolveDisk(path.join(CHAIN, 'onprem'), new Map([['core', path.join(CHAIN, 'nowhere')]])),
     );
     expect(err.reason).toBe('base-unreachable');
     expect(err.message).toContain("'core'");
