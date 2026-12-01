@@ -131,4 +131,37 @@ describe('createDiskWatcher', () => {
     await vi.advanceTimersByTimeAsync(CYCLE);
     expect(onBatch).not.toHaveBeenCalled();
   });
+
+  it('logs a failing onBatch and delivers the same change on a later cycle', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onBatch.mockRejectedValueOnce(new Error('boom'));
+    start();
+    fs.seed({ [M]: 'b' });
+    await vi.advanceTimersByTimeAsync(CYCLE);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0][0]).toContain('[diskWatcher]');
+    await vi.advanceTimersByTimeAsync(CYCLE);
+    expect(onBatch).toHaveBeenCalledTimes(2);
+    expect(onBatch).toHaveBeenLastCalledWith([{ path: M, content: 'b' }]);
+    errSpy.mockRestore();
+  });
+
+  it('logs a throwing watched() and keeps polling', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let calls = 0;
+    w = createDiskWatcher(fs, {
+      watched: () => {
+        if (calls++ === 0) throw new Error('nope');
+        return known;
+      },
+      onBatch,
+    });
+    fs.seed({ [M]: 'b' });
+    await vi.advanceTimersByTimeAsync(CYCLE);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0][0]).toContain('[diskWatcher]');
+    await vi.advanceTimersByTimeAsync(CYCLE);
+    expect(onBatch).toHaveBeenCalledWith([{ path: M, content: 'b' }]);
+    errSpy.mockRestore();
+  });
 });

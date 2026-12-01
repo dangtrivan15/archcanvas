@@ -54,7 +54,14 @@ export function createDiskWatcher(fs: FileSystem, opts: DiskWatcherOptions): Dis
   /** Returns true when a new change was recorded. */
   async function tick(): Promise<boolean> {
     let found = false;
-    for (const [path, known] of opts.watched()) {
+    let entries: [string, string | undefined][];
+    try {
+      entries = [...opts.watched()];
+    } catch (err) {
+      console.error('[diskWatcher] watched() failed', err);
+      return false;
+    }
+    for (const [path, known] of entries) {
       let s = state.get(path);
       if (!s || s.knownAtSeen !== known) {
         s = { seen: known, knownAtSeen: known };
@@ -88,7 +95,13 @@ export function createDiskWatcher(fs: FileSystem, opts: DiskWatcherOptions): Dis
     if (stopped || pending.size === 0) return;
     const batch = [...pending].map(([path, content]) => ({ path, content }));
     pending.clear();
-    await opts.onBatch(batch);
+    try {
+      await opts.onBatch(batch);
+    } catch (err) {
+      console.error('[diskWatcher] onBatch failed', err);
+      // Forget what was observed so the next tick sees these paths as changed again.
+      for (const { path } of batch) state.delete(path);
+    }
   }
 
   function run(): Promise<void> {
