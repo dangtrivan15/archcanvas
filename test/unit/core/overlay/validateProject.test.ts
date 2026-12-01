@@ -449,7 +449,7 @@ describe('what the extending project wrote (fix round 1)', () => {
         'svc-patch.yaml': {
           apiVersion: 'v1',
           nodes: [
-            { id: 'w', args: { bogus: 1 } },
+            { id: 'w', args: { bogus: 1 }, codeRefs: ['nope/w.ts'] },
             { id: 'lonely', type: 'compute/service' },
           ],
         },
@@ -457,7 +457,7 @@ describe('what the extending project wrote (fix round 1)', () => {
     });
     const r = await validateView(p.fs('ext'), p.open);
     const mine = r.result.findings.filter((f) => f.address?.startsWith('svc:'));
-    expect(mine.map((f) => f.ruleId)).toEqual(expect.arrayContaining(['invalid-arg', 'orphan-node']));
+    expect(mine.map((f) => f.ruleId)).toEqual(expect.arrayContaining(['invalid-arg', 'orphan-node', 'coderef-missing']));
     for (const f of mine) expect(f.file).toBe('.archcanvas/svc-patch.yaml');
     expect(mine.find((f) => f.ruleId === 'invalid-arg' && f.address === 'svc:w')).toBeDefined();
   });
@@ -499,5 +499,106 @@ describe('what the extending project wrote (fix round 1)', () => {
     const q = mem({ core: cyc, ext: ext({}) });
     expect(ids(await validateView(q.fs('core'), q.open))).toContain('circular-dependency');
     expect(ids(await validateView(q.fs('ext'), q.open))).not.toContain('circular-dependency');
+  });
+});
+
+describe('each finding points at the file to fix', () => {
+  const core = {
+    'main.yaml': {
+      apiVersion: 'v1',
+      project: { name: 'Core' },
+      nodes: [
+        { id: 'api', type: 'compute/service' },
+        { id: 'svc', ref: 'svc.yaml' },
+      ],
+      edges: [{ from: { node: 'api' }, to: { node: '@svc/w' }, protocol: 'gRPC' }],
+    },
+    'svc.yaml': {
+      apiVersion: 'v1',
+      id: 'svc',
+      type: 'compute/service',
+      nodes: [
+        { id: 'w', type: 'compute/worker' },
+        { id: 'x', type: 'compute/worker' },
+        { id: 'inner', type: 'zone/namespace', trust: 'internal', contains: ['x'] },
+      ],
+      edges: [{ from: { node: 'w' }, to: { node: 'x' }, protocol: 'gRPC' }],
+    },
+  };
+  const extending = (base: string, extra: Record<string, unknown> = {}) => ({
+    apiVersion: 'v1',
+    extends: base,
+    projects: { [base]: { path: base } },
+    trustLevels: ['low', 'high'],
+    ...extra,
+  });
+  const at = (r: { result: { findings: { ruleId: string; address?: string }[] } }, ruleId: string, address: string) =>
+    r.result.findings.find((f) => f.ruleId === ruleId && f.address === address) as
+      | { file?: string; project?: string }
+      | undefined;
+
+  it('a zone finding in a subsystem patched through a differently named file points at the patch', async () => {
+    const p = mem({
+      core,
+      ext: {
+        'main.yaml': extending('core', { nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
+        'svc-patch.yaml': {
+          apiVersion: 'v1',
+          nodes: [{ id: 'mine', type: 'zone/namespace', trust: 'bogus', contains: ['w', 'ghost'] }],
+        },
+      },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    for (const id of ['zone-member-unknown', 'trust-level-undeclared']) {
+      const f = at(r, id, 'svc:mine');
+      expect(f).toMatchObject({ file: '.archcanvas/svc-patch.yaml' });
+      expect(f).not.toHaveProperty('project');
+    }
+    // An inherited zone on that canvas is fixed in the same patch file.
+    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: '.archcanvas/svc-patch.yaml' });
+  });
+
+  it('a finding on a canvas this project has no file for carries the base file and project', async () => {
+    const p = mem({ core, ext: { 'main.yaml': extending('core') } });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: '.archcanvas/svc.yaml', project: 'core' });
+  });
+
+  it('through two bases, it is the nearest base that has a file for the canvas', async () => {
+    const p = mem({
+      core,
+      cloud: {
+        'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'svc', ref: 'svc-cloud.yaml' }] },
+        'svc-cloud.yaml': { apiVersion: 'v1', nodes: [{ id: 'w', displayName: 'Worker' }] },
+      },
+      home: { 'main.yaml': extending('cloud') },
+    });
+    const r = await validateView(p.fs('home'), p.open);
+    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: '.archcanvas/svc-cloud.yaml', project: 'cloud' });
+  });
+
+  it('a base load or patch issue keeps the base file and carries project', async () => {
+    const p = mem({
+      core: { 'main.yaml': { ...core['main.yaml'], nodes: [...core['main.yaml'].nodes, { id: 'gone', ref: 'gone.yaml' }] }, 'svc.yaml': core['svc.yaml'] },
+      cloud: {
+        'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'ghost', displayName: 'G' }] },
+      },
+      home: { 'main.yaml': extending('cloud') },
+    });
+    const r = await validateView(p.fs('home'), p.open);
+    const load = r.result.findings.find((f) => f.ruleId === 'ref-load-failed');
+    expect(load).toMatchObject({ file: '.archcanvas/main.yaml', project: 'core' });
+    const patch = r.result.findings.find((f) => f.ruleId === 'patch-target-missing');
+    expect(patch).toMatchObject({ file: '.archcanvas/main.yaml', project: 'cloud' });
+  });
+
+  it("this project's own findings carry no project", async () => {
+    const p = mem({ core, ext: { 'main.yaml': extending('core', { nodes: [{ id: 'lonely', type: 'compute/service' }, { id: 'ghost' }] }) } });
+    const r = await validateView(p.fs('ext'), p.open);
+    const own = r.result.findings.filter((f) => f.file === '.archcanvas/main.yaml');
+    expect(own.map((f) => f.ruleId)).toEqual(expect.arrayContaining(['patch-target-missing', 'orphan-node']));
+    for (const f of own) expect(f).not.toHaveProperty('project');
+    const plain = await validateView(p.fs('core'), null);
+    for (const f of plain.result.findings) expect(f).not.toHaveProperty('project');
   });
 });

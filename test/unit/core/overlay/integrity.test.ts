@@ -278,14 +278,14 @@ describe('checkIntegrity', () => {
     }
   });
 
-  it('a finding on a subsystem points at self patch file', async () => {
+  it('a finding on a patched subsystem names the canvas by its resolved file (validateProject maps it)', async () => {
     const f = await run(
       { nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] },
       { '.archcanvas/svc-patch.yaml': ys({ nodes: [{ id: 'worker', codeRefs: ['nope/w.ts'] }] }) },
     );
     const hit = f.find((x) => x.ruleId === 'coderef-missing')!;
     expect(hit.address).toBe('svc:worker');
-    expect(hit.file).toBe('.archcanvas/svc-patch.yaml');
+    expect(hit.file).toBe('.archcanvas/svc.yaml');
   });
 
   it('an added node is reported with its unsafe id and outside-root path', async () => {

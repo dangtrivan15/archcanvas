@@ -8,6 +8,8 @@ export interface CliFinding {
   file?: string;
   address?: string;
   suggestion?: string;
+  /** The base project `file` belongs to; absent for this project's own files. */
+  project?: string;
 }
 
 export function toCliFinding(f: ValidationFinding): CliFinding {
@@ -15,6 +17,7 @@ export function toCliFinding(f: ValidationFinding): CliFinding {
   if (f.file !== undefined) out.file = f.file;
   if (f.address !== undefined) out.address = f.address;
   if (f.suggestion !== undefined) out.suggestion = f.suggestion;
+  if (f.project !== undefined) out.project = f.project;
   return out;
 }
 
@@ -27,7 +30,8 @@ export function renderFindingsText(findings: CliFinding[], summary: Summary): st
     if (group.length === 0) continue;
     lines.push(`${sev} (${group.length})`);
     for (const f of group) {
-      const where = [f.file, f.address].filter(Boolean).join(' ');
+      const at = [f.file, f.address].filter(Boolean).join(' ');
+      const where = f.project !== undefined ? `project ${f.project}${at ? `: ${at}` : ''}` : at;
       lines.push(`  ${f.id}${where ? ` [${where}]` : ''}: ${f.message}`);
       if (f.suggestion) lines.push(`    suggestion: ${f.suggestion}`);
     }

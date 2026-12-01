@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { run, type CliIo } from '../../src-cli/run';
+import { parseCanvas } from '@/storage/yamlCodec';
 
 const EXT = resolve(__dirname, '../fixtures/format-v1/extends');
 const fixture = (name: string) => resolve(EXT, name);
@@ -197,6 +198,8 @@ describe('resolve', () => {
     expect(nodes.find((n: any) => n.id === 'edge-waf')).toBeDefined();
     expect(edges.some((e: any) => e.from.node === 'agent-runtime' && e.to.node === 'object-store')).toBe(false);
     expect(doc.result.content.extends).toBeUndefined();
+    // The base writes no paths, so nothing needs a project tag.
+    expect(doc.result.pathOrigins).toEqual([]);
     expect(doc).toMatchSnapshot();
   });
 
@@ -310,6 +313,96 @@ describe('a subsystem that fails to load is reported, not silently skipped', () 
       expect(ids.filter((i: string) => /^(trust-|node-unplaced|access-rule)/.test(i))).toEqual([]);
       const crossings = await json(['crossings', '--root', join(dir, 'ext')]);
       expect(crossings.doc.result.crossings).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolve: paths a base wrote (rule 7)', () => {
+  const files = {
+    'base/.archcanvas/main.yaml': [
+      'apiVersion: v1',
+      'project: { name: Core }',
+      'codeRefs: [src/]',
+      'trustLevels: [low]',
+      'nodes:',
+      '  - { id: a, type: compute/service, codeRefs: [src/a.ts] }',
+      '  - { id: b, type: compute/service }',
+      '  - { id: z, type: zone/network, trust: low, contains: [a], decision: docs/z.md, enforcedBy: [{ kind: fw }] }',
+      'edges:',
+      '  - { from: { node: a }, to: { node: b }, enforcedBy: [{ kind: mtls, decision: docs/mtls.md }] }',
+      'entities:',
+      '  - { name: Order, codeRefs: [src/order.ts] }',
+      '',
+    ].join('\n'),
+    // The extension writes its own codeRefs on b and its own enforcedBy on z: neither is listed.
+    'ext/.archcanvas/main.yaml': [
+      EXTENDS_BASE.trimEnd(),
+      'nodes:',
+      '  - { id: b, codeRefs: [ext/b.ts] }',
+      '  - { id: z, enforcedBy: [{ kind: policy }] }',
+      '',
+    ].join('\n'),
+  };
+  const expected = [
+    { address: 'main', field: 'codeRefs', project: 'app' },
+    { address: 'main:a', field: 'codeRefs', project: 'app' },
+    { address: 'main:a→main:b', field: 'enforcedBy', project: 'app' },
+    { address: 'main:z', field: 'decision', project: 'app' },
+  ];
+
+  it('--json lists each path value a base wrote in pathOrigins, sorted', async () => {
+    const dir = tempProjects(files);
+    try {
+      const { code, doc } = await json(['resolve', '--root', join(dir, 'ext')]);
+      expect(code).toBe(0);
+      expect(doc.result.pathOrigins).toEqual(expected);
+      // Values are printed as written.
+      expect(doc.result.content.nodes.find((n: any) => n.id === 'a').codeRefs).toEqual(['src/a.ts']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('text output lists them in a leading comment, and the canvas still parses', async () => {
+    const dir = tempProjects(files);
+    try {
+      const r = await cli(['resolve', '--root', join(dir, 'ext')]);
+      expect(r.code).toBe(0);
+      expect(r.out.split('\n').slice(0, 4)).toEqual([
+        "# main codeRefs: from project 'app'",
+        "# main:a codeRefs: from project 'app'",
+        "# main:a→main:b enforcedBy: from project 'app'",
+        "# main:z decision: from project 'app'",
+      ]);
+      const { doc } = await json(['resolve', '--root', join(dir, 'ext')]);
+      expect(parseCanvas(r.out).data).toEqual(doc.result.content);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a project with no base has none, and no comment', async () => {
+    const { doc } = await json(['resolve', '--root', fixture('base')]);
+    expect(doc.result.pathOrigins).toEqual([]);
+    const r = await cli(['resolve', '--root', fixture('base')]);
+    expect(r.out.startsWith('#')).toBe(false);
+  });
+});
+
+describe('validate: a finding about a base file carries project', () => {
+  it('in --json and in text mode', async () => {
+    const dir = tempProjects({
+      'base/.archcanvas/main.yaml': NESTED_BASE['base/.archcanvas/main.yaml'],
+      'ext/.archcanvas/main.yaml': EXTENDS_BASE,
+    });
+    try {
+      const { doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      const f = doc.result.findings.find((x: any) => x.id === 'ref-load-failed');
+      expect(f).toMatchObject({ file: '.archcanvas/main.yaml', project: 'app' });
+      const r = await cli(['validate', '--root', join(dir, 'ext')]);
+      expect(r.out).toContain("ref-load-failed [project app: .archcanvas/main.yaml]");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -167,7 +167,7 @@ describe('validate', () => {
       for (const f of doc.result.findings) {
         for (const [k, v] of Object.entries(f)) {
           expect(v).not.toBeNull();
-          expect(['id', 'severity', 'message', 'file', 'address', 'suggestion']).toContain(k);
+          expect(['id', 'severity', 'message', 'file', 'address', 'suggestion', 'project']).toContain(k);
         }
       }
     }

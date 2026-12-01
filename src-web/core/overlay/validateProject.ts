@@ -11,14 +11,14 @@ import { validateArchitecture, SEVERITY_ORDER, emptySummary } from '@/core/valid
 import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { Severity, Summary, ValidationFinding } from '@/core/validation/types';
-import { formatAddress, edgeKeyOf } from './address';
+import { canvasNameOf, formatAddress, edgeKeyOf } from './address';
 import { buildProjectIndex, type ProjectIndex } from './projectIndex';
 import { buildZoneTree, type ZoneTree } from './zones';
 import { resolvePlacements, type Placement } from './placement';
 import { deriveCrossings, type Crossing } from './crossings';
 import { checkAccessRules } from './accessRules';
 import { checkLinks, type LinkCheckOptions, type LinkResult } from './links';
-import { checkIntegrity, selfPatchFiles } from './integrity';
+import { checkIntegrity } from './integrity';
 
 export interface ProjectModel {
   view: ResolvedView;
@@ -106,6 +106,25 @@ function dedupeAndSort(findings: ValidationFinding[]): ValidationFinding[] {
 
 const selfTouched = (t: Touch | undefined, self: string) => t?.project === self;
 
+/**
+ * The file to fix for a finding about a resolved canvas (spec rule 5). The
+ * builders name the canvas by its file in the resolved view; a finding with no
+ * file is about the root. When the opened project has a file for that canvas,
+ * that is where the fix goes, even for inherited content (an extension patches
+ * `enforcedBy` onto a base edge in its own file). Otherwise it is the nearest
+ * base's file, tagged with that base's name.
+ */
+function fileToFix(f: ValidationFinding, view: ResolvedView): ValidationFinding {
+  const canvasFile = f.file ?? MAIN_CANVAS_FILE;
+  if (!view.project.byFile.has(canvasFile)) return f;
+  const canvas = canvasNameOf(canvasFile);
+  const { project: _, ...rest } = f;
+  const own = view.patchFiles.get(canvas);
+  if (own !== undefined) return { ...rest, file: own };
+  const nearest = [...(view.writers.get(canvas) ?? [])].filter(([p]) => p !== view.self).at(-1);
+  return nearest ? { ...rest, file: nearest[1], project: nearest[0] } : f;
+}
+
 export async function validateProject(
   model: ProjectModel,
   opts: {
@@ -119,18 +138,21 @@ export async function validateProject(
   const { self } = view;
   /** Without `extends` every canvas is self's, so nothing is filtered. */
   const extending = view.chain.length > 1;
+  /** Findings whose `file` is already the file to fix: it names a file in some project, not a canvas. */
+  const placed: ValidationFinding[] = [];
+  /** Findings about a resolved canvas, named by its file in the view; mapped to the file to fix at the end. */
   const all: ValidationFinding[] = [];
-  const patchFiles = extending ? await selfPatchFiles(view) : new Map<string, string>();
 
-  // 1. Load and patch issues; a base's carry its project name.
+  // 1. Load and patch issues keep their file; a base's carry its project name, because the view is built from them.
   for (const issue of model.loadIssues) {
     const m = CANVAS_FILE.exec(issue.file);
     const fromBase = issue.project !== undefined && issue.project !== self;
-    all.push(
+    placed.push(
       integrityFinding(issue.code, 'error', fromBase ? `Base project '${issue.project}': ${issue.message}` : issue.message, {
         canvasId: m ? m[1] : undefined,
         file: issue.file,
         address: issue.address,
+        project: fromBase ? issue.project : undefined,
       }),
     );
   }
@@ -140,7 +162,7 @@ export async function validateProject(
     // The 'Invalid YAML' / 'Schema validation failed' prefix sits on the first line, so it survives.
     const message = firstLine(issue.message);
     const code = message.startsWith('Invalid YAML') ? 'file-unparseable' : 'file-invalid';
-    all.push(integrityFinding(code, 'error', message, { file: `.archcanvas/nodedefs/${issue.file}` }));
+    placed.push(integrityFinding(code, 'error', message, { file: `.archcanvas/nodedefs/${issue.file}` }));
   }
 
   // 3. Per canvas, content-level: only what self introduced or changed.
@@ -155,7 +177,6 @@ export async function validateProject(
       (canvas.nodes ?? []).filter((n) => mine(n.id) && hasNodeType(n)).map((n) => (n as { type: string }).type),
     );
 
-    const fileOut = patchFiles.get(filePath) ?? filePath;
     /** Edges self wrote or changed; engine warnings and cycles that come from them are self's. */
     const mineEdges = (canvas.edges ?? []).filter(
       (e) => !extending || selfTouched(prov?.edges.get(edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port)), self),
@@ -173,7 +194,7 @@ export async function validateProject(
       if (!hit) continue;
       all.push({
         ...f,
-        file: fileOut,
+        file: filePath,
         ...(f.nodeId !== undefined ? { address: formatAddress({ canvas: name, node: f.nodeId }) } : {}),
       });
     }
@@ -191,7 +212,7 @@ export async function validateProject(
       all.push(
         integrityFinding(engineWarningId(w.code), 'warning', engineWarningMessage(w), {
           canvasId: name,
-          file: fileOut,
+          file: filePath,
           nodeId,
           address: nodeId !== undefined ? formatAddress({ canvas: name, node: nodeId }) : undefined,
         }),
@@ -200,10 +221,10 @@ export async function validateProject(
   }
 
   // 4. Integrity, already scoped to what self touched.
-  all.push(...(await checkIntegrity(view, index, model.tree, extending ? patchFiles : undefined)));
+  all.push(...(await checkIntegrity(view, index, model.tree)));
 
   // 5. replace-incompatible (spec rule 3).
-  all.push(...(replaceIncompatible(model, opts.registry, patchFiles)));
+  all.push(...replaceIncompatible(model, opts.registry));
 
   // 6. Installation-level, over the full view.
   all.push(...model.trustFindings);
@@ -212,7 +233,8 @@ export async function validateProject(
   const { links, findings: linkFindings } = await checkLinks(index, opts.links);
   all.push(...linkFindings);
 
-  const findings = dedupeAndSort(all);
+  // 8. The file to fix, decided in this one place.
+  const findings = dedupeAndSort([...placed, ...all.map((f) => fileToFix(f, view))]);
   const summary = emptySummary();
   for (const f of findings) {
     summary[f.severity as Severity]++;
@@ -226,7 +248,7 @@ export async function validateProject(
  * where the old type had a port in the edge's direction accepting the edge's protocol,
  * the new type must have one too. Types that don't resolve, and edges without a protocol, are skipped.
  */
-function replaceIncompatible(model: ProjectModel, registry: NodeDefRegistry, patchFiles: Map<string, string>): ValidationFinding[] {
+function replaceIncompatible(model: ProjectModel, registry: NodeDefRegistry): ValidationFinding[] {
   const { view, index } = model;
   const out: ValidationFinding[] = [];
   for (const entry of index.canvases.values()) {
@@ -260,7 +282,7 @@ function replaceIncompatible(model: ProjectModel, registry: NodeDefRegistry, pat
             {
               canvasId: entry.name,
               nodeId: node.id,
-              file: patchFiles.get(entry.filePath) ?? entry.filePath,
+              file: entry.filePath,
               address: formatAddress({ canvas: entry.name, node: node.id }),
             },
           ),

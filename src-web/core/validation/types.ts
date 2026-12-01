@@ -35,6 +35,11 @@ export interface ValidationFinding {
   file?: string;
   /** Address of the node this finding targets, if any. */
   address?: string;
+  /**
+   * Set when `file` is in a base project: the name the project extending it gave
+   * it under `projects:`. Absent for the opened project's own files.
+   */
+  project?: string;
   /** Built-in rule, authored NodeDef review hint, or a project integrity check. */
   source: 'builtin-rule' | 'review-hint' | 'integrity';
 }

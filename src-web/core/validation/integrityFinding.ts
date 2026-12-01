@@ -8,6 +8,7 @@ export interface FindingLocation {
   address?: string;
   edgeKey?: string;
   suggestion?: string;
+  project?: string;
 }
 
 /** 'placement-conflict' -> 'Placement conflict'. */

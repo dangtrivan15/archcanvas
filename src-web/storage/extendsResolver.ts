@@ -38,6 +38,13 @@ export interface ResolvedView {
   provenance: Map<string, CanvasProvenance>;
   /** Load and patch issues from every project in the chain; `project.errors` is the same list. */
   issues: LoadIssue[];
+  /**
+   * Canvas name -> the opened project's own file for that canvas, relative to its root:
+   * its patch, a subsystem it added, or (without `extends`) the canvas itself.
+   */
+  patchFiles: Map<string, string>;
+  /** Canvas name -> each project in the chain that wrote a file for it, outermost first -> that file. */
+  writers: Map<string, Map<string, string>>;
 }
 
 /**
@@ -107,6 +114,14 @@ export async function loadResolvedProject(
     validateCrossScopeRefs(layer.byFile, unloadedTargets(layer.byFile), issues, blameFor(layer));
   }
   const root = layer.byFile.get(MAIN_CANVAS_FILE)!;
+  const writers = new Map(
+    [...layer.byFile.keys()].map((file) => [canvasNameOf(file), new Map(layer.writers.get(file))] as const),
+  );
+  const patchFiles = new Map<string, string>();
+  for (const [name, byProject] of writers) {
+    const own = byProject.get(SELF);
+    if (own !== undefined) patchFiles.set(name, own);
+  }
   return {
     self: SELF,
     chain: layer.chain,
@@ -115,6 +130,8 @@ export async function loadResolvedProject(
       : { root, canvases: layer.canvases, byFile: layer.byFile, errors: issues },
     provenance: layer.provenance,
     issues,
+    patchFiles,
+    writers,
   };
 }
 

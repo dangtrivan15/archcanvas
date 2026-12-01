@@ -231,6 +231,7 @@ exports[`resolve > remote-worker: the merged root canvas 1`] = `
         "platform",
       ],
     },
+    "pathOrigins": [],
   },
   "root": "<fixtures>/remote-worker",
 }

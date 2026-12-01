@@ -1,7 +1,5 @@
 import type { EnforcedBy } from '@/types';
 import type { ResolvedView } from '@/storage/extendsResolver';
-import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
-import { parse as parseYaml } from 'yaml';
 import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, formatAddress, isUnsafeId } from './address';
@@ -50,58 +48,22 @@ async function pathFinding(
   return null;
 }
 
-/** Maps each canvas file to the file in `self` that patches it, walking the patch tree from main. */
-export async function selfPatchFiles(view: ResolvedView): Promise<Map<string, string>> {
-  const out = new Map<string, string>([[MAIN_CANVAS_FILE, MAIN_CANVAS_FILE]]);
-  const selfFs = view.chain[view.chain.length - 1].fs;
-  const walk = async (canvasFile: string, patchFile: string, seen: Set<string>): Promise<void> => {
-    if (seen.has(patchFile)) return;
-    seen.add(patchFile);
-    const resolved = view.project.byFile.get(canvasFile)?.data;
-    let patch: unknown;
-    try {
-      patch = parseYaml(await selfFs.readFile(patchFile));
-    } catch {
-      return;
-    }
-    const entries = (patch as { nodes?: unknown } | null)?.nodes;
-    if (!Array.isArray(entries)) return;
-    for (const e of entries as { id?: unknown; ref?: unknown }[]) {
-      if (typeof e?.id !== 'string' || typeof e.ref !== 'string') continue;
-      const target = (resolved?.nodes ?? []).find((n) => n.id === e.id);
-      if (!target || !('ref' in target) || !target.ref) continue;
-      const targetFile = `.archcanvas/${target.ref}`;
-      if (out.has(targetFile)) continue;
-      out.set(targetFile, `.archcanvas/${e.ref}`);
-      await walk(targetFile, `.archcanvas/${e.ref}`, seen);
-    }
-  };
-  await walk(MAIN_CANVAS_FILE, MAIN_CANVAS_FILE, new Set());
-  return out;
-}
-
 /**
  * Content-level integrity over a resolved view. In an extending project only
  * what `self` added, replaced or enriched is reported; with no `extends`
  * everything is `self`'s. A path is checked in the folder of the project that
- * wrote it (spec rule 7).
+ * wrote it (spec rule 7). Findings carry the canvas file; `validateProject`
+ * maps it to the file to fix.
  */
 export async function checkIntegrity(
   view: ResolvedView,
   index: ProjectIndex,
   tree: ZoneTree,
-  /** `selfPatchFiles(view)` when the caller already has it. */
-  precomputed?: Map<string, string>,
 ): Promise<ValidationFinding[]> {
   const findings: ValidationFinding[] = [];
   const extending = view.chain.length > 1;
   const handles = new Map(view.chain.map((h, i) => [h.name, i]));
-  const patchFiles = extending ? (precomputed ?? (await selfPatchFiles(view))) : new Map<string, string>();
   const zoneAddresses = new Set([...tree.byPath.values()].map((z) => z.address));
-
-  /** The file to fix: self's patch when self wrote the value, else the canvas file. */
-  const fileFor = (canvasFile: string, owner: string): string =>
-    extending && owner === view.self ? (patchFiles.get(canvasFile) ?? canvasFile) : canvasFile;
 
   /** `owner` is the project that wrote the value; undefined = a lower layer, so any project below `touched` may hold the file. */
   async function checkPath(
@@ -154,12 +116,7 @@ export async function checkIntegrity(
       const touched = touch?.project ?? view.self;
       const address = formatAddress({ canvas: entry.name, node: node.id });
       const owners = prov?.pathFields.get(node.id);
-      const loc = (owner: string | undefined): FindingLocation => ({
-        file: fileFor(entry.filePath, owner ?? touched),
-        canvasId: entry.name,
-        address,
-      });
-      const here = { file: fileFor(entry.filePath, touched), canvasId: entry.name, address };
+      const here: FindingLocation = { file: entry.filePath, canvasId: entry.name, address };
 
       if (duplicate) {
         findings.push(
@@ -181,7 +138,7 @@ export async function checkIntegrity(
       if ('codeRefs' in node) {
         const owner = owners?.get('codeRefs');
         for (const ref of node.codeRefs ?? []) {
-          await checkPath(ref, 'codeRef', 'coderef-missing', loc(owner), owner, touched);
+          await checkPath(ref, 'codeRef', 'coderef-missing', here, owner, touched);
         }
       }
 
@@ -191,10 +148,10 @@ export async function checkIntegrity(
         const where = `zone '${zone.path}'`;
         if (zone.decision !== undefined && !URL_RE.test(zone.decision)) {
           const owner = owners?.get('decision');
-          await checkPath(zone.decision, `Decision path (${where})`, 'decision-missing', loc(owner), owner, touched);
+          await checkPath(zone.decision, `Decision path (${where})`, 'decision-missing', here, owner, touched);
         }
         const owner = owners?.get('enforcedBy');
-        await checkEnforcers(zone.enforcedBy, where, loc(owner), owner, touched);
+        await checkEnforcers(zone.enforcedBy, where, here, owner, touched);
       }
     }
 
@@ -207,7 +164,7 @@ export async function checkIntegrity(
           ref,
           `codeRef on entity '${e.name}'`,
           'coderef-missing',
-          { file: fileFor(entry.filePath, touched), canvasId: entry.name },
+          { file: entry.filePath, canvasId: entry.name },
           undefined,
           touched,
         );
@@ -222,7 +179,7 @@ export async function checkIntegrity(
           ref,
           'codeRef',
           'coderef-missing',
-          { file: fileFor(entry.filePath, view.self), canvasId: entry.name },
+          { file: entry.filePath, canvasId: entry.name },
           view.self,
           view.self,
         );
@@ -253,7 +210,7 @@ export async function checkIntegrity(
       if (resolved === null && !side.startsWith('@')) {
         findings.push(
           integrityFinding('edge-endpoint-missing', 'error', `${label}: endpoint '${side}' names no node`, {
-            file: fileFor(entry.filePath, touched),
+            file: entry.filePath,
             canvasId: e.canvas,
             address: survivor,
             edgeKey,
@@ -266,7 +223,7 @@ export async function checkIntegrity(
       await checkEnforcers(
         e.edge.enforcedBy,
         `edge '${from.node}' -> '${to.node}'`,
-        { file: fileFor(entry.filePath, owner ?? touched), canvasId: e.canvas, address: survivor, edgeKey },
+        { file: entry.filePath, canvasId: e.canvas, address: survivor, edgeKey },
         owner,
         touched,
       );
