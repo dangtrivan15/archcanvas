@@ -1,4 +1,4 @@
-import type { Canvas, Node, Edge, Entity } from '@/types';
+import { listEntries, type Canvas, type Node, type Edge, type Entity } from '@/types';
 import type { LoadedCanvas } from '@/storage/fileResolver';
 import type { SearchResult } from './types';
 
@@ -77,7 +77,7 @@ export function findEdgesReferencingEntity(
 
   for (const [canvasId, loaded] of canvases) {
     for (const edge of loaded.data.edges ?? []) {
-      if ((edge.entities ?? []).includes(entityName)) {
+      if (listEntries(edge.entities).includes(entityName)) {
         results.push({ canvasId, edge });
       }
     }

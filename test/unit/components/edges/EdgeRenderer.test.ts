@@ -161,6 +161,18 @@ describe('EdgeRenderer', () => {
       expect(getByText('User')).toBeTruthy();
     });
 
+    it('renders entity pills a patch file writes as { append }', () => {
+      const { getByText } = render(
+        React.createElement(EdgeRenderer, {
+          ...defaultProps,
+          data: makeData({
+            edge: makeEdge({ label: 'ships', entities: { append: ['Order'] } as never }),
+          }),
+        }),
+      );
+      expect(getByText('Order')).toBeTruthy();
+    });
+
     it('does not render entity pills container when entities is empty', () => {
       const { container } = render(
         React.createElement(EdgeRenderer, {

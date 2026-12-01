@@ -519,6 +519,17 @@ describe('removeEntity', () => {
     expect(result.error).toEqual({ code: 'ENTITY_NOT_FOUND', name: 'Nonexistent' });
   });
 
+  it('returns ENTITY_IN_USE when a patch edge references it through { append }', () => {
+    const canvas = makeCanvas({
+      entities: [makeEntity({ name: 'Order' })],
+      edges: [makeEdge({ from: { node: 'a' }, to: { node: 'b' }, entities: { append: ['Order'] } as never })],
+    });
+    const result = removeEntity(canvas, 'Order');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe('ENTITY_IN_USE');
+  });
+
   it('returns ENTITY_IN_USE when edges reference the entity', () => {
     const canvas = makeCanvas({
       entities: [makeEntity({ name: 'Order' })],

@@ -201,6 +201,20 @@ describe('mapCanvasNodes — badges', () => {
     expect(result[0].data.badges?.hasNotes).toBe(false);
   });
 
+  it('detects notes and codeRefs a patch file writes as { append }', () => {
+    const canvas = makeCanvas({
+      nodes: [
+        { id: 'svc-1', notes: { append: [{ author: 'ops', content: 'n' }] }, codeRefs: { append: ['src/a.ts'] } },
+        { id: 'svc-2', notes: { append: [] }, codeRefs: { append: [] } },
+      ],
+    } as any);
+
+    const result = mapCanvasNodes({ canvas, resolve: () => undefined, canvasesRef: undefined });
+
+    expect(result[0].data.badges).toMatchObject({ hasNotes: true, hasCodeRefs: true });
+    expect(result[1].data.badges).toMatchObject({ hasNotes: false, hasCodeRefs: false });
+  });
+
   it('sets childCount for RefNodes', () => {
     const canvas = makeCanvas({
       nodes: [{ id: 'ref-1', ref: 'sub.yaml' }],

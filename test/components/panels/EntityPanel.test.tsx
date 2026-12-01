@@ -358,6 +358,41 @@ describe('EntityPanel', () => {
   });
 
   // ---------------------------------------------------------------------------
+  // { append } codeRefs in an extending project's patch file
+  // ---------------------------------------------------------------------------
+
+  describe('codeRefs written as { append }', () => {
+    function setupWithAppend() {
+      mockProject = makeProject({
+        rootEntities: [{ name: 'Order', codeRefs: { append: ['src/order.ts'] } } as unknown as Entity],
+        rootEdges: [{ from: { node: 'a' }, to: { node: 'b' }, entities: { append: ['Order'] } } as never],
+      });
+      render(<EntityPanel />);
+      fireEvent.click(screen.getByText('Order').closest('button')!);
+    }
+
+    it('lists the entries with the caption, and finds edge usages written as append', () => {
+      setupWithAppend();
+      expect(screen.getByText('src/order.ts')).toBeInTheDocument();
+      expect(screen.getByText("Added to the base's list")).toBeInTheDocument();
+      expect(mockHighlightEdges).toHaveBeenCalledWith(['a-b']);
+      expect(screen.getByText(/1 edge\)/)).toBeInTheDocument();
+    });
+
+    it('saving keeps the append form', () => {
+      setupWithAppend();
+      fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+      fireEvent.change(screen.getByDisplayValue('src/order.ts'), { target: { value: 'src/order.ts, src/more.ts' } });
+      fireEvent.click(screen.getByRole('button', { name: /save/i }));
+      expect(mockGraphState.updateEntity).toHaveBeenCalledWith(
+        expect.any(String),
+        'Order',
+        expect.objectContaining({ codeRefs: { append: ['src/order.ts', 'src/more.ts'] } }),
+      );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // Delete Entity
   // ---------------------------------------------------------------------------
 

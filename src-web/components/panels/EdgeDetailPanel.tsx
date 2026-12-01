@@ -1,9 +1,10 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import type { Edge } from '@/types';
+import { isAppend, listEntries, withEntries, type Edge } from '@/types';
 import { useGraphStore } from '@/store/graphStore';
 import { useFileStore } from '@/store/fileStore';
 import { NotesTab } from './NotesTab';
+import { AppendCaption } from './AppendCaption';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
 
 interface Props {
@@ -23,8 +24,7 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
   const [highlightIndex, setHighlightIndex] = useState(0);
   const comboboxRef = useRef<HTMLDivElement>(null);
 
-  const entities = edge.entities ?? [];
-  const notes = edge.notes ?? [];
+  const entities = listEntries(edge.entities);
 
   // Get all canvas entities for autocomplete
   const canvasEntities = useMemo(() => {
@@ -80,7 +80,7 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
 
   const assignEntityToEdge = (name: string) => {
     useGraphStore.getState().updateEdge(canvasId, from, to, {
-      entities: [...entities, name],
+      entities: withEntries(edge.entities, [...entities, name]),
     });
     setEntityQuery('');
     setShowEntityInput(false);
@@ -122,7 +122,7 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
 
   const removeEntity = (name: string) => {
     useGraphStore.getState().updateEdge(canvasId, from, to, {
-      entities: entities.filter((e) => e !== name),
+      entities: withEntries(edge.entities, entities.filter((e) => e !== name)),
     });
   };
 
@@ -177,6 +177,7 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
         {/* Entities */}
         <div className="text-xs">
           <label className="block font-medium text-gray-700 mb-1">Entities</label>
+          {isAppend(edge.entities) && <AppendCaption />}
           {entities.length === 0 && !showEntityInput && (
             <motion.p
               className="text-gray-400 mb-1"
@@ -259,7 +260,7 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
         {/* Notes */}
         <div className="text-xs">
           <label className="block font-medium text-gray-700 mb-1">Notes</label>
-          <NotesTab notes={notes} canvasId={canvasId} from={from} to={to} />
+          <NotesTab notes={edge.notes} canvasId={canvasId} from={from} to={to} />
         </div>
       </div>
     </motion.div>

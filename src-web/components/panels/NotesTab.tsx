@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import type { Note } from '@/types';
+import { isAppend, listEntries, withEntries, type Appendable, type Note } from '@/types';
 import { useGraphStore } from '@/store/graphStore';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
+import { AppendCaption } from './AppendCaption';
 
+/** `notes` is the field as the file holds it; in a patch file it may be `{ append: [...] }`. */
 interface NodeNotesTabProps {
-  notes: Note[];
+  notes: Appendable<Note> | undefined;
   canvasId: string;
   nodeId: string;
 }
 
 interface EdgeNotesTabProps {
-  notes: Note[];
+  notes: Appendable<Note> | undefined;
   canvasId: string;
   from: string;
   to: string;
@@ -24,10 +26,11 @@ function isNodeProps(p: Props): p is NodeNotesTabProps {
 }
 
 function saveNotes(props: Props, updatedNotes: Note[]) {
+  const notes = withEntries(props.notes, updatedNotes);
   if (isNodeProps(props)) {
-    useGraphStore.getState().updateNode(props.canvasId, props.nodeId, { notes: updatedNotes });
+    useGraphStore.getState().updateNode(props.canvasId, props.nodeId, { notes });
   } else {
-    useGraphStore.getState().updateEdge(props.canvasId, props.from, props.to, { notes: updatedNotes });
+    useGraphStore.getState().updateEdge(props.canvasId, props.from, props.to, { notes });
   }
 }
 
@@ -35,7 +38,7 @@ const emptyForm = { author: '', content: '', tags: '' };
 
 export function NotesTab(props: Props) {
   const prefersReduced = useReducedMotion();
-  const notes = props.notes;
+  const notes = listEntries(props.notes);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editIndex, setEditIndex] = useState<number | null>(null);
@@ -89,6 +92,7 @@ export function NotesTab(props: Props) {
 
   return (
     <div className="space-y-2">
+      {isAppend(props.notes) && <AppendCaption />}
       {notes.length === 0 && !showForm && editIndex === null && (
         <motion.p
           className="text-xs text-gray-400"

@@ -1,5 +1,5 @@
 import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
-import { hasNodeType, type Canvas, type InlineNode } from '@/types';
+import { hasNodeType, listEntries, type Canvas, type InlineNode } from '@/types';
 import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types';
 import { PROTOCOL_STYLES } from './types';
 import type { CanvasDiff } from '@/core/diff/types';
@@ -41,10 +41,10 @@ function computeBadges(
   canvasesRef: Map<string, { data: Canvas }> | undefined,
 ): NodeBadges {
   const hasNotes = !isRef && 'notes' in node
-    ? ((node as InlineNode).notes?.length ?? 0) > 0
+    ? listEntries((node as InlineNode).notes).length > 0
     : false;
   const hasCodeRefs = !isRef && 'codeRefs' in node
-    ? ((node as InlineNode).codeRefs?.length ?? 0) > 0
+    ? listEntries((node as InlineNode).codeRefs).length > 0
     : false;
   const childCount = isRef
     ? (canvasesRef?.get(node.id)?.data.nodes?.length ?? 0)

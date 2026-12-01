@@ -153,3 +153,38 @@ describe('EdgeDetailPanel — Entity Autocomplete', () => {
     expect(screen.queryByPlaceholderText(/entity/i)).not.toBeInTheDocument();
   });
 });
+
+describe('EdgeDetailPanel — lists written as { append } in a patch file', () => {
+  const appendEdge = {
+    ...testEdge,
+    entities: { append: ['Order'] },
+    notes: { append: [{ author: 'ops', content: 'Patched note' }] },
+  } as unknown as Edge;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the entries and the caption for entities and notes', () => {
+    setup(appendEdge);
+    expect(screen.getByText('Order')).toBeInTheDocument();
+    expect(screen.getByText('Patched note')).toBeInTheDocument();
+    expect(screen.getAllByText("Added to the base's list")).toHaveLength(2);
+  });
+
+  it('assigning and removing an entity keeps the append form', () => {
+    setup(appendEdge);
+    fireEvent.click(screen.getByText(/add entity/i));
+    fireEvent.change(screen.getByPlaceholderText(/entity/i), { target: { value: 'Use' } });
+    fireEvent.click(screen.getByText('User'));
+    expect(mockGraphState.updateEdge).toHaveBeenLastCalledWith(
+      '__root__', 'svc-a', 'svc-b',
+      { entities: { append: ['Order', 'User'] } },
+    );
+    fireEvent.click(screen.getByTitle('Remove entity'));
+    expect(mockGraphState.updateEdge).toHaveBeenLastCalledWith(
+      '__root__', 'svc-a', 'svc-b',
+      { entities: { append: [] } },
+    );
+  });
+});

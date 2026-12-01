@@ -1,13 +1,15 @@
 import { produceWithPatches } from 'immer';
 import type {
+  Appendable,
   Canvas,
   InlineNode,
   Edge,
   Entity,
+  Note,
   Position,
   Node,
 } from '@/types';
-import { hasNodeType } from '@/types';
+import { hasNodeType, listEntries } from '@/types';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EngineResult, EngineWarning } from './types';
 import { validateNode, validateEdge } from './validation';
@@ -59,9 +61,10 @@ export function removeNode(
   return { ok: true, data, patches, inversePatches, warnings: [] };
 }
 
+/** List fields may stay `{ append }` in an extending project's patch file (see `withEntries`). */
 export type InlineNodeUpdates = Partial<
-  Pick<InlineNode, 'displayName' | 'description' | 'args' | 'position' | 'codeRefs' | 'notes' | 'color'>
->;
+  Pick<InlineNode, 'displayName' | 'description' | 'args' | 'position' | 'color'>
+> & { codeRefs?: Appendable<string>; notes?: Appendable<Note> };
 
 export function updateNode(
   canvas: Canvas,
@@ -233,7 +236,10 @@ export function removeEdge(
   return { ok: true, data, patches, inversePatches, warnings: [] };
 }
 
-export type EdgeUpdates = Partial<Pick<Edge, 'protocol' | 'label' | 'entities' | 'notes'>>;
+export type EdgeUpdates = Partial<Pick<Edge, 'protocol' | 'label'>> & {
+  entities?: Appendable<string>;
+  notes?: Appendable<Note>;
+};
 
 export function updateEdge(
   canvas: Canvas,
@@ -289,7 +295,7 @@ export function removeEntity(
   // Check if any edges reference this entity
   const edges = canvas.edges ?? [];
   const referencedBy = edges
-    .filter((e) => (e.entities ?? []).includes(entityName))
+    .filter((e) => listEntries(e.entities).includes(entityName))
     .map((e) => ({ from: e.from.node, to: e.to.node }));
 
   if (referencedBy.length > 0) {
@@ -306,7 +312,7 @@ export function removeEntity(
   return { ok: true, data, patches, inversePatches, warnings: [] };
 }
 
-export type EntityUpdates = Partial<Pick<Entity, 'description' | 'codeRefs'>>;
+export type EntityUpdates = Partial<Pick<Entity, 'description'>> & { codeRefs?: Appendable<string> };
 
 export function updateEntity(
   canvas: Canvas,

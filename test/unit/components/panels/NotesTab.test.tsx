@@ -99,3 +99,34 @@ describe('NotesTab', () => {
     expect(container.querySelectorAll('.group')).toHaveLength(1);
   });
 });
+
+describe('NotesTab — notes written as { append } in a patch file', () => {
+  let mockUpdateNode: ReturnType<typeof vi.fn>;
+  const kept = { id: 'n1', author: 'ops', content: 'from the patch' };
+
+  beforeEach(() => {
+    mockUpdateNode = vi.fn();
+    vi.mocked(useGraphStore.getState).mockReturnValue({ updateNode: mockUpdateNode, updateEdge: vi.fn() } as any);
+  });
+
+  it('lists the entries with the caption', () => {
+    render(<NotesTab notes={{ append: [kept] }} canvasId="main" nodeId="api" />);
+    expect(screen.getByText('from the patch')).toBeDefined();
+    expect(screen.getByText("Added to the base's list")).toBeDefined();
+  });
+
+  it('a plain list has no caption', () => {
+    render(<NotesTab notes={[kept]} canvasId="main" nodeId="api" />);
+    expect(screen.queryByText("Added to the base's list")).toBeNull();
+  });
+
+  it('adding a note keeps the append form', () => {
+    render(<NotesTab notes={{ append: [kept] }} canvasId="main" nodeId="api" />);
+    fireEvent.click(screen.getByText('+ Add Note'));
+    fireEvent.change(screen.getByPlaceholderText('Note content...'), { target: { value: 'second' } });
+    fireEvent.click(screen.getByText('Save'));
+    expect(mockUpdateNode).toHaveBeenCalledWith('main', 'api', {
+      notes: { append: [kept, expect.objectContaining({ content: 'second' })] },
+    });
+  });
+});
