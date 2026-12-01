@@ -165,7 +165,7 @@ async function resolveLayer(fs: FileSystem, name: string, ctx: Ctx): Promise<Lay
 async function openBase(
   from: ProjectHandle,
   base: string,
-  projects: Record<string, ProjectLink> | undefined,
+  projects: Record<string, ProjectLink> | null | undefined,
   ctx: Ctx,
 ): Promise<FileSystem> {
   // Own keys only: a name like an Object.prototype member is not declared.

@@ -490,6 +490,8 @@ describe('{ append } in patch files', () => {
     ['ref node contains', { nodes: [{ ...ref, contains: { append: ['b'] } }] }],
     ['ref node acceptsFrom', { nodes: [{ ...ref, acceptsFrom: { append: ['z'] } }] }],
     ['ref node enforcedBy', { nodes: [{ ...ref, enforcedBy: { append: [eb] } }] }],
+    ['ref node codeRefs', { nodes: [{ ...ref, codeRefs: { append: ['a.ts'] } }] }],
+    ['ref node notes', { nodes: [{ ...ref, notes: { append: [note] } }] }],
     ['edge notes', { edges: [{ ...edge, notes: { append: [note] } }] }],
     ['edge entities', { edges: [{ ...edge, entities: { append: ['Order'] } }] }],
     ['edge enforcedBy', { edges: [{ ...edge, enforcedBy: { append: [eb] } }] }],
@@ -528,6 +530,45 @@ describe('{ append } in patch files', () => {
   });
 });
 
+describe('null in patch files', () => {
+  const inline = { id: 'x', type: 'compute/service' };
+  const edge = { from: { node: 'a' }, to: { node: 'b' } };
+  const cases: [string, Record<string, unknown>][] = [
+    ['node description', { nodes: [{ ...inline, description: null }] }],
+    ['node codeRefs', { nodes: [{ id: 'x', codeRefs: null }] }],
+    ['node args', { nodes: [{ id: 'x', args: null }] }],
+    ['node position', { nodes: [{ id: 'x', position: null }] }],
+    ['node link', { nodes: [{ id: 'x', link: null }] }],
+    ['node trust', { nodes: [{ id: 'x', trust: null }] }],
+    ['ref node codeRefs', { nodes: [{ id: 'y', ref: 's.yaml', codeRefs: null }] }],
+    ['ref node position', { nodes: [{ id: 'y', ref: 's.yaml', position: null }] }],
+    ['edge label', { edges: [{ ...edge, label: null }] }],
+    ['edge enforcedBy', { edges: [{ ...edge, enforcedBy: null }] }],
+    ['entity codeRefs', { entities: [{ name: 'Order', codeRefs: null }] }],
+    ['entity description', { entities: [{ name: 'Order', description: null }] }],
+    ['canvas description', { description: null }],
+    ['canvas codeRefs', { codeRefs: null }],
+    ['canvas trustLevels', { trustLevels: null }],
+  ];
+
+  it.each(cases)('PatchCanvas accepts null on %s; Canvas does not', (_n, canvas) => {
+    expect(PatchCanvas.safeParse(canvas).success).toBe(true);
+    expect(Canvas.safeParse(canvas).success).toBe(false);
+  });
+
+  it('keeps null through parsing, so the merge can delete the field', () => {
+    const parsed = PatchCanvas.parse({ nodes: [{ id: 'x', codeRefs: null }] });
+    expect(parsed.nodes![0]).toEqual({ id: 'x', codeRefs: null });
+  });
+
+  it('the fields that identify an entry stay non-null', () => {
+    expect(PatchCanvas.safeParse({ nodes: [{ id: null, description: 'd' }] }).success).toBe(false);
+    expect(PatchCanvas.safeParse({ edges: [{ from: null, to: { node: 'b' } }] }).success).toBe(false);
+    expect(PatchCanvas.safeParse({ edges: [{ from: { node: 'a' }, to: null }] }).success).toBe(false);
+    expect(PatchCanvas.safeParse({ entities: [{ name: null }] }).success).toBe(false);
+  });
+});
+
 describe('Appendable helpers', () => {
   it('isAppend tells the append form from a list', () => {
     expect(isAppend({ append: [] })).toBe(true);
@@ -541,11 +582,13 @@ describe('Appendable helpers', () => {
     expect(listEntries(['a', 'b'])).toEqual(['a', 'b']);
     expect(listEntries({ append: ['c'] })).toEqual(['c']);
     expect(listEntries(undefined)).toEqual([]);
+    expect(listEntries(null)).toEqual([]);
   });
 
   it('withEntries keeps the append form when the original had it', () => {
     expect(withEntries({ append: ['c'] }, ['c', 'd'])).toEqual({ append: ['c', 'd'] });
     expect(withEntries(['a'], ['a', 'b'])).toEqual(['a', 'b']);
     expect(withEntries(undefined, ['a'])).toEqual(['a']);
+    expect(withEntries(null, ['a'])).toEqual(['a']);
   });
 });

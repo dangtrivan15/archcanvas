@@ -176,6 +176,72 @@ describe('declared projects are own keys only', () => {
   });
 });
 
+/** Writes `files` (paths relative to a fresh folder) for projects that extend one another; returns the folder. */
+function projects(files: Record<string, string>): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-regression-')));
+  dirs.push(root);
+  for (const [rel, text] of Object.entries(files)) {
+    const p = join(root, rel);
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, text);
+  }
+  return root;
+}
+
+const BASE_WITH_SUBSYSTEM = {
+  'base/.archcanvas/main.yaml': 'apiVersion: v1\nproject: { name: Base }\nnodes:\n  - { id: svc, ref: svc.yaml, codeRefs: [src/svc.ts] }\n',
+  'base/.archcanvas/svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\nnodes:\n  - { id: api, type: compute/service }\n',
+};
+const EXTENDS_APP = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\n';
+
+describe("a ref node's codeRefs and notes are lists", () => {
+  it('{ append } on a ref node in a main.yaml without extends makes the project unloadable, naming the file', async () => {
+    const root = project({
+      'main.yaml': 'apiVersion: v1\nproject: { name: P }\nnodes:\n  - id: svc\n    ref: svc.yaml\n    codeRefs: { append: [src/a.ts] }\n',
+      'svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\n',
+    });
+    const r = await cli(['validate', '--root', root, '--json']);
+    expect(r.code).toBe(2);
+    const doc = JSON.parse(r.out);
+    expect(doc.error.code).toBe('project-unloadable');
+    expect(doc.error.message).toContain('.archcanvas/main.yaml');
+  });
+
+  it('{ append } on a ref node in a subsystem of a project without extends is file-invalid on that file', async () => {
+    const root = project({
+      'main.yaml': 'apiVersion: v1\nproject: { name: P }\nnodes:\n  - { id: svc, ref: svc.yaml }\n',
+      'svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\nnodes:\n  - id: db\n    ref: db.yaml\n    notes: { append: [{ author: a, content: c }] }\n',
+      'db.yaml': 'apiVersion: v1\nid: db\ntype: data/database\n',
+    });
+    const { code, doc } = await json(['validate', '--root', root]);
+    expect(code).toBe(1);
+    expect(findingsOf(doc).filter((f) => f.id === 'file-invalid').map((f) => f.file)).toEqual(['.archcanvas/svc.yaml']);
+  });
+
+  it('{ append } on a ref node inside a subsystem an extending project adds is file-invalid on that file', async () => {
+    const root = projects({
+      ...BASE_WITH_SUBSYSTEM,
+      'ext/.archcanvas/main.yaml': `${EXTENDS_APP}nodes:\n  - { id: extra, ref: extra.yaml, add: true }\n`,
+      'ext/.archcanvas/extra.yaml':
+        'apiVersion: v1\nid: extra\ntype: compute/service\nnodes:\n  - id: inner\n    ref: inner.yaml\n    codeRefs: { append: [src/a.ts] }\n',
+      'ext/.archcanvas/inner.yaml': 'apiVersion: v1\nid: inner\ntype: compute/service\n',
+    });
+    const { code, doc } = await json(['validate', '--root', join(root, 'ext')]);
+    expect(code).toBe(1);
+    expect(findingsOf(doc).filter((f) => f.id === 'file-invalid').map((f) => f.file)).toEqual(['.archcanvas/extra.yaml']);
+  });
+
+  it('{ append } on a base ref node in a patch adds to its codeRefs', async () => {
+    const root = projects({
+      ...BASE_WITH_SUBSYSTEM,
+      'ext/.archcanvas/main.yaml': `${EXTENDS_APP}nodes:\n  - id: svc\n    codeRefs: { append: [src/ext.ts] }\n`,
+    });
+    const { code, doc } = await json(['resolve', '--root', join(root, 'ext')]);
+    expect(code).toBe(0);
+    expect(doc.result.content.nodes.find((n: { id: string }) => n.id === 'svc').codeRefs).toEqual(['src/svc.ts', 'src/ext.ts']);
+  });
+});
+
 describe('contract polish', () => {
   it('a multi-line nodedef parse error is reported on one line', async () => {
     const root = project({

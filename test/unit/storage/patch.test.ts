@@ -147,6 +147,18 @@ describe('applyPatch nodes', () => {
     expect(r.canvas.nodes!.some((n) => n.id === 'bare')).toBe(false);
   });
 
+  it('an added node whose ref is null has no ref: file-invalid and ignored', () => {
+    const r = run({ nodes: [{ id: 'bare', ref: null, add: true }] } as unknown as PatchCanvas);
+    expect(r.issues.map((i) => i.code)).toEqual(['file-invalid']);
+    expect(r.canvas.nodes!.some((n) => n.id === 'bare')).toBe(false);
+  });
+
+  it('a second add: true for the same id in one patch says the earlier entry may hold it', () => {
+    const r = run({ nodes: [node('n', { add: true }), node('n', { add: true })] });
+    expect(r.issues.map((i) => i.code)).toEqual(['patch-target-exists']);
+    expect(r.issues[0].message).toContain('the base or an earlier entry in this patch already has that node');
+  });
+
   it('an inherited add does not add a node', () => {
     const r = run({ nodes: [Object.assign(Object.create({ add: true }), node('n2'))] as any });
     expect(r.issues.map((i) => i.code)).toEqual(['patch-target-missing']);
@@ -270,6 +282,7 @@ describe('applyPatch edges', () => {
     const e = { from: { node: 'a', port: 'p' }, to: { node: 'b' }, add: true };
     const r = run({ edges: [e, { ...e }] });
     expect(r.issues.map((i) => i.code)).toEqual(['patch-edge-exists']);
+    expect(r.issues[0].message).toContain('the base or an earlier entry in this patch already has that edge');
   });
 
   it('add together with remove on an edge is file-invalid and ignored', () => {
@@ -309,6 +322,12 @@ describe('applyPatch entities and root', () => {
     expect(r.issues[0].message.endsWith('; to add it, set add: true')).toBe(true);
     expect(r.issues[1].message).not.toContain('add: true');
     expect(r.canvas.entities!.map((e) => e.name)).toEqual(['Order', 'User']);
+  });
+
+  it('a second add: true for the same entity in one patch says the earlier entry may hold it', () => {
+    const r = run({ entities: [{ name: 'Invoice', add: true }, { name: 'Invoice', add: true }] });
+    expect(r.issues.map((i) => i.code)).toEqual(['patch-target-exists']);
+    expect(r.issues[0].message).toContain('the base or an earlier entry in this patch already has that entity');
   });
 
   it('an entity with add: true that the base has is patch-target-exists', () => {

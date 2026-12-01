@@ -9,7 +9,7 @@ import { AppendCaption } from './AppendCaption';
 
 interface Props {
   /** The field as the file holds it; in a patch file it may be `{ append: [...] }`. */
-  codeRefs: Appendable<string> | undefined;
+  codeRefs: Appendable<string> | null | undefined;
   canvasId: string;
   nodeId: string;
 }

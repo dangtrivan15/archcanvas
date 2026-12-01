@@ -6,7 +6,12 @@ import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { NotesTab } from '@/components/panels/NotesTab';
-import type { InlineNode } from '@/types';
+import { CodeRefsTab } from '@/components/panels/CodeRefsTab';
+import { mapCanvasEdges, mapCanvasNodes } from '@/components/canvas/mapCanvasData';
+import { createRegistry } from '@/core/registry/core';
+import { loadBuiltins } from '@/core/registry/loader';
+import { validateArchitecture } from '@/core/validation';
+import { isZoneNode, type InlineNode } from '@/types';
 
 enablePatches();
 
@@ -43,5 +48,69 @@ describe('a patch file keeps { append } through an edit in the app and a save', 
     const notes = saved.nodes[0].notes;
     expect(notes.append.map((n: { content: string }) => n.content)).toEqual(['first', 'second']);
     expect(saved.extends).toBe('app');
+  });
+});
+
+const NULLS = `apiVersion: v1
+extends: app
+projects:
+  app: { path: ../base }
+description: null
+codeRefs: null
+nodes:
+  - id: api
+    description: null
+    codeRefs: null
+    notes: null
+    args: null
+    position: null
+  - id: ledger
+    type: data/database
+    add: true
+    codeRefs: null
+    notes: null
+    contains: null
+    trust: null
+  - id: sub
+    ref: sub.yaml
+    notes: null
+edges:
+  - from: { node: api }
+    to: { node: ledger }
+    entities: null
+    notes: null
+    label: null
+entities:
+  - name: Order
+    codeRefs: null
+`;
+
+describe('a patch file that deletes fields with null', () => {
+  it('opens, maps, validates and renders its tabs, and saves the nulls back', async () => {
+    const fs = new InMemoryFileSystem('ext');
+    fs.seed({ '.archcanvas/main.yaml': NULLS, '.archcanvas/sub.yaml': 'apiVersion: v1\n' });
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    await useFileStore.getState().openProject(fs);
+    expect(useFileStore.getState().status).toBe('loaded');
+
+    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    const { registry } = createRegistry(loadBuiltins(), new Map());
+    expect(() => validateArchitecture(canvas, registry, { canvasId: ROOT_CANVAS_KEY })).not.toThrow();
+    const nodes = mapCanvasNodes({ canvas, resolve: (t) => registry.resolve(t), canvasesRef: undefined });
+    expect(nodes.find((n) => n.id === 'ledger')!.data.badges).toMatchObject({ hasNotes: false, hasCodeRefs: false });
+    expect(mapCanvasEdges({ canvas, selectedEdgeKeys: new Set() })).toHaveLength(1);
+    expect(isZoneNode(canvas.nodes!.find((n) => n.id === 'ledger')!)).toBe(false);
+
+    const ledger = canvas.nodes!.find((n) => n.id === 'ledger') as InlineNode;
+    render(<NotesTab notes={ledger.notes} canvasId={ROOT_CANVAS_KEY} nodeId="ledger" />);
+    render(<CodeRefsTab codeRefs={ledger.codeRefs} canvasId={ROOT_CANVAS_KEY} nodeId="ledger" />);
+    expect(screen.queryByText("Added to the base's list")).toBeNull();
+
+    useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
+    await useFileStore.getState().save();
+    const saved = parse(await fs.readFile('.archcanvas/main.yaml'));
+    expect(saved.codeRefs).toBeNull();
+    expect(saved.nodes[0]).toMatchObject({ id: 'api', description: null, codeRefs: null, args: null, position: null });
+    expect(saved.entities[0]).toEqual({ name: 'Order', codeRefs: null });
   });
 });

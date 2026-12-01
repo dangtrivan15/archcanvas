@@ -7,13 +7,13 @@ import { AppendCaption } from './AppendCaption';
 
 /** `notes` is the field as the file holds it; in a patch file it may be `{ append: [...] }`. */
 interface NodeNotesTabProps {
-  notes: Appendable<Note> | undefined;
+  notes: Appendable<Note> | null | undefined;
   canvasId: string;
   nodeId: string;
 }
 
 interface EdgeNotesTabProps {
-  notes: Appendable<Note> | undefined;
+  notes: Appendable<Note> | null | undefined;
   canvasId: string;
   from: string;
   to: string;

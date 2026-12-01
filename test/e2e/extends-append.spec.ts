@@ -58,3 +58,71 @@ test('a patch whose lists use { append } opens, and its entries show with the ca
 
   expect(errors).toEqual([]);
 });
+
+const NULLS = `apiVersion: v1
+extends: app
+projects:
+  app: { path: ../base }
+description: null
+nodes:
+  - id: api
+    description: null
+    codeRefs: null
+    args: null
+    position: null
+  - id: ledger
+    type: data/database
+    add: true
+    codeRefs: null
+    notes: null
+    position: null
+edges:
+  - from: { node: api }
+    to: { node: ledger }
+    entities: null
+    label: null
+entities:
+  - name: Order
+    codeRefs: null
+`;
+
+test('a patch that deletes fields with null opens, validates and shows its entries', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+
+  await page.evaluate(async (content) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const store = (window as any).__archcanvas_fileStore__;
+    const fs = {
+      getName: () => 'nulls',
+      getPath: () => null,
+      readFile: async (p: string) => {
+        if (p !== '.archcanvas/main.yaml') throw new Error('ENOENT ' + p);
+        return content;
+      },
+      writeFile: async () => {},
+      exists: async (p: string) => p === '.archcanvas' || p === '.archcanvas/main.yaml',
+      mkdir: async () => {},
+      listFiles: async () => ['.archcanvas/main.yaml'],
+    };
+    await store.getState().openProject(fs);
+  }, NULLS);
+
+  await expect(page.getByRole('status').filter({ hasText: 'This project extends app.' })).toBeVisible();
+  await expect
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    .poll(() => page.evaluate(() => (window as any).__archcanvas_validationStore__.getState().status))
+    .toBe('done');
+
+  await page.locator('.react-flow__node[data-id="api"]').dispatchEvent('click');
+  await expect(page.getByTestId('patch-entry-panel')).toContainText('codeRefs');
+
+  await page.locator('.react-flow__node[data-id="ledger"]').dispatchEvent('click');
+  await page.getByRole('tab', { name: 'notes' }).click();
+  await expect(page.getByRole('tabpanel')).not.toContainText("Added to the base's list");
+  await page.getByRole('tab', { name: 'code' }).click();
+  await expect(page.getByRole('tabpanel')).toBeVisible();
+
+  expect(errors).toEqual([]);
+});

@@ -136,10 +136,10 @@ export async function checkIntegrity(
         );
       }
 
-      if ('codeRefs' in node) {
+      // The schema makes codeRefs a list; the guard keeps any other value from aborting the whole check.
+      if (Array.isArray(node.codeRefs)) {
         const owner = owners?.get('codeRefs');
-        // Spread keeps for-of semantics: a ref node's codeRefs is not schema-checked, so it may be any iterable.
-        for (const [i, ref] of [...(node.codeRefs ?? [])].entries()) {
+        for (const [i, ref] of node.codeRefs.entries()) {
           await checkPath(ref, 'codeRef', 'coderef-missing', here, ownerAt(owner, i), touched);
         }
       }

@@ -207,6 +207,8 @@ function without<T extends object>(entry: T, ...keys: string[]): Obj {
 }
 
 const ADD_HINT = '; to add it, set add: true';
+/** An `add: true` entry can clash with the base or with an entry this same patch added first. */
+const ALREADY = 'the base or an earlier entry in this patch already has';
 
 const touchesEdgeEndpoint = (address: string, id: string) => address === id || address.startsWith(`@${id}/`);
 
@@ -278,7 +280,7 @@ export function applyPatch(
 
     if (idx !== -1) {
       if (add) {
-        issue('patch-target-exists', `Patch entry for node '${e.id}' sets add: true, but the base already has that node; the entry is not applied`);
+        issue('patch-target-exists', `Patch entry for node '${e.id}' sets add: true, but ${ALREADY} that node; the entry is not applied`);
         continue;
       }
       const current = nodes[idx] as Obj;
@@ -319,7 +321,7 @@ export function applyPatch(
       );
       continue;
     }
-    if (type === undefined && ref === undefined) {
+    if (typeof type !== 'string' && typeof ref !== 'string') {
       issue('file-invalid', `Patch entry for node '${e.id}' sets add: true but has no type or ref; the entry is ignored`);
       continue;
     }
@@ -350,7 +352,7 @@ export function applyPatch(
     if (own(entry, 'add') === true) {
       const key = edgeKey(entry as Edge);
       if (edges.some((b) => edgeKey(b) === key)) {
-        issue('patch-edge-exists', `Patch entry for edge ${label} sets add: true, but the base already has that edge; the entry is not applied`);
+        issue('patch-edge-exists', `Patch entry for edge ${label} sets add: true, but ${ALREADY} that edge; the entry is not applied`);
         continue;
       }
       const { entry: fields, kept } = expandAppends({}, without(entry), APPEND_FIELDS.edge);
@@ -415,7 +417,7 @@ export function applyPatch(
     const idx = entities.findIndex((x) => x.name === entry.name);
     if (idx !== -1) {
       if (add) {
-        issue('patch-target-exists', `Patch entry for entity '${entry.name}' sets add: true, but the base already has that entity; the entry is not applied`);
+        issue('patch-target-exists', `Patch entry for entity '${entry.name}' sets add: true, but ${ALREADY} that entity; the entry is not applied`);
       } else if (own(entry, 'remove') === true) {
         entities.splice(idx, 1);
         prov.entities.delete(entry.name);

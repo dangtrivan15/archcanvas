@@ -510,3 +510,88 @@ describe('{ append } through a three-project chain (fixture extends-append)', ()
     expect(paths).toEqual([]);
   });
 });
+
+describe('null in a patch deletes the field', () => {
+  const files = {
+    'base/.archcanvas/main.yaml': [
+      'apiVersion: v1',
+      'project: { name: Base }',
+      'description: the base',
+      'codeRefs: [src/]',
+      'nodes:',
+      '  - id: api',
+      '    type: compute/service',
+      '    description: the api',
+      '    codeRefs: [src/api.ts]',
+      '    args: { language: Go }',
+      '    position: { x: 1, y: 2 }',
+      '  - { id: db, type: data/database }',
+      '  - { id: svc, ref: svc.yaml, codeRefs: [src/svc.ts] }',
+      'edges:',
+      '  - { from: { node: api }, to: { node: db }, protocol: SQL, label: reads, enforcedBy: [{ kind: mtls }] }',
+      'entities:',
+      '  - { name: Order, description: an order, codeRefs: [src/order.ts] }',
+      '',
+    ].join('\n'),
+    'base/.archcanvas/svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\ndescription: a subsystem\n',
+    'ext/.archcanvas/main.yaml': [
+      EXTENDS_BASE.trimEnd(),
+      'description: null',
+      'codeRefs: null',
+      'nodes:',
+      '  - { id: api, description: null, codeRefs: null, args: null, position: null }',
+      '  - { id: svc, codeRefs: null }',
+      'edges:',
+      '  - { from: { node: api }, to: { node: db }, label: null, enforcedBy: null }',
+      'entities:',
+      '  - { name: Order, codeRefs: null }',
+      '',
+    ].join('\n'),
+  };
+
+  it('on node, ref node, edge, entity and canvas fields, parsed from the patch file', async () => {
+    const dir = tempProjects(files);
+    try {
+      const { code, doc } = await json(['resolve', '--root', join(dir, 'ext')]);
+      expect(code).toBe(0);
+      const content = doc.result.content;
+      expect(content.description).toBeUndefined();
+      expect(content.codeRefs).toBeUndefined();
+      expect(content.nodes.find((n: any) => n.id === 'api')).toEqual({ id: 'api', type: 'compute/service' });
+      expect(content.nodes.find((n: any) => n.id === 'svc')).toEqual({ id: 'svc', ref: 'svc.yaml' });
+      expect(content.edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, protocol: 'SQL' }]);
+      expect(content.entities).toEqual([{ name: 'Order', description: 'an order' }]);
+      // A deleted path field leaves no origin behind.
+      expect(doc.result.pathOrigins).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('validate loads the project instead of rejecting the patch', async () => {
+    const dir = tempProjects(files);
+    try {
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      expect(code).not.toBe(2);
+      expect(doc.result.findings.filter((f: any) => f.id === 'file-invalid')).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('in a subsystem patch file too', async () => {
+    const dir = tempProjects({
+      ...files,
+      'ext/.archcanvas/main.yaml': `${EXTENDS_BASE}nodes:\n  - { id: svc, ref: svc-patch.yaml }\n`,
+      'ext/.archcanvas/svc-patch.yaml': 'apiVersion: v1\ndescription: null\n',
+    });
+    try {
+      const { code, doc } = await json(['resolve', '--canvas', 'svc', '--root', join(dir, 'ext')]);
+      expect(code).toBe(0);
+      expect(doc.result.content.description).toBeUndefined();
+      expect(doc.result.content.type).toBe('compute/service');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
