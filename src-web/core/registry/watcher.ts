@@ -37,7 +37,8 @@ function simpleHash(str: string): number {
 
 /**
  * Watch .archcanvas/nodedefs/ for changes and trigger registry reload.
- * Uses native fs events on Tauri, content-aware polling on Web.
+ * Content-aware polling on every platform: the native Tauri watcher needs a
+ * plugin feature the desktop build doesn't enable.
  */
 export function createNodeDefWatcher(
   fs: FileSystem,
@@ -47,41 +48,8 @@ export function createNodeDefWatcher(
   // which the platform layer resolves against the project directory.
   const dir = NODEDEFS_DIR;
   const debouncedReload = debounce(() => { onReload(); }, DEBOUNCE_MS);
-  let stopped = false;
 
-  // Try Tauri native watcher
-  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
-    let unwatch: (() => void) | null = null;
-
-    // The Tauri plugin's watchImmediate bypasses the FileSystem abstraction,
-    // so it needs a real absolute path — derive it from the FS root.
-    const root = fs.getPath();
-    const nativeDir = root ? `${root.replace(/\/+$/, '')}/${NODEDEFS_DIR}` : NODEDEFS_DIR;
-
-    import('@tauri-apps/plugin-fs').then(({ watchImmediate }) => {
-      if (stopped) return;
-      watchImmediate(nativeDir, () => {
-        debouncedReload.trigger();
-      }, { recursive: false }).then(unwatchFn => {
-        if (stopped) { unwatchFn(); return; }
-        unwatch = unwatchFn;
-      }).catch(() => {
-        // Directory may not exist yet -- fall through silently
-      });
-    }).catch(() => {
-      // Plugin not available -- ignore
-    });
-
-    return {
-      stop() {
-        stopped = true;
-        debouncedReload.cancel();
-        unwatch?.();
-      },
-    };
-  }
-
-  // Polling fallback: read file contents and compare hashes
+  // Read file contents and compare hashes
   let prevSnapshot = new Map<string, number>(); // filename -> content hash
 
   async function buildSnapshot(): Promise<Map<string, number>> {
@@ -129,7 +97,6 @@ export function createNodeDefWatcher(
 
   return {
     stop() {
-      stopped = true;
       clearInterval(intervalId);
       debouncedReload.cancel();
     },

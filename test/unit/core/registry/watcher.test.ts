@@ -127,4 +127,22 @@ describe('createNodeDefWatcher (polling fallback)', () => {
     expect(onReload).not.toHaveBeenCalled();
     watcher.stop();
   });
+
+  it('polls on Tauri too', async () => {
+    (window as any).__TAURI_INTERNALS__ = {};
+    try {
+      const fs = new InMemoryFileSystem();
+      fs.seed({ '.archcanvas/nodedefs/a.yaml': 'v1' });
+      const onReload = vi.fn().mockResolvedValue(undefined);
+      const watcher = createNodeDefWatcher(fs, onReload);
+      await vi.advanceTimersByTimeAsync(100);
+      fs.seed({ '.archcanvas/nodedefs/a.yaml': 'v2' });
+      await vi.advanceTimersByTimeAsync(3100);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(onReload).toHaveBeenCalled();
+      watcher.stop();
+    } finally {
+      delete (window as any).__TAURI_INTERNALS__;
+    }
+  });
 });
