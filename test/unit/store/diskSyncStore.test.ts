@@ -224,6 +224,38 @@ describe('diskSyncStore', () => {
     expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(false);
   });
 
+  describe('undo and redo on a read-only canvas', () => {
+    const breakMain = async () => {
+      await sync().applyBatch([{ path: M, content: 'nodes: [' }]);
+      expect(sync().readOnly.has(ROOT_CANVAS_KEY)).toBe(true);
+    };
+
+    it('undo does nothing', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      await file().save();
+      await breakMain();
+      const { undoStack, redoStack } = useHistoryStore.getState();
+      const data = file().getCanvas(ROOT_CANVAS_KEY)!.data;
+      useHistoryStore.getState().undo();
+      expect(file().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(data);
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+      expect(useHistoryStore.getState().undoStack).toBe(undoStack);
+      expect(useHistoryStore.getState().redoStack).toBe(redoStack);
+    });
+
+    it('redo does nothing', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      useHistoryStore.getState().undo();
+      await breakMain();
+      const { undoStack, redoStack } = useHistoryStore.getState();
+      const data = file().getCanvas(ROOT_CANVAS_KEY)!.data;
+      useHistoryStore.getState().redo();
+      expect(file().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(data);
+      expect(useHistoryStore.getState().undoStack).toBe(undoStack);
+      expect(useHistoryStore.getState().redoStack).toBe(redoStack);
+    });
+  });
+
   it('a file that parses again reloads and clears read-only', async () => {
     await sync().applyBatch([{ path: M, content: 'nodes: [unclosed' }]);
     fs.seed({ [M]: mainWith({ id: 'fresh', type: 'data/cache' }) });

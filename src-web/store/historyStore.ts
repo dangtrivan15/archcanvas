@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { applyPatches, enablePatches, type Patch } from 'immer';
 import { useFileStore } from './fileStore';
+import { useDiskSyncStore } from './diskSyncStore';
 
 enablePatches();
 
@@ -25,6 +26,11 @@ const savePointVersions = new Map<string, number>();
 
 function getVersion(canvasId: string): number {
   return canvasVersions.get(canvasId) ?? 0;
+}
+
+/** A canvas whose file on disk can't be read refuses edits, undo and redo included. */
+function isReadOnly(canvasId: string): boolean {
+  return useDiskSyncStore.getState().readOnly.has(canvasId);
 }
 
 function checkSavePoint(canvasId: string): void {
@@ -113,6 +119,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
     if (undoStack.length === 0) return;
 
     const entry = undoStack[undoStack.length - 1];
+    if (isReadOnly(entry.canvasId)) return;
     const canvas = useFileStore.getState().getCanvas(entry.canvasId);
     if (!canvas) return;
 
@@ -140,6 +147,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
     if (redoStack.length === 0) return;
 
     const entry = redoStack[redoStack.length - 1];
+    if (isReadOnly(entry.canvasId)) return;
     const canvas = useFileStore.getState().getCanvas(entry.canvasId);
     if (!canvas) return;
 
