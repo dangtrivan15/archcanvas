@@ -18,6 +18,7 @@ import { isPatchCanvas } from '@/storage/patchCanvases';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 import { useHistoryStore } from './historyStore';
+import { useDiskSyncStore } from './diskSyncStore';
 import type { Canvas } from '@/types';
 
 interface GraphStoreState {
@@ -45,6 +46,9 @@ function resolveCanvas(canvasId: string): ResolveResult {
   const canvas = useFileStore.getState().getCanvas(canvasId);
   if (!canvas) {
     return { error: { ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId } } };
+  }
+  if (useDiskSyncStore.getState().readOnly.has(canvasId)) {
+    return { error: { ok: false, error: { code: 'CANVAS_READ_ONLY', canvasId } } };
   }
   return { data: canvas.data };
 }

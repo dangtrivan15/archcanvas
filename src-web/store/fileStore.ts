@@ -2,12 +2,14 @@ import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported, isTauriRuntime } from '../platform/filePicker';
+import type { Document } from 'yaml';
 import { PatchCanvas, type Canvas } from '../types';
 import {
   loadProject as loadProjectFile,
   saveCanvas as saveCanvasToFile,
   ROOT_CANVAS_KEY,
   type LoadedCanvas,
+  type LoadIssue,
   type ResolvedProject,
 } from '../storage/fileResolver';
 import { parseCanvas, serializeCanvas } from '../storage/yamlCodec';
@@ -141,6 +143,12 @@ interface FileStoreState {
   markDirty: (canvasId: string) => void;
   markClean: (canvasId: string) => void;
   updateCanvasData: (canvasId: string, data: Canvas) => void;
+  /** Replace a canvas with the version read from disk. The canvas is clean afterwards. */
+  replaceFromDisk: (canvasId: string, data: Canvas, doc: Document, diskHash: string) => void;
+  /** Record which disk version the canvas is known against (`undefined` = expected absent). */
+  setDiskHash: (canvasId: string, hash: string | undefined) => void;
+  /** Drop a canvas whose file is gone, recording why. */
+  unloadCanvas: (canvasId: string, issue?: LoadIssue) => void;
   getCanvas: (canvasId: string) => LoadedCanvas | undefined;
   getRootCanvas: () => LoadedCanvas | undefined;
   /** Set the project's absolute filesystem path (for AI CWD and system prompt). */
@@ -176,6 +184,15 @@ const exposeStore = (store: unknown) => {
     (window as unknown as Record<string, unknown>).__archcanvas_fileStore__ = store;
   }
 };
+
+/** `project` with one canvas swapped for `next`, keeping `root` and `byFile` in sync. */
+function withCanvas(project: ResolvedProject, canvasId: string, next: LoadedCanvas): ResolvedProject {
+  const canvases = new Map(project.canvases);
+  canvases.set(canvasId, next);
+  const byFile = new Map(project.byFile);
+  byFile.set(next.filePath, next);
+  return { ...project, root: canvasId === ROOT_CANVAS_KEY ? next : project.root, canvases, byFile };
+}
 
 export const useFileStore = create<FileStoreState>((set, get) => ({
   project: null,
@@ -333,6 +350,39 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     nextDirty.add(canvasId);
     set({
       project: { ...project, root: nextRoot, canvases: nextCanvases, byFile: nextByFile },
+      dirtyCanvases: nextDirty,
+    });
+  },
+
+  replaceFromDisk: (canvasId, data, doc, diskHash) => {
+    const { project } = get();
+    const canvas = project?.canvases.get(canvasId);
+    if (!project || !canvas) return;
+    const next: LoadedCanvas = { ...canvas, data, doc, diskHash };
+    const nextDirty = new Set(get().dirtyCanvases);
+    nextDirty.delete(canvasId);
+    set({ project: withCanvas(project, canvasId, next), dirtyCanvases: nextDirty });
+  },
+
+  setDiskHash: (canvasId, hash) => {
+    const { project } = get();
+    const canvas = project?.canvases.get(canvasId);
+    if (!project || !canvas) return;
+    set({ project: withCanvas(project, canvasId, { ...canvas, diskHash: hash }) });
+  },
+
+  unloadCanvas: (canvasId, issue) => {
+    const { project } = get();
+    const canvas = project?.canvases.get(canvasId);
+    if (!project || !canvas) return;
+    const canvases = new Map(project.canvases);
+    canvases.delete(canvasId);
+    const byFile = new Map(project.byFile);
+    byFile.delete(canvas.filePath);
+    const nextDirty = new Set(get().dirtyCanvases);
+    nextDirty.delete(canvasId);
+    set({
+      project: { ...project, canvases, byFile, errors: issue ? [...project.errors, issue] : project.errors },
       dirtyCanvases: nextDirty,
     });
   },

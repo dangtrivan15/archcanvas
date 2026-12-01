@@ -1,0 +1,240 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import path from 'node:path';
+import { useFileStore } from '@/store/fileStore';
+import { useGraphStore } from '@/store/graphStore';
+import { useHistoryStore } from '@/store/historyStore';
+import { useDiffStore } from '@/store/diffStore';
+import { useDiskSyncStore } from '@/store/diskSyncStore';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { NodeFileSystem } from '@/platform/nodeFileSystem';
+import { serializeCanvas } from '@/storage/yamlCodec';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { contentHash } from '@/storage/contentHash';
+import type { DiskChange } from '@/storage/diskWatcher';
+
+const M = '.archcanvas/main.yaml';
+const S = '.archcanvas/svc-api.yaml';
+const svcRef = { id: 'svc-api', ref: 'svc-api.yaml' };
+const db = { id: 'db', type: 'data/database' };
+
+function yamlOf(data: Record<string, unknown>): string {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return serializeCanvas(data as any);
+}
+const mainWith = (...extra: unknown[]) => yamlOf({ project: { name: 'Test' }, nodes: [svcRef, db, ...extra] });
+const svcYaml = (displayName = 'API Service') => yamlOf({ id: 'svc-api', type: 'compute/service', displayName });
+
+const file = () => useFileStore.getState();
+const sync = () => useDiskSyncStore.getState();
+const graph = () => useGraphStore.getState();
+const nodeIds = (id: string) => file().getCanvas(id)!.data.nodes!.map((n) => n.id);
+
+describe('diskSyncStore', () => {
+  let fs: InMemoryFileSystem;
+  const change = async (p: string): Promise<DiskChange> => ({ path: p, content: await fs.readFile(p) });
+  const gone = (p: string): DiskChange => ({ path: p, content: null });
+
+  beforeEach(async () => {
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
+    useHistoryStore.getState().clear();
+    sync().reset();
+    fs = new InMemoryFileSystem('Test');
+    fs.seed({ [M]: mainWith(), [S]: svcYaml() });
+    await file().openProject(fs);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sync().reset();
+  });
+
+  it('reloads a clean canvas as one undoable step', async () => {
+    fs.seed({ [M]: mainWith({ id: 'cache', type: 'data/cache' }) });
+    await sync().applyBatch([await change(M)]);
+    expect(nodeIds(ROOT_CANVAS_KEY)).toContain('cache');
+    expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+    expect(file().project!.root.data.nodes!.map((n) => n.id)).toContain('cache');
+    useHistoryStore.getState().undo();
+    expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('cache');
+    expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    useHistoryStore.getState().redo();
+    expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+  });
+
+  it('applying the same change twice leaves a single undo entry', async () => {
+    fs.seed({ [M]: mainWith({ id: 'cache', type: 'data/cache' }) });
+    const c = await change(M);
+    await sync().applyBatch([c]);
+    await sync().applyBatch([c]);
+    expect(useHistoryStore.getState().undoStack).toHaveLength(1);
+    expect(sync().conflicts.size).toBe(0);
+  });
+
+  it('raises a changed conflict when the canvas has unsaved edits', async () => {
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+    fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
+    const c = await change(M);
+    await sync().applyBatch([c]);
+    expect(sync().conflicts.get(ROOT_CANVAS_KEY)).toMatchObject({
+      kind: 'changed',
+      origin: 'watch',
+      disk: { content: c.content },
+    });
+    expect(nodeIds(ROOT_CANVAS_KEY)).toContain('mine');
+    expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('theirs');
+  });
+
+  it("a newer external change replaces the pending conflict's disk version", async () => {
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+    fs.seed({ [M]: mainWith({ id: 'first', type: 'data/cache' }) });
+    await sync().applyBatch([await change(M)]);
+    fs.seed({ [M]: mainWith({ id: 'second', type: 'data/cache' }) });
+    const second = await change(M);
+    await sync().applyBatch([second]);
+    expect(sync().conflicts.get(ROOT_CANVAS_KEY)!.disk!.content).toBe(second.content);
+    await sync().loadFromDisk(ROOT_CANVAS_KEY);
+    expect(nodeIds(ROOT_CANVAS_KEY)).toContain('second');
+    expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('first');
+  });
+
+  it('loadFromDisk applies the disk version as a clean, undoable step', async () => {
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+    fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
+    await sync().applyBatch([await change(M)]);
+    await sync().loadFromDisk(ROOT_CANVAS_KEY);
+    expect(nodeIds(ROOT_CANVAS_KEY)).toEqual(['svc-api', 'db', 'theirs']);
+    expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+    expect(sync().conflicts.size).toBe(0);
+    useHistoryStore.getState().undo();
+    expect(nodeIds(ROOT_CANVAS_KEY)).toContain('mine');
+    expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('theirs');
+    expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+  });
+
+  it('keepMine acknowledges the disk version', async () => {
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+    const c = (fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) }), await change(M));
+    await sync().applyBatch([c]);
+    const before = file().getCanvas(ROOT_CANVAS_KEY)!.data;
+    sync().keepMine(ROOT_CANVAS_KEY);
+    expect(sync().watchedPaths().get(M)).toBe(contentHash(c.content!));
+    expect(sync().conflicts.size).toBe(0);
+    expect(file().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(before);
+    expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+  });
+
+  it('compare passes a base that differs only in the conflicted canvas', async () => {
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+    fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
+    await sync().applyBatch([await change(M)]);
+    const spy = vi.spyOn(useDiffStore.getState(), 'computeFromCanvases').mockImplementation(() => {});
+    sync().compare(ROOT_CANVAS_KEY);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const [base, ref] = spy.mock.calls[0];
+    expect(ref).toBe('disk');
+    expect(base.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toContain('theirs');
+    expect(base.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).not.toContain('mine');
+    expect(base.get('svc-api')).toBe(file().getCanvas('svc-api')!.data);
+  });
+
+  it('an unparseable change makes the canvas read-only and keeps the last good data', async () => {
+    const hashBefore = sync().watchedPaths().get(M);
+    const before = file().getCanvas(ROOT_CANVAS_KEY)!.data;
+    await sync().applyBatch([{ path: M, content: 'nodes: [unclosed' }]);
+    expect(sync().readOnly.get(ROOT_CANVAS_KEY)!.code).toBe('file-unparseable');
+    expect(file().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(before);
+    expect(sync().watchedPaths().get(M)).toBe(hashBefore);
+  });
+
+  it('a schema-invalid change is read-only with file-invalid', async () => {
+    await sync().applyBatch([{ path: M, content: 'apiVersion: v1\nnodes: 5\n' }]);
+    expect(sync().readOnly.get(ROOT_CANVAS_KEY)!.code).toBe('file-invalid');
+  });
+
+  it('read-only wins over a pending conflict', async () => {
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+    fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
+    await sync().applyBatch([await change(M)]);
+    await sync().applyBatch([{ path: M, content: 'nodes: [unclosed' }]);
+    expect(sync().readOnly.has(ROOT_CANVAS_KEY)).toBe(true);
+    expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(false);
+  });
+
+  it('a file that parses again reloads and clears read-only', async () => {
+    await sync().applyBatch([{ path: M, content: 'nodes: [unclosed' }]);
+    fs.seed({ [M]: mainWith({ id: 'fresh', type: 'data/cache' }) });
+    await sync().applyBatch([await change(M)]);
+    expect(sync().readOnly.size).toBe(0);
+    expect(nodeIds(ROOT_CANVAS_KEY)).toContain('fresh');
+  });
+
+  it('a revert to the known version clears read-only and the conflict', async () => {
+    const original = await fs.readFile(M);
+    await sync().applyBatch([{ path: M, content: 'nodes: [unclosed' }]);
+    const before = file().getCanvas(ROOT_CANVAS_KEY)!.data;
+    await sync().applyBatch([{ path: M, content: original }]);
+    expect(sync().readOnly.size).toBe(0);
+    expect(sync().conflicts.size).toBe(0);
+    expect(file().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(before);
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+  });
+
+  it('deleting a clean subsystem file unloads it', async () => {
+    await sync().applyBatch([gone(S)]);
+    expect(file().project!.canvases.has('svc-api')).toBe(false);
+    expect(file().project!.errors).toContainEqual(expect.objectContaining({ code: 'ref-load-failed', file: M }));
+  });
+
+  it('deleting a subsystem with unsaved edits raises a deleted conflict', async () => {
+    graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+    expect(file().dirtyCanvases.has('svc-api')).toBe(true);
+    await sync().applyBatch([gone(S)]);
+    expect(sync().conflicts.get('svc-api')).toMatchObject({ kind: 'deleted', disk: null });
+    sync().keepMine('svc-api');
+    expect(sync().watchedPaths().has(S)).toBe(true);
+    expect(sync().watchedPaths().get(S)).toBeUndefined();
+
+    await sync().applyBatch([gone(S)]);
+    expect(sync().conflicts.size).toBe(0);
+  });
+
+  it('loadFromDisk on a deleted conflict unloads the canvas', async () => {
+    graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+    await sync().applyBatch([gone(S)]);
+    await sync().loadFromDisk('svc-api');
+    expect(file().project!.canvases.has('svc-api')).toBe(false);
+    expect(sync().conflicts.size).toBe(0);
+  });
+
+  it('deleting main.yaml makes the root read-only', async () => {
+    await sync().applyBatch([gone(M)]);
+    expect(sync().readOnly.has(ROOT_CANVAS_KEY)).toBe(true);
+    expect(file().project).not.toBeNull();
+  });
+
+  it('changes to paths with no loaded canvas are ignored', async () => {
+    const before = file().project;
+    await sync().applyBatch([{ path: '.archcanvas/unrelated.yaml', content: 'x: 1' }]);
+    expect(file().project).toBe(before);
+    expect(sync().conflicts.size).toBe(0);
+    expect(sync().readOnly.size).toBe(0);
+  });
+
+  it('watchedPaths skips canvases without a file', () => {
+    file().initializeEmptyProject('Empty');
+    expect(sync().watchedPaths().size).toBe(0);
+  });
+
+  it("an extending project's file is parsed with PatchCanvas", async () => {
+    const dir = path.resolve(__dirname, '../../fixtures/format-v1/extends/cluster');
+    await file().openProject(new NodeFileSystem(dir));
+    expect(file().project?.extends).toBeTruthy();
+    const text = await new NodeFileSystem(dir).readFile(M);
+    // A typeless enrich entry: valid as a patch, rejected by the strict schema.
+    const withEntry = text.replace(/\nedges:/, '\n  - id: api\n    displayName: Enriched\nedges:');
+    expect(withEntry).not.toBe(text);
+    await sync().applyBatch([{ path: M, content: withEntry }]);
+    expect(sync().readOnly.size).toBe(0);
+    expect(file().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => n.id === 'api')).toBe(true);
+  });
+});
