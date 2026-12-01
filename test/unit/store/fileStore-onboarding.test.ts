@@ -183,6 +183,20 @@ describe('fileStore — onboarding', () => {
       expect(useFileStore.getState().fs).toBe(fs);
     });
 
+    it('loads, not onboarding, when a root with no entries extends another project', async () => {
+      // A root that only extends, or only sets trustLevels/default, is not empty:
+      // onboarding would overwrite main.yaml and drop `extends`.
+      const content = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\ntrustLevels: [low, high]\n';
+      const fs = new InMemoryFileSystem('root-only-extension');
+      fs.seed({ '.archcanvas/main.yaml': content });
+
+      await useFileStore.getState().openProject(fs);
+
+      expect(useFileStore.getState().status).toBe('loaded');
+      expect(useFileStore.getState().extendsBase).toBe('app');
+      expect(await fs.readFile('.archcanvas/main.yaml')).toBe(content);
+    });
+
     it('loads normally with valid main.yaml (existing behavior preserved)', async () => {
       const fs = createSeededFs('Valid Project');
 

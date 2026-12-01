@@ -242,7 +242,9 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
         if (!lenient.extends) throw strictErr;
         data = lenient;
       }
-      if (!data.nodes?.length && !data.edges?.length && !data.entities?.length) {
+      // A root that extends another project is never empty, even with no entries of its own:
+      // it may hold only `extends`, `trustLevels` or `default`, and onboarding would overwrite it.
+      if (!data.extends && !data.nodes?.length && !data.edges?.length && !data.entities?.length) {
         set({ fs, status: 'needs_onboarding', error: null });
         return;
       }
