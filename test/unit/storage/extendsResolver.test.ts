@@ -453,3 +453,105 @@ describe('loadResolvedProject — patch-tree issues', () => {
     expect([...view.provenance.keys()]).toEqual(['main']);
   });
 });
+
+describe('loadResolvedProject — { append } in patch files', () => {
+  const APPEND = path.join(FIXTURES, 'extends-append');
+
+  it('appends through three projects, each entry owned by the project that wrote it', async () => {
+    const view = await resolveDisk(path.join(APPEND, 'onprem'));
+    expect(view.issues).toEqual([]);
+    const main = canvas(view, 'main.yaml');
+    const prov = view.provenance.get('main')!;
+
+    expect(main.codeRefs).toEqual(['src/core.go', 'src/cloud.go']);
+    expect(prov.rootPathFields.get('codeRefs')).toEqual(['core', 'cloud']);
+
+    const api = nodeOf(view, 'main.yaml', 'api')!;
+    expect(api.codeRefs).toEqual(['src/api.go', 'src/cloud-api.go', 'src/onprem-api.go']);
+    expect(api.notes).toEqual([
+      { author: 'core', content: 'Serves the public API' },
+      { author: 'onprem', content: 'Runs on the rack' },
+    ]);
+    expect(prov.pathFields.get('api')?.get('codeRefs')).toEqual(['core', 'cloud', 'self']);
+
+    const zone = nodeOf(view, 'main.yaml', 'private')!;
+    expect(zone.contains).toEqual(['api', 'db', 'cache', 'ledger']);
+    expect(zone.enforcedBy).toEqual([
+      { kind: 'firewall', decision: 'docs/firewall.md' },
+      { kind: 'waf', decision: 'docs/waf.md' },
+    ]);
+    expect(prov.pathFields.get('private')?.get('enforcedBy')).toEqual(['core', 'cloud']);
+
+    expect(nodeOf(view, 'main.yaml', 'ledger')).toMatchObject({ type: 'data/database', codeRefs: ['src/ledger.go'] });
+    expect(prov.pathFields.get('ledger')?.get('codeRefs')).toBe('self');
+
+    const [webApi, apiDb] = main.edges!;
+    expect(webApi.enforcedBy).toEqual([
+      { kind: 'mtls', decision: 'docs/mtls.md' },
+      { kind: 'vpn', decision: 'docs/vpn.md' },
+    ]);
+    expect(prov.edgePathFields.get('web→api')).toEqual(['core', 'self']);
+    expect(apiDb.entities).toEqual(['Order', 'Invoice']);
+
+    expect(main.entities).toEqual([{ name: 'Order', codeRefs: ['src/order.go', 'src/cloud-order.go'] }, { name: 'Invoice' }]);
+    expect(prov.entityPathFields.get('Order')).toEqual(['core', 'cloud']);
+  });
+
+  it('a project with no extends owns every path field itself, entities included', async () => {
+    const view = await resolveDisk(path.join(APPEND, 'core'));
+    const prov = view.provenance.get('main')!;
+    expect(prov.entityPathFields.get('Order')).toBe('self');
+    expect(prov.pathFields.get('api')?.get('codeRefs')).toBe('self');
+  });
+
+  describe('{ append } outside a patch file is file-invalid', () => {
+    const appendNode = { id: 'w', type: 'compute/worker', codeRefs: { append: ['w.ts'] } };
+
+    it('in a subsystem of a project with no extends', async () => {
+      const fs = new InMemoryFileSystem('plain');
+      fs.seed({
+        '.archcanvas/main.yaml': y({ ...baseMain }),
+        '.archcanvas/svc.yaml': y({ ...baseSvc, nodes: [appendNode] }),
+      });
+      const view = await loadResolvedProject(fs, null, new Map());
+      expect(view.issues).toEqual([expect.objectContaining({ code: 'file-invalid', file: '.archcanvas/svc.yaml' })]);
+    });
+
+    it('in a subsystem the extending project adds (a full canvas)', async () => {
+      const { fs, open } = memProjects({
+        base: baseFiles,
+        ext: {
+          '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'jobs', ref: 'jobs.yaml', add: true }] }),
+          '.archcanvas/jobs.yaml': y({ apiVersion: 'v1', id: 'jobs', type: 'compute/service', nodes: [appendNode] }),
+        },
+      });
+      const view = await loadResolvedProject(fs('ext'), open, new Map());
+      expect(view.issues).toEqual([expect.objectContaining({ code: 'file-invalid', file: '.archcanvas/jobs.yaml' })]);
+    });
+
+    it("in a base's own subsystem, reported with the base's name", async () => {
+      const { fs, open } = memProjects({
+        base: { ...baseFiles, '.archcanvas/svc.yaml': y({ ...baseSvc, nodes: [appendNode] }) },
+        ext: { '.archcanvas/main.yaml': extMain() },
+      });
+      const view = await loadResolvedProject(fs('ext'), open, new Map());
+      expect(view.issues).toEqual([
+        expect.objectContaining({ code: 'file-invalid', file: '.archcanvas/svc.yaml', project: 'base' }),
+      ]);
+    });
+
+    it('but in a subsystem patch file it applies', async () => {
+      const { fs, open } = memProjects({
+        base: baseFiles,
+        ext: {
+          '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
+          '.archcanvas/svc-patch.yaml': y({ codeRefs: { append: ['svc.ts'] }, nodes: [{ id: 'worker', codeRefs: { append: ['w.ts'] } }] }),
+        },
+      });
+      const view = await loadResolvedProject(fs('ext'), open, new Map());
+      expect(view.issues).toEqual([]);
+      expect(canvas(view, 'svc.yaml').codeRefs).toEqual(['svc.ts']);
+      expect(nodeOf(view, 'svc.yaml', 'worker')?.codeRefs).toEqual(['w.ts']);
+    });
+  });
+});

@@ -15,6 +15,9 @@ import {
   PatchNode,
   PatchCanvas,
   EnforcedBy,
+  isAppend,
+  listEntries,
+  withEntries,
 } from '@/types';
 
 describe('PropertyValue', () => {
@@ -467,5 +470,82 @@ describe('extensions fields reject wrong types', () => {
 
   it('PatchNode still validates type when present', () => {
     expect(PatchNode.safeParse({ id: 'a', type: 'bad' }).success).toBe(false);
+  });
+});
+
+describe('{ append } in patch files', () => {
+  const note = { author: 'a', content: 'c' };
+  const eb = { kind: 'firewall' };
+  const inline = { id: 'x', type: 'compute/service' };
+  const ref = { id: 'y', ref: 's.yaml' };
+  const edge = { from: { node: 'a' }, to: { node: 'b' } };
+  const cases: [string, Record<string, unknown>][] = [
+    ['inline node codeRefs', { nodes: [{ ...inline, codeRefs: { append: ['a.ts'] } }] }],
+    ['inline node notes', { nodes: [{ ...inline, notes: { append: [note] } }] }],
+    ['inline node contains', { nodes: [{ ...inline, contains: { append: ['b'] } }] }],
+    ['inline node acceptsFrom', { nodes: [{ ...inline, acceptsFrom: { append: ['z'] } }] }],
+    ['inline node enforcedBy', { nodes: [{ ...inline, enforcedBy: { append: [eb] } }] }],
+    ['typeless entry codeRefs', { nodes: [{ id: 'x', codeRefs: { append: ['a.ts'] } }] }],
+    ['typeless entry notes', { nodes: [{ id: 'x', notes: { append: [note] } }] }],
+    ['ref node contains', { nodes: [{ ...ref, contains: { append: ['b'] } }] }],
+    ['ref node acceptsFrom', { nodes: [{ ...ref, acceptsFrom: { append: ['z'] } }] }],
+    ['ref node enforcedBy', { nodes: [{ ...ref, enforcedBy: { append: [eb] } }] }],
+    ['edge notes', { edges: [{ ...edge, notes: { append: [note] } }] }],
+    ['edge entities', { edges: [{ ...edge, entities: { append: ['Order'] } }] }],
+    ['edge enforcedBy', { edges: [{ ...edge, enforcedBy: { append: [eb] } }] }],
+    ['entity codeRefs', { entities: [{ name: 'Order', codeRefs: { append: ['o.ts'] } }] }],
+    ['canvas codeRefs', { codeRefs: { append: ['root.ts'] } }],
+    ['canvas notes', { notes: { append: [note] } }],
+  ];
+
+  it.each(cases)('PatchCanvas accepts it on %s; Canvas does not', (_n, canvas) => {
+    expect(PatchCanvas.safeParse(canvas).success).toBe(true);
+    expect(Canvas.safeParse(canvas).success).toBe(false);
+  });
+
+  it('keeps the append form through parsing', () => {
+    const parsed = PatchCanvas.parse({ codeRefs: { append: ['r.ts'] }, nodes: [{ id: 'x', codeRefs: { append: ['a.ts'] } }] });
+    expect(parsed.codeRefs).toEqual({ append: ['r.ts'] });
+    expect(parsed.nodes![0]).toEqual({ id: 'x', codeRefs: { append: ['a.ts'] } });
+  });
+
+  it('a bare list still parses in patch files', () => {
+    expect(PatchCanvas.safeParse({ codeRefs: ['r.ts'], nodes: [{ id: 'x', codeRefs: ['a.ts'] }] }).success).toBe(true);
+  });
+
+  it('trustLevels is ordered and does not take append', () => {
+    expect(PatchCanvas.safeParse({ trustLevels: { append: ['high'] } }).success).toBe(false);
+  });
+
+  it('the shape is exactly { append: [items] }', () => {
+    const at = (codeRefs: unknown) => PatchCanvas.safeParse({ nodes: [{ id: 'x', codeRefs }] }).success;
+    expect(at({ append: ['a.ts'], extra: 1 })).toBe(false);
+    expect(at({ append: 'a.ts' })).toBe(false);
+    expect(at({})).toBe(false);
+    expect(at({ prepend: ['a.ts'] })).toBe(false);
+    expect(at({ append: [1] })).toBe(false);
+    expect(PatchCanvas.safeParse({ nodes: [{ id: 'x', enforcedBy: { append: [{ description: 'no kind' }] } }] }).success).toBe(false);
+  });
+});
+
+describe('Appendable helpers', () => {
+  it('isAppend tells the append form from a list', () => {
+    expect(isAppend({ append: [] })).toBe(true);
+    expect(isAppend(['a'])).toBe(false);
+    expect(isAppend(undefined)).toBe(false);
+    expect(isAppend(null)).toBe(false);
+    expect(isAppend({ other: [] })).toBe(false);
+  });
+
+  it('listEntries reads either form', () => {
+    expect(listEntries(['a', 'b'])).toEqual(['a', 'b']);
+    expect(listEntries({ append: ['c'] })).toEqual(['c']);
+    expect(listEntries(undefined)).toEqual([]);
+  });
+
+  it('withEntries keeps the append form when the original had it', () => {
+    expect(withEntries({ append: ['c'] }, ['c', 'd'])).toEqual({ append: ['c', 'd'] });
+    expect(withEntries(['a'], ['a', 'b'])).toEqual(['a', 'b']);
+    expect(withEntries(undefined, ['a'])).toEqual(['a']);
   });
 });

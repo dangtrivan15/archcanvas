@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyPatch, baseProvenance, mergePatch } from '@/storage/patch';
+import { applyPatch, baseProvenance, mergePatch, ownerAt } from '@/storage/patch';
 import type { Canvas, PatchCanvas } from '@/types';
 
 const CTX = { project: 'self', file: '.archcanvas/main.yaml' };
@@ -464,5 +464,259 @@ describe('applyPatch reads only own keys', () => {
     expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
     expect(merged.x).toBeUndefined();
     expect(merged).toEqual({ a: 1, b: 2 });
+  });
+});
+
+describe('applyPatch { append }', () => {
+  const note = (content: string) => ({ author: 'a', content });
+  const appendBase = (): Canvas =>
+    ({
+      project: { name: 'base' },
+      codeRefs: ['root.ts'],
+      notes: [note('root')],
+      nodes: [
+        node('a', { codeRefs: ['a.ts'], notes: [note('n1')], enforcedBy: [{ kind: 'fw', decision: 'd.md' }] }),
+        node('b'),
+        node('z', { contains: ['a'], acceptsFrom: ['y'], trust: 'high' }),
+        node('y', { contains: ['b'] }),
+        { id: 'sub', ref: 'sub.yaml', contains: ['a'], acceptsFrom: ['y'], enforcedBy: [{ kind: 'fw' }] },
+      ],
+      edges: [{ from: { node: 'a' }, to: { node: 'b' }, notes: [note('e1')], entities: ['Order'], enforcedBy: [{ kind: 'mtls' }] }],
+      entities: [{ name: 'Order', codeRefs: ['o.ts'] }],
+    }) as Canvas;
+  const apply = (patch: object, b: Canvas = appendBase(), prov = baseProvenance(b, 'base')) =>
+    applyPatch(b, patch as PatchCanvas, prov, CTX);
+  const nodeOf = (r: ReturnType<typeof apply>, id: string) => r.canvas.nodes!.find((n) => n.id === id) as any;
+
+  it.each([
+    ['codeRefs', ['a.ts'], 'b.ts'],
+    ['notes', [note('n1')], note('n2')],
+    ['enforcedBy', [{ kind: 'fw', decision: 'd.md' }], { kind: 'waf' }],
+  ] as const)('an inline node entry appends to %s', (field, before, item) => {
+    const r = apply({ nodes: [{ id: 'a', [field]: { append: [item] } }] });
+    expect(r.issues).toEqual([]);
+    expect(nodeOf(r, 'a')[field]).toEqual([...before, item]);
+  });
+
+  it.each([['contains'], ['acceptsFrom']] as const)('a zone entry appends to %s', (field) => {
+    const r = apply({ nodes: [{ id: 'z', [field]: { append: ['b'] } }] });
+    expect(nodeOf(r, 'z')[field]).toEqual([field === 'contains' ? 'a' : 'y', 'b']);
+  });
+
+  it('a ref node entry appends to contains, acceptsFrom and enforcedBy', () => {
+    const r = apply({
+      nodes: [{ id: 'sub', contains: { append: ['b'] }, acceptsFrom: { append: ['z'] }, enforcedBy: { append: [{ kind: 'waf' }] } }],
+    });
+    expect(nodeOf(r, 'sub')).toMatchObject({
+      ref: 'sub.yaml',
+      contains: ['a', 'b'],
+      acceptsFrom: ['y', 'z'],
+      enforcedBy: [{ kind: 'fw' }, { kind: 'waf' }],
+    });
+  });
+
+  it('a typeless entry for a base ref node never leaves an { append } object in the view', () => {
+    const r = apply({ nodes: [{ id: 'sub', codeRefs: { append: ['s.ts'] }, notes: { append: [note('s')] } }] });
+    expect(nodeOf(r, 'sub')).toMatchObject({ ref: 'sub.yaml', codeRefs: ['s.ts'], notes: [note('s')] });
+  });
+
+  it('an edge entry appends to notes, entities and enforcedBy', () => {
+    const r = apply({
+      edges: [
+        {
+          from: { node: 'a' },
+          to: { node: 'b' },
+          notes: { append: [note('e2')] },
+          entities: { append: ['User'] },
+          enforcedBy: { append: [{ kind: 'vpn' }] },
+        },
+      ],
+    });
+    expect(r.canvas.edges![0]).toMatchObject({
+      notes: [note('e1'), note('e2')],
+      entities: ['Order', 'User'],
+      enforcedBy: [{ kind: 'mtls' }, { kind: 'vpn' }],
+    });
+  });
+
+  it('an entity entry appends to codeRefs', () => {
+    const r = apply({ entities: [{ name: 'Order', codeRefs: { append: ['o2.ts'] } }] });
+    expect(r.canvas.entities![0].codeRefs).toEqual(['o.ts', 'o2.ts']);
+  });
+
+  it('canvas-level codeRefs and notes append', () => {
+    const r = apply({ codeRefs: { append: ['r2.ts'] }, notes: { append: [note('root2')] } });
+    expect(r.canvas.codeRefs).toEqual(['root.ts', 'r2.ts']);
+    expect(r.canvas.notes).toEqual([note('root'), note('root2')]);
+  });
+
+  it('a list the base lacks starts empty', () => {
+    const r = apply({ nodes: [{ id: 'b', codeRefs: { append: ['b.ts'] } }] });
+    expect(nodeOf(r, 'b').codeRefs).toEqual(['b.ts']);
+  });
+
+  it('a replace (different type) appends too', () => {
+    const r = apply({ nodes: [{ id: 'a', type: 'compute/worker', codeRefs: { append: ['w.ts'] } }] });
+    expect(nodeOf(r, 'a')).toMatchObject({ type: 'compute/worker', codeRefs: ['a.ts', 'w.ts'] });
+  });
+
+  it('equality is structural: key order does not matter, and duplicates within append collapse', () => {
+    const r = apply({
+      nodes: [
+        {
+          id: 'a',
+          enforcedBy: { append: [{ decision: 'd.md', kind: 'fw' }, { kind: 'waf', description: 'w' }, { description: 'w', kind: 'waf' }] },
+          codeRefs: { append: ['a.ts', 'c.ts', 'c.ts'] },
+        },
+      ],
+    });
+    expect(nodeOf(r, 'a').enforcedBy).toEqual([{ kind: 'fw', decision: 'd.md' }, { kind: 'waf', description: 'w' }]);
+    expect(nodeOf(r, 'a').codeRefs).toEqual(['a.ts', 'c.ts']);
+  });
+
+  it('on an added node, edge or entity there is no base list: append is the items, deduplicated', () => {
+    const r = apply({
+      nodes: [{ id: 'n', type: 'compute/service', add: true, codeRefs: { append: ['n.ts', 'n.ts'] }, notes: { append: [note('x')] } }],
+      edges: [{ from: { node: 'b' }, to: { node: 'a' }, add: true, entities: { append: ['Order', 'Order'] } }],
+      entities: [{ name: 'Cart', add: true, codeRefs: { append: ['c.ts'] } }],
+    });
+    expect(r.issues).toEqual([]);
+    expect(nodeOf(r, 'n')).toEqual({ id: 'n', type: 'compute/service', codeRefs: ['n.ts'], notes: [note('x')] });
+    expect(r.canvas.edges![1].entities).toEqual(['Order']);
+    expect(r.canvas.entities![1]).toEqual({ name: 'Cart', codeRefs: ['c.ts'] });
+  });
+
+  it('a bare list still replaces, and null still deletes', () => {
+    const r = apply({ codeRefs: null, nodes: [{ id: 'a', codeRefs: ['only.ts'], notes: null }] });
+    expect(nodeOf(r, 'a').codeRefs).toEqual(['only.ts']);
+    expect('notes' in nodeOf(r, 'a')).toBe(false);
+    expect('codeRefs' in r.canvas).toBe(false);
+  });
+
+  it('the removal cascade runs after append: a removed id appended to contains is dropped', () => {
+    const r = apply({ nodes: [{ id: 'z', contains: { append: ['b'] } }, { id: 'b', remove: true }] });
+    expect(nodeOf(r, 'z').contains).toEqual(['a']);
+    const later = apply({ nodes: [{ id: 'b', remove: true }, { id: 'z', contains: { append: ['b'] } }] });
+    expect(nodeOf(later, 'z').contains).toEqual(['a']);
+  });
+
+  it('append on a field outside the list (an unknown field) merges as an object', () => {
+    const r = apply({ nodes: [{ id: 'a', custom: { append: ['x'] } }] });
+    expect(nodeOf(r, 'a').custom).toEqual({ append: ['x'] });
+  });
+});
+
+describe('per-entry path owners', () => {
+  it('ownerAt: a string owns every index; an array owns its own', () => {
+    expect(ownerAt('core', 0)).toBe('core');
+    expect(ownerAt('core', 7)).toBe('core');
+    expect(ownerAt(['core', 'cloud'], 1)).toBe('cloud');
+    expect(ownerAt(['core', 'cloud'], 2)).toBeUndefined();
+    expect(ownerAt(undefined, 0)).toBeUndefined();
+  });
+
+  const b = (): Canvas =>
+    ({
+      codeRefs: ['root.ts'],
+      nodes: [node('a', { codeRefs: ['a.ts'], decision: 'd.md', enforcedBy: [{ kind: 'fw' }] }), node('b')],
+      edges: [{ from: { node: 'a' }, to: { node: 'b' }, enforcedBy: [{ kind: 'mtls' }] }],
+      entities: [{ name: 'Order', codeRefs: ['o.ts'] }, { name: 'User' }],
+    }) as Canvas;
+
+  it('baseProvenance owns every path field the canvas writes, entities included', () => {
+    const p = baseProvenance(b(), 'core');
+    expect(p.pathFields.get('a')).toEqual(new Map([['codeRefs', 'core'], ['decision', 'core'], ['enforcedBy', 'core']]));
+    expect(p.pathFields.has('b')).toBe(false);
+    expect(p.edgePathFields.get('a→b')).toBe('core');
+    expect(p.entityPathFields.get('Order')).toBe('core');
+    expect(p.entityPathFields.has('User')).toBe(false);
+    expect(p.rootPathFields.get('codeRefs')).toBe('core');
+  });
+
+  it('after an append, base entries keep their owners and appended entries are the patch project', () => {
+    const base = b();
+    const r = applyPatch(
+      base,
+      {
+        codeRefs: { append: ['r2.ts'] },
+        nodes: [{ id: 'a', codeRefs: { append: ['a2.ts'] }, enforcedBy: { append: [{ kind: 'waf' }] } }],
+        edges: [{ from: { node: 'a' }, to: { node: 'b' }, enforcedBy: { append: [{ kind: 'vpn' }] } }],
+        entities: [{ name: 'Order', codeRefs: { append: ['o2.ts'] } }],
+      } as unknown as PatchCanvas,
+      baseProvenance(base, 'core'),
+      { project: 'cloud', file: 'f' },
+    );
+    expect(r.issues).toEqual([]);
+    const a = r.provenance.pathFields.get('a')!;
+    expect(a.get('codeRefs')).toEqual(['core', 'cloud']);
+    expect(a.get('enforcedBy')).toEqual(['core', 'cloud']);
+    expect(a.get('decision')).toBe('core');
+    expect(r.provenance.edgePathFields.get('a→b')).toEqual(['core', 'cloud']);
+    expect(r.provenance.entityPathFields.get('Order')).toEqual(['core', 'cloud']);
+    expect(r.provenance.rootPathFields.get('codeRefs')).toEqual(['core', 'cloud']);
+  });
+
+  it('a replaced list is owned wholly by the patch project; an append that adds nothing keeps the owner', () => {
+    const base = b();
+    const r = applyPatch(
+      base,
+      {
+        nodes: [{ id: 'a', codeRefs: ['x.ts'], enforcedBy: { append: [{ kind: 'fw' }] } }],
+        entities: [{ name: 'Order', codeRefs: ['p.ts'] }],
+      } as unknown as PatchCanvas,
+      baseProvenance(base, 'core'),
+      { project: 'cloud', file: 'f' },
+    );
+    expect(r.provenance.pathFields.get('a')!.get('codeRefs')).toBe('cloud');
+    expect(r.provenance.pathFields.get('a')!.get('enforcedBy')).toBe('core');
+    expect(r.provenance.entityPathFields.get('Order')).toBe('cloud');
+  });
+
+  it('an append onto a list the base lacks is owned wholly by the patch project', () => {
+    const base = b();
+    const r = applyPatch(
+      base,
+      { nodes: [{ id: 'b', codeRefs: { append: ['b.ts'] } }], entities: [{ name: 'User', codeRefs: { append: ['u.ts'] } }] } as unknown as PatchCanvas,
+      baseProvenance(base, 'core'),
+      { project: 'cloud', file: 'f' },
+    );
+    expect(r.provenance.pathFields.get('b')!.get('codeRefs')).toBe('cloud');
+    expect(r.provenance.entityPathFields.get('User')).toBe('cloud');
+  });
+
+  it('owners stay aligned through three projects', () => {
+    const base = b();
+    const mid = applyPatch(
+      base,
+      { nodes: [{ id: 'a', codeRefs: { append: ['mid.ts'] } }] } as unknown as PatchCanvas,
+      baseProvenance(base, 'core'),
+      { project: 'cloud', file: 'f' },
+    );
+    const top = applyPatch(
+      mid.canvas,
+      { nodes: [{ id: 'a', codeRefs: { append: ['a.ts', 'top.ts'] } }] } as unknown as PatchCanvas,
+      mid.provenance,
+      { project: 'self', file: 'f' },
+    );
+    expect((top.canvas.nodes![0] as any).codeRefs).toEqual(['a.ts', 'mid.ts', 'top.ts']);
+    expect(top.provenance.pathFields.get('a')!.get('codeRefs')).toEqual(['core', 'cloud', 'self']);
+  });
+
+  it('null drops the owner; added and removed entities take and lose theirs', () => {
+    const base = b();
+    const r = applyPatch(
+      base,
+      {
+        codeRefs: null,
+        nodes: [{ id: 'a', codeRefs: null }],
+        entities: [{ name: 'Order', remove: true }, { name: 'Cart', add: true, codeRefs: ['c.ts'] }],
+      } as unknown as PatchCanvas,
+      baseProvenance(base, 'core'),
+      { project: 'cloud', file: 'f' },
+    );
+    expect(r.provenance.pathFields.get('a')!.has('codeRefs')).toBe(false);
+    expect(r.provenance.rootPathFields.has('codeRefs')).toBe(false);
+    expect(r.provenance.entityPathFields.has('Order')).toBe(false);
+    expect(r.provenance.entityPathFields.get('Cart')).toBe('cloud');
   });
 });

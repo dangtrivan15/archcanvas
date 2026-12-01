@@ -1,5 +1,5 @@
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { PATH_FIELDS } from '@/storage/patch';
+import { PATH_FIELDS, ownerAt, type PathOwner } from '@/storage/patch';
 import { edgeKeyOf, formatAddress, type ProjectModel } from '@/core/overlay';
 import type { EdgeEndpoint } from '@/types';
 import { openProject } from '../project';
@@ -10,6 +10,8 @@ import type { CommandSpec } from '../run';
 interface PathOrigin {
   address: string;
   field: string;
+  /** Set for an entry of a list field: its position in the resolved list. */
+  index?: number;
   /** The base's name under `projects:` in the project that extends it, as `crossings` tags it. */
   project: string;
 }
@@ -18,9 +20,10 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const present = (v: unknown) => v !== undefined && v !== null;
 
 /**
- * Spec rule 7: every path value on `canvas` that a base wrote. A relative path
- * resolves against the folder of the project that wrote it, so a reader needs
- * the origin to find the file. Entity codeRefs are left out: they have no owner yet.
+ * Spec rule 7: every path value on `canvas` that a base wrote, one per entry of a
+ * list field. A relative path resolves against the folder of the project that
+ * wrote it, so a reader needs the origin to find the file. Entity codeRefs are
+ * left out: an entity has no address.
  */
 function pathOriginsOf(model: ProjectModel, canvas: string): PathOrigin[] {
   const { view, index } = model;
@@ -28,8 +31,18 @@ function pathOriginsOf(model: ProjectModel, canvas: string): PathOrigin[] {
   const content = index.canvases.get(canvas)?.loaded.data;
   if (!prov || !content) return [];
   const out: PathOrigin[] = [];
-  const add = (address: string, field: string, project: string | undefined, value: unknown) => {
-    if (project !== undefined && project !== view.self && present(value)) out.push({ address, field, project });
+  const fromBase = (project: string | undefined): project is string => project !== undefined && project !== view.self;
+  const add = (address: string, field: string, owner: PathOwner | undefined, value: unknown) => {
+    if (Array.isArray(value)) {
+      value.forEach((_, i) => {
+        const project = ownerAt(owner, i);
+        if (fromBase(project)) out.push({ address, field, index: i, project });
+      });
+    } else if (present(value)) {
+      // A scalar has one owner, which every index reads.
+      const project = ownerAt(owner, 0);
+      if (fromBase(project)) out.push({ address, field, project });
+    }
   };
 
   for (const node of content.nodes ?? []) {
@@ -45,13 +58,15 @@ function pathOriginsOf(model: ProjectModel, canvas: string): PathOrigin[] {
   }
   add(canvas, 'codeRefs', prov.rootPathFields.get('codeRefs'), content.codeRefs);
 
-  return out.sort((a, b) => cmp(a.address, b.address) || cmp(a.field, b.field));
+  return out.sort((a, b) => cmp(a.address, b.address) || cmp(a.field, b.field) || (a.index ?? -1) - (b.index ?? -1));
 }
 
 /** One comment line per origin, kept to one line so the canvas below still parses. */
 function originComment(origins: PathOrigin[]): string {
   const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ');
-  return origins.map((o) => `# ${oneLine(o.address)} ${o.field}: from project '${oneLine(o.project)}'\n`).join('');
+  return origins
+    .map((o) => `# ${oneLine(o.address)} ${o.field}${o.index !== undefined ? `[${o.index}]` : ''}: from project '${oneLine(o.project)}'\n`)
+    .join('');
 }
 
 /** The canonical canvas name is the file name without `.yaml`, as the resolved view keys it. */

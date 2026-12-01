@@ -1,0 +1,42 @@
+apiVersion: v1
+project:
+  name: Core
+codeRefs: [src/core.go]
+trustLevels: [public, private]
+default: edge
+nodes:
+  - id: web
+    type: compute/service
+  - id: api
+    type: compute/service
+    codeRefs: [src/api.go]
+    notes:
+      - author: core
+        content: Serves the public API
+  - id: db
+    type: data/database
+  - id: edge
+    type: zone/network
+    trust: public
+    contains: [web]
+  - id: private
+    type: zone/network
+    trust: private
+    contains: [api, db]
+    enforcedBy:
+      - kind: firewall
+        decision: docs/firewall.md
+edges:
+  - from: { node: web }
+    to: { node: api }
+    protocol: HTTPS
+    enforcedBy:
+      - kind: mtls
+        decision: docs/mtls.md
+  - from: { node: api }
+    to: { node: db }
+    protocol: SQL
+    entities: [Order]
+entities:
+  - name: Order
+    codeRefs: [src/order.go]

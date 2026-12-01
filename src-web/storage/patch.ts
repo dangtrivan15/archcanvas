@@ -1,5 +1,6 @@
 import type { Canvas, Edge, Entity, Node, PatchCanvas } from '../types';
 import { edgeKeyOf } from '../types/edgeKey';
+import { isAppend } from '../types/schema';
 import type { LoadIssue } from './fileResolver';
 
 export type Origin = 'base' | 'added' | 'replaced' | 'enriched';
@@ -12,17 +13,30 @@ export interface Touch {
   previousType?: string;
 }
 
+/**
+ * Who wrote a path field: one project for the whole field, or, after an append,
+ * one project per entry of the resolved list, index by index. Read it with `ownerAt`.
+ */
+export type PathOwner = string | string[];
+
+/** The project that wrote entry `index` of a path field; any index of a field one project owns whole. */
+export function ownerAt(owner: PathOwner | undefined, index: number): string | undefined {
+  return Array.isArray(owner) ? owner[index] : owner;
+}
+
 export interface CanvasProvenance {
   nodes: Map<string, Touch>;
   /** Keyed by edgeKeyOf(from.node, from.port, to.node, to.port). */
   edges: Map<string, Touch>;
   entities: Map<string, Touch>;
-  /** Per node id: 'codeRefs' | 'decision' | 'enforcedBy' -> project that last set it. */
-  pathFields: Map<string, Map<string, string>>;
-  /** Edge key -> project that last set enforcedBy. */
-  edgePathFields: Map<string, string>;
-  /** Canvas-level path fields ('codeRefs') -> project that last set them. */
-  rootPathFields: Map<string, string>;
+  /** Per node id: 'codeRefs' | 'decision' | 'enforcedBy' -> who wrote it. */
+  pathFields: Map<string, Map<string, PathOwner>>;
+  /** Edge key -> who wrote enforcedBy. */
+  edgePathFields: Map<string, PathOwner>;
+  /** Entity name -> who wrote codeRefs. */
+  entityPathFields: Map<string, PathOwner>;
+  /** Canvas-level path fields ('codeRefs') -> who wrote them. */
+  rootPathFields: Map<string, PathOwner>;
 }
 
 export interface PatchResult {
@@ -59,15 +73,24 @@ export const PATH_FIELDS = ['codeRefs', 'decision', 'enforcedBy'] as const;
 
 const edgeKey = (e: Edge) => edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port);
 
+/** Provenance for a canvas `project` wrote whole: every item and every path field it holds is `project`'s. */
 export function baseProvenance(canvas: Canvas, project: string): CanvasProvenance {
   const touch = (): Touch => ({ origin: 'base', project });
+  const pathFields = new Map<string, Map<string, PathOwner>>();
+  for (const n of canvas.nodes ?? []) {
+    const fields = PATH_FIELDS.filter((f) => (n as Obj)[f] != null);
+    if (fields.length > 0) pathFields.set(n.id, new Map(fields.map((f) => [f, project])));
+  }
+  const ownedBy = <T>(items: T[] | undefined, writes: (t: T) => boolean, key: (t: T) => string) =>
+    new Map<string, PathOwner>((items ?? []).filter(writes).map((t) => [key(t), project]));
   return {
     nodes: new Map((canvas.nodes ?? []).map((n) => [n.id, touch()])),
     edges: new Map((canvas.edges ?? []).map((e) => [edgeKey(e), touch()])),
     entities: new Map((canvas.entities ?? []).map((e) => [e.name, touch()])),
-    pathFields: new Map(),
-    edgePathFields: new Map(),
-    rootPathFields: new Map(canvas.codeRefs != null ? [['codeRefs', project]] : []),
+    pathFields,
+    edgePathFields: ownedBy(canvas.edges, (e) => e.enforcedBy != null, edgeKey),
+    entityPathFields: ownedBy(canvas.entities, (e) => e.codeRefs != null, (e) => e.name),
+    rootPathFields: new Map<string, PathOwner>(canvas.codeRefs != null ? [['codeRefs', project]] : []),
   };
 }
 
@@ -78,8 +101,100 @@ function cloneProvenance(p: CanvasProvenance): CanvasProvenance {
     entities: new Map(p.entities),
     pathFields: new Map([...p.pathFields].map(([k, v]) => [k, new Map(v)])),
     edgePathFields: new Map(p.edgePathFields),
+    entityPathFields: new Map(p.entityPathFields),
     rootPathFields: new Map(p.rootPathFields),
   };
+}
+
+// --- `{ append }` on list fields (patch files only; the schema admits it nowhere else) ---
+
+/**
+ * The list fields that take `{ append }`, per kind of patch entry. `trustLevels` is
+ * ordered, so it never does. The schema decides where `{ append }` is valid (a ref
+ * entry has no `codeRefs` or `notes` of its own); every node list is expanded here
+ * so no `{ append }` object ever reaches the resolved view.
+ */
+const APPEND_FIELDS = {
+  node: ['codeRefs', 'notes', 'contains', 'acceptsFrom', 'enforcedBy'],
+  edge: ['notes', 'entities', 'enforcedBy'],
+  entity: ['codeRefs'],
+  canvas: ['codeRefs', 'notes'],
+} as const;
+
+/** The same text for structurally equal values, whatever their key order. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (isObj(v)) {
+    const keys = Object.keys(v).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'undefined';
+}
+
+interface Expanded {
+  entry: Obj;
+  /** Field -> how many entries its list had before the append. Only appended fields are here. */
+  kept: Map<string, number>;
+}
+
+/**
+ * `entry` with each `{ append: xs }` among `fields` made a plain list: `target`'s
+ * list (or [] when it has none) followed by each item of xs not already in it.
+ * Runs before `mergePatch`, which then replaces the list as usual.
+ */
+function expandAppends(target: Obj, entry: Obj, fields: readonly string[]): Expanded {
+  const out = { ...entry };
+  const kept = new Map<string, number>();
+  for (const field of fields) {
+    const value = own(entry, field);
+    if (!isAppend(value)) continue;
+    const current = own(target, field);
+    const list = Array.isArray(current) ? [...current] : [];
+    kept.set(field, list.length);
+    const seen = new Set(list.map(canonical));
+    for (const item of value.append) {
+      const key = canonical(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(item);
+    }
+    out[field] = list;
+  }
+  return { entry: out, kept };
+}
+
+/**
+ * Records who owns a path field once `project` wrote `value` to it: nobody after
+ * `null`, `project` alone for a plain value, and after an append the first `kept`
+ * entries keep their owners while the new ones are `project`'s.
+ */
+function setOwner(
+  owners: Map<string, PathOwner>,
+  key: string,
+  value: unknown,
+  kept: number | undefined,
+  project: string,
+): void {
+  if (value === undefined) return;
+  if (value === null) {
+    owners.delete(key);
+    return;
+  }
+  if (kept === undefined) {
+    owners.set(key, project);
+    return;
+  }
+  const total = Array.isArray(value) ? value.length : kept;
+  if (total === kept) return;
+  const prev = owners.get(key);
+  const before = Array.from({ length: kept }, (_, i) => ownerAt(prev, i));
+  // Entries whose owner was never recorded leave the field unowned, so any project in the chain may hold them.
+  if (before.some((o) => o === undefined)) {
+    owners.delete(key);
+    return;
+  }
+  const all = [...(before as string[]), ...Array<string>(total - kept).fill(project)];
+  owners.set(key, all.every((o) => o === all[0]) ? all[0] : all);
 }
 
 /** Drops the patch-only `remove` and `add` keys (and optionally others) from an entry. */
@@ -142,13 +257,12 @@ export function applyPatch(
   const entities: Entity[] = (base.entities ?? []).map((e) => ({ ...e }));
   const removedIds = new Set<string>();
 
-  const recordPathFields = (id: string, entry: Obj) => {
-    for (const f of PATH_FIELDS) {
-      if (entry[f] === undefined || entry[f] === null) continue;
-      const m = prov.pathFields.get(id) ?? new Map<string, string>();
-      m.set(f, ctx.project);
-      prov.pathFields.set(id, m);
-    }
+  /** `kept` comes from `expandAppends`: the fields the entry appended to. */
+  const recordPathFields = (id: string, entry: Obj, kept: Map<string, number>) => {
+    const owners = prov.pathFields.get(id) ?? new Map<string, PathOwner>();
+    for (const f of PATH_FIELDS) setOwner(owners, f, own(entry, f), kept.get(f), ctx.project);
+    if (owners.size > 0) prov.pathFields.set(id, owners);
+    else prov.pathFields.delete(id);
   };
 
   // --- nodes ---
@@ -182,7 +296,7 @@ export function applyPatch(
       }
       const isRefPatch = typeof own(current, 'ref') === 'string' && typeof ref === 'string';
       if (isRefPatch) patchRefs.set(e.id, ref as string);
-      const rest = without(e, ...(isRefPatch ? ['ref'] : []));
+      const { entry: rest, kept } = expandAppends(current, without(e, ...(isRefPatch ? ['ref'] : [])), APPEND_FIELDS.node);
       const refOnly = isRefPatch && Object.keys(rest).every((k) => k === 'id');
       const replaced = typeof type === 'string' && type !== own(current, 'type');
       nodes[idx] = mergePatch(current, rest) as Node;
@@ -191,7 +305,7 @@ export function applyPatch(
           e.id,
           replaced ? mark('replaced', { previousType: own(current, 'type') as string }) : mark('enriched'),
         );
-        recordPathFields(e.id, rest);
+        recordPathFields(e.id, rest, kept);
       }
       continue;
     }
@@ -209,10 +323,11 @@ export function applyPatch(
       issue('file-invalid', `Patch entry for node '${e.id}' sets add: true but has no type or ref; the entry is ignored`);
       continue;
     }
-    const added = mergePatch({}, without(e)) as Node;
+    const { entry: fields, kept } = expandAppends({}, without(e), APPEND_FIELDS.node);
+    const added = mergePatch({}, fields) as Node;
     nodes.push(added);
     prov.nodes.set(e.id, mark('added'));
-    recordPathFields(e.id, added as Obj);
+    recordPathFields(e.id, added as Obj, kept);
     if (typeof ref === 'string' && type === undefined) addedRefs.set(e.id, ref);
   }
 
@@ -238,10 +353,11 @@ export function applyPatch(
         issue('patch-edge-exists', `Patch entry for edge ${label} sets add: true, but the base already has that edge; the entry is not applied`);
         continue;
       }
-      const added = mergePatch({}, without(entry)) as Edge;
+      const { entry: fields, kept } = expandAppends({}, without(entry), APPEND_FIELDS.edge);
+      const added = mergePatch({}, fields) as Edge;
       edges.push(added);
       prov.edges.set(key, mark('added'));
-      if (added.enforcedBy !== undefined) prov.edgePathFields.set(key, ctx.project);
+      setOwner(prov.edgePathFields, key, added.enforcedBy, kept.get('enforcedBy'), ctx.project);
       continue;
     }
     let match: number;
@@ -271,10 +387,10 @@ export function applyPatch(
         prov.edgePathFields.delete(key);
         continue;
       }
-      const rest = without(entry);
+      const { entry: rest, kept } = expandAppends(edges[match] as Obj, without(entry), APPEND_FIELDS.edge);
       edges[match] = mergePatch(edges[match], rest) as Edge;
       prov.edges.set(key, mark('enriched'));
-      if (rest.enforcedBy !== undefined && rest.enforcedBy !== null) prov.edgePathFields.set(key, ctx.project);
+      setOwner(prov.edgePathFields, key, own(rest, 'enforcedBy'), kept.get('enforcedBy'), ctx.project);
       continue;
     }
     if (ambiguous > 1) {
@@ -303,13 +419,19 @@ export function applyPatch(
       } else if (own(entry, 'remove') === true) {
         entities.splice(idx, 1);
         prov.entities.delete(entry.name);
+        prov.entityPathFields.delete(entry.name);
       } else {
-        entities[idx] = mergePatch(entities[idx], without(entry)) as Entity;
+        const { entry: rest, kept } = expandAppends(entities[idx] as Obj, without(entry), APPEND_FIELDS.entity);
+        entities[idx] = mergePatch(entities[idx], rest) as Entity;
         prov.entities.set(entry.name, mark('enriched'));
+        setOwner(prov.entityPathFields, entry.name, own(rest, 'codeRefs'), kept.get('codeRefs'), ctx.project);
       }
     } else if (add) {
-      entities.push(mergePatch({}, without(entry)) as Entity);
+      const { entry: fields, kept } = expandAppends({}, without(entry), APPEND_FIELDS.entity);
+      const added = mergePatch({}, fields) as Entity;
+      entities.push(added);
       prov.entities.set(entry.name, mark('added'));
+      setOwner(prov.entityPathFields, entry.name, added.codeRefs, kept.get('codeRefs'), ctx.project);
     } else {
       issue(
         'patch-target-missing',
@@ -320,7 +442,7 @@ export function applyPatch(
     }
   }
 
-  // Removed nodes leave no dangling zone membership.
+  // Removed nodes leave no dangling zone membership. Appends are already plain lists here.
   if (removedIds.size > 0) {
     nodes = nodes.map((n) => {
       const contains = (n as { contains?: string[] }).contains;
@@ -333,12 +455,9 @@ export function applyPatch(
   // --- root fields ---
   const STRUCTURAL = ['nodes', 'edges', 'entities', 'extends'];
   const baseRoot = without(base, ...STRUCTURAL);
-  const patchRoot = without(patch, ...STRUCTURAL);
+  const { entry: patchRoot, kept } = expandAppends(baseRoot, without(patch, ...STRUCTURAL), APPEND_FIELDS.canvas);
   const canvas = mergePatch(baseRoot, patchRoot) as Canvas;
-  if ('codeRefs' in patchRoot) {
-    if (patchRoot.codeRefs === null) prov.rootPathFields.delete('codeRefs');
-    else if (patchRoot.codeRefs !== undefined) prov.rootPathFields.set('codeRefs', ctx.project);
-  }
+  setOwner(prov.rootPathFields, 'codeRefs', own(patchRoot, 'codeRefs'), kept.get('codeRefs'), ctx.project);
   if (base.nodes !== undefined || nodes.length > 0) canvas.nodes = nodes;
   if (base.edges !== undefined || edges.length > 0) canvas.edges = edges;
   if (base.entities !== undefined || entities.length > 0) canvas.entities = entities;

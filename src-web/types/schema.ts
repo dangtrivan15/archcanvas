@@ -177,9 +177,72 @@ export const isZoneNode = (n: Node) => n.contains !== undefined || n.trust !== u
 export const hasNodeType = (n: Node): n is InlineNode =>
   !('ref' in n) && typeof (n as { type?: unknown }).type === 'string';
 
+// --- Patch files: `{ append }` on unordered list fields ---
+
+/** A list field as a patch file may write it: a whole list (replaces) or `{ append: [...] }` (adds to the base's). */
+export type Appendable<T> = T[] | { append: T[] };
+
+/** The list schema a patch file uses for `item`: a plain list, or exactly `{ append: [items] }`. */
+const appendable = <T extends z.ZodType>(item: T) =>
+  z.union([z.array(item), z.strictObject({ append: z.array(item) })]);
+
+export const isAppend = (v: unknown): v is { append: unknown[] } =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Array.isArray((v as { append?: unknown }).append);
+
+/** The entries a list field holds as written, in either form. */
+export function listEntries<T>(v: Appendable<T> | undefined): T[] {
+  if (v === undefined) return [];
+  return isAppend(v) ? v.append : v;
+}
+
+/** `next` written back in the form `original` used, so an edit never turns an append into a replace. */
+export function withEntries<T>(original: Appendable<T> | undefined, next: T[]): Appendable<T> {
+  return isAppend(original) ? { append: next } : next;
+}
+
+/** Zone list fields shared by inline and ref patch entries. */
+const patchZoneFields = {
+  contains: appendable(z.string()).optional(),
+  acceptsFrom: appendable(z.string()).optional(),
+  enforcedBy: appendable(EnforcedBy).optional(),
+};
+
 /** A node entry in a patch file: like InlineNode, but `type` is optional (enrich or remove). */
-export const PatchNode = InlineNode.extend({ type: TypeRefString.optional() });
-export type PatchNode = Omit<InlineNode, 'type'> & { type?: string };
+export const PatchNode = InlineNode.extend({
+  type: TypeRefString.optional(),
+  codeRefs: appendable(z.string()).optional(),
+  notes: appendable(Note).optional(),
+  ...patchZoneFields,
+});
+export type PatchNode = Omit<InlineNode, 'type' | 'codeRefs' | 'notes' | 'contains' | 'acceptsFrom' | 'enforcedBy'> & {
+  type?: string;
+  codeRefs?: Appendable<string>;
+  notes?: Appendable<Note>;
+  contains?: Appendable<string>;
+  acceptsFrom?: Appendable<string>;
+  enforcedBy?: Appendable<EnforcedBy>;
+};
+
+export const PatchRefNode = RefNode.extend(patchZoneFields);
+export type PatchRefNode = Omit<RefNode, 'contains' | 'acceptsFrom' | 'enforcedBy'> & {
+  contains?: Appendable<string>;
+  acceptsFrom?: Appendable<string>;
+  enforcedBy?: Appendable<EnforcedBy>;
+};
+
+export const PatchEdge = Edge.extend({
+  notes: appendable(Note).optional(),
+  entities: appendable(z.string()).optional(),
+  enforcedBy: appendable(EnforcedBy).optional(),
+});
+export type PatchEdge = Omit<Edge, 'notes' | 'entities' | 'enforcedBy'> & {
+  notes?: Appendable<Note>;
+  entities?: Appendable<string>;
+  enforcedBy?: Appendable<EnforcedBy>;
+};
+
+export const PatchEntity = Entity.extend({ codeRefs: appendable(z.string()).optional() });
+export type PatchEntity = Omit<Entity, 'codeRefs'> & { codeRefs?: Appendable<string> };
 
 // --- Project ---
 
@@ -220,12 +283,24 @@ export type Canvas = Omit<KnownKeys<z.infer<typeof Canvas>>, 'notes' | 'project'
   edges?: Edge[];
 };
 
-/** Canvas as written in an extending project's patch files: nodes may omit `type`. RefNode first so `ref` entries stay refs. */
+/**
+ * Canvas as written in an extending project's patch files: nodes may omit `type`, and
+ * unordered list fields may be `{ append: [...] }`. PatchRefNode first so `ref` entries
+ * stay refs. `trustLevels` is ordered, so it stays a plain list.
+ */
 export const PatchCanvas = Canvas.extend({
-  nodes: z.array(z.union([RefNode, PatchNode])).optional(),
+  codeRefs: appendable(z.string()).optional(),
+  notes: appendable(Note).optional(),
+  nodes: z.array(z.union([PatchRefNode, PatchNode])).optional(),
+  edges: z.array(PatchEdge).optional(),
+  entities: z.array(PatchEntity).optional(),
 });
-export type PatchCanvas = Omit<Canvas, 'nodes'> & {
-  nodes?: (RefNode | PatchNode)[];
+export type PatchCanvas = Omit<Canvas, 'codeRefs' | 'notes' | 'nodes' | 'edges' | 'entities'> & {
+  codeRefs?: Appendable<string>;
+  notes?: Appendable<Note>;
+  nodes?: (PatchRefNode | PatchNode)[];
+  edges?: PatchEdge[];
+  entities?: PatchEntity[];
 };
 
 // --- Refinements ---

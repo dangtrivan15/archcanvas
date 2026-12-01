@@ -6,6 +6,7 @@ import { run, type CliIo } from '../../src-cli/run';
 import { parseCanvas } from '@/storage/yamlCodec';
 
 const EXT = resolve(__dirname, '../fixtures/format-v1/extends');
+const APPEND = resolve(__dirname, '../fixtures/format-v1/extends-append');
 const fixture = (name: string) => resolve(EXT, name);
 
 async function cli(argv: string[]) {
@@ -346,9 +347,9 @@ describe('resolve: paths a base wrote (rule 7)', () => {
     ].join('\n'),
   };
   const expected = [
-    { address: 'main', field: 'codeRefs', project: 'app' },
-    { address: 'main:a', field: 'codeRefs', project: 'app' },
-    { address: 'main:a→main:b', field: 'enforcedBy', project: 'app' },
+    { address: 'main', field: 'codeRefs', index: 0, project: 'app' },
+    { address: 'main:a', field: 'codeRefs', index: 0, project: 'app' },
+    { address: 'main:a→main:b', field: 'enforcedBy', index: 0, project: 'app' },
     { address: 'main:z', field: 'decision', project: 'app' },
   ];
 
@@ -371,9 +372,9 @@ describe('resolve: paths a base wrote (rule 7)', () => {
       const r = await cli(['resolve', '--root', join(dir, 'ext')]);
       expect(r.code).toBe(0);
       expect(r.out.split('\n').slice(0, 4)).toEqual([
-        "# main codeRefs: from project 'app'",
-        "# main:a codeRefs: from project 'app'",
-        "# main:a→main:b enforcedBy: from project 'app'",
+        "# main codeRefs[0]: from project 'app'",
+        "# main:a codeRefs[0]: from project 'app'",
+        "# main:a→main:b enforcedBy[0]: from project 'app'",
         "# main:z decision: from project 'app'",
       ]);
       const { doc } = await json(['resolve', '--root', join(dir, 'ext')]);
@@ -442,5 +443,60 @@ describe('a __proto__ key in a patch', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('{ append } through a three-project chain (fixture extends-append)', () => {
+  it('resolve --json lists one origin per entry a base wrote, with its index', async () => {
+    const { code, doc } = await json(['resolve', '--root', join(APPEND, 'onprem')]);
+    expect(code).toBe(0);
+    expect(doc.result.content.nodes.find((n: any) => n.id === 'api').codeRefs).toEqual([
+      'src/api.go',
+      'src/cloud-api.go',
+      'src/onprem-api.go',
+    ]);
+    // onprem's own entries (api codeRefs[2], the edge's vpn entry) are not listed.
+    expect(doc.result.pathOrigins).toEqual([
+      { address: 'main', field: 'codeRefs', index: 0, project: 'core' },
+      { address: 'main', field: 'codeRefs', index: 1, project: 'cloud' },
+      { address: 'main:api', field: 'codeRefs', index: 0, project: 'core' },
+      { address: 'main:api', field: 'codeRefs', index: 1, project: 'cloud' },
+      { address: 'main:private', field: 'enforcedBy', index: 0, project: 'core' },
+      { address: 'main:private', field: 'enforcedBy', index: 1, project: 'cloud' },
+      { address: 'main:web→main:api', field: 'enforcedBy', index: 0, project: 'core' },
+    ]);
+  });
+
+  it('resolve text mode prints <field>[<index>] comments', async () => {
+    const r = await cli(['resolve', '--root', join(APPEND, 'onprem')]);
+    expect(r.code).toBe(0);
+    expect(r.out.split('\n').slice(0, 7)).toEqual([
+      "# main codeRefs[0]: from project 'core'",
+      "# main codeRefs[1]: from project 'cloud'",
+      "# main:api codeRefs[0]: from project 'core'",
+      "# main:api codeRefs[1]: from project 'cloud'",
+      "# main:private enforcedBy[0]: from project 'core'",
+      "# main:private enforcedBy[1]: from project 'cloud'",
+      "# main:web→main:api enforcedBy[0]: from project 'core'",
+    ]);
+  });
+
+  it('crossings tags each enforcedBy entry with the base that wrote it', async () => {
+    const { code, doc } = await json(['crossings', '--root', join(APPEND, 'onprem')]);
+    expect(code).toBe(0);
+    expect(doc.result.crossings).toHaveLength(1);
+    expect(doc.result.crossings[0]).toMatchObject({ from: 'main:web', to: 'main:api', direction: 'up', enforced: true });
+    expect(doc.result.crossings[0].enforcedBy).toEqual([
+      { source: 'zone', zone: 'private', kind: 'firewall', decision: 'docs/firewall.md', project: 'core' },
+      { source: 'zone', zone: 'private', kind: 'waf', decision: 'docs/waf.md', project: 'cloud' },
+      { source: 'edge', kind: 'mtls', decision: 'docs/mtls.md', project: 'core' },
+      { source: 'edge', kind: 'vpn', decision: 'docs/vpn.md' },
+    ]);
+  });
+
+  it.each(['core', 'cloud', 'onprem'])('validate %s finds no missing paths', async (name) => {
+    const { doc } = await json(['validate', '--root', join(APPEND, name)]);
+    const paths = doc.result.findings.filter((f: any) => /^(coderef|decision)-/.test(f.id));
+    expect(paths).toEqual([]);
   });
 });

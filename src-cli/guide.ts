@@ -256,11 +256,28 @@ nodes:
 
 A patch cannot change what kind of node a base node is. \`type\` on a base ref node, or \`ref\` on a base inline node, gives \`file-invalid\` (error), and the entry is ignored.
 
-**Merge rule: JSON Merge Patch (RFC 7386).**
+**Merge rule: JSON Merge Patch (RFC 7386), plus \`{ append }\` for lists.**
 - Objects merge key by key, recursively (\`args\`, \`position\`, \`link\`, and so on).
-- Arrays and scalars replace: a patch's \`contains\`, \`enforcedBy\` or \`codeRefs\` replaces the whole list.
+- Arrays and scalars replace: a patch's \`contains\`, \`enforcedBy\` or \`codeRefs\` replaces the whole list. That stays the default.
 - \`null\` deletes a field.
 - Unknown fields are kept.
+- To add to a base's list instead of replacing it, write \`{ append: [...] }\`:
+
+~~~yaml
+nodes:
+  - id: api
+    codeRefs: { append: [src/install/api.go] }   # the base's codeRefs, plus this one
+~~~
+
+- The result is the base's list (or an empty one when the base has none), followed by each appended item it does not already hold. Items compare by value, so an \`enforcedBy\` entry with the same keys in another order is the same entry. Repeats within \`append\` count once.
+- It works on these unordered lists, and only in patch files:
+  - nodes and ref nodes: \`contains\`, \`acceptsFrom\`, \`enforcedBy\`; inline nodes also \`codeRefs\`, \`notes\`;
+  - edges: \`notes\`, \`entities\`, \`enforcedBy\`;
+  - entities: \`codeRefs\`;
+  - the canvas itself (\`main.yaml\` and subsystem patches): \`codeRefs\`, \`notes\`.
+- \`trustLevels\` is ordered, lowest trust first, so appending has no clear meaning there: replace it with the full list.
+- On an entry with \`add: true\` there is no base list, so \`{ append: [...] }\` is just the list. A node removal still drops the id from every \`contains\`, appended ones included.
+- The shape is exactly \`{ append: [items] }\`. Any other shape, \`{ append }\` on a list field not named above (such as \`trustLevels\`), or \`{ append }\` in a file that is not a patch (a project without \`extends\`, a base's own files, a subsystem this project adds) gives \`file-invalid\` (error).
 
 **Edges** are matched by \`from\` and \`to\`, plus ports when the entry gives them:
 - A matching base edge is merged (for example, to add \`enforcedBy\`) or removed with \`remove: true\`.
@@ -279,10 +296,11 @@ A patch cannot change what kind of node a base node is. \`type\` on a base ref n
 - **A base's own load and patch issues are reported at their severity,** because the resolved view is built from them. They keep the base's \`file\`, carry \`project: <name>\`, and their message starts with \`Base project '<name>':\`.
 - Each finding's \`file\` is the file to fix. When this project has a file for the finding's canvas (its \`main.yaml\`, a patch, or a subsystem it added), \`file\` is that file, even for inherited content: you fix an inherited finding by patching it there. Otherwise \`file\` is the nearest base's file for that canvas, and the finding also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it. A finding without \`project\` is about this project's own files.
 
-**Which folder a path is relative to.** Every relative path resolves against the folder of the project that wrote it, never the extending project. That covers \`projects:\` paths, \`codeRefs\`, \`decision\` and \`enforcedBy[].decision\`, so a base's paths keep working in every project built on it.
+**Which folder a path is relative to.** Every relative path resolves against the folder of the project that wrote it, never the extending project. That covers \`projects:\` paths, \`codeRefs\` (on nodes, entities and the canvas), \`decision\` and \`enforcedBy[].decision\`, so a base's paths keep working in every project built on it.
+- A list has an owner per entry. A list a patch replaces belongs wholly to that patch's project. After \`{ append }\`, the entries that came from the base keep their owners and the appended ones belong to the patch's project, so in one \`codeRefs\` list each path resolves from the folder of the project that wrote that entry.
 - \`--project <name>=<dir>\` overrides form one map that applies to the whole chain, so an installation's CI job can redirect a project that its base declares. Override directories resolve from the working directory.
-- \`crossings\` prints paths as written. An \`enforcedBy\` entry written by a base also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it.
-- \`resolve\` prints the merged canvas with paths as written. Each path a base wrote (\`codeRefs\`, \`decision\` and \`enforcedBy\` on nodes and zones, \`enforcedBy\` on edges, and canvas-level \`codeRefs\`) is listed with the base's name: under \`--json\` in \`pathOrigins\`, and in text mode as a leading comment, \`# <address> <field>: from project '<name>'\`, so the canvas below it still parses.
+- \`crossings\` prints paths as written. Each \`enforcedBy\` entry written by a base also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it.
+- \`resolve\` prints the merged canvas with paths as written. Each path a base wrote (\`codeRefs\`, \`decision\` and \`enforcedBy\` on nodes and zones, \`enforcedBy\` on edges, and canvas-level \`codeRefs\`) is listed with the base's name: under \`--json\` in \`pathOrigins\`, and in text mode as a leading comment, so the canvas below it still parses. An entry of a list carries its \`index\` in the resolved list: \`# <address> <field>[<index>]: from project '<name>'\`. A \`decision\` has none: \`# <address> decision: from project '<name>'\`.
 
 **When the base is missing or broken,** the project cannot be evaluated, and every command that reads it exits \`2\` with one of these codes:
 - \`base-unreachable\`: there is no project at the base's path or override;
@@ -424,7 +442,7 @@ Every command except \`guide\` and \`version\` reads the resolved view (section 
 - \`zones\`: \`{ extends, trustLevels, default?, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first; \`default\` is a zone path.
 - \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, protocol?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
 - \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`default\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name.
-- \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\` then \`field\`; \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
+- \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
 
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.
