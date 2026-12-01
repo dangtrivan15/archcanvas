@@ -6,3 +6,4 @@ projects:
 nodes:
   - id: extra
     type: compute/worker
+    add: true

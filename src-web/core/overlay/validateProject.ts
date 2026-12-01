@@ -19,6 +19,7 @@ import { deriveCrossings, type Crossing } from './crossings';
 import { checkAccessRules } from './accessRules';
 import { checkLinks, type LinkCheckOptions, type LinkResult } from './links';
 import { checkIntegrity } from './integrity';
+import { unreferencedFileFindings } from './unreferenced';
 
 export interface ProjectModel {
   view: ResolvedView;
@@ -243,11 +244,14 @@ export async function validateProject(
   // 6. Installation-level, over the full view.
   all.push(...model.trustFindings);
 
-  // 7. Links.
+  // 7. Files nobody reaches; they name their own file, so they skip the mapping below.
+  placed.push(...(await unreferencedFileFindings(view)));
+
+  // 8. Links.
   const { links, findings: linkFindings } = await checkLinks(index, opts.links);
   all.push(...linkFindings);
 
-  // 8. The file to fix, decided in this one place.
+  // 9. The file to fix, decided in this one place.
   const findings = dedupeAndSort([...placed, ...all.map((f) => fileToFix(f, view))]);
   const summary = emptySummary();
   for (const f of findings) {

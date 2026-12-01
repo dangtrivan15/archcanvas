@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getBezierPath, EdgeLabelRenderer, type EdgeProps } from '@xyflow/react';
 import type { Edge as RFEdge } from '@xyflow/react';
 import type { CanvasEdgeData } from '../canvas/types';
+import { listEntries } from '@/types';
 import { useCanvasStore } from '../../store/canvasStore';
 import './EdgeRenderer.css';
 
@@ -94,9 +95,9 @@ export function EdgeRenderer({
             }}
           >
             {edge.label}
-            {edge.entities && edge.entities.length > 0 && (
+            {listEntries(edge.entities).length > 0 && (
               <div className="entity-pills">
-                {edge.entities.map((e) => (
+                {listEntries(edge.entities).map((e) => (
                   <span key={e} className="entity-pill">
                     {e}
                   </span>

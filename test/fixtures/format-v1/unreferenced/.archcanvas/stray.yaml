@@ -1,0 +1,4 @@
+apiVersion: v1
+id: stray
+type: compute/service
+displayName: Stray

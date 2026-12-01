@@ -6,4 +6,5 @@ default: host
 nodes:
   - id: host
     type: zone/host
+    add: true
     trust: operator

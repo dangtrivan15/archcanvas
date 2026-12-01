@@ -133,8 +133,8 @@ describe('installation-level findings on the resolved view', () => {
       projects: { core: { path: 'core' } },
       trustLevels: ['low', 'high'],
       nodes: [
-        { id: 'edge', type: 'zone/namespace', trust: 'low', contains: ['api'] },
-        { id: 'vault', type: 'zone/namespace', trust: 'high', contains: ['db'] },
+        { id: 'edge', type: 'zone/namespace', add: true, trust: 'low', contains: ['api'] },
+        { id: 'vault', type: 'zone/namespace', add: true, trust: 'high', contains: ['db'] },
       ],
     },
   };
@@ -450,7 +450,7 @@ describe('what the extending project wrote (fix round 1)', () => {
           apiVersion: 'v1',
           nodes: [
             { id: 'w', args: { bogus: 1 }, codeRefs: ['nope/w.ts'] },
-            { id: 'lonely', type: 'compute/service' },
+            { id: 'lonely', type: 'compute/service', add: true },
           ],
         },
       },
@@ -465,22 +465,22 @@ describe('what the extending project wrote (fix round 1)', () => {
   it('a self-added edge with a bogus port reports unknown-port', async () => {
     const base = mem({ core });
     expect(ids(await validateView(base.fs('core'), base.open))).not.toContain('unknown-port');
-    const p = mem({ core, ext: ext({ edges: [{ from: { node: 'a', port: 'bogus' }, to: { node: 'db' }, protocol: 'SQL' }] }) });
+    const p = mem({ core, ext: ext({ edges: [{ from: { node: 'a', port: 'bogus' }, to: { node: 'db' }, protocol: 'SQL', add: true }] }) });
     const r = await validateView(p.fs('ext'), p.open);
     expect(ids(r)).toContain('unknown-port');
   });
 
   it('a cycle self closes, or a node self adds inside a cycle, is reported; a base cycle is not repeated', async () => {
-    const closes = mem({ core, ext: ext({ edges: [{ from: { node: 'b' }, to: { node: 'a' }, protocol: 'HTTP' }] }) });
+    const closes = mem({ core, ext: ext({ edges: [{ from: { node: 'b' }, to: { node: 'a' }, protocol: 'HTTP', add: true }] }) });
     expect(ids(await validateView(closes.fs('ext'), closes.open))).toContain('circular-dependency');
 
     const inside = mem({
       core,
       ext: ext({
-        nodes: [{ id: 'x', type: 'compute/service' }],
+        nodes: [{ id: 'x', type: 'compute/service', add: true }],
         edges: [
-          { from: { node: 'a' }, to: { node: 'x' }, protocol: 'HTTP' },
-          { from: { node: 'x' }, to: { node: 'a' }, protocol: 'HTTP' },
+          { from: { node: 'a' }, to: { node: 'x' }, protocol: 'HTTP', add: true },
+          { from: { node: 'x' }, to: { node: 'a' }, protocol: 'HTTP', add: true },
         ],
       }),
     });
@@ -544,7 +544,7 @@ describe('each finding points at the file to fix', () => {
         'main.yaml': extending('core', { nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
         'svc-patch.yaml': {
           apiVersion: 'v1',
-          nodes: [{ id: 'mine', type: 'zone/namespace', trust: 'bogus', contains: ['w', 'ghost'] }],
+          nodes: [{ id: 'mine', type: 'zone/namespace', add: true, trust: 'bogus', contains: ['w', 'ghost'] }],
         },
       },
     });
@@ -593,12 +593,150 @@ describe('each finding points at the file to fix', () => {
   });
 
   it("this project's own findings carry no project", async () => {
-    const p = mem({ core, ext: { 'main.yaml': extending('core', { nodes: [{ id: 'lonely', type: 'compute/service' }, { id: 'ghost' }] }) } });
+    const p = mem({ core, ext: { 'main.yaml': extending('core', { nodes: [{ id: 'lonely', type: 'compute/service', add: true }, { id: 'ghost' }] }) } });
     const r = await validateView(p.fs('ext'), p.open);
     const own = r.result.findings.filter((f) => f.file === '.archcanvas/main.yaml');
     expect(own.map((f) => f.ruleId)).toEqual(expect.arrayContaining(['patch-target-missing', 'orphan-node']));
     for (const f of own) expect(f).not.toHaveProperty('project');
     const plain = await validateView(p.fs('core'), null);
     for (const f of plain.result.findings) expect(f).not.toHaveProperty('project');
+  });
+});
+
+describe('zone-field-ignored', () => {
+  const proj = (nodes: Record<string, unknown>[]) => ({ apiVersion: 'v1', project: { name: 'P' }, trustLevels: ['low', 'high'], nodes });
+  const run = async (nodes: Record<string, unknown>[]) => {
+    const p = mem({ p: { 'main.yaml': proj(nodes) } });
+    return (await validateView(p.fs('p'), null)).result.findings.filter((f) => f.ruleId === 'zone-field-ignored');
+  };
+
+  it('a plain node with zone fields is reported once, naming the fields', async () => {
+    const found = await run([{ id: 'api', type: 'compute/service', acceptsFrom: ['z'], enforcedBy: [{ kind: 'waf' }], decision: 'd.md' }]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'warning', address: 'main:api', file: '.archcanvas/main.yaml' });
+    expect(found[0].message).toContain('main:api');
+    expect(found[0].message).toContain('acceptsFrom, enforcedBy, decision');
+    expect(found[0].message).toContain('Add trust or contains');
+  });
+
+  it('a node with trust or contains is a zone and is not reported', async () => {
+    const found = await run([
+      { id: 'a', type: 'compute/service' },
+      { id: 'z', type: 'zone/namespace', trust: 'low', acceptsFrom: ['y'] },
+      { id: 'y', type: 'zone/namespace', contains: ['a'], decision: 'd.md' },
+    ]);
+    expect(found).toEqual([]);
+  });
+
+  it('is installation-level: a base node is reported in an extending project', async () => {
+    const p = mem({
+      core: { 'main.yaml': proj([{ id: 'api', type: 'compute/service', acceptsFrom: ['z'] }]) },
+      ext: { 'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } } } },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(r.result.findings.filter((f) => f.ruleId === 'zone-field-ignored')).toHaveLength(1);
+  });
+});
+
+describe('file-unreferenced', () => {
+  const main = { apiVersion: 'v1', project: { name: 'P' }, nodes: [{ id: 'svc', ref: 'svc.yaml' }] };
+  const svc = { apiVersion: 'v1', id: 'svc', type: 'compute/service' };
+  const stray = { apiVersion: 'v1', id: 'stray', type: 'compute/service' };
+  const unref = (r: { result: { findings: { ruleId: string; file?: string; message: string }[] } }) =>
+    r.result.findings.filter((f) => f.ruleId === 'file-unreferenced');
+
+  it('reports a stray canvas, and not reached or app-managed files', async () => {
+    const p = mem({
+      p: { 'main.yaml': main, 'svc.yaml': svc, 'stray.yaml': stray, 'registry.lock.yaml': {}, 'settings.yaml': {}, 'nodedefs/a.yaml': {}, 'layout/l.yaml': {} },
+    });
+    const found = unref(await validateView(p.fs('p'), null));
+    expect(found.map((f) => f.file)).toEqual(['.archcanvas/stray.yaml']);
+    expect(found[0].message).not.toContain('overlay');
+  });
+
+  it('says deployments/ and kind: Deployment files are leftover overlays', async () => {
+    const p = mem({
+      p: {
+        'main.yaml': main,
+        'svc.yaml': svc,
+        'deployments/old.yaml': { apiVersion: 'v1', id: 'old' },
+        'dep.yaml': { kind: 'Deployment', apiVersion: 'v1' },
+      },
+    });
+    const found = unref(await validateView(p.fs('p'), null));
+    expect(found.map((f) => f.file).sort()).toEqual(['.archcanvas/dep.yaml', '.archcanvas/deployments/old.yaml']);
+    for (const f of found) {
+      expect(f.message).toContain('overlay');
+      expect(f.message).toContain('extends');
+      expect(f.message).toContain('patches');
+    }
+  });
+
+  it('an extending project: patch files and added subsystems are reached, a stray is not', async () => {
+    const core = { 'main.yaml': main, 'svc.yaml': svc, 'core-stray.yaml': stray };
+    const p = mem({
+      core,
+      ext: {
+        'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'svc', ref: 'svc.yaml' }, { id: 'extra', ref: 'extra.yaml', add: true }] },
+        'svc.yaml': { apiVersion: 'v1', id: 'svc', description: 'patched' },
+        'extra.yaml': { apiVersion: 'v1', id: 'extra', type: 'compute/service' },
+        'old.yaml': stray,
+      },
+    });
+    const found = unref(await validateView(p.fs('ext'), p.open));
+    expect(found.map((f) => f.file)).toEqual(['.archcanvas/old.yaml']);
+    for (const f of found) expect(f).not.toHaveProperty('project');
+  });
+
+  it('a deployments folder at any depth holds leftover overlays', async () => {
+    const p = mem({ p: { 'main.yaml': main, 'svc.yaml': svc, 'old/deployments/x.yaml': { apiVersion: 'v1', id: 'x' } } });
+    const found = unref(await validateView(p.fs('p'), null));
+    expect(found.map((f) => f.file)).toEqual(['.archcanvas/old/deployments/x.yaml']);
+    expect(found[0].message).toContain('overlay');
+  });
+
+  it('a patch file ignored for patch-ref-conflict is named by a ref, so it is not unreferenced', async () => {
+    const p = mem({
+      core: {
+        'main.yaml': { apiVersion: 'v1', project: { name: 'P' }, nodes: [{ id: 'a', ref: 'shared.yaml' }, { id: 'b', ref: 'shared.yaml' }] },
+        'shared.yaml': svc,
+      },
+      ext: {
+        'main.yaml': {
+          apiVersion: 'v1',
+          extends: 'core',
+          projects: { core: { path: 'core' } },
+          nodes: [{ id: 'a', ref: 'p1.yaml' }, { id: 'b', ref: 'p2.yaml' }],
+        },
+        'p1.yaml': { apiVersion: 'v1', description: 'one' },
+        'p2.yaml': { apiVersion: 'v1', description: 'two' },
+      },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).toContain('patch-ref-conflict');
+    expect(unref(r)).toEqual([]);
+  });
+
+  it('a patch for a base subsystem that failed to load is named by a ref, so it is not unreferenced', async () => {
+    const p = mem({
+      core: { 'main.yaml': main },
+      ext: {
+        'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] },
+        'svc-patch.yaml': { apiVersion: 'v1', description: 'patched' },
+      },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).toContain('ref-load-failed');
+    expect(unref(r)).toEqual([]);
+  });
+
+  it('a folder that cannot be listed skips the rule instead of failing validation', async () => {
+    const p = mem({ p: { 'main.yaml': main, 'svc.yaml': svc, 'stray.yaml': stray } });
+    const fs = p.fs('p');
+    fs.listFilesRecursive = async () => {
+      throw new Error('EACCES');
+    };
+    const r = await validateView(fs, null);
+    expect(unref(r)).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import type { Canvas, Node, InlineNode } from '@/types';
+import { listEntries, type Canvas, type Node, type InlineNode } from '@/types';
 
 /**
  * Export a canvas as a structured Markdown document with an embedded
@@ -49,8 +49,9 @@ export function exportMarkdown(canvas: Canvas): string {
             lines.push(`  - ${key}: \`${String(value)}\``);
           }
         }
-        if (inline.codeRefs && inline.codeRefs.length > 0) {
-          lines.push(`- **Code refs:** ${inline.codeRefs.map((r) => `\`${r}\``).join(', ')}`);
+        const codeRefs = listEntries(inline.codeRefs);
+        if (codeRefs.length > 0) {
+          lines.push(`- **Code refs:** ${codeRefs.map((r) => `\`${r}\``).join(', ')}`);
         }
       } else {
         lines.push(`- **Ref:** \`${'ref' in node ? node.ref : ''}\``);
@@ -82,7 +83,7 @@ export function exportMarkdown(canvas: Canvas): string {
       const to = formatEndpoint(edge.to.node, edge.to.port);
       const protocol = edge.protocol ?? '';
       const label = edge.label ?? '';
-      const ents = (edge.entities ?? []).join(', ');
+      const ents = listEntries(edge.entities).join(', ');
       lines.push(`| ${from} | ${to} | ${protocol} | ${label} | ${ents} |`);
     }
     lines.push('');

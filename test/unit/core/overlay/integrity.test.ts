@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
+import path from 'node:path';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { stringify } from 'yaml';
 import type { FileSystem } from '@/platform/fileSystem';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
@@ -289,7 +291,7 @@ describe('checkIntegrity', () => {
   });
 
   it('an added node is reported with its unsafe id and outside-root path', async () => {
-    const f = await run({ nodes: [node('bad id', { codeRefs: ['../x'] })] });
+    const f = await run({ nodes: [node('bad id', { add: true, codeRefs: ['../x'] })] });
     expect(ids(f, 'address-unsafe-id')).toEqual(['main:bad id']);
     expect(ids(f, 'coderef-outside-root')).toEqual(['main:bad id']);
   });
@@ -324,5 +326,84 @@ describe('checkIntegrity: nested zones', () => {
   it('enforcer-node-unresolved on a nested zone', async () => {
     const { findings } = await nested({ enforcedBy: [{ kind: 'k', node: 'main:ghost' }] });
     expect(findings.map((f) => [f.ruleId, f.address])).toEqual([['enforcer-node-unresolved', 'main:inner']]);
+  });
+});
+
+describe('checkIntegrity: per-entry owners after { append }', () => {
+  const ys = (d: Record<string, unknown>) => stringify(d);
+  const mem = (name: string, files: Record<string, string>) => {
+    const fs = new InMemoryFileSystem(name);
+    fs.seed(files);
+    return fs as FileSystem;
+  };
+  const baseMain = {
+    apiVersion: 'v1',
+    project: { name: 'Base' },
+    codeRefs: ['src/base-root.ts'],
+    nodes: [node('api', { codeRefs: ['src/base.ts'] }), node('z', { contains: ['api'], enforcedBy: [{ kind: 'fw', decision: 'docs/fw.md' }] })],
+    entities: [{ name: 'Order', codeRefs: ['src/order.ts'] }],
+  };
+
+  /** The base's paths exist only in the base folder, so each must resolve from there. */
+  async function run(selfMain: Record<string, unknown>, selfFiles: Record<string, string> = {}) {
+    const base = mem('base', {
+      '.archcanvas/main.yaml': ys(baseMain),
+      'src/base-root.ts': '',
+      'src/base.ts': '',
+      'src/order.ts': '',
+      'docs/fw.md': '',
+    });
+    const self = mem('self', {
+      '.archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'app', projects: { app: { path: 'base' } }, ...selfMain }),
+      ...selfFiles,
+    });
+    const view = await loadResolvedProject(self, async () => base, new Map());
+    expect(view.issues).toEqual([]);
+    const index = buildProjectIndex(view.project);
+    const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
+    return checkIntegrity(view, index, tree);
+  }
+  const missing = (f: { ruleId: string; message: string }[]) =>
+    f.filter((x) => x.ruleId === 'coderef-missing' || x.ruleId === 'decision-missing').map((x) => x.message);
+
+  it('an appended node codeRef missing from the patch folder is reported; the base entry is not', async () => {
+    const f = await run({ nodes: [{ id: 'api', codeRefs: { append: ['src/gone.ts'] } }] });
+    expect(missing(f)).toEqual(["codeRef 'src/gone.ts' does not exist"]);
+    expect(f.find((x) => x.ruleId === 'coderef-missing')).toMatchObject({ address: 'main:api', file: '.archcanvas/main.yaml' });
+  });
+
+  it('an appended entry present in the patch folder passes, next to a base entry present only in the base', async () => {
+    const f = await run({ nodes: [{ id: 'api', codeRefs: { append: ['src/self.ts'] } }] }, { 'src/self.ts': '' });
+    expect(missing(f)).toEqual([]);
+  });
+
+  it('a zone enforcedBy decision appended by the patch resolves from the patch folder', async () => {
+    const f = await run({ nodes: [{ id: 'z', enforcedBy: { append: [{ kind: 'waf', decision: 'docs/waf.md' }] } }] });
+    expect(missing(f)).toEqual(["Decision path (zone 'z') 'docs/waf.md' does not exist"]);
+  });
+
+  it('entity codeRefs have owners: appended ones resolve from the patch folder, base ones from the base', async () => {
+    const f = await run({ entities: [{ name: 'Order', codeRefs: { append: ['src/gone-order.ts'] } }] });
+    expect(missing(f)).toEqual(["codeRef on entity 'Order' 'src/gone-order.ts' does not exist"]);
+  });
+
+  it('an entity codeRef the patch writes is checked in the patch folder, not found in the base', async () => {
+    const f = await run({ entities: [{ name: 'Order', codeRefs: ['src/order.ts'] }] });
+    expect(missing(f)).toEqual(["codeRef on entity 'Order' 'src/order.ts' does not exist"]);
+  });
+
+  it('canvas-level codeRefs: only the entries the patch appended are reported', async () => {
+    const f = await run({ codeRefs: { append: ['src/gone-root.ts'] } });
+    expect(missing(f)).toEqual(["codeRef 'src/gone-root.ts' does not exist"]);
+  });
+
+  it('a three-project chain resolves every entry from its own project (fixture extends-append)', async () => {
+    const dir = path.resolve(__dirname, '../../../fixtures/format-v1/extends-append');
+    const disk: ProjectOpener = async ({ declaredPath, from }) => new NodeFileSystem(path.resolve(from.getPath()!, declaredPath));
+    const view = await loadResolvedProject(new NodeFileSystem(path.join(dir, 'onprem')), disk, new Map());
+    expect(view.issues).toEqual([]);
+    const index = buildProjectIndex(view.project);
+    const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
+    expect(missing(await checkIntegrity(view, index, tree))).toEqual([]);
   });
 });

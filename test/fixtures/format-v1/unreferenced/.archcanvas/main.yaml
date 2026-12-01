@@ -1,0 +1,9 @@
+apiVersion: v1
+project:
+  name: Unreferenced
+nodes:
+  - id: api
+    type: compute/service
+    displayName: API
+  - id: orders
+    ref: orders.yaml

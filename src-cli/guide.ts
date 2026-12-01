@@ -66,7 +66,7 @@ entities:
 - **Edges.** \`from\` and \`to\` are \`{node, port?}\`. \`protocol\`, \`label\`, \`entities\` and \`notes\` are optional. Ports must exist on the node type, with the right direction.
 - **Entities** are domain objects (\`Order\`, \`Artifact\`) defined once per canvas and referenced by name from edges.
 - **Notes** are \`{author, content, tags?}\`. Use them for decisions and caveats worth keeping.
-- **Zones.** \`contains\`, \`trust\`, \`acceptsFrom\`, \`enforcedBy\` and \`decision\` on a node describe where things run and how far each place is trusted (section 6).
+- **Zones.** Only \`contains\` or \`trust\` makes a node a zone. \`acceptsFrom\`, \`enforcedBy\` and \`decision\` apply only on a zone; on any other node they give \`zone-field-ignored\` (warning). Zones describe where things run and how far each place is trusted (section 6).
 - **\`codeRefs\`** are plain strings relative to the repo root, read literally (no globs). A missing path gives \`coderef-missing\` (warning); an absolute path or one that climbs above the repo root gives \`coderef-outside-root\` (warning).
 - Keep ids kebab-case. Ids containing \`:\`, \`/\`, \`@\` or whitespace give \`address-unsafe-id\` (warning).
 
@@ -144,6 +144,8 @@ nodes:
 | \`enforcedBy: [{kind, description?, decision?, node?}]\` | What guards entry into this zone. |
 | \`decision\` | A repo path or http(s) URL explaining the zone's trust level. Documentation only. |
 
+\`acceptsFrom\`, \`enforcedBy\` and \`decision\` only mean something on a zone. On a node with neither \`contains\` nor \`trust\` they are ignored, and \`zone-field-ignored\` (warning, one per node, naming the fields) says so. Add \`trust\` or \`contains\` to make the node a zone, or remove the fields.
+
 The root \`main.yaml\` may set two more fields:
 - \`trustLevels: [...]\`, ordered lowest trust first.
 - \`default: <zone id>\`, the zone that catches every node without a trust zone. It must name a zone (\`zone-unknown\`, error).
@@ -156,10 +158,10 @@ The root \`main.yaml\` may set two more fields:
 
 **Placement** is derived from containment; you never place nodes one by one. \`archcanvas placement <address>\` shows the result and its \`via\`:
 - A node listed in a zone's \`contains\` sits in that zone (\`via: contained\`). A node listed by a zone and by a zone nested inside it sits in the inner one.
-- A node in a subsystem that no zone on its own canvas lists sits where the subsystem's ref node sits, walking up through the parent canvases (\`via: inherited:<ref address>\`).
+- A node in a subsystem that no zone on its own canvas lists sits where the subsystem's ref node sits, walking up through the parent canvases (\`via: inherited:<ref address>\`). That needs a zone to hold the ref node, or a ref node above it in the chain. When none does, the node is placed like any other uncontained node: \`default\`, or \`unplaced\` without a default. Being in a subsystem gives no placement of its own.
 - A node that no zone holds goes to \`default\` (\`via: default\`). Without \`default\` it is unplaced (\`via: unplaced\`). When any zone sets \`trust\`, an unplaced node gives \`node-unplaced\` (warning).
 - If two zones hold the node and neither is inside the other, that is \`placement-conflict\` (error) and \`via: conflict\`. The node's edges are then left out of crossings and access checks. A zone listed by two such zones, or one that ends up containing itself, also gives \`placement-conflict\`.
-- A zone is a place, not something placed. Its own location is itself: \`placement\` reports its own path, with \`via: contained\` when another zone holds it and \`via: unplaced\` when it is top-level. A zone never gets \`node-unplaced\`. Edges to or from a zone node start or end in that zone.
+- A zone is a place, not something placed. Its own location is itself: \`placement\` reports its own path, with \`via: contained\` when another zone holds it and \`via: unplaced\` when it is top-level. That includes the \`default\` zone: it is a top-level zone, so \`placement\` reports it with \`via: unplaced\` like any other top-level zone, even though it catches the other nodes. A zone never gets \`node-unplaced\`. Edges to or from a zone node start or end in that zone.
 - **Trust zones are never defaulted.** A top-level zone without \`trust\` nests under the default zone instead: with \`default: host\`, a trustless top-level \`rack\` becomes \`host/rack\` and takes \`host\`'s trust. So \`default\` catches every node without a trust zone, including nodes in trustless zones.
 
 **Crossings** are derived, never written. A node's trust zone is the nearest zone at or above its zone that sets \`trust\`. An edge crosses when its ends have different trust zones. The direction compares positions in \`trustLevels\`: \`up\` (into higher trust), \`down\`, or \`lateral\` (same level). If only one end has a trust zone, the direction is \`unknown\` and the other end gets \`trust-unassigned\` (warning). A level missing from \`trustLevels\` also gives \`unknown\`.
@@ -169,7 +171,9 @@ The root \`main.yaml\` may set two more fields:
 - the edge itself has \`enforcedBy\` (\`source: edge\`);
 - the target node's type carries the \`trust-enforcer\` tag, such as \`security/waf\` or \`security/auth-provider\` (\`source: node\`).
 
-An unenforced crossing gives \`trust-crossing-unenforced\`: critical for \`up\`, warning for \`lateral\` and \`unknown\`, info for \`down\`. Put \`enforcedBy\` on an edge only for a guard on that one path; on an edge that crosses nothing it gives \`edge-enforcement-unused\` (warning). \`enforcedBy[].node\` names an enforcing node by address; one that does not resolve gives \`enforcer-node-unresolved\` (warning).
+An unenforced crossing gives \`trust-crossing-unenforced\`: critical for \`up\`, warning for \`lateral\` and \`unknown\`, info for \`down\`. Put \`enforcedBy\` on an edge only for a guard on that one path; a non-empty list on an edge that crosses nothing gives \`edge-enforcement-unused\` (warning). \`enforcedBy[].node\` names an enforcing node by address; one that does not resolve gives \`enforcer-node-unresolved\` (warning).
+
+An empty \`enforcedBy: []\` means no enforcement, on a zone and on an edge. The crossing stays unenforced, and an empty list on an edge gives no \`edge-enforcement-unused\`. In a patch, \`enforcedBy: []\` replaces the base's list, so it removes the base's guard on that zone or edge. On a node that is not a zone the field is ignored even when empty, and \`zone-field-ignored\` still applies.
 
 **\`decision\`** on a zone or an \`enforcedBy\` entry is a repo-relative path or an http(s) URL explaining why. It is documentation only and never counts as enforcement. A missing path gives \`decision-missing\` (warning); an absolute path or one that climbs above the repo root gives \`coderef-outside-root\` (warning).
 
@@ -222,8 +226,9 @@ projects:
 trustLevels: [operator]
 default: host
 nodes:
-  - id: host                       # not in the base, has a type: added
+  - id: host                       # add: true says the base has no such node, so this one is new
     type: zone/host
+    add: true
     trust: operator
 ~~~
 
@@ -231,7 +236,7 @@ nodes:
 - It goes only in the root \`main.yaml\`. Anywhere else it gives \`file-invalid\` (error).
 - It names an entry in \`projects:\`, the same table links use (section 9). A name that \`projects:\` does not declare makes the project unloadable (\`base-unloadable\`, exit \`2\`).
 - Chains are allowed: a base may itself extend another project. A loop gives \`extends-cycle\` (exit \`2\`).
-- The base knows nothing about the projects that extend it, and it is not pinned: it is whatever is checked out at its path. When the base renames or deletes something a patch names, the patch reports \`patch-target-missing\` or \`patch-edge-missing\`.
+- The base knows nothing about the projects that extend it, and it is not pinned: it is whatever is checked out at its path. When the base renames or deletes something a patch names, the patch reports \`patch-target-missing\` or \`patch-edge-missing\`. When the base gains something an \`add: true\` entry adds, the patch reports \`patch-target-exists\` or \`patch-edge-exists\`.
 - \`project:\` may be left out; it is inherited from the base.
 
 **Patch files.** \`main.yaml\` patches the base's \`main.yaml\`. Every other patch file is reached through a ref node, so the patch tree mirrors the base:
@@ -247,37 +252,64 @@ nodes:
 | Id is in the base; no \`type\` (or the same one), no \`remove\` | **Enrich.** The entry's fields are merged into the base node. |
 | Id is in the base; a different \`type\` | **Replace.** The type is swapped and the other fields are merged. The new type must be no worse for the node's edges on that canvas: for each edge with a \`protocol\`, if the old type had a port in that direction accepting it, the new type must have one too (\`replace-incompatible\`, error). |
 | Id is in the base; \`remove: true\` | **Remove** the node, every edge touching it, and its id from every \`contains\` list (no finding). |
-| Id is not in the base; \`type\` or \`ref\` | **Add** a node or subsystem that exists only in this project. |
-| Id is not in the base; neither, or \`remove: true\` | \`patch-target-missing\` (error). The base probably renamed or deleted the node, so the patch has drifted. |
+| Id is in the base; \`add: true\` | \`patch-target-exists\` (error), and the entry is not applied. The base has gained the node since the patch was written. |
+| Id is not in the base; \`add: true\` and a \`type\` or \`ref\` | **Add** a node or subsystem that exists only in this project. With \`ref\` and no \`type\` it adds a subsystem. Without either, \`file-invalid\` (error) and the entry is ignored. |
+| Id is not in the base; no \`add: true\` (an enrichment, a replacement or \`remove: true\`) | \`patch-target-missing\` (error); an entry that is not a removal also says \`; to add it, set add: true\`. The base probably renamed or deleted the node, so the patch has drifted. |
+
+\`add: true\` together with \`remove: true\` gives \`file-invalid\` (error), and the entry is ignored. \`add\` is a patch-only key, like \`remove\`: it never reaches the resolved view. Inside a subsystem the extending project adds, the file is a full canvas and \`add\` means nothing.
 
 A patch cannot change what kind of node a base node is. \`type\` on a base ref node, or \`ref\` on a base inline node, gives \`file-invalid\` (error), and the entry is ignored.
 
-**Merge rule: JSON Merge Patch (RFC 7386).**
+**Merge rule: JSON Merge Patch (RFC 7386), plus \`{ append }\` for lists.**
 - Objects merge key by key, recursively (\`args\`, \`position\`, \`link\`, and so on).
-- Arrays and scalars replace: a patch's \`contains\`, \`enforcedBy\` or \`codeRefs\` replaces the whole list.
-- \`null\` deletes a field.
+- Arrays and scalars replace: a patch's \`contains\`, \`enforcedBy\` or \`codeRefs\` replaces the whole list. That stays the default.
+- \`null\` deletes a field: any field a full canvas may leave out, on a node, an edge, an entity or the canvas itself, including a whole object such as \`args\`, \`position\` or \`link\`. It cannot delete one key inside such an object (\`args: { tls: null }\` is a schema error), and it never deletes a field that identifies an entry or its kind: a node's \`id\`, \`type\` or \`ref\`, an edge's \`from\` or \`to\`, an entity's \`name\`.
 - Unknown fields are kept.
+- A schema error in a patch file (a value of the wrong shape or type) gives \`file-invalid\` (error) on that file, except in \`main.yaml\`, which then cannot load: exit \`2\` with \`project-unloadable\`.
+- To add to a base's list instead of replacing it, write \`{ append: [...] }\`:
+
+~~~yaml
+nodes:
+  - id: api
+    codeRefs: { append: [src/install/api.go] }   # the base's codeRefs, plus this one
+~~~
+
+- The result is the base's list (or an empty one when the base has none), followed by each appended item it does not already hold. Items compare by value, so an \`enforcedBy\` entry with the same keys in another order is the same entry. Repeats within \`append\` count once.
+- It works on these unordered lists, and only in patch files:
+  - nodes and ref nodes: \`codeRefs\`, \`notes\`, \`contains\`, \`acceptsFrom\`, \`enforcedBy\`;
+  - edges: \`notes\`, \`entities\`, \`enforcedBy\`;
+  - entities: \`codeRefs\`;
+  - the canvas itself (\`main.yaml\` and subsystem patches): \`codeRefs\`, \`notes\`.
+- \`trustLevels\` is ordered, lowest trust first, so appending has no clear meaning there: replace it with the full list.
+- On an entry with \`add: true\` there is no base list, so \`{ append: [...] }\` is just the list. A node removal still drops the id from every \`contains\`, appended ones included.
+- The shape is exactly \`{ append: [items] }\`. Another shape on a field named above, or \`{ append }\` on \`trustLevels\`, is a schema error.
+- In a file that is not a patch (any file of a project without \`extends\`, a base's own files, a subsystem this project adds), \`{ append }\` on a field named above is a schema error too. It gives \`file-invalid\` (error) on that file, except in a \`main.yaml\`, which then cannot load: exit \`2\` with \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
+- \`{ append }\` on a field the format does not define (for example \`tags\`) is no append: unknown fields are kept as written, so the field holds the object \`{ append: [...] }\` itself, and a base list of that name is replaced.
 
 **Edges** are matched by \`from\` and \`to\`, plus ports when the entry gives them:
 - A matching base edge is merged (for example, to add \`enforcedBy\`) or removed with \`remove: true\`.
+- \`add: true\` adds an edge. It needs no \`protocol\`, and matches exactly: the same \`from.node\`, \`from.port\`, \`to.node\` and \`to.port\`, where a missing port equals only a missing port. So two edges between the same nodes on different ports are two edges. An exact match in the base gives \`patch-edge-exists\` (error), and the entry is not applied.
 - An entry without ports matches the portless base edge between those nodes, otherwise the only edge between them. If several remain, it gives \`patch-edge-missing\` (error) and is not applied; give the ports.
-- An entry that matches nothing is an added edge only if it states a \`protocol\`. Otherwise, or with \`remove: true\`, it gives \`patch-edge-missing\` (error). That catches an enrichment whose base edge has gone, which would otherwise quietly bring the edge back.
+- An entry without \`add: true\` that matches nothing gives \`patch-edge-missing\` (error); unless it removes, the message ends \`; to add it, set add: true\`. That catches an enrichment whose base edge has gone, which would otherwise quietly bring the edge back.
 - Added edges may use \`@<ref-node-id>/<node-id>\`.
 
-**Entities** are matched by \`name\`: merged, removed with \`remove: true\`, or added. Removing a name the base lacks gives \`patch-target-missing\` (error).
+**Entities** are matched by \`name\`: merged, removed with \`remove: true\`, or added with \`add: true\`. A name the base lacks, without \`add: true\`, gives \`patch-target-missing\` (error); \`add: true\` on a name the base has gives \`patch-target-exists\` (error).
 
 **Root fields** (\`project\`, \`projects\`, \`trustLevels\`, \`default\` and the rest) merge by the same rule. For example, an extending project's \`trustLevels\` replaces the base's list.
 
+**Canvas-level fields in a subsystem patch file.** A subsystem patch merges its own canvas-level fields (\`description\`, \`codeRefs\`, \`notes\`, \`args\` and the rest) into the base subsystem's canvas by the same rule as the root fields, including \`{ append }\` for \`codeRefs\` and \`notes\`. Root-only fields (\`project\`, \`projects\`, \`extends\`, \`trustLevels\`, \`default\`) belong only in \`main.yaml\`: \`extends\` elsewhere is \`file-invalid\`, and the others have no effect in a subsystem file.
+
 **What \`validate\` reports for an extending project.** Findings split by what they describe:
 - **Installation-level findings cover the whole resolved view, inherited content included.** These are the zone, placement, trust and access findings (\`zone-*\`, \`placement-conflict\`, \`node-unplaced\`, \`trust-*\`, \`access-rule-*\`, \`edge-enforcement-unused\`), and the link findings (\`link-*\`). They describe this installation, so an unenforced crossing the base already has also fails this project's CI, because this installation carries the risk. Fix it here, for example by patching \`enforcedBy\` onto the base edge. Links count as installation-level because whether a linked project resolves depends on where this chain is checked out and on \`--project\` overrides, not on who wrote the node.
-- **Content-level findings cover only what this project added, replaced or enriched.** These are integrity checks (\`codeRefs\`, \`decision\` paths, ids, edge endpoints), type warnings (\`unknown-node-type\`, \`invalid-arg\` and the rest), design rules (\`orphan-node\`, cycles, review hints), and this project's own patch ids (\`patch-target-missing\`, \`patch-edge-missing\`, \`replace-incompatible\`, \`patch-ref-conflict\`). Untouched base content is the job of the base's own CI. A content finding that one of this project's removals causes on untouched base content is not reported: remove a node and a base node left with no edges gets no \`orphan-node\`.
+- **Content-level findings cover only what this project added, replaced or enriched.** These are integrity checks (\`file-unreferenced\` among them, for this project's own files only; \`codeRefs\`, \`decision\` paths, ids, edge endpoints), type warnings (\`unknown-node-type\`, \`invalid-arg\` and the rest), design rules (\`orphan-node\`, cycles, review hints), and this project's own patch ids (\`patch-target-missing\`, \`patch-edge-missing\`, \`patch-target-exists\`, \`patch-edge-exists\`, \`replace-incompatible\`, \`patch-ref-conflict\`). Untouched base content is the job of the base's own CI. Enriching a node makes its content findings this project's: patching only a node's \`description\` reports the base's existing content warnings on that node (for example \`invalid-arg\`) to this project. Patch a node when you mean to own its content. A content finding that one of this project's removals causes on untouched base content is not reported: remove a node and a base node left with no edges gets no \`orphan-node\`.
 - **A base's own load and patch issues are reported at their severity,** because the resolved view is built from them. They keep the base's \`file\`, carry \`project: <name>\`, and their message starts with \`Base project '<name>':\`.
 - Each finding's \`file\` is the file to fix. When this project has a file for the finding's canvas (its \`main.yaml\`, a patch, or a subsystem it added), \`file\` is that file, even for inherited content: you fix an inherited finding by patching it there. Otherwise \`file\` is the nearest base's file for that canvas, and the finding also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it. A finding without \`project\` is about this project's own files.
 
-**Which folder a path is relative to.** Every relative path resolves against the folder of the project that wrote it, never the extending project. That covers \`projects:\` paths, \`codeRefs\`, \`decision\` and \`enforcedBy[].decision\`, so a base's paths keep working in every project built on it.
+**Which folder a path is relative to.** Every relative path resolves against the folder of the project that wrote it, never the extending project. That covers \`projects:\` paths, \`codeRefs\` (on nodes, entities and the canvas), \`decision\` and \`enforcedBy[].decision\`, so a base's paths keep working in every project built on it.
+- A list has an owner per entry. A list a patch replaces belongs wholly to that patch's project. After \`{ append }\`, the entries that came from the base keep their owners and the appended ones belong to the patch's project, so in one \`codeRefs\` list each path resolves from the folder of the project that wrote that entry.
 - \`--project <name>=<dir>\` overrides form one map that applies to the whole chain, so an installation's CI job can redirect a project that its base declares. Override directories resolve from the working directory.
-- \`crossings\` prints paths as written. An \`enforcedBy\` entry written by a base also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it.
-- \`resolve\` prints the merged canvas with paths as written. Each path a base wrote (\`codeRefs\`, \`decision\` and \`enforcedBy\` on nodes and zones, \`enforcedBy\` on edges, and canvas-level \`codeRefs\`) is listed with the base's name: under \`--json\` in \`pathOrigins\`, and in text mode as a leading comment, \`# <address> <field>: from project '<name>'\`, so the canvas below it still parses.
+- \`crossings\` prints paths as written. Each \`enforcedBy\` entry written by a base also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it.
+- \`resolve\` prints the merged canvas with paths as written. Each path a base wrote (\`codeRefs\`, \`decision\` and \`enforcedBy\` on nodes and zones, \`enforcedBy\` on edges, and canvas-level \`codeRefs\`) is listed with the base's name: under \`--json\` in \`pathOrigins\`, and in text mode as a leading comment, so the canvas below it still parses. An entry of a list carries its \`index\` in the resolved list: \`# <address> <field>[<index>]: from project '<name>'\`. A \`decision\` has none: \`# <address> decision: from project '<name>'\`. Entity \`codeRefs\` are not listed: an entity has no address.
 
 **When the base is missing or broken,** the project cannot be evaluated, and every command that reads it exits \`2\` with one of these codes:
 - \`base-unreachable\`: there is no project at the base's path or override;
@@ -297,13 +329,16 @@ trustLevels: [tenant, platform]
 nodes:
   - id: cluster
     type: zone/cluster
+    add: true
     contains: [platform, tenant]
   - id: platform
     type: zone/namespace
+    add: true
     trust: platform
     contains: [api, object-store]
   - id: tenant
     type: zone/namespace
+    add: true
     trust: tenant
     enforcedBy:
       - { kind: network-policy, decision: docs/adr/0003-tenant-isolation.md }
@@ -322,23 +357,28 @@ default: provider
 nodes:
   - id: provider
     type: zone/environment
+    add: true
     trust: platform
     contains: [api, object-store, edge-waf]
   - id: customer-host
     type: zone/host
+    add: true
     trust: untrusted
     contains: [agent-runtime]
   - id: object-store                     # in the base, no type: enrich
     args: { provider: MinIO }
-  - id: edge-waf                         # not in the base, has a type: add
+  - id: edge-waf                         # add: true, not in the base: a new node
     type: security/waf
+    add: true
     args: { provider: Cloudflare }
 edges:
-  - from: { node: agent-runtime }        # no base edge, states a protocol: add
+  - from: { node: agent-runtime }        # add: true, no such base edge: a new edge
     to: { node: edge-waf }
+    add: true
     protocol: HTTPS
   - from: { node: edge-waf }
     to: { node: object-store }
+    add: true
     protocol: HTTPS
   - from: { node: agent-runtime }        # remove the direct base edge
     to: { node: object-store }
@@ -377,6 +417,7 @@ nodes:
     link: { project: core, node: worker }   # inline nodes only
 ~~~
 
+- A project in your own \`extends\` chain is a valid link target, and so is a top-level ref node (a subsystem's stand-in), but a node inside a subsystem is not. Linking into your own chain is redundant: that node is already in your resolved view, so patch it instead.
 - The target is a top-level node in the linked project's \`.archcanvas/main.yaml\`. Nothing deeper is addressable. When the linked project extends another, the target is a top-level node of its resolved root.
 - The stand-in is an ordinary node: place it in a zone, draw edges to it. Its type and name belong to this project.
 - Findings: \`link-project-undeclared\` and \`link-target-missing\` (errors); \`link-project-unreachable\` (info; error with \`--require-projects\`); \`link-project-unsupported-version\` (warning; error with \`--require-projects\`).
@@ -388,6 +429,7 @@ nodes:
 - Canvases carry \`apiVersion: v1\` (a canvas without it is v0 and still valid). Layout files carry \`kind\` and \`apiVersion: v1\`.
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
+- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
 - Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-cycle\` (errors).
 
 ## 11. Command reference
@@ -410,8 +452,8 @@ Every command except \`guide\` and \`version\` reads the resolved view (section 
 - \`catalog\`: \`{ types: [{ key, version, displayName, description, tags, args, ports, source, ai? }] }\`.
 - \`zones\`: \`{ extends, trustLevels, default?, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first; \`default\` is a zone path.
 - \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, protocol?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
-- \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`default\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name.
-- \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\` then \`field\`; \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
+- \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`default\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name. Without \`--json\` it prints a header row, \`ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA\`, then one row, with \`-\` for an absent value.
+- \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
 
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.

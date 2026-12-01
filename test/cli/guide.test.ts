@@ -85,7 +85,7 @@ describe('guide', () => {
     const NOT_FINDINGS = new Set(['trust-enforcer', 'main-yaml']);
     const ids = new Set<string>();
     for (const m of GUIDE_MARKDOWN.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)) ids.add(m[1]);
-    const FINDING_SUFFIX = /-(missing|unresolved|conflict|duplicate|unknown|unplaced|unassigned|stale|undeclared|violated|unenforced|nested|unsafe-id|invalid|incompatible|unparseable|unloadable|not-found|failed|cycle|unreachable|orphan|mismatch|unsupported|wrong-layer|unsupported-version|unreferenced|outside-root|unused)$/;
+    const FINDING_SUFFIX = /-(missing|unresolved|conflict|duplicate|unknown|unplaced|unassigned|stale|undeclared|violated|unenforced|nested|unsafe-id|invalid|incompatible|unparseable|unloadable|not-found|failed|cycle|unreachable|orphan|mismatch|unsupported|wrong-layer|unsupported-version|unreferenced|outside-root|unused|exists)$/;
     const named = [...ids].filter((id) => !NOT_FINDINGS.has(id) && FINDING_SUFFIX.test(id));
     expect(named.length).toBeGreaterThan(15);
     expect(named).toEqual(
@@ -94,6 +94,8 @@ describe('guide', () => {
         'project-not-found',
         'patch-target-missing',
         'patch-edge-missing',
+        'patch-target-exists',
+        'patch-edge-exists',
         'patch-ref-conflict',
         'replace-incompatible',
         'zone-member-unknown',

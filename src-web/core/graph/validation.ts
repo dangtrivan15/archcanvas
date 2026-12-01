@@ -1,4 +1,4 @@
-import { hasNodeType, type Node, type Edge, type Canvas } from '@/types';
+import { hasNodeType, listEntries, type Node, type Edge, type Canvas } from '@/types';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EngineWarning } from './types';
 import { parseTypeRef, parseSemVer, versionSatisfies, formatConstraint } from '@/core/registry/version';
@@ -180,7 +180,7 @@ export function validateCanvas(
   // Check for unreferenced entities
   const referencedEntities = new Set<string>();
   for (const edge of canvas.edges ?? []) {
-    for (const entityName of edge.entities ?? []) {
+    for (const entityName of listEntries(edge.entities)) {
       referencedEntities.add(entityName);
     }
   }

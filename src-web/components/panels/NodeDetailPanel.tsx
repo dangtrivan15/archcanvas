@@ -106,10 +106,10 @@ export function NodeDetailPanel({ node, nodeDef, canvasId }: Props) {
             <PropertiesTab node={node} nodeDef={nodeDef} canvasId={canvasId} />
           </TabsContent>
           <TabsContent value="notes" className="mt-0">
-            <NotesTab notes={node.notes ?? []} canvasId={canvasId} nodeId={node.id} />
+            <NotesTab notes={node.notes} canvasId={canvasId} nodeId={node.id} />
           </TabsContent>
           <TabsContent value="code" className="mt-0">
-            <CodeRefsTab codeRefs={node.codeRefs ?? []} canvasId={canvasId} nodeId={node.id} />
+            <CodeRefsTab codeRefs={node.codeRefs} canvasId={canvasId} nodeId={node.id} />
           </TabsContent>
         </div>
       </Tabs>

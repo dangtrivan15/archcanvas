@@ -4,20 +4,24 @@ import { FileIcon } from 'lucide-react';
 import { useGraphStore } from '@/store/graphStore';
 import { CopyButton } from '@/components/ui/copy-button';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
+import { isAppend, listEntries, withEntries, type Appendable } from '@/types';
+import { AppendCaption } from './AppendCaption';
 
 interface Props {
-  codeRefs: string[];
+  /** The field as the file holds it; in a patch file it may be `{ append: [...] }`. */
+  codeRefs: Appendable<string> | null | undefined;
   canvasId: string;
   nodeId: string;
 }
 
-export function CodeRefsTab({ codeRefs, canvasId, nodeId }: Props) {
+export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
   const prefersReduced = useReducedMotion();
   const [showInput, setShowInput] = useState(false);
   const [value, setValue] = useState('');
+  const codeRefs = listEntries(field);
 
   const save = (updated: string[]) => {
-    useGraphStore.getState().updateNode(canvasId, nodeId, { codeRefs: updated });
+    useGraphStore.getState().updateNode(canvasId, nodeId, { codeRefs: withEntries(field, updated) });
   };
 
   const addRef = () => {
@@ -34,6 +38,7 @@ export function CodeRefsTab({ codeRefs, canvasId, nodeId }: Props) {
 
   return (
     <div className="space-y-1.5">
+      {isAppend(field) && <AppendCaption />}
       {codeRefs.length === 0 && !showInput && (
         <motion.p
           className="text-xs text-gray-400"

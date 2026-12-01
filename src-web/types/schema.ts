@@ -51,6 +51,8 @@ export type EnforcedBy = KnownKeys<z.infer<typeof EnforcedBy>>;
 /** Fields shared by inline and ref nodes: patch removal and zone semantics. */
 const zoneFields = {
   remove: z.boolean().optional(),
+  /** Patch files only: states that the entry adds something the base lacks. */
+  add: z.boolean().optional(),
   contains: z.array(z.string()).optional(),
   trust: z.string().optional(),
   acceptsFrom: z.array(z.string()).optional(),
@@ -66,6 +68,8 @@ export const Entity = z.looseObject({
   description: z.string().optional(),
   codeRefs: z.array(z.string()).optional(),
   remove: z.boolean().optional(),
+  /** Patch files only: states that the entry adds something the base lacks. */
+  add: z.boolean().optional(),
 });
 export type Entity = KnownKeys<z.infer<typeof Entity>>;
 
@@ -85,6 +89,8 @@ export const Edge = z.looseObject({
   entities: z.array(z.string()).optional(),
   notes: z.array(Note).optional(),
   remove: z.boolean().optional(),
+  /** Patch files only: states that the entry adds something the base lacks. */
+  add: z.boolean().optional(),
   enforcedBy: z.array(EnforcedBy).optional(),
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
@@ -150,19 +156,22 @@ export const RefNode = z.looseObject({
   id: z.string(),
   ref: z.string(),
   position: Position.optional(),
+  codeRefs: z.array(z.string()).optional(),
+  notes: z.array(Note).optional(),
   ...zoneFields,
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
-export type RefNode = Omit<KnownKeys<z.infer<typeof RefNode>>, 'position' | 'enforcedBy'> & {
+export type RefNode = Omit<KnownKeys<z.infer<typeof RefNode>>, 'position' | 'notes' | 'enforcedBy'> & {
   position?: Position;
+  notes?: Note[];
   enforcedBy?: EnforcedBy[];
 };
 
 export const Node = z.union([RefNode, InlineNode]);
 export type Node = RefNode | InlineNode;
 
-/** A zone is a place, not something placed: any node with `contains` or `trust`. */
-export const isZoneNode = (n: Node) => n.contains !== undefined || n.trust !== undefined;
+/** A zone is a place, not something placed: any node with `contains` or `trust` (a patch's `null` deletes them). */
+export const isZoneNode = (n: Node) => n.contains != null || n.trust != null;
 
 /**
  * An inline node whose type can be analysed. A patch entry that only enriches a
@@ -171,9 +180,98 @@ export const isZoneNode = (n: Node) => n.contains !== undefined || n.trust !== u
 export const hasNodeType = (n: Node): n is InlineNode =>
   !('ref' in n) && typeof (n as { type?: unknown }).type === 'string';
 
+// --- Patch files: `{ append }` on unordered list fields ---
+
+/** A list field as a patch file may write it: a whole list (replaces) or `{ append: [...] }` (adds to the base's). */
+export type Appendable<T> = T[] | { append: T[] };
+
+/** The list schema a patch file uses for `item`: a plain list, or exactly `{ append: [items] }`. */
+const appendable = <T extends z.ZodType>(item: T) =>
+  z.union([z.array(item), z.strictObject({ append: z.array(item) })]);
+
+export const isAppend = (v: unknown): v is { append: unknown[] } =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Array.isArray((v as { append?: unknown }).append);
+
+/** The entries a list field holds as written, in either form; none for a field a patch deletes with `null`. */
+export function listEntries<T>(v: Appendable<T> | null | undefined): T[] {
+  if (v === undefined || v === null) return [];
+  return isAppend(v) ? v.append : v;
+}
+
+/** `next` written back in the form `original` used, so an edit never turns an append into a replace. */
+export function withEntries<T>(original: Appendable<T> | null | undefined, next: T[]): Appendable<T> {
+  return isAppend(original) ? { append: next } : next;
+}
+
+// --- Patch files: `null` deletes a field ---
+
+/** `T` as a patch file may write it: each field `T` may leave out may also be `null`, which deletes it. */
+type Deletable<T> = { [K in keyof T]: undefined extends T[K] ? T[K] | null : T[K] };
+
+type DeletableShape<S extends z.core.$ZodShape> = {
+  [K in keyof S]: S[K] extends z.ZodOptional<infer I> ? z.ZodOptional<z.ZodNullable<I>> : S[K];
+};
+
+/**
+ * `shape` for a patch file: each optional field also takes `null`, which deletes
+ * the field from the base (RFC 7386). A whole object such as `args` can be deleted,
+ * a key inside it cannot. Required fields, which identify the entry, stay non-null.
+ */
+function deletable<S extends z.core.$ZodShape>(shape: S): DeletableShape<S> {
+  return Object.fromEntries(
+    Object.entries(shape).map(([k, v]) => [k, v instanceof z.ZodOptional ? z.optional(z.nullable(v.unwrap())) : v]),
+  ) as DeletableShape<S>;
+}
+
+/** List fields shared by inline and ref patch entries. */
+const patchNodeLists = deletable({
+  codeRefs: appendable(z.string()).optional(),
+  notes: appendable(Note).optional(),
+  contains: appendable(z.string()).optional(),
+  acceptsFrom: appendable(z.string()).optional(),
+  enforcedBy: appendable(EnforcedBy).optional(),
+});
+type PatchNodeLists = {
+  codeRefs?: Appendable<string>;
+  notes?: Appendable<Note>;
+  contains?: Appendable<string>;
+  acceptsFrom?: Appendable<string>;
+  enforcedBy?: Appendable<EnforcedBy>;
+};
+type NodeListKey = keyof PatchNodeLists;
+
 /** A node entry in a patch file: like InlineNode, but `type` is optional (enrich or remove). */
-export const PatchNode = InlineNode.extend({ type: TypeRefString.optional() });
-export type PatchNode = Omit<InlineNode, 'type'> & { type?: string };
+export const PatchNode = z.looseObject({
+  ...deletable(InlineNode.shape),
+  type: TypeRefString.optional(),
+  ...patchNodeLists,
+});
+export type PatchNode = Deletable<Omit<InlineNode, 'type' | NodeListKey> & PatchNodeLists> & { type?: string };
+
+export const PatchRefNode = z.looseObject({ ...deletable(RefNode.shape), ...patchNodeLists });
+export type PatchRefNode = Deletable<Omit<RefNode, NodeListKey> & PatchNodeLists>;
+
+export const PatchEdge = z.looseObject({
+  ...deletable(Edge.shape),
+  ...deletable({
+    notes: appendable(Note).optional(),
+    entities: appendable(z.string()).optional(),
+    enforcedBy: appendable(EnforcedBy).optional(),
+  }),
+});
+export type PatchEdge = Deletable<
+  Omit<Edge, 'notes' | 'entities' | 'enforcedBy'> & {
+    notes?: Appendable<Note>;
+    entities?: Appendable<string>;
+    enforcedBy?: Appendable<EnforcedBy>;
+  }
+>;
+
+export const PatchEntity = z.looseObject({
+  ...deletable(Entity.shape),
+  ...deletable({ codeRefs: appendable(z.string()).optional() }),
+});
+export type PatchEntity = Deletable<Omit<Entity, 'codeRefs'> & { codeRefs?: Appendable<string> }>;
 
 // --- Project ---
 
@@ -214,12 +312,34 @@ export type Canvas = Omit<KnownKeys<z.infer<typeof Canvas>>, 'notes' | 'project'
   edges?: Edge[];
 };
 
-/** Canvas as written in an extending project's patch files: nodes may omit `type`. RefNode first so `ref` entries stay refs. */
-export const PatchCanvas = Canvas.extend({
-  nodes: z.array(z.union([RefNode, PatchNode])).optional(),
+/**
+ * Canvas as written in an extending project's patch files: nodes may omit `type`,
+ * unordered list fields may be `{ append: [...] }`, and `null` deletes a field.
+ * PatchRefNode first so `ref` entries stay refs. `trustLevels` is ordered, so it
+ * stays a plain list. The entry lists and `extends` are not merged, so they never
+ * take `null`.
+ */
+export const PatchCanvas = z.looseObject({
+  ...deletable(Canvas.shape),
+  ...deletable({
+    codeRefs: appendable(z.string()).optional(),
+    notes: appendable(Note).optional(),
+  }),
+  nodes: z.array(z.union([PatchRefNode, PatchNode])).optional(),
+  edges: z.array(PatchEdge).optional(),
+  entities: z.array(PatchEntity).optional(),
+  extends: z.string().optional(),
 });
-export type PatchCanvas = Omit<Canvas, 'nodes'> & {
-  nodes?: (RefNode | PatchNode)[];
+export type PatchCanvas = Deletable<
+  Omit<Canvas, 'codeRefs' | 'notes' | 'nodes' | 'edges' | 'entities' | 'extends'> & {
+    codeRefs?: Appendable<string>;
+    notes?: Appendable<Note>;
+  }
+> & {
+  nodes?: (PatchRefNode | PatchNode)[];
+  edges?: PatchEdge[];
+  entities?: PatchEntity[];
+  extends?: string;
 };
 
 // --- Refinements ---

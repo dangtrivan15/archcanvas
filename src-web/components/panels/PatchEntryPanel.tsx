@@ -1,6 +1,7 @@
 import { stringify } from 'yaml';
-import type { Node } from '@/types';
+import { isAppend, type Node } from '@/types';
 import { useFileStore } from '@/store/fileStore';
+import { AppendCaption } from './AppendCaption';
 
 interface Props {
   node: Node;
@@ -32,7 +33,10 @@ export function PatchEntryPanel({ node }: Props) {
           {fields.map(([key, value]) => (
             <div key={key}>
               <dt className="font-medium text-muted-foreground">{key}</dt>
-              <dd className="mt-0.5 whitespace-pre-wrap break-all font-mono">{formatValue(value)}</dd>
+              <dd className="mt-0.5 whitespace-pre-wrap break-all font-mono">
+                {isAppend(value) && <AppendCaption />}
+                {formatValue(isAppend(value) ? value.append : value)}
+              </dd>
             </div>
           ))}
         </dl>

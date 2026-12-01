@@ -212,4 +212,18 @@ describe('exportMarkdown', () => {
     // Double quotes should be replaced with single quotes in Mermaid
     expect(md).toContain("svc[\"My 'Service'\"]");
   });
+
+  it('lists code refs and edge entities a patch file writes as { append }', () => {
+    const canvas = {
+      nodes: [
+        { id: 'a', type: 'compute/service', codeRefs: { append: ['src/a.ts'] } },
+        { id: 'b', type: 'compute/service' },
+      ],
+      edges: [{ from: { node: 'a' }, to: { node: 'b' }, entities: { append: ['Order', 'User'] } }],
+    } as unknown as Canvas;
+
+    const md = exportMarkdown(canvas);
+    expect(md).toContain('- **Code refs:** `src/a.ts`');
+    expect(md).toContain('| Order, User |');
+  });
 });

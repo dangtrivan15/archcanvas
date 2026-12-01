@@ -1,0 +1,31 @@
+apiVersion: v1
+extends: cloud
+projects:
+  cloud: { path: ../cloud }
+project:
+  name: On-prem
+nodes:
+  # Enriches a base node: no type, so the app shows it as a patch entry.
+  - id: api
+    codeRefs: { append: [src/onprem-api.go] }
+    notes:
+      append:
+        - author: onprem
+          content: Runs on the rack
+  - id: ledger
+    type: data/database
+    add: true
+    codeRefs: { append: [src/ledger.go] }
+    notes:
+      append:
+        - author: onprem
+          content: Keeps the local ledger
+  - id: private
+    contains: { append: [ledger] }
+edges:
+  - from: { node: web }
+    to: { node: api }
+    enforcedBy:
+      append:
+        - kind: vpn
+          decision: docs/vpn.md

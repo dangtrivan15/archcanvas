@@ -6,7 +6,8 @@ import { useCanvasStore } from '../../store/canvasStore';
 import { useGraphStore } from '../../store/graphStore';
 import { getEntitiesForCanvas, findEntityUsages } from '../../core/entity/resolver';
 import type { ResolvedProject } from '../../storage/fileResolver';
-import type { Entity } from '../../types/schema';
+import { isAppend, listEntries, withEntries, type Entity } from '../../types/schema';
+import { AppendCaption } from './AppendCaption';
 import type { EntityUsage } from '../../core/entity/resolver';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
 
@@ -115,7 +116,8 @@ function EntityRow({
   const prefersReduced = useReducedMotion();
   const [isEditing, setIsEditing] = useState(false);
   const [editDescription, setEditDescription] = useState(entity.description ?? '');
-  const [editCodeRefs, setEditCodeRefs] = useState((entity.codeRefs ?? []).join(', '));
+  const codeRefs = listEntries(entity.codeRefs);
+  const [editCodeRefs, setEditCodeRefs] = useState(codeRefs.join(', '));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -126,16 +128,16 @@ function EntityRow({
 
   const handleEdit = () => {
     setEditDescription(entity.description ?? '');
-    setEditCodeRefs((entity.codeRefs ?? []).join(', '));
+    setEditCodeRefs(codeRefs.join(', '));
     setIsEditing(true);
   };
 
   const handleSave = () => {
-    const updates: { description?: string; codeRefs?: string[] } = {};
-    updates.description = editDescription.trim();
     const refs = editCodeRefs.split(',').map((s) => s.trim()).filter(Boolean);
-    updates.codeRefs = refs;
-    useGraphStore.getState().updateEntity(canvasId, entity.name, updates);
+    useGraphStore.getState().updateEntity(canvasId, entity.name, {
+      description: editDescription.trim(),
+      codeRefs: withEntries(entity.codeRefs, refs),
+    });
     setIsEditing(false);
   };
 
@@ -239,6 +241,7 @@ function EntityRow({
                 </div>
                 <div>
                   <span className="text-xs font-medium text-gray-500">Code refs</span>
+                  {isAppend(entity.codeRefs) && <AppendCaption />}
                   <input
                     type="text"
                     value={editCodeRefs}
@@ -274,11 +277,12 @@ function EntityRow({
                     {entity.description}
                   </motion.p>
                 )}
-                {entity.codeRefs && entity.codeRefs.length > 0 && (
+                {codeRefs.length > 0 && (
                   <div>
                     <span className="text-xs font-medium text-gray-500">Code refs:</span>
+                    {isAppend(entity.codeRefs) && <AppendCaption />}
                     <ul className="ml-2">
-                      {entity.codeRefs.map((ref) => (
+                      {codeRefs.map((ref) => (
                         <li key={ref} className="text-xs text-gray-500 font-mono">{ref}</li>
                       ))}
                     </ul>
@@ -381,7 +385,7 @@ export function EntityPanel() {
                   // Highlight edges referencing this entity in the current canvas
                   const canvas = useFileStore.getState().getCanvas(currentCanvasId);
                   const edgeIds = (canvas?.data.edges ?? [])
-                    .filter((e) => e.entities?.includes(entity.name))
+                    .filter((e) => listEntries(e.entities).includes(entity.name))
                     .map((e) => `${e.from.node}-${e.to.node}`);
                   useCanvasStore.getState().highlightEdges(edgeIds);
                 } else {

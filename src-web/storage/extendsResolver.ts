@@ -19,7 +19,7 @@ import {
   type ProjectLoadReason,
   type ResolvedProject,
 } from './fileResolver';
-import { PATH_FIELDS, applyPatch, baseProvenance, type CanvasProvenance, type Origin, type PatchResult } from './patch';
+import { applyPatch, baseProvenance, type CanvasProvenance, type Origin, type PatchResult } from './patch';
 
 export interface ProjectHandle {
   /** The `projects:` key the extending project used for it; the opened project is 'self'. */
@@ -165,7 +165,7 @@ async function resolveLayer(fs: FileSystem, name: string, ctx: Ctx): Promise<Lay
 async function openBase(
   from: ProjectHandle,
   base: string,
-  projects: Record<string, ProjectLink> | undefined,
+  projects: Record<string, ProjectLink> | null | undefined,
   ctx: Ctx,
 ): Promise<FileSystem> {
   // Own keys only: a name like an Object.prototype member is not declared.
@@ -387,21 +387,16 @@ function blameFor(layer: Layer) {
   };
 }
 
-/** Provenance for a canvas as `project` wrote it, path-bearing fields included (spec rule 7). */
+/**
+ * Provenance for a canvas as `project` wrote it. `baseProvenance` gives `project` every
+ * path field the canvas holds, entities included: the per-layer baseline (spec rule 7)
+ * that later patches' appends keep per entry.
+ */
 function writtenBy(canvas: Canvas, project: string, origin: Origin): CanvasProvenance {
   const prov = baseProvenance(canvas, project);
   if (origin !== 'base') {
     for (const items of [prov.nodes, prov.edges, prov.entities]) {
       for (const key of items.keys()) items.set(key, { origin, project });
-    }
-  }
-  for (const node of canvas.nodes ?? []) {
-    const fields = PATH_FIELDS.filter((f) => (node as Record<string, unknown>)[f] != null);
-    if (fields.length > 0) prov.pathFields.set(node.id, new Map(fields.map((f) => [f, project])));
-  }
-  for (const edge of canvas.edges ?? []) {
-    if (edge.enforcedBy != null) {
-      prov.edgePathFields.set(edgeKeyOf(edge.from.node, edge.from.port, edge.to.node, edge.to.port), project);
     }
   }
   return prov;

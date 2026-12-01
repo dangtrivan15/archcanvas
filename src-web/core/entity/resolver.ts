@@ -1,5 +1,5 @@
 import type { ResolvedProject, LoadedCanvas } from '../../storage/fileResolver';
-import type { Edge, Entity } from '../../types/schema';
+import { listEntries, type Edge, type Entity } from '../../types/schema';
 
 export interface EntityUsage {
   canvasId: string;
@@ -35,7 +35,7 @@ export function findEntityUsages(project: ResolvedProject, entityName: string): 
   const usages: EntityUsage[] = [];
   for (const [canvasId, canvas] of allCanvases(project)) {
     const matchingEdges = (canvas.data.edges ?? []).filter(
-      (e: Edge) => e.entities?.includes(entityName),
+      (e: Edge) => listEntries(e.entities).includes(entityName),
     );
     if (matchingEdges.length > 0) {
       usages.push({
@@ -66,7 +66,7 @@ export function listAllEntities(project: ResolvedProject): EntitySummary[] {
     }
     // Collect references from edges
     for (const edge of (canvas.data.edges ?? []) as Edge[]) {
-      for (const entityName of edge.entities ?? []) {
+      for (const entityName of listEntries(edge.entities)) {
         if (!entityMap.has(entityName)) {
           entityMap.set(entityName, {
             name: entityName,

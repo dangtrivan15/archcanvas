@@ -9,13 +9,17 @@ nodes:
     args: { engine: PostgreSQL }
   - id: gateway
     type: network/api-gateway
+    add: true
   - id: svc
     ref: svc.yaml
   - id: billing
     ref: billing.yaml
+    add: true
   - id: books
     type: acme/ledger
+    add: true
 edges:
   - from: { node: gateway }
     to: { node: api }
+    add: true
     protocol: HTTPS

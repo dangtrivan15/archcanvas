@@ -1,5 +1,6 @@
 import type { EnforcementSource } from '@/core/overlay';
 import { edgeKeyOf } from '@/core/overlay';
+import { ownerAt } from '@/storage/patch';
 import { openProject } from '../project';
 import type { CommandSpec } from '../run';
 
@@ -17,7 +18,7 @@ export const crossingsCommand: CommandSpec = {
     const model = project.loadModel();
     const { view, tree, index } = model;
 
-    /** The base project that last set the path field, or undefined when the opened project wrote it. */
+    /** The base project that wrote the entry, or undefined when the opened project wrote it. */
     const fromBase = (owner: string | undefined) => (owner !== undefined && owner !== view.self ? owner : undefined);
 
     const tagged = (c: (typeof model.crossings)[number]): PrintedEnforcement[] => {
@@ -27,12 +28,20 @@ export const crossingsCommand: CommandSpec = {
       const edgeOwner = edge
         ? view.provenance.get(c.canvas)?.edgePathFields.get(edgeKeyOf(edge.edge.from.node, edge.edge.from.port, edge.edge.to.node, edge.edge.to.port))
         : undefined;
+      // Each zone's entries, then the edge's, arrive in list order, so counting per list gives each entry's index.
+      const counts = new Map<string, number>();
+      const nextIndex = (list: string) => {
+        const i = counts.get(list) ?? 0;
+        counts.set(list, i + 1);
+        return i;
+      };
       return c.enforcedBy.map((e): PrintedEnforcement => {
         let owner: string | undefined;
-        if (e.source === 'edge') owner = edgeOwner;
+        if (e.source === 'edge') owner = ownerAt(edgeOwner, nextIndex('edge'));
         else if (e.source === 'zone') {
+          const i = nextIndex(`zone:${e.zone}`);
           const z = tree.byPath.get(e.zone);
-          owner = z ? view.provenance.get(z.canvas)?.pathFields.get(z.id)?.get('enforcedBy') : undefined;
+          owner = z ? ownerAt(view.provenance.get(z.canvas)?.pathFields.get(z.id)?.get('enforcedBy'), i) : undefined;
         }
         const p = fromBase(owner);
         return p === undefined ? e : { ...e, project: p };

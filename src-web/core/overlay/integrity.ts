@@ -1,5 +1,6 @@
 import type { EnforcedBy } from '@/types';
 import type { ResolvedView } from '@/storage/extendsResolver';
+import { ownerAt, type PathOwner } from '@/storage/patch';
 import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
 import { edgeKeyOf, formatAddress, isUnsafeId } from './address';
@@ -52,8 +53,8 @@ async function pathFinding(
  * Content-level integrity over a resolved view. In an extending project only
  * what `self` added, replaced or enriched is reported; with no `extends`
  * everything is `self`'s. A path is checked in the folder of the project that
- * wrote it (spec rule 7). Findings carry the canvas file; `validateProject`
- * maps it to the file to fix.
+ * wrote it (spec rule 7), entry by entry for lists a patch appended to.
+ * Findings carry the canvas file; `validateProject` maps it to the file to fix.
  */
 export async function checkIntegrity(
   view: ResolvedView,
@@ -87,12 +88,12 @@ export async function checkIntegrity(
     list: EnforcedBy[],
     where: string,
     loc: FindingLocation,
-    owner: string | undefined,
+    owner: PathOwner | undefined,
     touched: string,
   ) => {
-    for (const eb of list) {
+    for (const [i, eb] of list.entries()) {
       if (eb.decision !== undefined && !URL_RE.test(eb.decision)) {
-        await checkPath(eb.decision, `Decision path (${where})`, 'decision-missing', loc, owner, touched);
+        await checkPath(eb.decision, `Decision path (${where})`, 'decision-missing', loc, ownerAt(owner, i), touched);
       }
       if (eb.node !== undefined && !index.nodes.has(eb.node)) {
         findings.push(
@@ -135,10 +136,11 @@ export async function checkIntegrity(
         );
       }
 
-      if ('codeRefs' in node) {
+      // The schema makes codeRefs a list; the guard keeps any other value from aborting the whole check.
+      if (Array.isArray(node.codeRefs)) {
         const owner = owners?.get('codeRefs');
-        for (const ref of node.codeRefs ?? []) {
-          await checkPath(ref, 'codeRef', 'coderef-missing', here, owner, touched);
+        for (const [i, ref] of node.codeRefs.entries()) {
+          await checkPath(ref, 'codeRef', 'coderef-missing', here, ownerAt(owner, i), touched);
         }
       }
 
@@ -147,11 +149,11 @@ export async function checkIntegrity(
       if (zone && zone.address === address) {
         const where = `zone '${zone.path}'`;
         if (zone.decision !== undefined && !URL_RE.test(zone.decision)) {
-          const owner = owners?.get('decision');
+          // A scalar has one owner, which every index reads.
+          const owner = ownerAt(owners?.get('decision'), 0);
           await checkPath(zone.decision, `Decision path (${where})`, 'decision-missing', here, owner, touched);
         }
-        const owner = owners?.get('enforcedBy');
-        await checkEnforcers(zone.enforcedBy, where, here, owner, touched);
+        await checkEnforcers(zone.enforcedBy, where, here, owners?.get('enforcedBy'), touched);
       }
     }
 
@@ -159,31 +161,31 @@ export async function checkIntegrity(
       const touch = prov?.entities.get(e.name);
       if (!selfOwns(touch)) continue;
       const touched = touch?.project ?? view.self;
-      for (const ref of e.codeRefs ?? []) {
+      const owner = prov?.entityPathFields.get(e.name);
+      for (const [i, ref] of (e.codeRefs ?? []).entries()) {
         await checkPath(
           ref,
           `codeRef on entity '${e.name}'`,
           'coderef-missing',
           { file: entry.filePath, canvasId: entry.name },
-          undefined,
+          ownerAt(owner, i),
           touched,
         );
       }
     }
 
-    // Canvas-level codeRefs: checked when self wrote them (always, without extends).
-    const rootOwner = prov?.rootPathFields.get('codeRefs') ?? (extending ? undefined : view.self);
-    if (rootOwner === view.self) {
-      for (const ref of canvas.codeRefs ?? []) {
-        await checkPath(
-          ref,
-          'codeRef',
-          'coderef-missing',
-          { file: entry.filePath, canvasId: entry.name },
-          view.self,
-          view.self,
-        );
-      }
+    // Canvas-level codeRefs: each entry is checked when self wrote it (all of them, without extends).
+    const rootOwner = prov?.rootPathFields.get('codeRefs');
+    for (const [i, ref] of (canvas.codeRefs ?? []).entries()) {
+      if ((ownerAt(rootOwner, i) ?? (extending ? undefined : view.self)) !== view.self) continue;
+      await checkPath(
+        ref,
+        'codeRef',
+        'coderef-missing',
+        { file: entry.filePath, canvasId: entry.name },
+        view.self,
+        view.self,
+      );
     }
   }
 

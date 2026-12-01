@@ -102,6 +102,9 @@ function assembleTree(
   return tree;
 }
 
+/** Fields that only mean something on a zone. */
+const IGNORED_OUTSIDE_ZONE = ['acceptsFrom', 'enforcedBy', 'decision'] as const;
+
 /**
  * Builds the zone tree from containment in the resolved view. A zone is any
  * node with `contains` or `trust`, on any canvas. A zone nests under the zone
@@ -290,6 +293,22 @@ export function buildZoneTree(
         );
       }
     }
+  }
+
+  // Zone fields on a node that is not a zone have no effect.
+  for (const n of index.nodes.values()) {
+    if (isZoneNode(n.node)) continue;
+    const ignored = IGNORED_OUTSIDE_ZONE.filter((f) => n.node[f] !== undefined);
+    if (ignored.length === 0) continue;
+    const c = index.canvases.get(n.canvas)!;
+    findings.push(
+      integrityFinding(
+        'zone-field-ignored',
+        'warning',
+        `Node '${n.address}' is not a zone, so its ${ignored.join(', ')} ${ignored.length === 1 ? 'is' : 'are'} ignored. Add trust or contains to make it a zone, or remove the ${ignored.length === 1 ? 'field' : 'fields'}`,
+        { file: c.filePath, canvasId: n.canvas, address: n.address },
+      ),
+    );
   }
 
   // A subsystem's uncontained nodes sit directly in the zone that holds the subsystem.

@@ -39,7 +39,10 @@ export const placementCommand: CommandSpec = {
     };
     return {
       result,
-      text: `${address}  ${result.zone ?? '-'}  ${result.trust ?? '-'}  ${result.via}`,
+      text: [
+        'ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA',
+        [address, result.zone ?? '-', result.trustZone ?? '-', result.trust ?? '-', result.via].join('  '),
+      ].join('\n'),
       exitCode: 0,
     };
   },

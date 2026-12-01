@@ -15,7 +15,7 @@ import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useValidationStore } from '@/store/validationStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { hasNodeType, type Node, type Edge, type Entity } from '@/types/schema';
+import { hasNodeType, withEntries, type Appendable, type Node, type Edge, type Entity } from '@/types/schema';
 import { validateAndBuildNode } from '@/core/validation/addNodeValidation';
 import { validateArchitecture } from '@/core/validation';
 import { validateRelativePath, isBinaryContent, truncateLines, globToRegex, DEFAULT_IGNORE } from './fileToolUtils';
@@ -403,9 +403,12 @@ function dispatchRemoveEntity(args: Record<string, unknown>) {
 function dispatchUpdateEntity(args: Record<string, unknown>) {
   const canvasId = (args.canvasId as string) ?? ROOT_CANVAS_KEY;
   const entityName = args.entityName as string;
-  const updates: { description?: string; codeRefs?: string[] } = {};
+  const updates: { description?: string; codeRefs?: Appendable<string> } = {};
   if (args.description !== undefined) updates.description = args.description as string;
-  if (args.codeRefs !== undefined) updates.codeRefs = args.codeRefs as string[];
+  if (args.codeRefs !== undefined) {
+    const current = useFileStore.getState().getCanvas(canvasId)?.data.entities?.find((e) => e.name === entityName);
+    updates.codeRefs = withEntries(current?.codeRefs, args.codeRefs as string[]);
+  }
   return useGraphStore.getState().updateEntity(canvasId, entityName, updates);
 }
 
