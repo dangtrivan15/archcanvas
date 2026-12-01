@@ -132,6 +132,8 @@ export async function validateProject(
     /** `chain` is the resolved view's: pass `model.view.chain`. */
     links: LinkCheckOptions;
     nodeDefIssues?: { file: string; message: string }[];
+    /** Bases whose type definitions had problems: `project` is the chain's name for the base. */
+    baseNodeDefProblems?: { project: string; count: number }[];
   },
 ): Promise<ProjectValidation> {
   const { view, index } = model;
@@ -163,6 +165,18 @@ export async function validateProject(
     const message = firstLine(issue.message);
     const code = message.startsWith('Invalid YAML') ? 'file-unparseable' : 'file-invalid';
     placed.push(integrityFinding(code, 'error', message, { file: `.archcanvas/nodedefs/${issue.file}` }));
+  }
+  // A base's are its own CI's job, but types it defines may be missing here, so say so once per base.
+  for (const { project, count } of opts.baseNodeDefProblems ?? []) {
+    const problems = `${count} type-definition problem${count === 1 ? '' : 's'}`;
+    placed.push(
+      integrityFinding(
+        'file-invalid',
+        'info',
+        `Base project '${project}' has ${problems}; types it defines may be missing. Run validate in that project.`,
+        { project },
+      ),
+    );
   }
 
   // 3. Per canvas, content-level: only what self introduced or changed.

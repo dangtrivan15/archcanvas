@@ -53,12 +53,24 @@ describe('extending projects: inherited type definitions', () => {
     expect(entry(doc, 'acme/ledger')).toMatchObject({ source: 'base', version: '2.0.0' });
   });
 
-  it('base nodedef issues are not reported by the extending project', async () => {
+  it("a base's type-definition problems are one info finding that names the base", async () => {
     cpSync(join(CHAIN, 'core'), join(tmp, 'core'), { recursive: true });
     writeFileSync(join(tmp, 'core', '.archcanvas', 'nodedefs', 'bad.yaml'), 'not: a nodedef\n');
+    writeFileSync(join(tmp, 'core', '.archcanvas', 'nodedefs', 'worse.yaml'), ':::{{ not yaml');
     cpSync(join(CHAIN, 'cloud'), join(tmp, 'cloud'), { recursive: true });
-    const { doc } = await json('validate', ['--root', join(tmp, 'cloud')]);
+    const { code, doc } = await json('validate', ['--root', join(tmp, 'cloud')]);
+    const about = doc.result.findings.filter((f: any) => f.project === 'core');
+    expect(about).toEqual([
+      {
+        id: 'file-invalid',
+        severity: 'info',
+        project: 'core',
+        message: "Base project 'core' has 2 type-definition problems; types it defines may be missing. Run validate in that project.",
+      },
+    ]);
+    // The base's own files are its CI's job: they are not listed one by one.
     expect(JSON.stringify(doc.result.findings)).not.toContain('bad.yaml');
+    expect(code).toBe(0);
   });
 
   it('a base whose nodedefs cannot load is skipped, not fatal', async () => {

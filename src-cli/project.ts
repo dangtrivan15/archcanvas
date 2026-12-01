@@ -51,6 +51,8 @@ export interface CliProject {
   registry: NodeDefRegistry;
   /** This project's own type-definition problems; a base's belong to the base (spec rule 5). */
   nodeDefIssues: { file: string; message: string }[];
+  /** Bases whose type definitions had problems, by the name the chain gives them, with how many. */
+  baseNodeDefProblems: { project: string; count: number }[];
   /** Where each node type key comes from; the highest tier wins, as in the registry. */
   registrySources: Map<string, RegistrySource>;
   /** The model over the resolved view. */
@@ -83,15 +85,19 @@ function chainOpener(root: string, cwd: string): ProjectOpener {
   };
 }
 
-/** One project's type definitions, all tiers merged lowest first. A project whose definitions cannot load adds none. */
-async function inheritedTypes(base: FileSystem): Promise<Map<string, NodeDef>> {
+/**
+ * One base's type definitions, all tiers merged lowest first, and how many problems loading them had.
+ * A base whose definitions cannot be read at all adds none, as one problem.
+ */
+async function inheritedTypes(base: FileSystem): Promise<{ defs: Map<string, NodeDef>; problems: number }> {
   let local: LoadProjectLocalResult;
   try {
     local = await loadProjectLocal(base, await loadLockfile(base));
   } catch {
-    return new Map();
+    return { defs: new Map(), problems: 1 };
   }
-  return new Map([...local.remoteOfficialNodeDefs, ...local.remoteInstalledNodeDefs, ...local.nodeDefs]);
+  const defs = new Map([...local.remoteOfficialNodeDefs, ...local.remoteInstalledNodeDefs, ...local.nodeDefs]);
+  return { defs, problems: local.errors.length };
 }
 
 /**
@@ -128,11 +134,14 @@ export async function openProject(root: string, global: GlobalOptions, cwd: stri
   const effective = new Map(builtins);
   const registrySources = new Map<string, RegistrySource>();
   for (const k of builtins.keys()) registrySources.set(k, 'builtin');
+  const baseNodeDefProblems: CliProject['baseNodeDefProblems'] = [];
   for (const base of view.chain.slice(0, -1)) {
-    for (const [k, def] of await inheritedTypes(base.fs)) {
+    const { defs, problems } = await inheritedTypes(base.fs);
+    for (const [k, def] of defs) {
       effective.set(k, def);
       registrySources.set(k, 'base');
     }
+    if (problems > 0) baseNodeDefProblems.push({ project: base.name, count: problems });
   }
 
   const { registry } = createRegistry(
@@ -154,6 +163,7 @@ export async function openProject(root: string, global: GlobalOptions, cwd: stri
     view,
     registry,
     nodeDefIssues: local.errors,
+    baseNodeDefProblems,
     registrySources,
     loadModel: () => buildProjectModel(view, registry),
     linkOptions: (requireProjects) => ({ overrides: global.projects, requireProjects, chain: view.chain, openProject: open }),
