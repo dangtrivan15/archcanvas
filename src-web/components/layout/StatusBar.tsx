@@ -1,8 +1,10 @@
+import { useShallow } from "zustand/react/shallow";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useFileStore } from "@/store/fileStore";
 import { useNavigationStore } from "@/store/navigationStore";
 import { useCanvasStore } from "@/store/canvasStore";
 import { useUpdaterStore } from "@/store/updaterStore";
+import { useDiskSyncStore } from "@/store/diskSyncStore";
 import { useDiffStore } from "@/store/diffStore";
 import { useRegistryStore, computeEffectiveUpdateCount } from "@/store/registryStore";
 import { useUiStore } from "@/store/uiStore";
@@ -68,6 +70,14 @@ export function StatusBar() {
   const diffSummary = useDiffStore((s) => s.projectDiff?.summary);
   const diffError = useDiffStore((s) => s.error);
   const diffLoading = useDiffStore((s) => s.loading);
+
+  // Files elsewhere in the project that changed on disk or cannot be loaded
+  const otherDiskIds = useDiskSyncStore(
+    useShallow((s) =>
+      [...new Set([...s.conflicts.keys(), ...s.readOnly.keys()])].filter((id) => id !== currentCanvasId),
+    ),
+  );
+  const navigateTo = useNavigationStore((s) => s.navigateTo);
 
   const loaded = getCanvas(currentCanvasId);
   const nodeCount = loaded?.data.nodes?.length ?? 0;
@@ -136,6 +146,15 @@ export function StatusBar() {
             </motion.button>
           )}
         </AnimatePresence>
+        {otherDiskIds.length > 0 && (
+          <button
+            data-testid="disk-changes-indicator"
+            onClick={() => navigateTo(otherDiskIds[0])}
+            className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-500 font-medium hover:bg-amber-500/25 transition-colors cursor-pointer"
+          >
+            {otherDiskIds.length} {otherDiskIds.length === 1 ? 'file' : 'files'} changed on disk
+          </button>
+        )}
         <AnimatePresence>
           {diffError && !diffEnabled && (
             <motion.span

@@ -1,0 +1,118 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { DiskChangeBanner } from '@/components/layout/DiskChangeBanner';
+import { useDiskSyncStore, type DiskConflict } from '@/store/diskSyncStore';
+import { useNavigationStore } from '@/store/navigationStore';
+
+vi.mock('motion/react', () => ({
+  motion: {
+    div: ({ children, ...props }: Record<string, unknown>) => {
+      const { initial: _i, animate: _a, exit: _e, transition: _t, ...rest } = props;
+      return <div {...rest}>{children as React.ReactNode}</div>;
+    },
+  },
+  AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useReducedMotion: () => false,
+}));
+
+const CURRENT = '__root__';
+
+function conflict(over: Partial<DiskConflict> = {}): DiskConflict {
+  return {
+    canvasId: CURRENT,
+    filePath: '.archcanvas/main.yaml',
+    kind: 'changed',
+    origin: 'watch',
+    disk: { content: 'x', hash: 'h' },
+    ...over,
+  };
+}
+
+function setConflict(c: DiskConflict) {
+  useDiskSyncStore.setState({ conflicts: new Map([[c.canvasId, c]]), readOnly: new Map() });
+}
+
+describe('DiskChangeBanner', () => {
+  const actions = {
+    keepMine: vi.fn(),
+    loadFromDisk: vi.fn(),
+    compare: vi.fn(),
+    overwrite: vi.fn(),
+  };
+
+  beforeEach(() => {
+    Object.values(actions).forEach((a) => a.mockReset());
+    useNavigationStore.setState({ currentCanvasId: CURRENT });
+    useDiskSyncStore.setState({ conflicts: new Map(), readOnly: new Map(), ...actions });
+  });
+
+  it('renders nothing without a conflict or read-only state', () => {
+    const { container } = render(<DiskChangeBanner />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('watch conflict shows Keep mine, Load from disk, Compare', () => {
+    setConflict(conflict());
+    render(<DiskChangeBanner />);
+    expect(screen.getByRole('status').textContent).toContain(
+      'This file changed on disk, and you have unsaved changes.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load from disk' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    expect(actions.keepMine).toHaveBeenCalledWith(CURRENT);
+    expect(actions.loadFromDisk).toHaveBeenCalledWith(CURRENT);
+    expect(actions.compare).toHaveBeenCalledWith(CURRENT);
+    expect(screen.queryByRole('button', { name: 'Overwrite' })).toBeNull();
+  });
+
+  it('save conflict shows Overwrite instead of Keep mine', () => {
+    setConflict(conflict({ origin: 'save' }));
+    render(<DiskChangeBanner />);
+    expect(screen.getByRole('status').textContent).toContain(
+      'This file changed on disk since you opened it. Saving would overwrite it.',
+    );
+    expect(screen.queryByRole('button', { name: 'Keep mine' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Overwrite' }));
+    expect(actions.overwrite).toHaveBeenCalledWith(CURRENT);
+  });
+
+  it('deleted conflict hides Compare', () => {
+    setConflict(conflict({ kind: 'deleted', disk: null }));
+    render(<DiskChangeBanner />);
+    expect(screen.getByRole('status').textContent).toContain(
+      'This file was deleted on disk, and you have unsaved changes.',
+    );
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+  });
+
+  it('unlinked conflict shows its own message, Keep mine and Load from disk', () => {
+    setConflict(conflict({ kind: 'unlinked' }));
+    render(<DiskChangeBanner />);
+    expect(screen.getByRole('status').textContent).toContain(
+      'This subsystem was removed from its parent on disk, and you have unsaved changes.',
+    );
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load from disk' }));
+    expect(actions.keepMine).toHaveBeenCalledWith(CURRENT);
+    expect(actions.loadFromDisk).toHaveBeenCalledWith(CURRENT);
+  });
+
+  it('read-only shows the issue message and no buttons', () => {
+    useDiskSyncStore.setState({
+      readOnly: new Map([
+        [CURRENT, { code: 'file-unparseable', severity: 'error', file: '.archcanvas/main.yaml', message: 'bad flow sequence' }],
+      ]),
+    });
+    render(<DiskChangeBanner />);
+    expect(screen.getByRole('status').textContent).toContain('bad flow sequence');
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it("only the current canvas's state is shown", () => {
+    setConflict(conflict({ canvasId: 'other' }));
+    const { container } = render(<DiskChangeBanner />);
+    expect(container.innerHTML).toBe('');
+  });
+});

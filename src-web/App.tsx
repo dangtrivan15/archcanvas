@@ -13,6 +13,7 @@ import { LeftToolbar } from "@/components/layout/LeftToolbar";
 import { RightPanel } from "@/components/layout/RightPanel";
 import { StatusBar } from "@/components/layout/StatusBar";
 import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
+import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
 import { ProjectGate } from "@/components/layout/ProjectGate";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
@@ -21,6 +22,8 @@ import { useAiProvider } from '@/components/hooks/useAiProvider';
 import { useRegistryStore } from '@/store/registryStore';
 import { createNodeDefWatcher, type NodeDefWatcher } from '@/core/registry';
 import { useFileStore } from '@/store/fileStore';
+import { useDiskSyncStore } from '@/store/diskSyncStore';
+import { createDiskWatcher, type DiskWatcher } from '@/storage/diskWatcher';
 import { useAiSettingsStore } from '@/store/aiSettingsStore';
 import { useChatStore } from '@/store/chatStore';
 import { loadSettings } from '@/storage/settingsCodec';
@@ -88,6 +91,7 @@ export function App() {
     useRegistryStore.getState().initialize();
 
     let watcher: NodeDefWatcher | null = null;
+    let diskWatcher: DiskWatcher | null = null;
 
     // When a project loads, re-initialize with project-local defs and start watcher
     const unsub = useFileStore.subscribe((state, prev) => {
@@ -104,6 +108,16 @@ export function App() {
         watcher = createNodeDefWatcher(currentFs, () =>
           useRegistryStore.getState().reloadProjectLocal(currentFs),
         );
+
+        // Watch the project's files for edits made outside the app. A full
+        // reload keeps status 'loaded', so this does not restart; the watcher
+        // reads its paths fresh on every tick.
+        diskWatcher?.stop();
+        useDiskSyncStore.getState().reset();
+        diskWatcher = createDiskWatcher(currentFs, {
+          watched: () => useDiskSyncStore.getState().watchedPaths(),
+          onBatch: (changes) => useDiskSyncStore.getState().applyBatch(changes),
+        });
 
         // Hydrate AI provider/model preferences from .archcanvas/settings.yaml
         // (task 16) — read-only load + store hydration; the store's own
@@ -124,6 +138,7 @@ export function App() {
     return () => {
       unsub();
       watcher?.stop();
+      diskWatcher?.stop();
       useRegistryStore.getState().disposeRemoteStatus();
     };
   }, []);
@@ -202,6 +217,7 @@ export function App() {
         <div className="flex h-screen flex-col">
           <TopMenubar />
           <ExtendsBanner />
+          <DiskChangeBanner />
           <ResizablePanelGroup orientation="horizontal" className="flex-1">
             <ResizablePanel
               panelRef={leftPanelRef}
