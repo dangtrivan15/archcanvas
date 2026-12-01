@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { isAppend, listEntries, withEntries, type Edge } from '@/types';
 import { useGraphStore } from '@/store/graphStore';
 import { useFileStore } from '@/store/fileStore';
+import { isPatchCanvas } from '@/storage/patchCanvases';
 import { NotesTab } from './NotesTab';
 import { AppendCaption } from './AppendCaption';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
@@ -40,6 +41,13 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
       .filter((e) => e.name.toLowerCase().includes(q))
       .filter((e) => !entities.includes(e.name));
   }, [entityQuery, canvasEntities, entities]);
+
+  // A patch file can't see the base's entities, so a new name may already be defined
+  // there: the edge only references it. Define it in the Entities panel if the base doesn't.
+  const inPatch = useMemo(() => {
+    const project = useFileStore.getState().project;
+    return !!project && isPatchCanvas(project, canvasId);
+  }, [canvasId]);
 
   // Show "Create" option only when no case-insensitive match exists
   const showCreateOption = useMemo(() => {
@@ -87,7 +95,7 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
   };
 
   const selectItem = (item: { type: 'existing' | 'create'; name: string }) => {
-    if (item.type === 'existing') {
+    if (item.type === 'existing' || inPatch) {
       assignEntityToEdge(item.name);
     } else {
       // Quick-create: add entity first, then assign
@@ -238,7 +246,9 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
                       onClick={() => selectItem(item)}
                     >
                       {item.type === 'create' ? (
-                        <span className="text-blue-600 dark:text-blue-400">Create "{item.name}"</span>
+                        <span className="text-blue-600 dark:text-blue-400">
+                          {inPatch ? 'Use' : 'Create'} "{item.name}"
+                        </span>
                       ) : (
                         item.name
                       )}

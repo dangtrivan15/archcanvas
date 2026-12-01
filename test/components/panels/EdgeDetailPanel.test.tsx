@@ -22,14 +22,19 @@ const canvasEntities = [
   { name: 'User', description: 'A system user' },
 ];
 
+const patchMode = { on: false };
 vi.mock('@/store/fileStore', () => ({
   useFileStore: {
     getState: () => ({
+      project: patchMode.on ? {} : null,
       getCanvas: () => ({
         data: { nodes: [], edges: [], entities: canvasEntities },
       }),
     }),
   },
+}));
+vi.mock('@/storage/patchCanvases', () => ({
+  isPatchCanvas: () => patchMode.on,
 }));
 
 // ---------------------------------------------------------------------------
@@ -118,6 +123,21 @@ describe('EdgeDetailPanel — Entity Autocomplete', () => {
       expect.objectContaining({ name: 'Payment' }),
     );
     expect(mockGraphState.updateEdge).toHaveBeenCalled();
+  });
+
+  it('in a patch file, offers Use instead of Create and assigns the name without creating an entity', () => {
+    patchMode.on = true;
+    try {
+      setup();
+      fireEvent.click(screen.getByText(/add entity/i));
+      fireEvent.change(screen.getByPlaceholderText(/entity/i), { target: { value: 'Payment' } });
+      expect(screen.queryByText(/create "Payment"/i)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText(/use "Payment"/i));
+      expect(mockGraphState.addEntity).not.toHaveBeenCalled();
+      expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', 'svc-a', 'svc-b', { entities: ['Payment'] });
+    } finally {
+      patchMode.on = false;
+    }
   });
 
   it('handles DUPLICATE_ENTITY race — treats existing as match', () => {

@@ -63,8 +63,8 @@ async function namedByRefs(fs: Fs, files: Iterable<string>): Promise<Set<string>
  * `.yaml`/`.yml` files under the opened project's `.archcanvas/` that no load reached.
  * Reached means loaded as the root, a subsystem, a patch file or an added subsystem,
  * or named by a ref node in one of the opened project's own files, following refs
- * through files that never loaded; a file that was
- * reached but failed to load already has its own issue. Only the opened project is
+ * through files that never loaded; a file that was reached but failed to load
+ * already has its own issue. Only the opened project is
  * checked: a base's stray files are the base's business. A folder that can't be
  * listed skips the rule.
  */
