@@ -263,9 +263,9 @@ A patch cannot change what kind of node a base node is. \`type\` on a base ref n
 **Merge rule: JSON Merge Patch (RFC 7386), plus \`{ append }\` for lists.**
 - Objects merge key by key, recursively (\`args\`, \`position\`, \`link\`, and so on).
 - Arrays and scalars replace: a patch's \`contains\`, \`enforcedBy\` or \`codeRefs\` replaces the whole list. That stays the default.
-- \`null\` deletes a field: any field a full canvas may leave out, on a node, an edge, an entity or the canvas itself, including a whole object such as \`args\`, \`position\` or \`link\`. It cannot delete one key inside such an object (\`args: { tls: null }\` is a schema error), and it never deletes a field that identifies an entry or its kind: a node's \`id\`, \`type\` or \`ref\`, an edge's \`from\` or \`to\`, an entity's \`name\`.
+- \`null\` deletes a field: any field a full canvas may leave out, on a node, an edge, an entity or the canvas itself, including a whole object such as \`args\`, \`position\` or \`link\`. It cannot delete one key inside such an object (\`args: { tls: null }\` is a schema error), and it never deletes a field that identifies an entry or its kind: a node's \`id\`, \`type\` or \`ref\`, an edge's \`from\` or \`to\`, an entity's \`name\`. The canvas's \`nodes\`, \`edges\`, \`entities\` and \`extends\` cannot be \`null\` either (a schema error): remove entries one by one with \`remove: true\`.
 - Unknown fields are kept.
-- A schema error in a patch file (a value of the wrong shape or type) gives \`file-invalid\` (error) on that file, except in \`main.yaml\`, which then cannot load: exit \`2\` with \`project-unloadable\`.
+- A schema error in a patch file (a value of the wrong shape or type) gives \`file-invalid\` (error) on that file, except in \`main.yaml\`, which then cannot load: exit \`2\` with \`project-unloadable\` for this project's \`main.yaml\`, \`base-unloadable\` for a base's.
 - To add to a base's list instead of replacing it, write \`{ append: [...] }\`:
 
 ~~~yaml
@@ -417,7 +417,7 @@ nodes:
     link: { project: core, node: worker }   # inline nodes only
 ~~~
 
-- A project in your own \`extends\` chain is a valid link target, and so is a top-level ref node (a subsystem's stand-in), but a node inside a subsystem is not. Linking into your own chain is redundant: that node is already in your resolved view, so patch it instead.
+- A project in your own \`extends\` chain is a valid link target, and so is a top-level ref node (a subsystem's stand-in), but a node inside a subsystem is not. A link into your own chain is redundant when the stand-in *is* that node: it is already in your resolved view, so patch it instead. Use a link when the stand-in is another instance of it, such as a second copy that runs in a different zone: patching would merge the two into one node and hide the crossing between them.
 - The target is a top-level node in the linked project's \`.archcanvas/main.yaml\`. Nothing deeper is addressable. When the linked project extends another, the target is a top-level node of its resolved root.
 - The stand-in is an ordinary node: place it in a zone, draw edges to it. Its type and name belong to this project.
 - Findings: \`link-project-undeclared\` and \`link-target-missing\` (errors); \`link-project-unreachable\` (info; error with \`--require-projects\`); \`link-project-unsupported-version\` (warning; error with \`--require-projects\`).
@@ -429,7 +429,7 @@ nodes:
 - Canvases carry \`apiVersion: v1\` (a canvas without it is v0 and still valid). Layout files carry \`kind\` and \`apiVersion: v1\`.
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
-- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
+- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
 - Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-cycle\` (errors).
 
 ## 11. Command reference

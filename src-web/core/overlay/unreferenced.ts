@@ -62,8 +62,9 @@ async function namedByRefs(fs: Fs, files: Iterable<string>): Promise<Set<string>
 /**
  * `.yaml`/`.yml` files under the opened project's `.archcanvas/` that no load reached.
  * Reached means loaded as the root, a subsystem, a patch file or an added subsystem,
- * or named by a ref node in one of the opened project's own files; a file that was
- * reached but failed to load already has its own issue. Only the opened project is
+ * or named by a ref node in one of the opened project's own files, following refs
+ * through files that never loaded; a file that was reached but failed to load
+ * already has its own issue. Only the opened project is
  * checked: a base's stray files are the base's business. A folder that can't be
  * listed skips the rule.
  */
@@ -75,9 +76,16 @@ export async function unreferencedFileFindings(view: ResolvedView): Promise<Vali
   } catch {
     return [];
   }
-  const own = new Set<string>([MAIN_CANVAS_FILE, ...view.patchFiles.values()]);
-  const reached = new Set<string>([...own, ...(await namedByRefs(fs, own))]);
+  const reached = new Set<string>([MAIN_CANVAS_FILE, ...view.patchFiles.values()]);
   for (const issue of view.issues) if (issue.project === undefined || issue.project === view.self) reached.add(issue.file);
+  // Follow refs to a fixed point, so a file below one that never loaded still counts as reached.
+  let frontier: Set<string> = reached;
+  while (frontier.size > 0) {
+    const next = new Set<string>();
+    for (const file of await namedByRefs(fs, frontier)) if (!reached.has(file)) next.add(file);
+    for (const file of next) reached.add(file);
+    frontier = next;
+  }
 
   const out: ValidationFinding[] = [];
   for (const file of files) {

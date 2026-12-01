@@ -730,6 +730,47 @@ describe('file-unreferenced', () => {
     expect(unref(r)).toEqual([]);
   });
 
+  it('refs are followed through files that never loaded: a patch below a failed base subsystem', async () => {
+    const p = mem({
+      core: { 'main.yaml': main },
+      ext: {
+        'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] },
+        'svc-patch.yaml': { apiVersion: 'v1', nodes: [{ id: 'inner', ref: 'inner-patch.yaml' }] },
+        'inner-patch.yaml': { apiVersion: 'v1', description: 'patched' },
+        'stray.yaml': stray,
+      },
+    });
+    const found = unref(await validateView(p.fs('ext'), p.open));
+    expect(found.map((f) => f.file)).toEqual(['.archcanvas/stray.yaml']);
+  });
+
+  it('refs are followed through an invalid subsystem of a project without extends', async () => {
+    const p = mem({
+      p: {
+        'main.yaml': { apiVersion: 'v1', project: { name: 'P' }, nodes: [{ id: 'a', ref: 'a.yaml' }] },
+        'a.yaml': { apiVersion: 'v1', id: 'a', type: 'Not A Type', nodes: [{ id: 'b', ref: 'b.yaml' }] },
+        'b.yaml': svc,
+      },
+    });
+    const r = await validateView(p.fs('p'), null);
+    expect(ids(r)).toContain('file-invalid');
+    expect(unref(r)).toEqual([]);
+  });
+
+  it('refs are followed through an invalid added subsystem of an extending project', async () => {
+    const p = mem({
+      core: { 'main.yaml': main, 'svc.yaml': svc },
+      ext: {
+        'main.yaml': { apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'extra', ref: 'extra.yaml', add: true }] },
+        'extra.yaml': { apiVersion: 'v1', id: 'extra', type: 'Not A Type', nodes: [{ id: 'deep', ref: 'deep.yaml' }] },
+        'deep.yaml': svc,
+      },
+    });
+    const r = await validateView(p.fs('ext'), p.open);
+    expect(ids(r)).toContain('file-invalid');
+    expect(unref(r)).toEqual([]);
+  });
+
   it('a folder that cannot be listed skips the rule instead of failing validation', async () => {
     const p = mem({ p: { 'main.yaml': main, 'svc.yaml': svc, 'stray.yaml': stray } });
     const fs = p.fs('p');
