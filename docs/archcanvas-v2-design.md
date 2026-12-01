@@ -988,7 +988,7 @@ New categories are added by registering new providers, not by modifying the pale
 | **iPad app** | Tauri 2.0 mobile build. Same codebase. |
 | **Additional AI models** *(delivered)* | OpenAI, Ollama, and Gemini providers via the `ChatProvider` interface (`core/ai/providers/`), each with per-model capability degradation — see §7 "Capability Model". |
 | **Templates** | Starter architectures for onboarding Option C. |
-| **Resolved views in the app** | Show an extending project as its resolved view (format milestone M5): base nodes drawn inside their zones; what the project added or changed marked with the visual-diff engine, compared against the base; and editing the patches. It needs read access to the base project. The desktop app has that; the web app has it only when the base sits inside the folder you opened. See [Extending Projects](#extending-projects-patches-and-zones). |
+| **Resolved view in the app (extending projects)** | Show an extending project as its resolved view: base nodes drawn inside their zones; what the project added or changed marked with the visual-diff engine, compared against the base; and editing the patches. It needs read access to the base project. The desktop app has that; the web app has it only when the base sits inside the folder you opened. See [Extending Projects](#extending-projects-patches-and-zones). |
 
 ### v3+ — Long-Term Roadmap
 
