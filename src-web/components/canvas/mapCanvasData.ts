@@ -1,5 +1,5 @@
 import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
-import type { Canvas, InlineNode } from '@/types';
+import { hasNodeType, type Canvas, type InlineNode } from '@/types';
 import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types';
 import { PROTOCOL_STYLES } from './types';
 import type { CanvasDiff } from '@/core/diff/types';
@@ -67,7 +67,7 @@ function computeChildSummary(
   const counts = new Map<string, number>();
   for (const child of childNodes) {
     let ns = 'other';
-    if ('type' in child) {
+    if ('type' in child && child.type) {
       ns = extractNamespace(child.type) ?? 'other';
     } else {
       ns = 'subsystem';
@@ -97,7 +97,8 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
   const rawNodes = canvas?.nodes ?? [];
   return rawNodes.map((node) => {
     const isRef = 'ref' in node;
-    const nodeDef = isRef ? undefined : resolve((node as { type: string }).type);
+    const nodeType = isRef ? undefined : (node as { type?: string }).type;
+    const nodeDef = nodeType === undefined ? undefined : resolve(nodeType);
     const nodeDiffStatus = diff?.nodes.get(node.id)?.status;
 
     // Compute derived data for visual density
@@ -191,9 +192,7 @@ export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNode
     if (!baseNode) continue;
 
     const isRef = 'ref' in baseNode;
-    const nodeDef = isRef
-      ? undefined
-      : resolve((baseNode as { type: string }).type);
+    const nodeDef = hasNodeType(baseNode) ? resolve(baseNode.type) : undefined;
 
     ghosts.push({
       id: nodeId,

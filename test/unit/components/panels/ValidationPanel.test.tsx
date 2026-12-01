@@ -40,7 +40,7 @@ describe('ValidationPanel', () => {
     setReport({
       canvasId: '__root__',
       ranAt: 0,
-      summary: { critical: 1, warning: 1, info: 1, total: 3 },
+      summary: { error: 0, critical: 1, warning: 1, info: 1, total: 3 },
       findings: [
         { ruleId: 'public-no-waf-auth', severity: 'critical', title: 'Gateway', message: 'exposed', canvasId: '__root__', nodeId: 'gw-a', source: 'builtin-rule' },
         { ruleId: 'db-no-backup', severity: 'warning', title: 'Database', message: 'no backup', canvasId: '__root__', nodeId: 'db-a', source: 'builtin-rule' },
@@ -59,7 +59,7 @@ describe('ValidationPanel', () => {
     setReport({
       canvasId: 'sub-a',
       ranAt: 0,
-      summary: { critical: 0, warning: 0, info: 1, total: 1 },
+      summary: { error: 0, critical: 0, warning: 0, info: 1, total: 1 },
       findings: [
         { ruleId: 'orphan-node', severity: 'info', title: 'Orphan', message: 'no connections', canvasId: 'sub-a', nodeId: 'node-1', source: 'builtin-rule' },
       ],
@@ -73,5 +73,30 @@ describe('ValidationPanel', () => {
     render(<ValidationPanel />);
     fireEvent.click(screen.getByText('Validate'));
     expect(mockRunValidation).toHaveBeenCalled();
+  });
+
+  it('renders an Errors group when an error finding exists, and not otherwise', () => {
+    const base = { canvasId: '__root__', ranAt: 0 };
+    setReport({
+      ...base,
+      summary: { error: 1, critical: 0, warning: 1, info: 0, total: 2 },
+      findings: [
+        { ruleId: 'placement-conflict', severity: 'error', title: 'Placement conflict', message: 'conflict', canvasId: '__root__', source: 'integrity' },
+        { ruleId: 'db-no-backup', severity: 'warning', title: 'Database', message: 'no backup', canvasId: '__root__', source: 'builtin-rule' },
+      ],
+    });
+    const { unmount } = render(<ValidationPanel />);
+    expect(screen.getByText(/Errors \(1\)/)).toBeTruthy();
+    unmount();
+
+    setReport({
+      ...base,
+      summary: { error: 0, critical: 0, warning: 1, info: 0, total: 1 },
+      findings: [
+        { ruleId: 'db-no-backup', severity: 'warning', title: 'Database', message: 'no backup', canvasId: '__root__', source: 'builtin-rule' },
+      ],
+    });
+    render(<ValidationPanel />);
+    expect(screen.queryByText(/Errors/)).toBeNull();
   });
 });

@@ -1,0 +1,124 @@
+import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { run, COMMANDS, type CliIo } from '../../src-cli/run';
+import { GUIDE_MARKDOWN } from '../../src-cli/guide';
+
+const GUIDE_SOURCE = readFileSync(resolve(__dirname, '../../src-cli/guide.ts'), 'utf-8');
+
+async function cli(argv: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: CliIo = { stdout: (s) => out.push(s), stderr: (s) => err.push(s), cwd: process.cwd() };
+  const code = await run(argv, io);
+  return { code, out: out.join(''), err: err.join('') };
+}
+
+describe('guide', () => {
+  it('prints Markdown mentioning every command and apiVersion', async () => {
+    const r = await cli(['guide']);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(GUIDE_MARKDOWN + '\n');
+    expect(r.out).toContain('apiVersion');
+    for (const c of COMMANDS) expect(r.out).toContain(`archcanvas ${c.name}`);
+  });
+
+  it('does not need a project', async () => {
+    const r = await cli(['guide', '--root', '/nonexistent-dir-xyz']);
+    expect(r.code).toBe(0);
+  });
+
+  it('--json: result.format is markdown', async () => {
+    const r = await cli(['guide', '--json']);
+    const doc = JSON.parse(r.out);
+    expect(doc.result.format).toBe('markdown');
+    expect(doc.result.content).toBe(GUIDE_MARKDOWN);
+  });
+
+  it('documents every CLI error code', () => {
+    // Literal codes thrown anywhere in the CLI, plus the base codes it passes through from the resolver.
+    const thrown = sourcesUnder('src-cli').flatMap((text) => [...text.matchAll(/new CliError\('([a-z-]+)'/g)].map((m) => m[1]));
+    const codes = new Set([...thrown, 'internal', 'base-unreachable', 'base-unloadable', 'extends-cycle']);
+    expect(codes).toEqual(
+      new Set(['usage', 'internal', 'project-not-found', 'project-unloadable', 'base-unreachable', 'base-unloadable', 'extends-cycle', 'canvas-unknown', 'address-invalid', 'address-unknown']),
+    );
+    for (const code of codes) expect(GUIDE_MARKDOWN).toContain(`\`${code}\``);
+  });
+
+  it('names only commands and flags that exist', async () => {
+    const commands = new Set(COMMANDS.map((c) => c.name));
+    for (const m of GUIDE_MARKDOWN.matchAll(/\barchcanvas ([a-z][a-z-]*)/g)) expect(commands).toContain(m[1]);
+
+    const usage = (await cli(['--help'])).out;
+    const flags = new Set([
+      ...[...usage.matchAll(/--([a-z][a-z-]*)/g)].map((m) => m[1]),
+      ...COMMANDS.flatMap((c) => c.flags.map((f) => f.name)),
+    ]);
+    for (const m of GUIDE_MARKDOWN.matchAll(/--([a-z][a-z-]*)/g)) expect(flags).toContain(m[1]);
+  });
+
+  it('has no deployment-overlay vocabulary left', () => {
+    expect(GUIDE_MARKDOWN).not.toMatch(/deployments\/|`deployments`|--deployment|deployment-|\bplace:|crossings\[\]|--layer|`explicit`/);
+    expect(GUIDE_MARKDOWN).toContain('### Terms you may know');
+  });
+
+  it('does not describe later releases as current', () => {
+    expect(GUIDE_MARKDOWN).not.toMatch(/placed automatically/);
+    expect(GUIDE_MARKDOWN).not.toMatch(/A running app watches/);
+    expect(GUIDE_MARKDOWN).toMatch(/planned/);
+  });
+
+  it('covers the in-app AI leftovers and stays generic', () => {
+    expect(GUIDE_MARKDOWN).not.toMatch(/auto-saved|add_node|read_project_file/);
+    expect(GUIDE_MARKDOWN).toContain('acceptsFrom');
+    expect(GUIDE_MARKDOWN).toContain('@<ref-node-id>/<node-id>');
+  });
+
+  it('every finding id the guide names is emitted by the source', () => {
+    // src-cli emits the CLI error codes; the guide itself is not evidence.
+    const all = ['src-web/core', 'src-web/storage', 'src-cli']
+      .flatMap(sourcesUnder)
+      .filter((text) => text !== GUIDE_SOURCE)
+      .join('\n');
+
+    // Backticked kebab-case tokens, minus node types (a/b), flags, and non-finding vocabulary.
+    const NOT_FINDINGS = new Set(['trust-enforcer', 'main-yaml']);
+    const ids = new Set<string>();
+    for (const m of GUIDE_MARKDOWN.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)) ids.add(m[1]);
+    const FINDING_SUFFIX = /-(missing|unresolved|conflict|duplicate|unknown|unplaced|unassigned|stale|undeclared|violated|unenforced|nested|unsafe-id|invalid|incompatible|unparseable|unloadable|not-found|failed|cycle|unreachable|orphan|mismatch|unsupported|wrong-layer|unsupported-version|unreferenced|outside-root|unused)$/;
+    const named = [...ids].filter((id) => !NOT_FINDINGS.has(id) && FINDING_SUFFIX.test(id));
+    expect(named.length).toBeGreaterThan(15);
+    expect(named).toEqual(
+      expect.arrayContaining([
+        'link-override-unused',
+        'project-not-found',
+        'patch-target-missing',
+        'patch-edge-missing',
+        'patch-ref-conflict',
+        'replace-incompatible',
+        'zone-member-unknown',
+        'edge-enforcement-unused',
+        'base-unreachable',
+        'base-unloadable',
+        'extends-cycle',
+        'canvas-unknown',
+      ]),
+    );
+    const missing = named.filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));
+    expect(missing).toEqual([]);
+  });
+});
+
+/** The text of every .ts/.tsx file under a repo-relative folder. */
+function sourcesUnder(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(name)) out.push(readFileSync(p, 'utf-8'));
+    }
+  };
+  walk(resolve(__dirname, '../..', dir));
+  return out;
+}

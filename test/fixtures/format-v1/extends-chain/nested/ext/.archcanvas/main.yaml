@@ -1,0 +1,12 @@
+apiVersion: v1
+extends: base
+projects:
+  base: { path: ../base }
+trustLevels: [edge, internal]
+nodes:
+  - id: outer
+    type: zone/network
+    trust: internal
+    contains: [svc]
+  - id: svc
+    ref: svc.yaml

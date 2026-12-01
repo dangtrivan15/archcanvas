@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { PropertyMap } from './schema';
+import type { KnownKeys } from './knownKeys';
 
 // --- Enums ---
 
@@ -36,7 +37,7 @@ export type BuiltinShapeName = z.infer<typeof BuiltinShapeName>;
  */
 const CLIP_PATH_RE = /^(polygon|circle|ellipse|inset|path)\s*\(/;
 
-export const CustomShape = z.object({
+export const CustomShape = z.looseObject({
   clipPath: z.string().refine(
     (v) => CLIP_PATH_RE.test(v.trim()),
     {
@@ -46,14 +47,14 @@ export const CustomShape = z.object({
     },
   ),
 });
-export type CustomShape = z.infer<typeof CustomShape>;
+export type CustomShape = KnownKeys<z.infer<typeof CustomShape>>;
 
 export const Shape = z.union([BuiltinShapeName, CustomShape]);
-export type Shape = z.infer<typeof Shape>;
+export type Shape = BuiltinShapeName | CustomShape;
 
 // --- Spec Components ---
 
-export const ArgDef = z.object({
+export const ArgDef = z.looseObject({
   name: z.string(),
   type: ArgType,
   required: z.boolean().optional(),
@@ -61,39 +62,40 @@ export const ArgDef = z.object({
   default: z.union([z.string(), z.number(), z.boolean()]).optional(),
   description: z.string().optional(),
 });
-export type ArgDef = z.infer<typeof ArgDef>;
+export type ArgDef = KnownKeys<z.infer<typeof ArgDef>>;
 
-export const PortDef = z.object({
+export const PortDef = z.looseObject({
   name: z.string(),
   direction: PortDirection,
   protocol: z.array(z.string()),
   description: z.string().optional(),
 });
-export type PortDef = z.infer<typeof PortDef>;
+export type PortDef = KnownKeys<z.infer<typeof PortDef>>;
 
-export const ChildConstraint = z.object({
+export const ChildConstraint = z.looseObject({
   nodedef: z.string(),
   min: z.number().optional(),
   max: z.number().optional(),
 });
-export type ChildConstraint = z.infer<typeof ChildConstraint>;
+export type ChildConstraint = KnownKeys<z.infer<typeof ChildConstraint>>;
 
-export const AiHints = z.object({
+export const AiHints = z.looseObject({
   context: z.string().optional(),
   reviewHints: z.array(z.string()).optional(),
 });
-export type AiHints = z.infer<typeof AiHints>;
+export type AiHints = KnownKeys<z.infer<typeof AiHints>>;
 
-export const Variant = z.object({
+export const Variant = z.looseObject({
   name: z.string(),
   description: z.string().optional(),
   args: PropertyMap,
 });
-export type Variant = z.infer<typeof Variant>;
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type Variant = KnownKeys<z.infer<typeof Variant>>;
 
 // --- Top-level ---
 
-export const NodeDefMetadata = z.object({
+export const NodeDefMetadata = z.looseObject({
   name: z.string(),
   namespace: z.string(),
   version: z.string(),
@@ -103,21 +105,35 @@ export const NodeDefMetadata = z.object({
   tags: z.array(z.string()).optional(),
   shape: Shape,
 });
-export type NodeDefMetadata = z.infer<typeof NodeDefMetadata>;
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type NodeDefMetadata = Omit<KnownKeys<z.infer<typeof NodeDefMetadata>>, 'shape'> & {
+  shape: Shape;
+};
 
-export const NodeDefSpec = z.object({
+export const NodeDefSpec = z.looseObject({
   args: z.array(ArgDef).optional(),
   ports: z.array(PortDef).optional(),
   children: z.array(ChildConstraint).optional(),
   ai: AiHints.optional(),
 });
-export type NodeDefSpec = z.infer<typeof NodeDefSpec>;
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type NodeDefSpec = Omit<KnownKeys<z.infer<typeof NodeDefSpec>>, 'args' | 'ports' | 'children' | 'ai'> & {
+  args?: ArgDef[];
+  ports?: PortDef[];
+  children?: ChildConstraint[];
+  ai?: AiHints;
+};
 
-export const NodeDef = z.object({
+export const NodeDef = z.looseObject({
   kind: z.literal('NodeDef'),
   apiVersion: z.literal('v1'),
   metadata: NodeDefMetadata,
   spec: NodeDefSpec,
   variants: z.array(Variant).optional(),
 });
-export type NodeDef = z.infer<typeof NodeDef>;
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type NodeDef = Omit<KnownKeys<z.infer<typeof NodeDef>>, 'metadata' | 'spec' | 'variants'> & {
+  metadata: NodeDefMetadata;
+  spec: NodeDefSpec;
+  variants?: Variant[];
+};

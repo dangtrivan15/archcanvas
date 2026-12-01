@@ -400,9 +400,9 @@ describe('StatusBar validation indicator', () => {
     mockOpenValidationPanel.mockClear();
   });
 
-  function setSummary(summary: { critical: number; warning: number; info: number; total: number }) {
+  function setSummary(summary: { error?: number; critical: number; warning: number; info: number; total: number }) {
     useValidationStore.setState({
-      report: { canvasId: '__root__', findings: [], summary, ranAt: 0 },
+      report: { canvasId: '__root__', findings: [], summary: { error: 0, ...summary }, ranAt: 0 },
       status: 'done',
     });
   }

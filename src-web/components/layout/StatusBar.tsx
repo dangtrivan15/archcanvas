@@ -204,17 +204,17 @@ export function StatusBar() {
             </motion.span>
           )}
         </AnimatePresence>
-        {validationSummary && validationSummary.critical + validationSummary.warning > 0 && (
+        {validationSummary && validationSummary.error + validationSummary.critical + validationSummary.warning > 0 && (
           <button
             data-testid="validation-indicator"
             onClick={openValidationPanel}
             className={`rounded px-1.5 py-0.5 font-medium transition-colors cursor-pointer ${
-              validationSummary.critical > 0
+              validationSummary.error + validationSummary.critical > 0
                 ? 'bg-red-500/15 text-red-500 hover:bg-red-500/25'
                 : 'bg-amber-500/15 text-amber-500 hover:bg-amber-500/25'
             }`}
           >
-            {validationSummary.critical + validationSummary.warning} architecture {validationSummary.critical + validationSummary.warning === 1 ? 'issue' : 'issues'}
+            {validationSummary.error + validationSummary.critical + validationSummary.warning} architecture {validationSummary.error + validationSummary.critical + validationSummary.warning === 1 ? 'issue' : 'issues'}
           </button>
         )}
         <button

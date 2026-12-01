@@ -1,0 +1,7 @@
+apiVersion: v1
+nodes:
+  - id: inner
+    type: zone/namespace
+    contains: [worker]
+  - id: store
+    ref: store.yaml

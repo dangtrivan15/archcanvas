@@ -8,6 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "build:bridge": "vite build --config vite.config.bridge-sidecar.ts",
     "build:sidecar": "bun build --compile src-web/bridge/index.ts --outfile src-tauri/binaries/archcanvas-bridge-aarch64-apple-darwin",
+    "build:cli": "bun build --compile src-cli/index.ts --outfile dist-cli/archcanvas",
+    "build:cli:all": "bun build --compile --target=bun-linux-x64 src-cli/index.ts --outfile dist-cli/archcanvas-bun-linux-x64 && bun build --compile --target=bun-linux-arm64 src-cli/index.ts --outfile dist-cli/archcanvas-bun-linux-arm64 && bun build --compile --target=bun-darwin-arm64 src-cli/index.ts --outfile dist-cli/archcanvas-bun-darwin-arm64",
+    "test:cli-binary": "npm run build:cli && bun scripts/cli-binary-smoke.ts",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "npm install && vitest run && npm run test:e2e && npm run test:visual",
@@ -16,7 +19,7 @@
     "test:e2e-no-bridge": "playwright test --config playwright.config.no-bridge.ts",
     "test:e2e-bridge": "playwright test --config playwright.config.bridge.ts",
     "demo:record": "playwright test --config playwright.config.demo.ts",
-    "lint": "eslint src-web/",
+    "lint": "eslint src-web/ src-cli/",
     "test:visual": "playwright test --config playwright.config.visual.ts",
     "test:visual-update": "playwright test --config playwright.config.visual.ts --update-snapshots",
     "typecheck": "tsc --noEmit -p tsconfig.test.json"

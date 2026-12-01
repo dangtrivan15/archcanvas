@@ -10,13 +10,13 @@ import { browseRegistry, checkUpdatesRemote, fetchNodeDefDetail } from './remote
 
 const OFFICIAL_NAMESPACES = [
   'compute', 'data', 'messaging', 'network', 'client',
-  'integration', 'security', 'observability', 'ai',
+  'integration', 'security', 'observability', 'ai', 'zone',
 ] as const;
 
 /**
  * Sync official NodeDefs from the registry to local disk.
  *
- * Branch A (no remote-official entries in lockfile): fetches all 9 namespaces.
+ * Branch A (no remote-official entries in lockfile): fetches all 10 namespaces.
  * Branch B (remote-official entries exist): delta-checks and downloads only updates.
  *
  * All network errors are swallowed — offline/network-down is silent.
@@ -40,7 +40,7 @@ export async function syncOfficialNodeDefs(
       : [];
 
     if (officialEntries.length === 0) {
-      // Branch A: first-time hydration — fetch all 9 namespaces
+      // Branch A: first-time hydration — fetch all 10 namespaces
       for (const namespace of OFFICIAL_NAMESPACES) {
         try {
           const { items } = await browseRegistry({ namespace }, signal);

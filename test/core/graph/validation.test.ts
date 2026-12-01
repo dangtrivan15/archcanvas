@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateNode, validateEdge, validateCanvas } from '@/core/graph/validation';
+import type { Node } from '@/types';
 import {
   makeCanvas,
   makeNode,
@@ -282,5 +283,32 @@ describe('VERSION_MISMATCH', () => {
     // Two different nodeIds produce different dedup keys, so both should appear
     const versionWarnings = result.filter(w => w.code === 'VERSION_MISMATCH');
     expect(versionWarnings).toHaveLength(2);
+  });
+});
+
+// --- Typeless patch entries ---
+
+describe('typeless patch entries', () => {
+  // An extending project's entry that only enriches a base node carries no type.
+  const typeless = { id: 'store', args: { provider: 'MinIO' } } as unknown as Node;
+
+  it('validateNode has nothing to analyse and does not throw', () => {
+    const registry = registryWith(['compute/service', serviceNodeDef]);
+    expect(validateNode(typeless, registry)).toEqual([]);
+  });
+
+  it('validateEdge skips a port on a typeless endpoint', () => {
+    const registry = registryWith(['compute/service', serviceNodeDef]);
+    const canvas = makeCanvas({
+      nodes: [makeNode({ id: 'a', args: { runtime: 'go' } }), typeless],
+      edges: [makeEdge({ from: { node: 'a', port: 'http-out' }, to: { node: 'store', port: 'in' } })],
+    });
+    expect(validateEdge(canvas.edges![0], canvas, registry)).toEqual([]);
+  });
+
+  it('validateCanvas over a canvas holding one does not throw', () => {
+    const registry = registryWith(['compute/service', serviceNodeDef]);
+    const canvas = makeCanvas({ nodes: [makeNode({ id: 'a', args: { runtime: 'go' } }), typeless] });
+    expect(validateCanvas(canvas, registry)).toEqual([]);
   });
 });

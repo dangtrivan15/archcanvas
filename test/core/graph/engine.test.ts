@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { enablePatches, applyPatches } from 'immer';
 import type { NodeDef } from '@/types/nodeDefSchema';
+import type { Node } from '@/types';
 import {
   addNode,
   removeNode,
@@ -926,6 +927,52 @@ describe('addEdge — protocol compatibility', () => {
     });
     const result = addEdge(canvas, edge, registry);
 
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe('unknown keys survive edits', () => {
+  const withExtra = <T extends object>(o: T): T => ({ ...o, 'x-extra': { keep: true } }) as T;
+  const extraOf = (o: unknown) => (o as Record<string, unknown>)['x-extra'];
+
+  it('updateNode keeps unknown keys', () => {
+    const canvas = makeCanvas({ nodes: [withExtra(makeNode({ id: 'n1' }))] });
+    const r = updateNode(canvas, 'n1', { displayName: 'New' });
+    if (!r.ok) throw new Error('expected ok');
+    expect(extraOf(r.data.nodes![0])).toEqual({ keep: true });
+  });
+
+  it('updateEdge keeps unknown keys', () => {
+    const canvas = makeCanvas({ edges: [withExtra(makeEdge({ from: { node: 'a' }, to: { node: 'b' } }))] });
+    const r = updateEdge(canvas, 'a', 'b', { label: 'x' });
+    if (!r.ok) throw new Error('expected ok');
+    expect(extraOf(r.data.edges![0])).toEqual({ keep: true });
+  });
+
+  it('updateNodePosition keeps unknown keys on the node and the position', () => {
+    const canvas = makeCanvas({
+      nodes: [withExtra(makeNode({ id: 'n1', position: withExtra({ x: 0, y: 0, width: 50 }) }))],
+    });
+    const r = updateNodePosition(canvas, 'n1', { x: 10, y: 20 });
+    if (!r.ok) throw new Error('expected ok');
+    const node = r.data.nodes![0];
+    expect(extraOf(node)).toEqual({ keep: true });
+    expect(node.position).toMatchObject({ x: 10, y: 20 });
+    expect(extraOf(node.position)).toEqual({ keep: true });
+  });
+});
+
+describe('addEdge — typeless patch entries', () => {
+  it('skips the protocol check when an endpoint has no type, instead of throwing', () => {
+    const registry = registryWith(['compute/service', serviceNodeDef]);
+    const canvas = makeCanvas({
+      nodes: [
+        makeNode({ id: 'api', args: { runtime: 'go' } }),
+        { id: 'store', args: { provider: 'MinIO' } } as unknown as Node,
+      ],
+    });
+    const edge = makeEdge({ from: { node: 'api', port: 'http-out' }, to: { node: 'store', port: 'in' } });
+    const result = addEdge(canvas, edge, registry);
     expect(result.ok).toBe(true);
   });
 });

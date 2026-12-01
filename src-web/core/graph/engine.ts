@@ -7,6 +7,7 @@ import type {
   Position,
   Node,
 } from '@/types';
+import { hasNodeType } from '@/types';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EngineResult, EngineWarning } from './types';
 import { validateNode, validateEdge } from './validation';
@@ -106,7 +107,8 @@ export function updateNodePosition(
 
   const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
     const target = (draft.nodes ?? []).find((n) => n.id === nodeId)!;
-    target.position = position;
+    // Merge so width/height and unknown position keys survive a move
+    target.position = { ...target.position, ...position };
   });
 
   return { ok: true, data, patches, inversePatches, warnings: [] };
@@ -158,7 +160,7 @@ export function addEdge(
       const fromNode = nodes.find((n) => n.id === edge.from.node);
       const toNode = nodes.find((n) => n.id === edge.to.node);
 
-      if (fromNode && !('ref' in fromNode) && toNode && !('ref' in toNode)) {
+      if (fromNode && hasNodeType(fromNode) && toNode && hasNodeType(toNode)) {
         const fromDef = registry.resolve(fromNode.type);
         const toDef = registry.resolve(toNode.type);
 

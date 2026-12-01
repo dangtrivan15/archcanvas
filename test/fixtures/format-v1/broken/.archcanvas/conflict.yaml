@@ -1,0 +1,11 @@
+apiVersion: v1
+nodes:
+  - id: a
+    type: compute/service
+<<<<<<< HEAD
+  - id: b
+    type: compute/service
+=======
+  - id: c
+    type: compute/service
+>>>>>>> other

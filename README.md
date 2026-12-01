@@ -131,6 +131,50 @@ npm run build
 npm run tauri build
 ```
 
+### Command-line Tool
+
+`archcanvas` is a read-only command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never writes. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-cli/guide.ts](src-cli/guide.ts) (also printed by `archcanvas guide`).
+
+```bash
+# Requires Bun. Builds dist-cli/archcanvas for this machine
+npm run build:cli
+
+# Linux x64, Linux arm64 and macOS arm64 binaries
+npm run build:cli:all
+```
+
+A project can extend another project: its canvas files are then patches over the base's, and the commands that read a project work on the resolved view, with every patch applied down the `extends` chain. Zones (any node with `contains` or `trust`) say where things run and how trusted each place is, and the CLI derives the trust crossings from them. The guide covers both.
+
+| Command | Purpose |
+|---------|---------|
+| `validate` | Check the resolved project; `--fail-on error\|critical\|warning`, `--require-projects`, `--min-severity error\|critical\|warning\|info` (hides lower findings from the list; the summary and exit code still count them) |
+| `catalog` | List node types, including those inherited from a base project (`source: base`) |
+| `guide` | Print the format guide for agents |
+| `zones` | Show the zone tree, trust levels, default zone and `extends` chain |
+| `crossings` | List derived trust crossings and what enforces them (`--unenforced`) |
+| `placement <address>` | Show the zone a node sits in, and why |
+| `resolve` | Print a resolved canvas as YAML (`--canvas <name>`; the root by default) |
+| `version` | Print the version |
+
+Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--project <name>=<path>` (applies to the whole `extends` chain), `--help`.
+
+Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
+
+With `--json`, an exit-`2` failure prints an `error` object instead of `result`. Its `code` is one of:
+
+| Code | Meaning |
+|------|---------|
+| `usage` | A bad command, flag or argument, or no command |
+| `project-not-found` | No `.archcanvas/` folder at `--root` or above the working directory |
+| `project-unloadable` | `main.yaml` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read |
+| `base-unreachable` | No project at the path (or `--project` override) of the base named by `extends` |
+| `base-unloadable` | The base's `main.yaml` is unparseable, invalid or of an unsupported version, or `extends` names no `projects:` entry |
+| `extends-cycle` | The `extends` chain loops back on itself |
+| `canvas-unknown` | `resolve --canvas` names no canvas in the resolved project |
+| `address-invalid` | `placement` got a malformed address |
+| `address-unknown` | `placement` got an address that names no node |
+| `internal` | An unexpected failure inside the CLI |
+
 ### Running Tests
 
 ```bash

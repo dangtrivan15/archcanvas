@@ -1,0 +1,306 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`crossings > --unenforced keeps only the unenforced crossings 1`] = `
+{
+  "apiVersion": "v1",
+  "command": "crossings",
+  "result": {
+    "crossings": [
+      {
+        "direction": "down",
+        "enforced": false,
+        "enforcedBy": [],
+        "from": "main:api",
+        "fromTrustZone": "provider",
+        "fromZone": "provider",
+        "protocol": "gRPC",
+        "to": "main:agent-runtime",
+        "toTrustZone": "customer-host",
+        "toZone": "customer-host",
+      },
+    ],
+  },
+  "root": "<fixtures>/remote-worker",
+}
+`;
+
+exports[`crossings > cluster: zone enforcement down, edge enforcement up 1`] = `
+{
+  "apiVersion": "v1",
+  "command": "crossings",
+  "result": {
+    "crossings": [
+      {
+        "direction": "up",
+        "enforced": true,
+        "enforcedBy": [
+          {
+            "decision": "docs/adr/0004-artifact-access.md",
+            "kind": "presigned-url",
+            "source": "edge",
+          },
+        ],
+        "from": "main:agent-runtime",
+        "fromTrustZone": "cluster/tenant",
+        "fromZone": "cluster/tenant",
+        "protocol": "HTTPS",
+        "to": "main:object-store",
+        "toTrustZone": "cluster/platform",
+        "toZone": "cluster/platform",
+      },
+      {
+        "direction": "down",
+        "enforced": true,
+        "enforcedBy": [
+          {
+            "decision": "docs/adr/0003-tenant-isolation.md",
+            "kind": "network-policy",
+            "source": "zone",
+            "zone": "cluster/tenant",
+          },
+        ],
+        "from": "main:api",
+        "fromTrustZone": "cluster/platform",
+        "fromZone": "cluster/platform",
+        "protocol": "gRPC",
+        "to": "main:agent-runtime",
+        "toTrustZone": "cluster/tenant",
+        "toZone": "cluster/tenant",
+      },
+    ],
+  },
+  "root": "<fixtures>/cluster",
+}
+`;
+
+exports[`crossings > remote-worker: node enforcement up, one unenforced crossing down 1`] = `
+{
+  "apiVersion": "v1",
+  "command": "crossings",
+  "result": {
+    "crossings": [
+      {
+        "direction": "up",
+        "enforced": true,
+        "enforcedBy": [
+          {
+            "kind": "trust-enforcer",
+            "node": "main:edge-waf",
+            "source": "node",
+            "type": "security/waf",
+          },
+        ],
+        "from": "main:agent-runtime",
+        "fromTrustZone": "customer-host",
+        "fromZone": "customer-host",
+        "protocol": "HTTPS",
+        "to": "main:edge-waf",
+        "toTrustZone": "provider",
+        "toZone": "provider",
+      },
+      {
+        "direction": "down",
+        "enforced": false,
+        "enforcedBy": [],
+        "from": "main:api",
+        "fromTrustZone": "provider",
+        "fromZone": "provider",
+        "protocol": "gRPC",
+        "to": "main:agent-runtime",
+        "toTrustZone": "customer-host",
+        "toZone": "customer-host",
+      },
+    ],
+  },
+  "root": "<fixtures>/remote-worker",
+}
+`;
+
+exports[`placement > remote-worker: agent-runtime sits in customer-host 1`] = `
+{
+  "apiVersion": "v1",
+  "command": "placement",
+  "result": {
+    "address": "main:agent-runtime",
+    "trust": "untrusted",
+    "trustZone": "customer-host",
+    "via": "contained",
+    "zone": "customer-host",
+  },
+  "root": "<fixtures>/remote-worker",
+}
+`;
+
+exports[`resolve > remote-worker: the merged root canvas 1`] = `
+{
+  "apiVersion": "v1",
+  "command": "resolve",
+  "result": {
+    "canvas": "main",
+    "content": {
+      "apiVersion": "v1",
+      "default": "provider",
+      "edges": [
+        {
+          "from": {
+            "node": "api",
+          },
+          "label": "dispatch",
+          "protocol": "gRPC",
+          "to": {
+            "node": "agent-runtime",
+          },
+        },
+        {
+          "from": {
+            "node": "agent-runtime",
+          },
+          "protocol": "HTTPS",
+          "to": {
+            "node": "edge-waf",
+          },
+        },
+        {
+          "from": {
+            "node": "edge-waf",
+          },
+          "protocol": "HTTPS",
+          "to": {
+            "node": "object-store",
+          },
+        },
+      ],
+      "nodes": [
+        {
+          "args": {
+            "language": "TypeScript",
+          },
+          "id": "api",
+          "type": "compute/service",
+        },
+        {
+          "args": {
+            "language": "Go",
+          },
+          "id": "agent-runtime",
+          "type": "compute/worker",
+        },
+        {
+          "args": {
+            "provider": "MinIO",
+          },
+          "id": "object-store",
+          "type": "data/object-storage",
+        },
+        {
+          "contains": [
+            "api",
+            "object-store",
+            "edge-waf",
+          ],
+          "id": "provider",
+          "trust": "platform",
+          "type": "zone/environment",
+        },
+        {
+          "contains": [
+            "agent-runtime",
+          ],
+          "id": "customer-host",
+          "trust": "untrusted",
+          "type": "zone/host",
+        },
+        {
+          "args": {
+            "provider": "Cloudflare",
+          },
+          "id": "edge-waf",
+          "type": "security/waf",
+        },
+      ],
+      "project": {
+        "name": "Base",
+      },
+      "projects": {
+        "app": {
+          "path": "../base",
+        },
+      },
+      "trustLevels": [
+        "untrusted",
+        "platform",
+      ],
+    },
+    "pathOrigins": [],
+  },
+  "root": "<fixtures>/remote-worker",
+}
+`;
+
+exports[`zones > cluster: chain, trust levels and the zone tree 1`] = `
+{
+  "apiVersion": "v1",
+  "command": "zones",
+  "result": {
+    "extends": [
+      "app",
+    ],
+    "trustLevels": [
+      "tenant",
+      "platform",
+    ],
+    "zones": [
+      {
+        "address": "main:cluster",
+        "path": "cluster",
+        "type": "zone/cluster",
+      },
+      {
+        "address": "main:platform",
+        "path": "cluster/platform",
+        "trust": "platform",
+        "type": "zone/namespace",
+      },
+      {
+        "address": "main:tenant",
+        "path": "cluster/tenant",
+        "trust": "tenant",
+        "type": "zone/namespace",
+      },
+    ],
+  },
+  "root": "<fixtures>/cluster",
+}
+`;
+
+exports[`zones > remote-worker reports its default zone 1`] = `
+{
+  "apiVersion": "v1",
+  "command": "zones",
+  "result": {
+    "default": "provider",
+    "extends": [
+      "app",
+    ],
+    "trustLevels": [
+      "untrusted",
+      "platform",
+    ],
+    "zones": [
+      {
+        "address": "main:customer-host",
+        "path": "customer-host",
+        "trust": "untrusted",
+        "type": "zone/host",
+      },
+      {
+        "address": "main:provider",
+        "path": "provider",
+        "trust": "platform",
+        "type": "zone/environment",
+      },
+    ],
+  },
+  "root": "<fixtures>/remote-worker",
+}
+`;

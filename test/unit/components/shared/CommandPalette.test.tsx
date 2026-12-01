@@ -206,6 +206,19 @@ const allNodeDefs = [
     apiVersion: 'v1',
     spec: {},
   },
+  {
+    metadata: {
+      namespace: 'zone',
+      name: 'cluster',
+      displayName: 'Cluster',
+      icon: 'Boxes',
+      shape: 'container',
+      version: '1.0.0',
+    },
+    kind: 'NodeDef',
+    apiVersion: 'v1',
+    spec: {},
+  },
 ];
 
 vi.mock('@/store/registryStore', () => ({
@@ -217,6 +230,7 @@ vi.mock('@/store/registryStore', () => ({
         return allNodeDefs.filter(
           (d) =>
             d.metadata.name.includes(q) ||
+            d.metadata.namespace.includes(q) ||
             (d.metadata.displayName ?? '').toLowerCase().includes(q),
         );
       },
@@ -384,6 +398,13 @@ describe('CommandPalette', () => {
     const typesGroup = screen.getByTestId('cmdk-group-Node types');
     expect(typesGroup.textContent).toContain('Service');
     expect(typesGroup.textContent).toContain('Database');
+  });
+
+  it('the CommandPalette node-type results include zone/* types', async () => {
+    renderPalette(true);
+    expect(screen.getByTestId('cmdk-group-Node types').textContent).toContain('Cluster');
+    await setQuery('zone');
+    expect(screen.getByTestId('cmdk-group-Node types').textContent).toContain('Cluster');
   });
 
   it('shows entity results in Entities group', () => {

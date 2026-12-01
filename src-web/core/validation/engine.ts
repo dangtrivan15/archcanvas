@@ -1,8 +1,8 @@
-import type { Canvas, InlineNode } from '@/types';
+import { hasNodeType, type Canvas } from '@/types';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import { buildAdjacency } from './graph';
 import { ALL_RULES } from './rules';
-import type { RuleContext, Severity, ValidationFinding, ValidationReport, ValidationRule } from './types';
+import type { RuleContext, Severity, Summary, ValidationFinding, ValidationReport, ValidationRule } from './types';
 
 /** Build the shared `RuleContext` every rule folds over for a single run. */
 export function buildRuleContext(
@@ -11,7 +11,8 @@ export function buildRuleContext(
   canvasId: string,
 ): RuleContext {
   const allNodes = canvas.nodes ?? [];
-  const inlineNodes = allNodes.filter((n): n is InlineNode => !('ref' in n));
+  // A typeless patch entry has nothing for the rules to analyse.
+  const inlineNodes = allNodes.filter(hasNodeType);
   const edges = canvas.edges ?? [];
   const nodeIds = new Set(allNodes.map((n) => n.id));
   const adjacency = buildAdjacency(edges, nodeIds);
@@ -31,10 +32,10 @@ function findingKey(f: ValidationFinding): string {
   return `${f.ruleId}|${f.nodeId ?? ''}|${f.message}`;
 }
 
-const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
+export const SEVERITY_ORDER: Record<Severity, number> = { error: 0, critical: 1, warning: 2, info: 3 };
 
-function emptySummary(): Record<Severity, number> & { total: number } {
-  return { critical: 0, warning: 0, info: 0, total: 0 };
+export function emptySummary(): Summary {
+  return { error: 0, critical: 0, warning: 0, info: 0, total: 0 };
 }
 
 /**

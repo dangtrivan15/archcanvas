@@ -1,0 +1,21 @@
+apiVersion: v1
+project:
+  name: Downstream
+projects:
+  upstream:
+    path: ../upstream
+  gone:
+    path: ../nowhere
+nodes:
+  - id: up-worker
+    type: compute/worker
+    link: { project: upstream, node: worker }
+  - id: up-missing
+    type: compute/worker
+    link: { project: upstream, node: scheduler }
+  - id: gone-node
+    type: compute/worker
+    link: { project: gone, node: x }
+  - id: ghost-node
+    type: compute/worker
+    link: { project: ghost, node: y }

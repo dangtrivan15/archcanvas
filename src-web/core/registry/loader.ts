@@ -41,7 +41,8 @@ export async function loadProjectLocal(
     return { nodeDefs: new Map(), remoteInstalledNodeDefs: new Map(), remoteOfficialNodeDefs: new Map(), errors };
   }
 
-  const files = await fs.listFiles(dir);
+  // Sorted, because listing order differs across platforms and a later file wins a key collision.
+  const files = (await fs.listFiles(dir)).sort();
   const yamlFiles = files.filter(
     (f) => f.endsWith('.yaml') || f.endsWith('.yml'),
   );

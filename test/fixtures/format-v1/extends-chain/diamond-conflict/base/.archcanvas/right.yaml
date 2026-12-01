@@ -1,0 +1,6 @@
+apiVersion: v1
+id: right
+type: compute/service
+nodes:
+  - id: shared
+    ref: shared.yaml

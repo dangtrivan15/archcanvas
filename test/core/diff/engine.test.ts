@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { diffCanvas, diffProject, edgeKey } from '@/core/diff/engine';
 import { makeCanvas, makeNode, makeRefNode, makeEdge } from '../graph/helpers';
-import type { Canvas, Edge } from '@/types';
+import type { Canvas, Edge, Node } from '@/types';
 
 describe('edgeKey', () => {
   it('generates canonical key without ports', () => {
@@ -314,5 +314,15 @@ describe('diffProject', () => {
     const projectDiff = diffProject(base, current);
     expect(projectDiff.summary.nodesAdded).toBe(1);  // r2
     expect(projectDiff.summary.nodesRemoved).toBe(1); // s1
+  });
+});
+
+describe('unknown keys', () => {
+  it('reports a change to an unknown key as a property change', () => {
+    const base = makeCanvas({ nodes: [{ ...makeNode({ id: 'n1' }), 'x-extra': 1 } as Node] });
+    const current = makeCanvas({ nodes: [{ ...makeNode({ id: 'n1' }), 'x-extra': 2 } as Node] });
+    const diff = diffCanvas(base, current, 'test');
+    const prop = diff.nodes.get('n1')?.properties.find((p) => p.key === 'x-extra');
+    expect(prop?.status).toBe('modified');
   });
 });

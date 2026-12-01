@@ -27,6 +27,8 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 
 **The core loop**: AI uses ArchCanvas as the source of truth for code implementation and maintenance. Humans work only with the visualization. The architecture and codebase evolve together.
 
+**Direction: files are the only integration point.** The in-app AI (chat panel, in-process MCP tools) is slated for removal in a later milestone. External agents will work through the YAML files plus a read-only command-line tool that checks their work (see [The Headless CLI](#the-headless-cli)); the app watches the files and reloads. The reason is coupling: an in-app agent ties every integration to one provider and one session, while files and a CLI work with any agent, in CI, and under code review. Sections 4 and 5 are the contract that direction rests on. Section 7 describes the current in-app implementation.
+
 ### Target Users
 
 - Software engineers designing systems
@@ -44,7 +46,7 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 ### What ArchCanvas IS
 
 - A visual architecture design tool backed by human-readable YAML files
-- An AI-native tool where AI interacts via in-process MCP tools (no external binary needed)
+- An AI-native tool: today AI interacts via in-process MCP tools; the direction is external agents editing the files and checking them with the CLI
 - A community-extensible platform through NodeDef definitions and a registry
 
 ### What ArchCanvas is NOT
@@ -176,9 +178,7 @@ args:
   replicas: 2
 
 # Optional instance-level metadata
-codeRefs:
-  - path: src/services/order/
-    role: source
+codeRefs: [src/services/order/]
 notes:
   - author: van
     content: "Needs circuit breaker for payment calls"
@@ -210,12 +210,9 @@ edges:
     to: { node: order-validator, port: in }
     label: validate order
     entities: [CreateOrderRequest]
-  - from: { node: order-processor, port: db-out }
-    to: { node: @root/db-postgres, port: query-in }
-    protocol: SQL
-    label: persist order
-    entities: [Order]
 ```
+
+Edges stay within their canvas, so this file cannot point at `db-postgres` in `main.yaml`. That edge is drawn in `main.yaml`, from `@svc-order-service/order-processor` to `db-postgres` (see Cross-Scope References below).
 
 ### Leaf Node (Inline)
 
@@ -230,24 +227,24 @@ Leaf nodes have no `nodes`, `entities`, or `edges` sections — just their ident
     version: "16"
     storageGB: 100
     replication: primary-replica
-  codeRefs:
-    - path: src/db/migrations/
-      role: schema
+  codeRefs: [src/db/migrations/]
 ```
+
+`codeRefs` are plain strings, relative to the repo root, read literally (no globs). An earlier draft of this document used `{path, role}` objects; that form is not part of the format. A bare string is enough because the reader only needs to find the code, and a `role` taxonomy invites inconsistent labels that nothing consumes.
 
 ### Cross-Scope References
 
-A child subsystem's edges can reference nodes in the parent scope using `@root/`:
+An edge reaches into a subsystem with `@<ref-node-id>/<node-id>`, where the first part is the id of a ref node in the current canvas and the second is a node inside the canvas it points to:
 
 ```yaml
-# Inside svc-order-service.yaml
+# Inside main.yaml, which has a ref node "svc-order-service"
 edges:
-  - from: { node: order-processor, port: db-out }
-    to: { node: @root/db-postgres, port: query-in }    # parent scope
-    protocol: SQL
+  - from: { node: api-gateway }
+    to: { node: "@svc-order-service/api-handler" }
+    protocol: HTTPS
 ```
 
-`@root/` means "resolve from the root scope." The app resolves these at load time by scanning the project. Broken references show a warning.
+The reference is resolved at load time, and an unresolvable one is reported rather than silently dropped. Why this shape and not `@root/<id>` (the earlier draft): `@root/` only reaches upward, so it hardcodes the idea that a child may peek at the root, and it breaks as soon as a subsystem is reused or nested. Naming the ref node makes the path follow the same `ref:` pointers the loader already walks, and reaches downward, where the cross-boundary edges an architect actually draws (a gateway to a service's handler) live.
 
 ### Key Rules Summary
 
@@ -256,8 +253,81 @@ edges:
 3. **Leaf nodes are inline.** No file explosion for trivial components.
 4. **Flat directory.** No subdirectories regardless of nesting depth.
 5. **Edges are scoped.** Each file contains only the edges for its canvas level.
-6. **Cross-scope via `@root/`.** Child scopes can reference parent nodes.
+6. **Cross-scope via `@<ref-node-id>/<node-id>`.** An edge can end inside a subsystem it has a ref node for.
 7. **Entities are scoped.** Defined per canvas file, referenced by name on edges.
+
+### Versioning and Unknown Fields
+
+Canvases carry `apiVersion: v1`; a file without it is read as v0 and is still valid. Layout files carry `kind` and `apiVersion`. The version changes only for breaking changes. New optional fields are added without a bump.
+
+That policy only works if readers never destroy what they don't understand, so the format has an **unknown-field guarantee**: a reader preserves every field it doesn't recognise, at any level, through load and save. The alternative (strict schemas that drop or reject extras) would make every additive change a breaking one, and would let an older app silently delete data an agent or newer tool wrote. The cost is that **apps older than v1 strip unknown fields on save**, since they predate the guarantee; that is called out in the release notes. A file with an unsupported `apiVersion` is skipped with a finding rather than half-read.
+
+### Addresses
+
+Findings and queries both need to name "a thing" in the project. An address has two forms: `main` is a whole canvas (and everything nested below it), and `main:api` is one node in that canvas. The canvas name is the file name without `.yaml`; the root is `main`. In a project that extends another, canvas names stay the base's, so an address means the same thing in every project built on that base.
+
+The `:` separator is why ids containing `:`, `/`, `@` or whitespace get a warning instead of being rejected: rejecting would make existing nodes unaddressable, and a warning is enough to steer new ids to kebab-case.
+
+### Extending Projects: Patches and Zones
+
+The canvas says what exists and what talks to what. Some facts about a design change from one installation to another: where things run, how trusted each place is, URLs, and components that only one installation has. The same edge can cross no boundary on a laptop and a trust boundary in a cluster. Those facts still describe the same design, so they are written the same way, as canvas content, and layered.
+
+**A project may extend one other project.** Its canvases are then **patches** over that project's canvases. A product is built in layers, and each layer holds what is true for everything built on top of it:
+
+```
+core            .archcanvas/main.yaml                    the base design
+   ▲ extends
+cloud           .archcanvas/main.yaml   extends: core    + its own components; enriches core's nodes
+   ▲ extends
+installation    .archcanvas/main.yaml   extends: cloud   + zones, trust, URLs, installation-only nodes
+```
+
+An installation is simply a project that extends the design it installs, and several installations of one design are several small projects, kept beside the design or in an infrastructure repository. The **resolved view** is the canvases with every patch applied down the whole chain; validation and the CLI analyse it.
+
+- **Patches mirror the base.** `main.yaml` patches the base's `main.yaml`, and every other patch file is reached through the ref node of the subsystem it patches. Nodes match by id: a patch entry enriches a node, replaces its type, removes it, or adds a new one. A replacement must keep the ports the node's edges use. Fields merge by JSON Merge Patch (RFC 7386), with `remove: true` for removals; using an existing standard means the merge rule needs no syntax of its own. A subsystem the extension adds is a plain canvas, not a patch, because it has no base counterpart.
+- **Drift is reported, not pinned.** As with links, a base is whatever is checked out at its path. A patch entry whose target the base renamed or deleted is therefore an error, never a quiet re-creation: an unmatched edge counts as an addition only when it states a protocol, so an enrichment whose base edge has gone cannot bring the edge back.
+- **Zones are a role, not a type.** Any node with `contains` or `trust` is a zone. `contains` lists the nodes it holds, and a listed ref node brings its whole subsystem. The built-in `zone/*` types are ordinary container-shaped types (an icon and a description), and any type can be a zone. Zones are allowed on any canvas. Zones on a base are defaults for everything built on it: a product run by a single operator can declare its `operator` and `internet` zones there. An extension may patch zones like any other content. Weakening one is never silent, because the trust findings are computed on the resolved view: remove a guard and the crossing shows up as unenforced.
+- **Placement comes from containment.** A node sits in the zone that lists it, or where its subsystem's ref node sits, or in the root's `default` zone. Two zones that both claim a node, with neither inside the other, are a conflict, not a silent pick.
+- **Crossings are derived, never written.** An edge crosses when its ends sit in different trust zones, with direction `up`, `down`, `lateral` or `unknown`, so crossings can't drift from the edges. The alternative, authoring crossings by hand, duplicates the graph and goes stale.
+- **Enforcement** is `enforcedBy` on the zone being entered or on the edge itself, or a target whose type carries the `trust-enforcer` tag. An unenforced crossing is a finding whose severity grows with the trust gained (`up` is worst). Enforcement is a claim by the author that tooling can check for presence, not for truth.
+- **`acceptsFrom` allow-lists** answer "who may call this" directly, where trust levels only answer "how far apart". A drawn edge from a denied zone is an error. Listing a zone admits only its own trust domain, so a trust zone nested inside a listed zone must itself be listed; otherwise nesting a low-trust zone inside a high-trust one would quietly inherit its access.
+- **`decision`** is a repo path or URL on a zone or enforcement entry saying why. It is documentation only and never counts as enforcement; a missing path is a finding.
+
+**What an extending project reports.** Findings split by what they describe. Installation-level findings (zones, trust, placement, access, crossings and links) cover the whole resolved view, inherited content included: the installation genuinely carries an inherited risk, so an unenforced crossing in the base also fails the extension's CI until the extension guards it. Links belong here too, because whether a linked project resolves depends on where the chain is checked out and on `--project` overrides, not on who wrote the node. Content-level findings (integrity, type warnings, design rules, patch errors) are reported only for what the project added or changed. Untouched base content is the base's own CI's job, and repeating its findings in every extension would bury the extension's own.
+
+**Paths are relative to the project that wrote them.** A base's `codeRefs`, decision records and `projects:` paths resolve against the base's folder, so they keep working in every project built on it. One `--project` override map covers the whole chain, so an installation's CI can redirect a project its base declares. An extending project's registry stacks the built-ins, then each base's `nodedefs/` from the outermost base inward, then its own.
+
+**Why not separate overlay files.** An earlier draft kept deployments in separate files that placed logical nodes into zones through `place:` lists. Review turned up three problems:
+1. It was a second description beside the canvas, with its own syntax, that the app could not show.
+2. Zone kinds became node types marked as a separate deployment layer, so one schema described two unrelated things and every consumer of node types had to filter them out.
+3. The line between "logical" and "deployment" was never drawn: the canvas already held facts that vary from one installation to another.
+
+Two other approaches were rejected. Zones only on the base canvas allow one installation per project, and the base stops being shared. Extension folders inside one repository, next to `projects:` links, would put the same idea in two places. Prior art for a base plus a patch: Docker Compose override files, Kustomize overlays and Structurizr's `extends`.
+
+The app does not show resolved views yet (see the [roadmap](#10-roadmap--deferred-decisions)); it opens an extending project with only that project's own files and a banner. The agent-facing rules, finding ids, a worked example and a table mapping these terms to threat-modelling, IEC 62443, Zero Trust and C4 vocabulary live in [src-cli/guide.ts](../src-cli/guide.ts), which is also what `archcanvas guide` prints. They are not repeated here so there is one place to keep current.
+
+### Project Links
+
+A project that builds on another can stand in for one of its top-level nodes with `link: { project, node }` on an inline node, resolved through a `projects:` map in `main.yaml`. The stand-in is an ordinary node of the local project (it can be placed and connected), and only top-level nodes of the linked project are addressable. Linking is shallow on purpose: following links into nested subsystems would make one project's validity depend on another's internals. An unreachable linked project is information by default and an error under `--require-projects`, because a local checkout often legitimately lacks its neighbours while CI should insist on them.
+
+Links and `extends` share the `projects:` table but do different jobs, so both stay. `extends` is inheritance: one parent, whose whole design you take and patch, internals included. `link` is composition: another project's top-level node as a black box, any number of times. A project can extend `core` and still link to an outside service's map. A link into a project that extends another resolves against that project's resolved root.
+
+### The Headless CLI
+
+`archcanvas` is a read-only command-line tool for agents and CI, compiled to a single binary. It never writes: agents edit the YAML, and the tool says whether the result is sound. Read-only keeps a second writer out of the file format and keeps the git history as the only record of change.
+
+| Command | Purpose |
+|---------|---------|
+| `validate` | Check the resolved project and report findings |
+| `catalog` | List node types (arguments, ports, source), including those inherited from a base |
+| `guide` | Print the agent-facing format guide |
+| `zones` | Show the zone tree, trust levels, default zone and `extends` chain |
+| `crossings` | List derived crossings with direction and enforcement |
+| `placement` | Show the zone a node sits in, and why |
+| `resolve` | Print a resolved canvas as YAML |
+| `version` | Print the version |
+
+With `--json` stdout is a single versioned document, so a pipeline never has to parse prose. Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated, which includes a base project that cannot be reached, loaded, or that loops. It shares its core with the app (parsing, registry, graph, patch and zone logic) rather than reimplementing it, so the CLI and the canvas cannot disagree about what is valid. The format reference an agent reads is [src-cli/guide.ts](../src-cli/guide.ts).
 
 ---
 
@@ -614,6 +684,8 @@ Some modules from the current v1 codebase may be stable enough to reuse in the r
 
 ## 7. AI Integration
 
+> **Direction.** The in-app AI described in this section is planned for removal in a later milestone. Files become the only integration point: external agents edit the YAML under `.archcanvas/` and check it with [the headless CLI](#the-headless-cli), and the app watches the files and reloads. The section stays as a record of the current implementation.
+
 ### Five Providers, One Chat UI
 
 ```
@@ -916,6 +988,7 @@ New categories are added by registering new providers, not by modifying the pale
 | **iPad app** | Tauri 2.0 mobile build. Same codebase. |
 | **Additional AI models** *(delivered)* | OpenAI, Ollama, and Gemini providers via the `ChatProvider` interface (`core/ai/providers/`), each with per-model capability degradation — see §7 "Capability Model". |
 | **Templates** | Starter architectures for onboarding Option C. |
+| **Resolved view in the app (extending projects)** | Show an extending project as its resolved view: base nodes drawn inside their zones; what the project added or changed marked with the visual-diff engine, compared against the base; and editing the patches. It needs read access to the base project. The desktop app has that; the web app has it only when the base sits inside the folder you opened. See [Extending Projects](#extending-projects-patches-and-zones). |
 
 ### v3+ — Long-Term Roadmap
 
@@ -943,7 +1016,7 @@ To be resolved during implementation:
 
 | Decision | Context |
 |----------|---------|
-| **Cross-scope reference syntax** | `@root/` is proposed. May need `@parent/` or relative paths. Decide when implementing recursive loader. |
+| **Cross-scope reference syntax** | Decided: `@<ref-node-id>/<node-id>`, written in the parent canvas, reaches one level into a subsystem through its ref node. See Cross-Scope References. |
 | **NodeDef shape extensibility** | Current enum has 9 shapes. Community may want custom SVGs. Decide when building remote registry. |
 | **AI system prompt tuning** | Onboarding init prompt needs iteration with real projects. Post-v1. |
 | **API key provider implementation** | In-browser tool execution via `storeActionDispatcher` — no bridge needed. Target: v2 (additional AI models). |

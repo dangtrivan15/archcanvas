@@ -1,0 +1,12 @@
+apiVersion: v1
+id: billing
+type: compute/service
+nodes:
+  - id: invoicer
+    type: compute/worker
+  - id: ledger
+    type: data/database
+edges:
+  - from: { node: invoicer }
+    to: { node: ledger }
+    protocol: SQL

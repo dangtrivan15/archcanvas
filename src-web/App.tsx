@@ -12,6 +12,7 @@ import { TopMenubar } from "@/components/layout/TopMenubar";
 import { LeftToolbar } from "@/components/layout/LeftToolbar";
 import { RightPanel } from "@/components/layout/RightPanel";
 import { StatusBar } from "@/components/layout/StatusBar";
+import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
 import { ProjectGate } from "@/components/layout/ProjectGate";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
@@ -200,6 +201,7 @@ export function App() {
       <ReactFlowProvider>
         <div className="flex h-screen flex-col">
           <TopMenubar />
+          <ExtendsBanner />
           <ResizablePanelGroup orientation="horizontal" className="flex-1">
             <ResizablePanel
               panelRef={leftPanelRef}

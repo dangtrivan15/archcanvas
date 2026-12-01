@@ -1,0 +1,11 @@
+kind: NodeDef
+apiVersion: v1
+metadata:
+  name: ledger
+  namespace: acme
+  version: 3.0.0
+  displayName: Cloud Ledger
+  description: A ledger type defined by the core project
+  icon: Database
+  shape: cylinder
+spec: {}

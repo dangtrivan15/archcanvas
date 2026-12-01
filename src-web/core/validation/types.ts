@@ -3,11 +3,16 @@ import type { NodeDefRegistry } from '@/core/registry/core';
 import type { NodeDef } from '@/types/nodeDefSchema';
 
 /**
- * Architecture validation severity. Distinct from the schema validator's
- * `EngineWarning` (core/graph/validation.ts), which has no severity — this
- * feature is a soft-warning / design-review concern, not integrity checking.
+ * Finding severity, ordered most to least severe. `error` marks project
+ * integrity failures (broken files, unresolved references); `critical`,
+ * `warning` and `info` are architecture design-review levels. Distinct from the
+ * schema validator's `EngineWarning` (core/graph/validation.ts), which has no
+ * severity.
  */
-export type Severity = 'info' | 'warning' | 'critical';
+export type Severity = 'error' | 'critical' | 'warning' | 'info';
+
+/** Per-severity finding counts plus a total. */
+export type Summary = Record<Severity, number> & { total: number };
 
 /** A single architectural finding surfaced by the validation engine. */
 export interface ValidationFinding {
@@ -26,15 +31,24 @@ export interface ValidationFinding {
   relatedNodeIds?: string[];
   /** Optional actionable suggestion text. */
   suggestion?: string;
-  /** Whether this came from a deterministic built-in rule or an authored NodeDef review hint. */
-  source: 'builtin-rule' | 'review-hint';
+  /** Repo-relative path of the file this finding targets, if any. */
+  file?: string;
+  /** Address of the node this finding targets, if any. */
+  address?: string;
+  /**
+   * Set when `file` is in a base project: the name the project extending it gave
+   * it under `projects:`. Absent for the opened project's own files.
+   */
+  project?: string;
+  /** Built-in rule, authored NodeDef review hint, or a project integrity check. */
+  source: 'builtin-rule' | 'review-hint' | 'integrity';
 }
 
 /** Aggregated result of a single validation run against one canvas scope. */
 export interface ValidationReport {
   canvasId: string;
   findings: ValidationFinding[];
-  summary: Record<Severity, number> & { total: number };
+  summary: Summary;
   ranAt: number;
 }
 

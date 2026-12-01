@@ -204,13 +204,14 @@ const NodeTypeProvider: PaletteProvider = {
 
   search(query: string): PaletteResult[] {
     const results = useRegistryStore.getState().search(query === '' ? '' : query);
-    return results.map((nodeDef) => ({
-      id: `nodetype:${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
-      title: nodeDef.metadata.displayName ?? nodeDef.metadata.name,
-      subtitle: `${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
-      icon: nodeDef.metadata.icon ?? '◻',
-      category: 'Node types',
-    }));
+    return results
+      .map((nodeDef) => ({
+        id: `nodetype:${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
+        title: nodeDef.metadata.displayName ?? nodeDef.metadata.name,
+        subtitle: `${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
+        icon: nodeDef.metadata.icon ?? '◻',
+        category: 'Node types',
+      }));
   },
 
   onSelect(result: PaletteResult) {

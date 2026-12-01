@@ -1,0 +1,12 @@
+apiVersion: v1
+project:
+  name: Broken Example
+nodes:
+  - id: bad-yaml
+    ref: bad-yaml.yaml
+  - id: conflict
+    ref: conflict.yaml
+  - id: future
+    ref: future.yaml
+  - id: missing
+    ref: missing.yaml
