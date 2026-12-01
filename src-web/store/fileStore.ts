@@ -14,6 +14,8 @@ import {
 } from '../storage/fileResolver';
 import { parseCanvas, serializeCanvas } from '../storage/yamlCodec';
 import { useHistoryStore } from './historyStore';
+import { useDiskSyncStore } from './diskSyncStore';
+import { contentHash } from '../storage/contentHash';
 import { persistLastActiveProject } from '../core/lastActiveProject';
 
 // ---------------------------------------------------------------------------
@@ -194,6 +196,17 @@ function withCanvas(project: ResolvedProject, canvasId: string, next: LoadedCanv
   return { ...project, root: canvasId === ROOT_CANVAS_KEY ? next : project.root, canvases, byFile };
 }
 
+/** The text on disk, or undefined when the file is absent or unreadable. */
+async function readDiskVersion(fs: FileSystem, path: string): Promise<string | undefined> {
+  // Some stub filesystems return '' for every path, so absence is decided by exists().
+  try {
+    if (!(await fs.exists(path))) return undefined;
+    return await fs.readFile(path);
+  } catch {
+    return undefined;
+  }
+}
+
 export const useFileStore = create<FileStoreState>((set, get) => ({
   project: null,
   dirtyCanvases: new Set(),
@@ -281,7 +294,25 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const canvas = project?.canvases.get(canvasId);
     if (!canvas) return;
 
-    await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
+    const sync = useDiskSyncStore.getState();
+    if (sync.readOnly.has(canvasId)) {
+      throw new Error(`File changed on disk: ${canvas.filePath} cannot be read, so it is not overwritten`);
+    }
+
+    // An in-memory project with no file (filePath '') has nothing on disk to clash with.
+    if (canvas.filePath !== '') {
+      const onDisk = await readDiskVersion(fs, canvas.filePath);
+      const diskHash = onDisk === undefined ? undefined : contentHash(onDisk);
+      if (diskHash !== canvas.diskHash) {
+        sync.raise(canvasId, canvas.filePath, onDisk === undefined ? null : { content: onDisk, hash: diskHash! });
+        throw new Error(
+          `File changed on disk: ${canvas.filePath} was ${onDisk === undefined ? 'deleted' : 'modified'} outside the app`,
+        );
+      }
+    }
+
+    const written = await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
+    get().setDiskHash(canvasId, written);
     const next = new Set(dirtyCanvases);
     next.delete(canvasId);
     set({ dirtyCanvases: next });

@@ -36,6 +36,10 @@ interface DiskSyncState {
   keepMine(canvasId: string): void;
   /** Take the disk version of a conflicted canvas as one undoable step. */
   loadFromDisk(canvasId: string): Promise<void>;
+  /** Take the app's version over the disk's: acknowledge the disk, then save. */
+  overwrite(canvasId: string): Promise<void>;
+  /** Record that a save found the disk version differs from the one the app holds. */
+  raise(canvasId: string, filePath: string, disk: { content: string; hash: string } | null): void;
   /** Show the diff between the disk version and the current canvases. */
   compare(canvasId: string): void;
   reset(): void;
@@ -204,6 +208,17 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       if (!conflict) return;
       useFileStore.getState().setDiskHash(canvasId, conflict.disk?.hash);
       clear(canvasId);
+    },
+
+    async overwrite(canvasId) {
+      const fs = useFileStore.getState().fs;
+      if (!fs || !get().conflicts.has(canvasId)) return;
+      get().keepMine(canvasId);
+      await useFileStore.getState().saveCanvas(fs, canvasId);
+    },
+
+    raise(canvasId, filePath, disk) {
+      setConflict({ canvasId, filePath, kind: disk === null ? 'deleted' : 'changed', origin: 'save', disk });
     },
 
     async loadFromDisk(canvasId) {

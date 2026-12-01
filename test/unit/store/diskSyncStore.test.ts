@@ -255,4 +255,68 @@ describe('diskSyncStore', () => {
     expect(sync().readOnly.size).toBe(0);
     expect(file().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => n.id === 'api')).toBe(true);
   });
+
+  describe('save-time check', () => {
+    const other = () => mainWith({ id: 'theirs', type: 'data/cache' });
+
+    it('save after an external change raises a save conflict and writes nothing', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: other() });
+      await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow(/^File changed on disk:/);
+      expect(await fs.readFile(M)).toBe(other());
+      expect(sync().conflicts.get(ROOT_CANVAS_KEY)).toMatchObject({ origin: 'save', kind: 'changed' });
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    });
+
+    it("overwrite writes the app's version", async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: other() });
+      await file().saveCanvas(fs, ROOT_CANVAS_KEY).catch(() => {});
+      await sync().overwrite(ROOT_CANVAS_KEY);
+      const ids = (await fs.readFile(M)).includes('id: mine');
+      expect(ids).toBe(true);
+      expect(await fs.readFile(M)).not.toContain('theirs');
+      expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+      expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(false);
+    });
+
+    it('save after an external deletion raises a deleted conflict; overwrite re-creates the file', async () => {
+      graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
+      await fs.deleteFile(S);
+      await expect(file().saveCanvas(fs, 'svc-api')).rejects.toThrow(/^File changed on disk:/);
+      expect(sync().conflicts.get('svc-api')).toMatchObject({ origin: 'save', kind: 'deleted' });
+      expect(await fs.exists(S)).toBe(false);
+      await sync().overwrite('svc-api');
+      expect(await fs.exists(S)).toBe(true);
+    });
+
+    it('a canvas created in the app whose path now exists on disk is a conflict', async () => {
+      file().registerCanvas('fresh', '.archcanvas/fresh.yaml', { id: 'fresh', type: 'compute/service' } as never);
+      fs.seed({ '.archcanvas/fresh.yaml': svcYaml('Theirs') });
+      await expect(file().saveCanvas(fs, 'fresh')).rejects.toThrow(/^File changed on disk:/);
+      expect(sync().conflicts.get('fresh')).toMatchObject({ origin: 'save', kind: 'changed' });
+    });
+
+    it('a canvas created in the app with no file on disk saves', async () => {
+      file().registerCanvas('fresh', '.archcanvas/fresh.yaml', { id: 'fresh', type: 'compute/service' } as never);
+      await file().saveCanvas(fs, 'fresh');
+      expect(await fs.exists('.archcanvas/fresh.yaml')).toBe(true);
+    });
+
+    it('a read-only canvas is never written', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      const before = await fs.readFile(M);
+      useDiskSyncStore.setState({
+        readOnly: new Map([[ROOT_CANVAS_KEY, { code: 'file-unparseable', severity: 'error', file: M, message: 'bad' }]]),
+      });
+      await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow();
+      expect(await fs.readFile(M)).toBe(before);
+    });
+
+    it('a normal save updates diskHash', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      await file().saveCanvas(fs, ROOT_CANVAS_KEY);
+      expect(sync().watchedPaths().get(M)).toBe(contentHash(await fs.readFile(M)));
+    });
+  });
 });
