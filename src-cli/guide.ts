@@ -263,8 +263,9 @@ A patch cannot change what kind of node a base node is. \`type\` on a base ref n
 **Merge rule: JSON Merge Patch (RFC 7386), plus \`{ append }\` for lists.**
 - Objects merge key by key, recursively (\`args\`, \`position\`, \`link\`, and so on).
 - Arrays and scalars replace: a patch's \`contains\`, \`enforcedBy\` or \`codeRefs\` replaces the whole list. That stays the default.
-- \`null\` deletes a field.
+- \`null\` deletes a field: any field a full canvas may leave out, on a node, an edge, an entity or the canvas itself, including a whole object such as \`args\`, \`position\` or \`link\`. It cannot delete one key inside such an object (\`args: { tls: null }\` is a schema error), and it never deletes a field that identifies an entry or its kind: a node's \`id\`, \`type\` or \`ref\`, an edge's \`from\` or \`to\`, an entity's \`name\`.
 - Unknown fields are kept.
+- A schema error in a patch file (a value of the wrong shape or type) gives \`file-invalid\` (error) on that file, except in \`main.yaml\`, which then cannot load: exit \`2\` with \`project-unloadable\`.
 - To add to a base's list instead of replacing it, write \`{ append: [...] }\`:
 
 ~~~yaml
@@ -275,13 +276,15 @@ nodes:
 
 - The result is the base's list (or an empty one when the base has none), followed by each appended item it does not already hold. Items compare by value, so an \`enforcedBy\` entry with the same keys in another order is the same entry. Repeats within \`append\` count once.
 - It works on these unordered lists, and only in patch files:
-  - nodes and ref nodes: \`contains\`, \`acceptsFrom\`, \`enforcedBy\`; inline nodes also \`codeRefs\`, \`notes\`;
+  - nodes and ref nodes: \`codeRefs\`, \`notes\`, \`contains\`, \`acceptsFrom\`, \`enforcedBy\`;
   - edges: \`notes\`, \`entities\`, \`enforcedBy\`;
   - entities: \`codeRefs\`;
   - the canvas itself (\`main.yaml\` and subsystem patches): \`codeRefs\`, \`notes\`.
 - \`trustLevels\` is ordered, lowest trust first, so appending has no clear meaning there: replace it with the full list.
 - On an entry with \`add: true\` there is no base list, so \`{ append: [...] }\` is just the list. A node removal still drops the id from every \`contains\`, appended ones included.
-- The shape is exactly \`{ append: [items] }\`. Any other shape, \`{ append }\` on a list field not named above (such as \`trustLevels\`), or \`{ append }\` in a file that is not a patch (a project without \`extends\`, a base's own files, a subsystem this project adds) gives \`file-invalid\` (error).
+- The shape is exactly \`{ append: [items] }\`. Another shape on a field named above, or \`{ append }\` on \`trustLevels\`, is a schema error.
+- In a file that is not a patch (any file of a project without \`extends\`, a base's own files, a subsystem this project adds), \`{ append }\` on a field named above is a schema error too. It gives \`file-invalid\` (error) on that file, except in a \`main.yaml\`, which then cannot load: exit \`2\` with \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
+- \`{ append }\` on a field the format does not define (for example \`tags\`) is no append: unknown fields are kept as written, so the field holds the object \`{ append: [...] }\` itself, and a base list of that name is replaced.
 
 **Edges** are matched by \`from\` and \`to\`, plus ports when the entry gives them:
 - A matching base edge is merged (for example, to add \`enforcedBy\`) or removed with \`remove: true\`.
@@ -426,7 +429,7 @@ nodes:
 - Canvases carry \`apiVersion: v1\` (a canvas without it is v0 and still valid). Layout files carry \`kind\` and \`apiVersion: v1\`.
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
-- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached. The files the app manages (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files. A file in a folder named deployments, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
+- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
 - Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-cycle\` (errors).
 
 ## 11. Command reference
