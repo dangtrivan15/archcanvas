@@ -145,7 +145,7 @@ async function resolveLayer(fs: FileSystem, name: string, ctx: Ctx): Promise<Lay
     const self = { name, fs };
     const onPath = [...ctx.path, self];
     const baseFs = await openBase(self, base, root.data.projects, ctx);
-    if (isOnPath(baseFs, base, onPath)) {
+    if (isOnPath(baseFs, onPath)) {
       throw new ProjectLoadError('extends-cycle', `Extends cycle: ${[...onPath.map((h) => h.name), base].join(' -> ')}`);
     }
     const below = await resolveLayer(baseFs, base, { ...ctx, path: onPath });
@@ -198,10 +198,14 @@ async function openBase(
   return opened;
 }
 
-/** Same folder when paths are known; otherwise the same instance, or the same name on the path. */
-function isOnPath(fs: FileSystem, name: string, path: ProjectHandle[]): boolean {
+/**
+ * The same project: the same folder when the filesystem has one (the opener
+ * gives a canonical path), otherwise the same instance. Never the same name:
+ * two different bases may be declared under the same `projects:` key.
+ */
+function isOnPath(fs: FileSystem, path: ProjectHandle[]): boolean {
   const dir = fs.getPath();
-  return path.some((h) => h.fs === fs || (dir !== null ? h.fs.getPath() === dir : h.name === name));
+  return path.some((h) => (dir !== null ? h.fs.getPath() === dir : h.fs === fs));
 }
 
 function plainLayer(fs: FileSystem, name: string, project: ResolvedProject): Layer {

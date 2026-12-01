@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { stringify } from 'yaml';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -17,7 +17,7 @@ const { registry } = createRegistry(loadBuiltins(), new Map());
 /** Mirrors the CLI opener: declared paths resolve from the declaring project. */
 const diskOpener: ProjectOpener = async ({ declaredPath, override, from }) => {
   const dir = override !== undefined ? path.resolve(override) : path.resolve(from.getPath()!, declaredPath);
-  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(dir) : null;
+  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(realpathSync(dir)) : null;
 };
 
 async function validateView(

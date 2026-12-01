@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { run, type CliIo } from '../../src-cli/run';
@@ -98,6 +98,19 @@ describe('extending projects: base errors exit 2 on every project-loading comman
 });
 
 describe('opener', () => {
+  it('a project that extends itself through a symlink is extends-cycle', async () => {
+    const me = join(tmp, 'me');
+    mkdirSync(join(me, '.archcanvas'), { recursive: true });
+    writeFileSync(
+      join(me, '.archcanvas', 'main.yaml'),
+      'apiVersion: v1\nextends: me\nprojects: { me: { path: ./loop } }\nproject: { name: Me }\n',
+    );
+    symlinkSync('.', join(me, 'loop'));
+    const r = await json('validate', ['--root', me]);
+    expect(r.code).toBe(2);
+    expect(r.doc.error.code).toBe('extends-cycle');
+  });
+
   it('resolves project paths with spaces and unicode', async () => {
     const dir = join(tmp, 'proj ä b');
     cpSync(join(CHAIN, 'core'), join(dir, 'core'), { recursive: true });

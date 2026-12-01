@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FileSystem } from '@/platform/fileSystem';
@@ -14,7 +14,7 @@ const CHAIN = path.join(FIXTURES, 'extends-chain');
 /** Mirrors the CLI opener: declared paths resolve from the declaring project, overrides from cwd. */
 const diskOpener: ProjectOpener = async ({ declaredPath, override, from }) => {
   const dir = override !== undefined ? path.resolve(process.cwd(), override) : path.resolve(from.getPath()!, declaredPath);
-  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(dir) : null;
+  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(realpathSync(dir)) : null;
 };
 
 function resolveDisk(dir: string, overrides = new Map<string, string>(), open: ProjectOpener | null = diskOpener) {
@@ -257,16 +257,25 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
     expect(err.reason).toBe('extends-cycle');
   });
 
-  it('extends-cycle: in memory, where projects have no folder path', async () => {
-    const fresh = (name: string, target: string) => {
-      const fs = new InMemoryFileSystem(name);
-      fs.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: target, projects: { [target]: { path: target } } }) });
-      return fs;
-    };
-    // A fresh instance per open, so only the name chain can stop the loop.
-    const open: ProjectOpener = async ({ name }) => fresh(name, name === 'a' ? 'b' : 'a');
-    const err = await loadError(loadResolvedProject(fresh('a', 'b'), open, new Map()));
+  it('extends-cycle: in memory, where projects have no folder path, by instance', async () => {
+    const { fs, open } = memProjects({
+      a: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'b', projects: { b: { path: 'b' } } }) },
+      b: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'a', projects: { a: { path: 'a' } } }) },
+    });
+    const err = await loadError(loadResolvedProject(fs('a'), open, new Map()));
     expect(err.reason).toBe('extends-cycle');
+  });
+
+  it('two distinct in-memory bases that share a projects: key are not a cycle', async () => {
+    // Each project calls its base 'core', but they are different projects.
+    const { fs, open } = memProjects({
+      ext: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'mid' } } }) },
+      mid: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'deep' } } }) },
+      deep: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Deep' }, nodes: [] }) },
+    });
+    const view = await loadResolvedProject(fs('ext'), open, new Map());
+    expect(view.chain.map((h) => h.name)).toEqual(['core', 'core', 'self']);
+    expect(view.project.root.data.project?.name).toBe('Deep');
   });
 
   it('the opened project keeps loadProject\'s own reasons', async () => {

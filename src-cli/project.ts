@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { NodeDef } from '@/types';
@@ -71,11 +71,15 @@ function hasMainCanvas(dir: string): boolean {
   }
 }
 
-/** Resolves `--project` overrides against `cwd` and declared paths against the declaring project's folder. */
+/**
+ * Resolves `--project` overrides against `cwd` and declared paths against the declaring project's folder.
+ * A base is rooted at its real path, so a project reached again through a symlink is the same folder and
+ * the resolver sees the cycle.
+ */
 function chainOpener(root: string, cwd: string): ProjectOpener {
   return async ({ declaredPath, override, from }) => {
     const dir = override !== undefined ? resolve(cwd, override) : resolve(from.getPath() ?? root, declaredPath);
-    return hasMainCanvas(dir) ? new NodeFileSystem(dir) : null;
+    return hasMainCanvas(dir) ? new NodeFileSystem(realpathSync(dir)) : null;
   };
 }
 
