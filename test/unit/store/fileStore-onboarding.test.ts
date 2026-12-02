@@ -256,6 +256,24 @@ describe('fileStore — onboarding', () => {
       expect(ids).toContain('agent-made');
     });
 
+    for (const type of ['blank', 'agent'] as const) {
+      for (const [label, empty] of [['empty', ''], ['whitespace-only', '\n']] as const) {
+        it(`'${type}' writes a blank canvas over an ${label} main.yaml`, async () => {
+          const fs = new InMemoryFileSystem('EmptyMain');
+          fs.seed({ '.archcanvas/main.yaml': empty });
+          useFileStore.setState({ fs, status: 'needs_onboarding' });
+
+          await useFileStore.getState().completeOnboarding(type);
+
+          expect(useFileStore.getState().status).toBe('loaded');
+          const content = await fs.readFile('.archcanvas/main.yaml');
+          expect(content.trim()).not.toBe('');
+          expect(useFileStore.getState().project?.root.data.project?.name).toBe('EmptyMain');
+          expect(useFileStore.getState().project?.root.data.nodes ?? []).toHaveLength(0);
+        });
+      }
+    }
+
     it("'blank' never overwrites an existing main.yaml", async () => {
       const fs = new InMemoryFileSystem('BlankExisting');
       const content = yamlOf({
@@ -398,11 +416,6 @@ describe('fileStore — onboarding', () => {
   describe('projectPath', () => {
     it('is null initially', () => {
       expect(useFileStore.getState().projectPath).toBeNull();
-    });
-
-    it('setProjectPath sets the path', () => {
-      useFileStore.getState().setProjectPath('/home/user/my-project');
-      expect(useFileStore.getState().projectPath).toBe('/home/user/my-project');
     });
 
     it('openProject does NOT overwrite projectPath for InMemoryFileSystem (getPath returns null)', async () => {

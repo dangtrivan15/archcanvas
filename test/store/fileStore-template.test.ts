@@ -79,14 +79,13 @@ describe('fileStore.completeOnboarding with template', () => {
     expect(recents.length).toBeGreaterThan(0);
   });
 
-  it('does not trigger AI chat for template onboarding', async () => {
+  it('loads the event-driven template', async () => {
     const fs = new InMemoryFileSystem('TestProject');
     useFileStore.setState({ fs, status: 'needs_onboarding' });
 
     const template = getTemplateById('event-driven')!;
     await useFileStore.getState().completeOnboarding('template', template);
 
-    // Template path should simply load the project without AI interaction
     expect(useFileStore.getState().status).toBe('loaded');
   });
 });

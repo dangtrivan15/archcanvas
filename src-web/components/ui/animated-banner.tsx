@@ -2,8 +2,8 @@
  * Reusable animated banner for error, warning, info, and success messages.
  * Animates height + opacity on enter/exit. Respects prefers-reduced-motion.
  *
- * Replaces the inline banner pattern found in ChatPanel and ProjectGate
- * with a single, consistent implementation.
+ * Replaces the inline banner pattern formerly duplicated across panels
+ * (ProjectGate and others) with a single, consistent implementation.
  */
 
 import * as React from 'react';

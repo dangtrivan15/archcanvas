@@ -144,8 +144,6 @@ interface FileStoreState {
   updateErrors: (update: (errors: LoadIssue[]) => LoadIssue[]) => void;
   getCanvas: (canvasId: string) => LoadedCanvas | undefined;
   getRootCanvas: () => LoadedCanvas | undefined;
-  /** Set the project's absolute filesystem path (for AI CWD and system prompt). */
-  setProjectPath: (path: string) => void;
 
   /** Register a new canvas (subsystem) in the project's canvas map. */
   registerCanvas: (
@@ -188,6 +186,12 @@ function withCanvas(project: ResolvedProject, canvasId: string, next: LoadedCanv
 }
 
 /** The text on disk, or undefined when the file is absent or unreadable. */
+/** True when `path` does not exist or holds only whitespace. */
+async function isMissingOrEmpty(fs: FileSystem, path: string): Promise<boolean> {
+  if (!(await fs.exists(path))) return true;
+  return (await fs.readFile(path)).trim() === '';
+}
+
 async function readDiskVersion(fs: FileSystem, path: string): Promise<string | undefined> {
   // Some stub filesystems return '' for every path, so absence is decided by exists().
   try {
@@ -431,10 +435,6 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     return get().project?.root;
   },
 
-  setProjectPath: (path: string) => {
-    set({ projectPath: path });
-  },
-
   registerCanvas: (canvasId, filePath, data) => {
     const { project } = get();
     if (!project || project.canvases.has(canvasId)) {
@@ -669,9 +669,10 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // Template path: write the template's canvas data as main.yaml
       const { applyTemplate } = await import('../core/templates/apply');
       await applyTemplate(fs, template);
-    } else if (!(await fs.exists('.archcanvas/main.yaml'))) {
-      // 'blank' and 'agent' never overwrite a main.yaml that already exists
-      // (a coding agent may have written one while the wizard was open).
+    } else if (await isMissingOrEmpty(fs, '.archcanvas/main.yaml')) {
+      // 'blank' and 'agent' never overwrite a main.yaml that has content
+      // (a coding agent may have written one while the wizard was open). A
+      // missing or whitespace-only file is what openProject routes to the wizard.
       const mainYaml = serializeCanvas({
         project: { name, description: '', version: '1.0.0' },
         nodes: [],
