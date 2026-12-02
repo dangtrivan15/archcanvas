@@ -18,6 +18,19 @@ describe('forgetAiKeys', () => {
     expect(localStorage.getItem('archcanvas:panel-layout')).toBe('{}');
   });
 
+  it('removes the earlier single-provider key, model and settings fallback', () => {
+    localStorage.setItem('archcanvas:apiKey', 'k');
+    localStorage.setItem('archcanvas:model', 'm');
+    localStorage.setItem('archcanvas:aiSettingsFallback', '{}');
+    localStorage.setItem('archcanvas:panel-layout', '{}');
+    localStorage.setItem('archcanvas:modelling-note', 'keep');
+
+    forgetAiKeys(localStorage);
+
+    const left = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).sort();
+    expect(left).toEqual(['archcanvas:modelling-note', 'archcanvas:panel-layout']);
+  });
+
   it('does nothing without storage', () => {
     vi.stubGlobal('localStorage', undefined);
     expect(() => forgetAiKeys()).not.toThrow();
