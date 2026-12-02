@@ -3,8 +3,9 @@ import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore'
 import type { RecentProject } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
-import { serializeCanvas } from '@/storage/yamlCodec';
+import { serializeCanvas, parseCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { Canvas } from '@/types';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -539,6 +540,54 @@ describe('fileStore', () => {
 
       await useFileStore.getState().saveAll(fs);
       expect(useFileStore.getState().isDirty()).toBe(false);
+    });
+  });
+
+  describe('disk reconciliation actions', () => {
+    const nodeIds = (id: string) => useFileStore.getState().getCanvas(id)!.data.nodes!.map((n) => n.id);
+
+    it('replaceFromDisk sets data, doc and diskHash, keeps root and byFile in sync, and leaves the canvas clean', async () => {
+      await useFileStore.getState().openProject(fs);
+      useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
+      const text = yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'only', type: 'data/cache' }] });
+      const { data, doc } = parseCanvas(text);
+      useFileStore.getState().replaceFromDisk(ROOT_CANVAS_KEY, data, doc, 'h1');
+      const s = useFileStore.getState();
+      const canvas = s.getCanvas(ROOT_CANVAS_KEY)!;
+      expect(canvas.data).toBe(data);
+      expect(canvas.doc).toBe(doc);
+      expect(canvas.diskHash).toBe('h1');
+      expect(s.project!.root).toBe(canvas);
+      expect(s.project!.byFile.get(canvas.filePath)).toBe(canvas);
+      expect(s.dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+      expect(nodeIds(ROOT_CANVAS_KEY)).toEqual(['only']);
+    });
+
+    it('unloadCanvas removes the canvas everywhere and records the issue', async () => {
+      await useFileStore.getState().openProject(fs);
+      useFileStore.getState().markDirty('svc-api');
+      const issue = { code: 'ref-load-failed' as const, severity: 'error' as const, file: '.archcanvas/main.yaml', message: 'gone' };
+      useFileStore.getState().unloadCanvas('svc-api', issue);
+      const s = useFileStore.getState();
+      expect(s.project!.canvases.has('svc-api')).toBe(false);
+      expect(s.project!.byFile.has('.archcanvas/svc-api.yaml')).toBe(false);
+      expect(s.dirtyCanvases.has('svc-api')).toBe(false);
+      expect(s.project!.errors).toContainEqual(issue);
+    });
+
+    it('addLoadedCanvas registers a clean canvas that keeps its doc and disk hash', async () => {
+      await useFileStore.getState().openProject(fs);
+      const doc = parseCanvas(yamlOf({ id: 'cache', type: 'compute/service' }), Canvas).doc;
+      useFileStore.getState().addLoadedCanvas('cache', {
+        filePath: '.archcanvas/cache.yaml',
+        data: { id: 'cache', type: 'compute/service' } as never,
+        doc,
+        diskHash: 'h1',
+      });
+      const s = useFileStore.getState();
+      expect(s.project!.canvases.get('cache')).toMatchObject({ doc, diskHash: 'h1' });
+      expect(s.project!.byFile.get('.archcanvas/cache.yaml')).toBe(s.project!.canvases.get('cache'));
+      expect(s.dirtyCanvases.has('cache')).toBe(false);
     });
   });
 });

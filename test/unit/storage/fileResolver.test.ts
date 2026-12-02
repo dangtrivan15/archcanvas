@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { loadProject, ProjectLoadError, saveCanvas, ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { contentHash } from '@/storage/contentHash';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -500,5 +501,26 @@ edges:
     const fs = new InMemoryFileSystem();
     fs.seed({ '.archcanvas/main.yaml': yamlOf({ project: { name: 'P' } }) });
     expect((await loadProject(fs)).extends).toBeUndefined();
+  });
+});
+
+describe('disk hashes', () => {
+  it("loadProject records each file's diskHash", async () => {
+    const fs = new InMemoryFileSystem();
+    const main = yamlOf({ project: { name: 'T' }, nodes: [{ id: 'svc-api', ref: 'svc-api.yaml' }] });
+    const sub = yamlOf({ nodes: [{ id: 'x', type: 'compute/service' }] });
+    fs.seed({ '.archcanvas/main.yaml': main, '.archcanvas/svc-api.yaml': sub });
+
+    const project = await loadProject(fs);
+    expect(project.root.diskHash).toBe(contentHash(main));
+    expect(project.byFile.get('.archcanvas/svc-api.yaml')!.diskHash).toBe(contentHash(sub));
+  });
+
+  it('saveCanvas returns the hash of what it wrote', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/main.yaml': yamlOf({ project: { name: 'T' }, nodes: [] }) });
+    const project = await loadProject(fs);
+    const canvas = project.root;
+    expect(await saveCanvas(fs, canvas)).toBe(contentHash(await fs.readFile(canvas.filePath)));
   });
 });

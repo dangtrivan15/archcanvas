@@ -3,6 +3,7 @@ import { enablePatches } from 'immer';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useGraphStore } from '@/store/graphStore';
+import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -52,6 +53,19 @@ async function setupStores() {
 describe('graphStore', () => {
   beforeEach(async () => {
     await setupStores();
+  });
+
+  it('edits on a read-only canvas return CANVAS_READ_ONLY and change nothing', () => {
+    const issue = { code: 'file-unparseable' as const, severity: 'error' as const, file: 'x', message: 'bad' };
+    useDiskSyncStore.setState({ readOnly: new Map([[ROOT_CANVAS_KEY, issue]]) });
+    try {
+      const before = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+      const result = useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'n', type: 'compute/service' });
+      expect(result).toEqual({ ok: false, error: { code: 'CANVAS_READ_ONLY', canvasId: ROOT_CANVAS_KEY } });
+      expect(useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(before);
+    } finally {
+      useDiskSyncStore.getState().reset();
+    }
   });
 
   // --- CANVAS_NOT_FOUND guard ---

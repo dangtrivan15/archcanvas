@@ -13,6 +13,7 @@ import { LeftToolbar } from "@/components/layout/LeftToolbar";
 import { RightPanel } from "@/components/layout/RightPanel";
 import { StatusBar } from "@/components/layout/StatusBar";
 import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
+import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
 import { ProjectGate } from "@/components/layout/ProjectGate";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
@@ -21,6 +22,7 @@ import { useAiProvider } from '@/components/hooks/useAiProvider';
 import { useRegistryStore } from '@/store/registryStore';
 import { createNodeDefWatcher, type NodeDefWatcher } from '@/core/registry';
 import { useFileStore } from '@/store/fileStore';
+import { watchProjectFiles } from '@/store/diskSyncWatch';
 import { useAiSettingsStore } from '@/store/aiSettingsStore';
 import { useChatStore } from '@/store/chatStore';
 import { loadSettings } from '@/storage/settingsCodec';
@@ -88,6 +90,7 @@ export function App() {
     useRegistryStore.getState().initialize();
 
     let watcher: NodeDefWatcher | null = null;
+    const unwatchProjectFiles = watchProjectFiles();
 
     // When a project loads, re-initialize with project-local defs and start watcher
     const unsub = useFileStore.subscribe((state, prev) => {
@@ -124,6 +127,7 @@ export function App() {
     return () => {
       unsub();
       watcher?.stop();
+      unwatchProjectFiles();
       useRegistryStore.getState().disposeRemoteStatus();
     };
   }, []);
@@ -202,6 +206,7 @@ export function App() {
         <div className="flex h-screen flex-col">
           <TopMenubar />
           <ExtendsBanner />
+          <DiskChangeBanner />
           <ResizablePanelGroup orientation="horizontal" className="flex-1">
             <ResizablePanel
               panelRef={leftPanelRef}

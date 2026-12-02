@@ -41,6 +41,23 @@ describe('historyStore', () => {
     await setupStores();
   });
 
+  describe('forgetCanvas', () => {
+    it("drops only that canvas's entries and keeps undo working for the others", () => {
+      const h = () => useHistoryStore.getState();
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'x1', type: 'compute/service' });
+      h().pushPatches('other', [], []);
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'x2', type: 'compute/service' });
+      h().forgetCanvas('other');
+      expect(h().undoStack.map((e) => e.canvasId)).toEqual([ROOT_CANVAS_KEY, ROOT_CANVAS_KEY]);
+      h().undo();
+      h().undo();
+      const ids = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.map((n) => n.id);
+      expect(ids).toEqual(['node-a']);
+      expect(h().canUndo).toBe(false);
+      expect(h().canRedo).toBe(true);
+    });
+  });
+
   describe('pushPatches', () => {
     it('adds an entry to undoStack', () => {
       useHistoryStore.getState().pushPatches(ROOT_CANVAS_KEY, [], []);
@@ -484,6 +501,28 @@ describe('historyStore', () => {
 
       // Second undo — clean
       useHistoryStore.getState().undo();
+      expect(isDirty()).toBe(false);
+    });
+
+    it('a canvas dirty when history is cleared stays dirty after an edit and its undo', () => {
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'unsaved', type: 'compute/service' });
+      expect(isDirty()).toBe(true);
+
+      // Navigation clears history; the unsaved node is still in memory, not on disk.
+      useHistoryStore.getState().clear();
+
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'after-nav', type: 'compute/service' });
+      useHistoryStore.getState().undo();
+
+      expect(isDirty()).toBe(true);
+    });
+
+    it('a canvas clean when history is cleared is clean again after an edit and its undo', () => {
+      useHistoryStore.getState().clear();
+
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'temp', type: 'compute/service' });
+      useHistoryStore.getState().undo();
+
       expect(isDirty()).toBe(false);
     });
 

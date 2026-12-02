@@ -100,7 +100,7 @@ describe('navigationStore', () => {
       expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
     });
 
-    it('is a no-op when the target canvas does not exist in fileStore', async () => {
+    it("opens a ref whose file isn't loaded, so the canvas area can say why", async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
         '.archcanvas/main.yaml': yamlOf({
@@ -115,8 +115,9 @@ describe('navigationStore', () => {
 
       useNavigationStore.getState().diveIn('ghost');
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
+      expect(useNavigationStore.getState().currentCanvasId).toBe('ghost');
+      expect(useNavigationStore.getState().breadcrumb.map((e) => e.displayName)).toEqual(['Root', 'ghost']);
+      expect(useNavigationStore.getState().parentCanvasId).toBe(ROOT_CANVAS_KEY);
     });
 
     it('falls back to refNodeId as displayName when canvas has no displayName', async () => {

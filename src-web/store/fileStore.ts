@@ -2,16 +2,20 @@ import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported, isTauriRuntime } from '../platform/filePicker';
+import type { Document } from 'yaml';
 import { PatchCanvas, type Canvas } from '../types';
 import {
   loadProject as loadProjectFile,
   saveCanvas as saveCanvasToFile,
   ROOT_CANVAS_KEY,
   type LoadedCanvas,
+  type LoadIssue,
   type ResolvedProject,
 } from '../storage/fileResolver';
 import { parseCanvas, serializeCanvas } from '../storage/yamlCodec';
 import { useHistoryStore } from './historyStore';
+import { useDiskSyncStore } from './diskSyncStore';
+import { contentHash } from '../storage/contentHash';
 import { persistLastActiveProject } from '../core/lastActiveProject';
 
 // ---------------------------------------------------------------------------
@@ -141,6 +145,16 @@ interface FileStoreState {
   markDirty: (canvasId: string) => void;
   markClean: (canvasId: string) => void;
   updateCanvasData: (canvasId: string, data: Canvas) => void;
+  /** Replace a canvas with the version read from disk. The canvas is clean afterwards. */
+  replaceFromDisk: (canvasId: string, data: Canvas, doc: Document, diskHash: string) => void;
+  /** Record which disk version the canvas is known against (`undefined` = expected absent). */
+  setDiskHash: (canvasId: string, hash: string | undefined) => void;
+  /** Drop a canvas whose file is gone, recording why. */
+  unloadCanvas: (canvasId: string, issue?: LoadIssue) => void;
+  /** Add a canvas read from disk. It is clean, and keeps its `doc` and `diskHash`. */
+  addLoadedCanvas: (canvasId: string, canvas: LoadedCanvas) => void;
+  /** Rewrite the project's load issues. */
+  updateErrors: (update: (errors: LoadIssue[]) => LoadIssue[]) => void;
   getCanvas: (canvasId: string) => LoadedCanvas | undefined;
   getRootCanvas: () => LoadedCanvas | undefined;
   /** Set the project's absolute filesystem path (for AI CWD and system prompt). */
@@ -176,6 +190,26 @@ const exposeStore = (store: unknown) => {
     (window as unknown as Record<string, unknown>).__archcanvas_fileStore__ = store;
   }
 };
+
+/** `project` with one canvas swapped for `next`, keeping `root` and `byFile` in sync. */
+function withCanvas(project: ResolvedProject, canvasId: string, next: LoadedCanvas): ResolvedProject {
+  const canvases = new Map(project.canvases);
+  canvases.set(canvasId, next);
+  const byFile = new Map(project.byFile);
+  byFile.set(next.filePath, next);
+  return { ...project, root: canvasId === ROOT_CANVAS_KEY ? next : project.root, canvases, byFile };
+}
+
+/** The text on disk, or undefined when the file is absent or unreadable. */
+async function readDiskVersion(fs: FileSystem, path: string): Promise<string | undefined> {
+  // Some stub filesystems return '' for every path, so absence is decided by exists().
+  try {
+    if (!(await fs.exists(path))) return undefined;
+    return await fs.readFile(path);
+  } catch {
+    return undefined;
+  }
+}
 
 export const useFileStore = create<FileStoreState>((set, get) => ({
   project: null,
@@ -264,7 +298,26 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const canvas = project?.canvases.get(canvasId);
     if (!canvas) return;
 
-    await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
+    const sync = useDiskSyncStore.getState();
+    const unreadable = () =>
+      new Error(`Cannot save ${canvas.filePath}: the file on disk can't be read, so it is not overwritten`);
+    if (sync.readOnly.has(canvasId)) throw unreadable();
+
+    // An in-memory project with no file (filePath '') has nothing on disk to clash with.
+    if (canvas.filePath !== '') {
+      const onDisk = await readDiskVersion(fs, canvas.filePath);
+      const diskHash = onDisk === undefined ? undefined : contentHash(onDisk);
+      if (diskHash !== canvas.diskHash) {
+        const disk = onDisk === undefined ? null : { content: onDisk, hash: diskHash! };
+        if (sync.raise(canvasId, canvas.filePath, disk) === 'read-only') throw unreadable();
+        throw new Error(
+          `File changed on disk: ${canvas.filePath} was ${onDisk === undefined ? 'deleted' : 'modified'} outside the app`,
+        );
+      }
+    }
+
+    const written = await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
+    get().setDiskHash(canvasId, written);
     const next = new Set(dirtyCanvases);
     next.delete(canvasId);
     set({ dirtyCanvases: next });
@@ -335,6 +388,52 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       project: { ...project, root: nextRoot, canvases: nextCanvases, byFile: nextByFile },
       dirtyCanvases: nextDirty,
     });
+  },
+
+  replaceFromDisk: (canvasId, data, doc, diskHash) => {
+    const { project } = get();
+    const canvas = project?.canvases.get(canvasId);
+    if (!project || !canvas) return;
+    const next: LoadedCanvas = { ...canvas, data, doc, diskHash };
+    const nextDirty = new Set(get().dirtyCanvases);
+    nextDirty.delete(canvasId);
+    set({ project: withCanvas(project, canvasId, next), dirtyCanvases: nextDirty });
+  },
+
+  setDiskHash: (canvasId, hash) => {
+    const { project } = get();
+    const canvas = project?.canvases.get(canvasId);
+    if (!project || !canvas) return;
+    set({ project: withCanvas(project, canvasId, { ...canvas, diskHash: hash }) });
+  },
+
+  unloadCanvas: (canvasId, issue) => {
+    const { project } = get();
+    const canvas = project?.canvases.get(canvasId);
+    if (!project || !canvas) return;
+    const canvases = new Map(project.canvases);
+    canvases.delete(canvasId);
+    const byFile = new Map(project.byFile);
+    byFile.delete(canvas.filePath);
+    const nextDirty = new Set(get().dirtyCanvases);
+    nextDirty.delete(canvasId);
+    useHistoryStore.getState().forgetCanvas(canvasId);
+    set({
+      project: { ...project, canvases, byFile, errors: issue ? [...project.errors, issue] : project.errors },
+      dirtyCanvases: nextDirty,
+    });
+  },
+
+  addLoadedCanvas: (canvasId, canvas) => {
+    const { project } = get();
+    if (!project) return;
+    set({ project: withCanvas(project, canvasId, canvas) });
+  },
+
+  updateErrors: (update) => {
+    const { project } = get();
+    if (!project) return;
+    set({ project: { ...project, errors: update(project.errors) } });
   },
 
   getCanvas: (canvasId) => {
@@ -503,10 +602,12 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     if (!fs) return; // No FileSystem — project guard ensures this is unreachable
     await get().saveAll(fs);
 
-    // Recompute diff overlay if active — the saved canvas data may differ from baseline
-    const { enabled, baseCanvases } = (await import('./diffStore')).useDiffStore.getState();
-    if (enabled && baseCanvases.size > 0) {
-      (await import('./diffStore')).useDiffStore.getState().computeFromCanvases(baseCanvases);
+    // Recompute a git diff overlay against the same ref: the saved data may differ from it.
+    // A disk compare belongs to a conflict, and ends with it, so it is never recomputed here.
+    const { useDiffStore } = await import('./diffStore');
+    const { enabled, baseCanvases, baseRef } = useDiffStore.getState();
+    if (enabled && baseRef !== 'disk' && baseCanvases.size > 0) {
+      useDiffStore.getState().computeFromCanvases(baseCanvases, baseRef);
     }
   },
 

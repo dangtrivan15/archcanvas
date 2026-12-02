@@ -3,12 +3,15 @@ import type { z } from 'zod/v4';
 import type { FileSystem } from '../platform/fileSystem';
 import { Canvas, PatchCanvas, type Edge } from '../types';
 import { firstLine, reasonOf } from './errorText';
+import { contentHash } from './contentHash';
 import { ParseError, parseCanvas, serializeCanvas, type ParseErrorCode } from './yamlCodec';
 
 export interface LoadedCanvas {
   filePath: string;
   data: Canvas;
   doc: Document | undefined;
+  /** Hash of the file text as read from or written to disk. */
+  diskHash?: string;
 }
 
 /** A canvas file as parsed from disk, validated against the schema it was read with. */
@@ -16,6 +19,7 @@ export interface CanvasFile<T> {
   filePath: string;
   data: T;
   doc: Document;
+  diskHash: string;
 }
 
 export interface ResolvedProject {
@@ -52,6 +56,8 @@ export interface LoadIssue {
   address?: string;
   /** Set when the issue is in a base project's files: the name its extending project gave it. */
   project?: string;
+  /** On `ref-load-failed`: the path of the file that could not be read. */
+  target?: string;
 }
 
 export type ProjectLoadReason =
@@ -95,7 +101,7 @@ export async function loadRootCanvas<T>(fs: FileSystem, schema: z.ZodType<T>): P
   }
   try {
     const { data, doc } = parseCanvas(mainContent, schema);
-    return { filePath: mainPath, data, doc };
+    return { filePath: mainPath, data, doc, diskHash: contentHash(mainContent) };
   } catch (err) {
     if (err instanceof ParseError) {
       throw new ProjectLoadError(REASON_BY_CODE[err.code], `${mainPath}: ${err.message}`);
@@ -125,12 +131,13 @@ export async function loadCanvasFile<T>(
         severity: 'error',
         file: referrer,
         message: `Failed to load ref '${ref}': ${reasonOf(err)}`,
+        target: filePath,
       },
     };
   }
   try {
     const { data, doc } = parseCanvas(content, schema);
-    return { canvas: { filePath, data, doc } };
+    return { canvas: { filePath, data, doc, diskHash: contentHash(content) } };
   } catch (err) {
     return {
       issue: {
@@ -304,7 +311,8 @@ export async function saveCanvas(
   fs: FileSystem,
   canvas: LoadedCanvas,
   schema?: z.ZodType,
-): Promise<void> {
+): Promise<string> {
   const yamlString = serializeCanvas(canvas.data, canvas.doc, schema);
   await fs.writeFile(canvas.filePath, yamlString);
+  return contentHash(yamlString);
 }

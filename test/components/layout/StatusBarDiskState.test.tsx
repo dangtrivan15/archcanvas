@@ -1,0 +1,94 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { StatusBar } from '@/components/layout/StatusBar';
+import { useFileStore } from '@/store/fileStore';
+import { useHistoryStore } from '@/store/historyStore';
+import { useDiskSyncStore } from '@/store/diskSyncStore';
+import { useNavigationStore } from '@/store/navigationStore';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { serializeCanvas } from '@/storage/yamlCodec';
+
+vi.mock('motion/react', () => ({
+  motion: {
+    span: ({ children, ...props }: Record<string, unknown>) => <span {...props}>{children as React.ReactNode}</span>,
+    button: ({ children, ...props }: Record<string, unknown>) => <button {...props}>{children as React.ReactNode}</button>,
+  },
+  AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useReducedMotion: () => false,
+}));
+vi.mock('@/components/ui/sliding-number', () => ({
+  SlidingNumber: ({ number }: { number: number }) => <span>{number}</span>,
+}));
+vi.mock('@/core/updater', () => ({ downloadAndInstall: vi.fn(), relaunch: vi.fn() }));
+vi.mock('@/store/themeStore', () => ({
+  useThemeStore: vi.fn((selector) => selector({ statusBarDensity: 'comfortable' })),
+}));
+vi.mock('@/store/registryStore', () => ({
+  useRegistryStore: vi.fn((selector) =>
+    selector({
+      builtinCount: 0, projectLocalCount: 0, overrides: [], loadErrors: [],
+      availableUpdates: new Map(), pinnedVersions: new Map(), remoteStatus: 'unknown', communityTotalCount: 0,
+    }),
+  ),
+  computeEffectiveUpdateCount: () => 0,
+}));
+vi.mock('@/store/uiStore', () => ({
+  useUiStore: vi.fn((selector) => selector({ openRegistryPanel: vi.fn(), openValidationPanel: vi.fn() })),
+}));
+
+const M = '.archcanvas/main.yaml';
+const S = '.archcanvas/svc-api.yaml';
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const yamlOf = (d: Record<string, unknown>) => serializeCanvas(d as any);
+
+describe("StatusBar: files that can't be loaded", () => {
+  let fs: InMemoryFileSystem;
+  const indicator = () => screen.queryByTestId('unloadable-files-indicator');
+
+  beforeEach(async () => {
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
+    useHistoryStore.getState().clear();
+    useDiskSyncStore.getState().reset();
+    useNavigationStore.getState().goToRoot();
+    fs = new InMemoryFileSystem('Test');
+    fs.seed({
+      [M]: yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'svc-api', ref: 'svc-api.yaml' }] }),
+      [S]: yamlOf({ id: 'svc-api', type: 'compute/service' }),
+    });
+    await useFileStore.getState().openProject(fs);
+  });
+
+  afterEach(() => useDiskSyncStore.getState().reset());
+
+  it('is hidden while every subsystem loads', () => {
+    render(<StatusBar />);
+    expect(indicator()).toBeNull();
+  });
+
+  it("counts a subsystem whose file was deleted, and opens it on click", async () => {
+    await fs.deleteFile(S);
+    await useDiskSyncStore.getState().applyBatch([{ path: S, content: null }]);
+    render(<StatusBar />);
+    expect(indicator()!.textContent).toBe("1 file can't be loaded");
+    fireEvent.click(indicator()!);
+    expect(useNavigationStore.getState().currentCanvasId).toBe('svc-api');
+  });
+
+  it('counts a subsystem whose file was broken at open', async () => {
+    fs.seed({ [S]: 'nodes: [' });
+    await useFileStore.getState().openProject(fs);
+    render(<StatusBar />);
+    expect(indicator()!.textContent).toBe("1 file can't be loaded");
+  });
+
+  it('leaves out the canvas on screen, which shows its own notice', async () => {
+    useNavigationStore.getState().diveIn('svc-api');
+    await fs.deleteFile(S);
+    await useDiskSyncStore.getState().applyBatch([{ path: S, content: null }]);
+    render(<StatusBar />);
+    expect(indicator()).toBeNull();
+    // The project is still open; only this canvas isn't loaded.
+    expect(screen.getByTestId('status-bar').textContent).not.toContain('No project open');
+    expect(screen.getByTestId('status-bar').textContent).toContain('svc-api');
+  });
+});

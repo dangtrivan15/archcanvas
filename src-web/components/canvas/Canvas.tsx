@@ -13,6 +13,7 @@ import { ContextMenu } from "../shared/ContextMenu";
 import type { ContextMenuState } from "../shared/ContextMenu";
 import { CommandPalette } from "../shared/CommandPalette";
 import { DiffFilterBar } from "./DiffFilterBar";
+import { UnavailableCanvas } from "./UnavailableCanvas";
 import { ColorLegend } from "./ColorLegend";
 import { CreateSubsystemDialog } from "@/components/CreateSubsystemDialog";
 import {
@@ -394,6 +395,7 @@ export function Canvas() {
       className={`relative h-full w-full zoom-tier-${zoomTier}`}
     >
       <Breadcrumb />
+      <UnavailableCanvas />
       <DiffFilterBar />
       <ReactFlow
         nodes={rfNodes}

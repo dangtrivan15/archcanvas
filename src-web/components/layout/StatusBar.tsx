@@ -1,8 +1,11 @@
+import { useShallow } from "zustand/react/shallow";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useFileStore } from "@/store/fileStore";
 import { useNavigationStore } from "@/store/navigationStore";
 import { useCanvasStore } from "@/store/canvasStore";
 import { useUpdaterStore } from "@/store/updaterStore";
+import { useDiskSyncStore } from "@/store/diskSyncStore";
+import { unloadableRefs } from "@/store/diskSyncRefs";
 import { useDiffStore } from "@/store/diffStore";
 import { useRegistryStore, computeEffectiveUpdateCount } from "@/store/registryStore";
 import { useUiStore } from "@/store/uiStore";
@@ -68,6 +71,20 @@ export function StatusBar() {
   const diffSummary = useDiffStore((s) => s.projectDiff?.summary);
   const diffError = useDiffStore((s) => s.error);
   const diffLoading = useDiffStore((s) => s.loading);
+
+  // Files elsewhere in the project that changed on disk or cannot be loaded
+  const otherDiskIds = useDiskSyncStore(
+    useShallow((s) =>
+      [...new Set([...s.conflicts.keys(), ...s.readOnly.keys()])].filter((id) => id !== currentCanvasId),
+    ),
+  );
+  // Subsystems elsewhere whose file is missing or broken, so they aren't loaded at all
+  const unloadableIds = useFileStore(
+    useShallow((s) =>
+      s.project ? unloadableRefs(s.project).map((r) => r.id).filter((id) => id !== currentCanvasId) : [],
+    ),
+  );
+  const navigateTo = useNavigationStore((s) => s.navigateTo);
 
   const loaded = getCanvas(currentCanvasId);
   const nodeCount = loaded?.data.nodes?.length ?? 0;
@@ -136,6 +153,24 @@ export function StatusBar() {
             </motion.button>
           )}
         </AnimatePresence>
+        {otherDiskIds.length > 0 && (
+          <button
+            data-testid="disk-changes-indicator"
+            onClick={() => navigateTo(otherDiskIds[0])}
+            className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-500 font-medium hover:bg-amber-500/25 transition-colors cursor-pointer"
+          >
+            {otherDiskIds.length} {otherDiskIds.length === 1 ? 'file' : 'files'} changed on disk
+          </button>
+        )}
+        {unloadableIds.length > 0 && (
+          <button
+            data-testid="unloadable-files-indicator"
+            onClick={() => navigateTo(unloadableIds[0])}
+            className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-500 font-medium hover:bg-red-500/25 transition-colors cursor-pointer"
+          >
+            {unloadableIds.length} {unloadableIds.length === 1 ? 'file' : 'files'} can&apos;t be loaded
+          </button>
+        )}
         <AnimatePresence>
           {diffError && !diffEnabled && (
             <motion.span
@@ -266,6 +301,9 @@ export function StatusBar() {
             <span data-testid="node-count" data-count={nodeCount}><SlidingNumber number={nodeCount} /> {nodeCount === 1 ? 'node' : 'nodes'}</span>
             <span data-testid="edge-count" data-count={edgeCount}><SlidingNumber number={edgeCount} /> {edgeCount === 1 ? 'edge' : 'edges'}</span>
           </>
+        ) : projectFilePath !== null ? (
+          // The project is open, but the canvas on screen isn't loaded.
+          <span>{scopeName}</span>
         ) : (
           <span>No project open</span>
         )}

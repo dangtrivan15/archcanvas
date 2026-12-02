@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { applyPatches, enablePatches, type Patch } from 'immer';
 import { useFileStore } from './fileStore';
+import { useDiskSyncStore } from './diskSyncStore';
 
 enablePatches();
 
@@ -27,6 +28,11 @@ function getVersion(canvasId: string): number {
   return canvasVersions.get(canvasId) ?? 0;
 }
 
+/** A canvas whose file on disk can't be read refuses edits, undo and redo included. */
+function isReadOnly(canvasId: string): boolean {
+  return useDiskSyncStore.getState().readOnly.has(canvasId);
+}
+
 function checkSavePoint(canvasId: string): void {
   if (getVersion(canvasId) === (savePointVersions.get(canvasId) ?? 0)) {
     useFileStore.getState().markClean(canvasId);
@@ -47,6 +53,10 @@ interface HistoryStoreState {
   clear(): void;
   /** Record that the canvas was just saved — current version becomes the save point. */
   markSavePoint(canvasId: string): void;
+  /** No version in the history matches the file on disk any more: undo and redo never mark it clean. */
+  dropSavePoint(canvasId: string): void;
+  /** Drop every entry of a canvas that is no longer loaded, so undo and redo never stall on it. */
+  forgetCanvas(canvasId: string): void;
 }
 
 export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
@@ -111,6 +121,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
     if (undoStack.length === 0) return;
 
     const entry = undoStack[undoStack.length - 1];
+    if (isReadOnly(entry.canvasId)) return;
     const canvas = useFileStore.getState().getCanvas(entry.canvasId);
     if (!canvas) return;
 
@@ -138,6 +149,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
     if (redoStack.length === 0) return;
 
     const entry = redoStack[redoStack.length - 1];
+    if (isReadOnly(entry.canvasId)) return;
     const canvas = useFileStore.getState().getCanvas(entry.canvasId);
     if (!canvas) return;
 
@@ -163,6 +175,10 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
   clear() {
     canvasVersions.clear();
     savePointVersions.clear();
+    // With the entries gone, no reachable version of a dirty canvas matches its file on disk.
+    for (const canvasId of useFileStore.getState().dirtyCanvases) {
+      savePointVersions.set(canvasId, Number.NaN);
+    }
     set({
       undoStack: [],
       redoStack: [],
@@ -173,5 +189,23 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
 
   markSavePoint(canvasId) {
     savePointVersions.set(canvasId, getVersion(canvasId));
+  },
+
+  dropSavePoint(canvasId) {
+    savePointVersions.set(canvasId, Number.NaN);
+  },
+
+  forgetCanvas(canvasId) {
+    canvasVersions.delete(canvasId);
+    savePointVersions.delete(canvasId);
+    const keep = (e: HistoryEntry) => e.canvasId !== canvasId;
+    const nextUndo = get().undoStack.filter(keep);
+    const nextRedo = get().redoStack.filter(keep);
+    set({
+      undoStack: nextUndo,
+      redoStack: nextRedo,
+      canUndo: nextUndo.length > 0,
+      canRedo: nextRedo.length > 0,
+    });
   },
 }));

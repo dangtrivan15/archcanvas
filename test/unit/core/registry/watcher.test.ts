@@ -127,4 +127,47 @@ describe('createNodeDefWatcher (polling fallback)', () => {
     expect(onReload).not.toHaveBeenCalled();
     watcher.stop();
   });
+
+  it('never starts a poll while the previous one is still running', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/nodedefs/a.yaml': 'v1' });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const list = fs.listFiles.bind(fs);
+    const listFiles = vi.spyOn(fs, 'listFiles').mockImplementation(async (dir: string) => {
+      await gate;
+      return list(dir);
+    });
+    const onReload = vi.fn().mockResolvedValue(undefined);
+    const watcher = createNodeDefWatcher(fs, onReload);
+    try {
+      // The first snapshot is still reading through four intervals.
+      await vi.advanceTimersByTimeAsync(4 * 3000 + 100);
+      expect(listFiles).toHaveBeenCalledTimes(1);
+      release();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(listFiles).toHaveBeenCalledTimes(2);
+    } finally {
+      watcher.stop();
+      listFiles.mockRestore();
+    }
+  });
+
+  it('polls on Tauri too', async () => {
+    (window as any).__TAURI_INTERNALS__ = {};
+    try {
+      const fs = new InMemoryFileSystem();
+      fs.seed({ '.archcanvas/nodedefs/a.yaml': 'v1' });
+      const onReload = vi.fn().mockResolvedValue(undefined);
+      const watcher = createNodeDefWatcher(fs, onReload);
+      await vi.advanceTimersByTimeAsync(100);
+      fs.seed({ '.archcanvas/nodedefs/a.yaml': 'v2' });
+      await vi.advanceTimersByTimeAsync(3100);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(onReload).toHaveBeenCalled();
+      watcher.stop();
+    } finally {
+      delete (window as any).__TAURI_INTERNALS__;
+    }
+  });
 });
