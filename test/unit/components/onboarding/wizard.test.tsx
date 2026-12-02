@@ -18,51 +18,7 @@ vi.mock('@/store/fileStore', () => ({
     {
       getState: () => ({
         completeOnboarding: mockCompleteOnboarding,
-      }),
-    },
-  ),
-}));
-
-vi.mock('@/store/apiKeyStore', () => ({
-  useApiKeyStore: Object.assign(
-    vi.fn((sel: any) =>
-      sel({
-        apiKey: null,
-        model: 'claude-sonnet-4-6-20250919',
-        isValidated: false,
-        isValidating: false,
-        error: null,
-      }),
-    ),
-    {
-      getState: () => ({
-        setApiKey: vi.fn(),
-        setModel: vi.fn(),
-        clearApiKey: vi.fn(),
-        validateKey: vi.fn().mockResolvedValue(false),
-      }),
-    },
-  ),
-  AVAILABLE_MODELS: [
-    { id: 'claude-sonnet-4-6-20250919', label: 'Claude Sonnet 4.6' },
-  ],
-}));
-
-// Track the current mock chat state so tests can mutate it
-let mockProviders = new Map<string, { id: string; displayName: string; available: boolean }>();
-let mockActiveProviderId: string | null = null;
-
-vi.mock('@/store/chatStore', () => ({
-  useChatStore: Object.assign(
-    vi.fn((sel: any) =>
-      sel({
-        providers: mockProviders,
-        activeProviderId: mockActiveProviderId,
-      }),
-    ),
-    {
-      getState: () => ({
-        setActiveProvider: vi.fn(),
+        fs: null,
       }),
     },
   ),
@@ -74,26 +30,6 @@ vi.mock('@/store/chatStore', () => ({
 
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { InitMethodStep } from '@/components/onboarding/InitMethodStep';
-import { AiSurveyStep } from '@/components/onboarding/AiSurveyStep';
-import { useChatStore } from '@/store/chatStore';
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function setAiAvailable(available: boolean) {
-  mockProviders = new Map();
-  if (available) {
-    mockProviders.set('test-provider', { id: 'test-provider', displayName: 'Test Provider', available: true });
-    mockActiveProviderId = 'test-provider';
-  } else {
-    mockActiveProviderId = null;
-  }
-  // Re-configure the mock to pick up new state
-  vi.mocked(useChatStore).mockImplementation(((sel: any) =>
-    sel({ providers: mockProviders, activeProviderId: mockActiveProviderId })
-  ) as any);
-}
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -102,15 +38,20 @@ function setAiAvailable(available: boolean) {
 describe('OnboardingWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setAiAvailable(false);
   });
 
   it('renders Step 1 (InitMethodStep) by default', () => {
     render(<OnboardingWizard />);
     expect(screen.getByText('Welcome to ArchCanvas')).toBeInTheDocument();
     expect(screen.getByText('Blank Canvas')).toBeInTheDocument();
-    expect(screen.getByText('AI Analyze')).toBeInTheDocument();
     expect(screen.getByText('Start from Template')).toBeInTheDocument();
+  });
+
+  it('the first card is "Set up with your agent" and no "AI Analyze" remains', () => {
+    render(<OnboardingWizard />);
+    const titles = screen.getAllByText(/Set up with your agent|Blank Canvas|Start from Template/);
+    expect(titles[0].textContent).toBe('Set up with your agent');
+    expect(screen.queryByText(/AI Analyze/)).not.toBeInTheDocument();
   });
 
   it('clicking "Blank Canvas" calls completeOnboarding("blank")', () => {
@@ -119,10 +60,18 @@ describe('OnboardingWizard', () => {
     expect(mockCompleteOnboarding).toHaveBeenCalledWith('blank');
   });
 
-  it('clicking "AI Analyze" advances to Step 2', () => {
+  it('clicking "Set up with your agent" shows the agent step', () => {
     render(<OnboardingWizard />);
-    fireEvent.click(screen.getByText('AI Analyze'));
-    expect(screen.getByText('Configure AI Analysis')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Set up with your agent'));
+    expect(screen.getByRole('button', { name: 'Open canvas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy prompt' })).toBeInTheDocument();
+  });
+
+  it('"Open canvas" calls completeOnboarding("agent")', () => {
+    render(<OnboardingWizard />);
+    fireEvent.click(screen.getByText('Set up with your agent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Open canvas' }));
+    expect(mockCompleteOnboarding).toHaveBeenCalledWith('agent');
   });
 
   it('clicking "Start from Template" advances to template picker', () => {
@@ -131,112 +80,32 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText('Choose a Template')).toBeInTheDocument();
   });
 
-  it('Step 2 "Back" button returns to Step 1', () => {
+  it('the agent step "Back" button returns to Step 1', () => {
     render(<OnboardingWizard />);
-    // Advance to Step 2
-    fireEvent.click(screen.getByText('AI Analyze'));
-    expect(screen.getByText('Configure AI Analysis')).toBeInTheDocument();
-
-    // Go back
-    fireEvent.click(screen.getByText('Back'));
+    fireEvent.click(screen.getByText('Set up with your agent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByText('Welcome to ArchCanvas')).toBeInTheDocument();
-  });
-
-  it('Step 2 "Start" calls completeOnboarding("ai", surveyData) with form values', () => {
-    setAiAvailable(true);
-    render(<OnboardingWizard />);
-
-    // Advance to Step 2
-    fireEvent.click(screen.getByText('AI Analyze'));
-
-    // Fill description
-    const textarea = screen.getByPlaceholderText('Describe what this project does...');
-    fireEvent.change(textarea, { target: { value: 'My cool project' } });
-
-    // Select a tech
-    fireEvent.click(screen.getByText('TypeScript'));
-
-    // Click Start
-    fireEvent.click(screen.getByText('Start'));
-
-    expect(mockCompleteOnboarding).toHaveBeenCalledWith('ai', {
-      description: 'My cool project',
-      techStack: ['TypeScript'],
-      explorationDepth: 'full',
-      focusDirs: '',
-    });
   });
 });
 
 describe('InitMethodStep', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setAiAvailable(false);
   });
 
-  it('shows AI availability hint when no provider is available', () => {
-    setAiAvailable(false);
-    const onBlank = vi.fn();
-    const onAi = vi.fn();
-
-    render(<InitMethodStep onExit={vi.fn()} onBlankCanvas={onBlank} onAiAnalyze={onAi} onTemplate={vi.fn()} />);
-    expect(screen.getByTestId('ai-hint')).toBeInTheDocument();
-    expect(screen.getByTestId('ai-hint').textContent).toContain('Requires AI connection');
-  });
-
-  it('hides AI availability hint when a provider is available', () => {
-    setAiAvailable(true);
-    const onBlank = vi.fn();
-    const onAi = vi.fn();
-
-    render(<InitMethodStep onExit={vi.fn()} onBlankCanvas={onBlank} onAiAnalyze={onAi} onTemplate={vi.fn()} />);
-    expect(screen.queryByTestId('ai-hint')).not.toBeInTheDocument();
+  it('fires onAgentSetup when the agent card is clicked', () => {
+    const onAgent = vi.fn();
+    render(<InitMethodStep onExit={vi.fn()} onBlankCanvas={vi.fn()} onAgentSetup={onAgent} onTemplate={vi.fn()} />);
+    fireEvent.click(screen.getByText('Set up with your agent'));
+    expect(onAgent).toHaveBeenCalledTimes(1);
   });
 
   it('fires onExit when the "open a different project" escape link is clicked', () => {
     const onExit = vi.fn();
 
-    render(<InitMethodStep onExit={onExit} onBlankCanvas={vi.fn()} onAiAnalyze={vi.fn()} onTemplate={vi.fn()} />);
+    render(<InitMethodStep onExit={onExit} onBlankCanvas={vi.fn()} onAgentSetup={vi.fn()} onTemplate={vi.fn()} />);
     fireEvent.click(screen.getByTestId('onboarding-exit'));
 
     expect(onExit).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('AiSurveyStep', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    setAiAvailable(true);
-  });
-
-  it('Start button is disabled when description is empty', () => {
-    render(<AiSurveyStep onBack={vi.fn()} onStart={vi.fn()} />);
-    const startBtn = screen.getByText('Start');
-    expect(startBtn).toBeDisabled();
-  });
-
-  it('Start button is disabled when AI provider is not available', () => {
-    setAiAvailable(false);
-    render(<AiSurveyStep onBack={vi.fn()} onStart={vi.fn()} />);
-
-    // Fill description
-    const textarea = screen.getByPlaceholderText('Describe what this project does...');
-    fireEvent.change(textarea, { target: { value: 'Some project' } });
-
-    const startBtn = screen.getByText('Start');
-    expect(startBtn).toBeDisabled();
-  });
-
-  it('shows provider selector with provider buttons', () => {
-    setAiAvailable(true);
-    render(<AiSurveyStep onBack={vi.fn()} onStart={vi.fn()} />);
-    expect(screen.getByText('Test Provider')).toBeInTheDocument();
-    expect(screen.getByRole('radiogroup', { name: /ai provider/i })).toBeInTheDocument();
-  });
-
-  it('shows no-providers message when no providers registered', () => {
-    setAiAvailable(false);
-    render(<AiSurveyStep onBack={vi.fn()} onStart={vi.fn()} />);
-    expect(screen.getByText(/no ai providers/i)).toBeInTheDocument();
   });
 });

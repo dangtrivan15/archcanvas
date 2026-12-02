@@ -1,33 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore';
-import type { SurveyData } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
-
-// ---------------------------------------------------------------------------
-// Mock uiStore and chatStore for AI path tests
-// ---------------------------------------------------------------------------
-
-const mockToggleChat = vi.fn();
-const mockSendMessage = vi.fn();
-
-vi.mock('@/store/uiStore', () => ({
-  useUiStore: {
-    getState: () => ({
-      toggleChat: mockToggleChat,
-    }),
-  },
-}));
-
-vi.mock('@/store/chatStore', () => ({
-  useChatStore: {
-    getState: () => ({
-      sendMessage: mockSendMessage,
-    }),
-    subscribe: () => () => {},
-  },
-}));
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -79,14 +54,6 @@ function createMockPicker(fs: InMemoryFileSystem | null): FilePicker {
   };
 }
 
-const defaultSurvey: SurveyData = {
-  description: 'A microservices platform',
-  techStack: ['TypeScript', 'React'],
-  explorationDepth: 'full',
-  focusDirs: 'src/',
-  projectPath: '/home/user/projects/my-app',
-};
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -105,8 +72,6 @@ describe('fileStore — onboarding', () => {
 
     setFilePicker(null);
     setLocalStorage(null);
-    mockToggleChat.mockClear();
-    mockSendMessage.mockClear();
   });
 
   afterEach(() => {
@@ -262,49 +227,49 @@ describe('fileStore — onboarding', () => {
       expect(root?.data.project?.description).toBe('');
     });
 
-    it('ai: writes main.yaml with survey description, loads, opens chat, sends message', async () => {
-      const fs = new InMemoryFileSystem('AIProject');
+    it("'agent' writes a blank main.yaml when none exists", async () => {
+      const fs = new InMemoryFileSystem('AgentProject');
       useFileStore.setState({ fs, status: 'needs_onboarding' });
 
-      await useFileStore.getState().completeOnboarding('ai', defaultSurvey);
+      await useFileStore.getState().completeOnboarding('agent');
 
       expect(useFileStore.getState().status).toBe('loaded');
-      expect(useFileStore.getState().project?.root.data.project?.description).toBe('A microservices platform');
-
-      // toggleChat called synchronously
-      expect(mockToggleChat).toHaveBeenCalledTimes(1);
-
-      // sendMessage is called inside a fire-and-forget setTimeout(0) with dynamic
-      // imports — poll until the assertion passes rather than using a fixed delay
-      await vi.waitFor(() => {
-        expect(mockSendMessage).toHaveBeenCalledTimes(1);
-        expect(mockSendMessage).toHaveBeenCalledWith(
-          expect.stringContaining('AIProject'),
-        );
-      });
+      const root = useFileStore.getState().project?.root;
+      expect(root?.data.nodes ?? []).toHaveLength(0);
+      expect(root?.data.project?.name).toBe(fs.getName());
     });
 
-    it('ai: does not open chat if status is not loaded', async () => {
-      const fs = new InMemoryFileSystem('FailProject');
-      // Force fs.writeFile to fail so openProject will error
+    it("'agent' loads an existing main.yaml without rewriting it", async () => {
+      const fs = new InMemoryFileSystem('AgentExisting');
+      const content = yamlOf({
+        project: { name: 'AgentExisting' },
+        nodes: [{ id: 'agent-made', type: 'compute/service' }],
+      });
+      fs.seed({ '.archcanvas/main.yaml': content });
       useFileStore.setState({ fs, status: 'needs_onboarding' });
 
-      // Make the project unloadable by making readFile fail after write
-      fs.failOnWrite('.archcanvas/main.yaml');
+      await useFileStore.getState().completeOnboarding('agent');
 
-      // completeOnboarding tries to write, which will fail — but since
-      // we need a different failure mode, let's just test that if status
-      // is not loaded after openProject, chat is not opened.
-      // Since failOnWrite prevents writing, completeOnboarding will throw
-      // and status will remain needs_onboarding. Let's verify via a
-      // simpler approach: no fs set.
-      useFileStore.setState({ fs: null, status: 'needs_onboarding' });
+      expect(useFileStore.getState().status).toBe('loaded');
+      expect(await fs.readFile('.archcanvas/main.yaml')).toBe(content);
+      const ids = (useFileStore.getState().project?.root.data.nodes ?? []).map((n) => n.id);
+      expect(ids).toContain('agent-made');
+    });
 
-      await useFileStore.getState().completeOnboarding('ai', defaultSurvey);
+    it("'blank' never overwrites an existing main.yaml", async () => {
+      const fs = new InMemoryFileSystem('BlankExisting');
+      const content = yamlOf({
+        project: { name: 'BlankExisting' },
+        nodes: [{ id: 'agent-made', type: 'compute/service' }],
+      });
+      fs.seed({ '.archcanvas/main.yaml': content });
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
 
-      // fs is null, so completeOnboarding returns early
-      expect(mockToggleChat).not.toHaveBeenCalled();
-      expect(mockSendMessage).not.toHaveBeenCalled();
+      await useFileStore.getState().completeOnboarding('blank');
+
+      expect(await fs.readFile('.archcanvas/main.yaml')).toBe(content);
+      const ids = (useFileStore.getState().project?.root.data.nodes ?? []).map((n) => n.id);
+      expect(ids).toContain('agent-made');
     });
 
     it('blank: does NOT re-trigger needs_onboarding (bypasses empty-canvas check)', async () => {
@@ -449,20 +414,6 @@ describe('fileStore — onboarding', () => {
 
       // InMemoryFileSystem.getPath() returns null, so projectPath should be preserved
       expect(useFileStore.getState().projectPath).toBe('/manually/set/path');
-    });
-
-    it('completeOnboarding (ai) sets projectPath from survey', async () => {
-      const fs = new InMemoryFileSystem('AIProject');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
-
-      await useFileStore.getState().completeOnboarding('ai', defaultSurvey);
-
-      // setProjectPath is called synchronously before the setTimeout(0), but the
-      // dynamic import of uiStore (await import('./uiStore')) happens first — use
-      // waitFor for consistency and resilience
-      await vi.waitFor(() => {
-        expect(useFileStore.getState().projectPath).toBe('/home/user/projects/my-app');
-      });
     });
 
     it('completeOnboarding (blank) does NOT set projectPath', async () => {

@@ -1,22 +1,14 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { useChatStore } from '@/store/chatStore';
 
 interface InitMethodStepProps {
   onExit: () => void;
   onBlankCanvas: () => void;
-  onAiAnalyze: () => void;
+  onAgentSetup: () => void;
   onTemplate: () => void;
 }
 
-export function InitMethodStep({ onExit, onBlankCanvas, onAiAnalyze, onTemplate }: InitMethodStepProps) {
+export function InitMethodStep({ onExit, onBlankCanvas, onAgentSetup, onTemplate }: InitMethodStepProps) {
   const prefersReduced = useReducedMotion();
-
-  const aiAvailable = useChatStore((s) => {
-    for (const p of s.providers.values()) {
-      if (p.available) return true;
-    }
-    return false;
-  });
 
   return (
     <div className="flex flex-col items-center gap-6">
@@ -55,9 +47,9 @@ export function InitMethodStep({ onExit, onBlankCanvas, onAiAnalyze, onTemplate 
       </div>
 
       <div className="flex gap-4">
-        {/* AI Analyze card */}
+        {/* Agent setup card */}
         <motion.button
-          onClick={onAiAnalyze}
+          onClick={onAgentSetup}
           className="flex w-64 flex-col items-center gap-3 rounded-lg border border-border bg-background p-6 text-left transition-colors hover:bg-accent hover:text-accent-foreground"
           initial={prefersReduced ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -67,20 +59,10 @@ export function InitMethodStep({ onExit, onBlankCanvas, onAiAnalyze, onTemplate 
         >
           <div className="text-4xl">🤖</div>
           <div className="text-center">
-            <div className="font-semibold">AI Analyze</div>
+            <div className="font-semibold">Set up with your agent</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Let AI scan your codebase and propose an architecture. You'll watch it build in real-time.
+              Your coding agent maps the codebase; the canvas updates live
             </p>
-            {!aiAvailable && (
-              <motion.p
-                className="mt-1 text-xs text-muted-foreground opacity-60"
-                data-testid="ai-hint"
-                animate={prefersReduced ? undefined : { opacity: [0.6, 0.4, 0.6] }}
-                transition={prefersReduced ? undefined : { duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-              >
-                Requires AI connection
-              </motion.p>
-            )}
           </div>
         </motion.button>
 
@@ -98,7 +80,7 @@ export function InitMethodStep({ onExit, onBlankCanvas, onAiAnalyze, onTemplate 
           <div className="text-center">
             <div className="font-semibold">Blank Canvas</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Start with an empty canvas. Add nodes manually or ask AI later via the chat panel.
+              Start with an empty canvas and add nodes manually.
             </p>
           </div>
         </motion.button>

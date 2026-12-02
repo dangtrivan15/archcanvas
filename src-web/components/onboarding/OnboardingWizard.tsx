@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFileStore } from '@/store/fileStore';
 import { InitMethodStep } from './InitMethodStep';
-import { AiSurveyStep } from './AiSurveyStep';
+import { AgentSetupStep } from './AgentSetupStep';
 import { TemplatePickerStep } from './TemplatePickerStep';
 import type { ArchTemplate } from '@/core/templates/schema';
 
-type WizardStep = 'init-method' | 'ai-survey' | 'template-picker';
+type WizardStep = 'init-method' | 'agent-setup' | 'template-picker';
 
 export function OnboardingWizard() {
   const [step, setStep] = useState<WizardStep>('init-method');
@@ -24,7 +24,7 @@ export function OnboardingWizard() {
   }
 
   function handleTemplateSelect(template: ArchTemplate) {
-    useFileStore.getState().completeOnboarding('template', undefined, template);
+    useFileStore.getState().completeOnboarding('template', template);
   }
 
   const xOffset = prefersReduced ? 0 : 50 * direction;
@@ -43,14 +43,14 @@ export function OnboardingWizard() {
             <InitMethodStep
               onExit={() => useFileStore.getState().cancelOnboarding()}
               onBlankCanvas={() => useFileStore.getState().completeOnboarding('blank')}
-              onAiAnalyze={() => goForward('ai-survey')}
+              onAgentSetup={() => goForward('agent-setup')}
               onTemplate={() => goForward('template-picker')}
             />
           )}
-          {step === 'ai-survey' && (
-            <AiSurveyStep
+          {step === 'agent-setup' && (
+            <AgentSetupStep
               onBack={goBack}
-              onStart={(survey) => useFileStore.getState().completeOnboarding('ai', survey)}
+              onOpen={() => useFileStore.getState().completeOnboarding('agent')}
             />
           )}
           {step === 'template-picker' && (
