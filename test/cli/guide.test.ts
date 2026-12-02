@@ -64,7 +64,7 @@ describe('guide', () => {
 
   it('does not describe later releases as current', () => {
     expect(GUIDE_MARKDOWN).not.toMatch(/placed automatically/);
-    expect(GUIDE_MARKDOWN).not.toMatch(/A running app watches/);
+    expect(GUIDE_MARKDOWN).toContain('A running ArchCanvas app watches the files and reloads them when they change.');
     expect(GUIDE_MARKDOWN).toMatch(/planned/);
   });
 
