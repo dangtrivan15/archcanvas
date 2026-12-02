@@ -8,22 +8,11 @@ nodes:
     position:
       x: 193.61426978818292
       y: -415.00111482720183
-  - id: ai-bridge
-    ref: ai-bridge.yaml
-    position:
-      x: 792.7268673355629
-      y: 434.8004459308807
   - id: tauri-shell
     ref: tauri-shell.yaml
     position:
       x: -101.93704710144931
       y: 379.2274247491639
-  - id: anthropic-api
-    type: ai/llm-provider
-    displayName: Anthropic Claude API
-    position:
-      x: 1152
-      y: 235
   - id: yaml-files
     type: data/object-storage
     displayName: .archcanvas/ YAML Files
@@ -43,14 +32,6 @@ nodes:
       x: -105.5023690078038
       y: -1.878483835005575
 entities:
-  - name: ChatEvent
-    description: Streaming event from AI (text, tool_call, tool_result, permission_request, done, error). Union type flowing over WebSocket and async iterables.
-    codeRefs:
-      - src-web/core/ai/types.ts
-  - name: StoreAction
-    description: Named action + args dispatched from AI tools to Zustand stores via storeActionDispatcher (e.g., addNode, addEdge, list, describe).
-    codeRefs:
-      - src-web/core/ai/storeActionDispatcher.ts
   - name: CanvasFile
     description: YAML-serializable canvas with nodes, edges, entities, and project metadata. One file per scope in .archcanvas/ directory.
     codeRefs:
@@ -67,32 +48,9 @@ edges:
   - from:
       node: react-spa
     to:
-      node: ai-bridge
-    protocol: WebSocket
-    label: Chat messages & store action relay
-  - from:
-      node: react-spa
-    to:
-      node: anthropic-api
-    protocol: HTTPS
-    label: Direct API (API key provider, browser-side)
-  - from:
-      node: ai-bridge
-    to:
-      node: anthropic-api
-    protocol: HTTPS
-    label: Claude Agent SDK → Messages API
-  - from:
-      node: react-spa
-    to:
       node: yaml-files
     protocol: FileSystem
     label: Open/Save projects via Platform FileSystem
-  - from:
-      node: tauri-shell
-    to:
-      node: ai-bridge
-    label: Spawns sidecar binary, discovers port via stdout
   - from:
       node: tauri-shell
     to:
@@ -104,11 +62,6 @@ edges:
       node: github-releases
     protocol: HTTPS
     label: Auto-update check (tauri-plugin-updater)
-  - from:
-      node: vite-dev-server
-    to:
-      node: ai-bridge
-    label: Embeds bridge via Vite plugin (dev mode)
   - from:
       node: vite-dev-server
     to:

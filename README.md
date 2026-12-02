@@ -39,11 +39,11 @@ Most architecture tools weren't built for this world. They produce static diagra
 - Auto-layout via ELK with manual position overrides
 - Command palette (`Cmd+K`) with fuzzy search across nodes, actions, types, and entities
 
-### AI Integration
-- Built-in AI chat panel with Claude Code SDK support
-- 9 MCP tools for architecture CRUD (add/remove nodes and edges, search, describe, import YAML)
-- AI-powered onboarding — point it at a codebase and watch the architecture materialize
-- Tools run in-process via the Claude Agent SDK — no external binary or CLI needed
+### Working with coding agents
+- Your coding agent edits the `.archcanvas/*.yaml` files directly; the files are the only integration point
+- The `archcanvas` CLI helps it along: `archcanvas guide` (format reference), `archcanvas validate` (check the result) and `archcanvas catalog` (available node types)
+- The running app watches the files and reloads them when they change. If you have unsaved edits, you choose between Keep mine, Load from disk and Compare; saving over a newer version on disk asks before overwriting
+- Onboarding offers "Set up with your agent": a prompt to copy into any coding agent, including the format guide, so it can map your codebase. "Blank Canvas" and "Start from Template" are the other options
 
 ### Data Model
 - Human-readable YAML file format (`.archcanvas/` directory)
@@ -110,7 +110,7 @@ npm install
 npm run dev
 ```
 
-Opens at [http://localhost:5173](http://localhost:5173). The AI bridge server starts automatically alongside the Vite dev server.
+Opens at [http://localhost:5173](http://localhost:5173).
 
 ### Running the Desktop App
 
@@ -119,7 +119,7 @@ Opens at [http://localhost:5173](http://localhost:5173). The AI bridge server st
 npm run tauri dev
 ```
 
-This starts the Vite dev server, compiles the Rust backend, builds the AI bridge sidecar, and opens the native Tauri window.
+This starts the Vite dev server, compiles the Rust backend, and opens the native Tauri window.
 
 ### Building for Production
 
@@ -133,7 +133,7 @@ npm run tauri build
 
 ### Command-line Tool
 
-`archcanvas` is a read-only command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never writes. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-cli/guide.ts](src-cli/guide.ts) (also printed by `archcanvas guide`).
+`archcanvas` is a read-only command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never writes. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
 
 ```bash
 # Requires Bun. Builds dist-cli/archcanvas for this machine
@@ -200,11 +200,10 @@ npm run lint
 archcanvas/
   src-web/
     components/       # React UI — canvas, nodes, edges, panels, toolbar, onboarding
-    store/            # Zustand stores — graph, file, canvas, navigation, history, chat, UI
-    core/             # Pure TypeScript — graph engine, registry, layout, AI, validation
+    store/            # Zustand stores — graph, file, canvas, navigation, history, UI
+    core/             # Pure TypeScript — graph engine, registry, layout, validation
     storage/          # YAML codec, file resolver, multi-file project loading
     platform/         # FileSystem abstraction — Web, Tauri, Node.js, InMemory impls
-    bridge/           # Standalone sidecar entry point (Tauri desktop AI bridge)
     types/            # Zod schemas and TypeScript types
   src-tauri/          # Tauri 2.0 Rust backend
   test/               # Unit tests (Vitest) + E2E tests (Playwright)
@@ -223,7 +222,7 @@ The codebase follows strict layering — each layer only depends on the one belo
 |-------|---------|---------------|
 | **Presentation** | React components, hooks, Tailwind styles | Depends on State layer only |
 | **State** | Zustand stores (thin, delegate to Core) | No business logic — orchestration only |
-| **Core** | Graph engine, registry, layout, history, AI | **Zero** React/DOM/Tauri/platform dependencies |
+| **Core** | Graph engine, registry, layout, history | **Zero** React/DOM/Tauri/platform dependencies |
 | **Storage** | YAML read/write, file resolution | Pure I/O transformation |
 | **Platform** | Tauri APIs, Web APIs, file system adapters | Abstraction boundary for OS features |
 
@@ -237,9 +236,8 @@ The codebase follows strict layering — each layer only depends on the one belo
 - [x] YAML file format (`.archcanvas/` folder, one file per canvas)
 - [x] ~40 built-in NodeDefs across 9 namespaces
 - [x] Project-local custom NodeDefs
-- [x] 9 in-process MCP tools for AI architecture CRUD
-- [x] AI chat via Claude Code SDK + WebSocket bridge
-- [x] Onboarding wizard with AI architecture proposal
+- [x] Files-only agent integration: `archcanvas` CLI, file watching and reload
+- [x] Onboarding wizard with a "Set up with your agent" prompt
 - [x] Command palette with fuzzy search
 - [x] Undo/redo (patch-based)
 - [x] Entity system with cross-scope resolution
@@ -254,8 +252,6 @@ The codebase follows strict layering — each layer only depends on the one belo
 - [ ] Visual git diff — highlight added/removed/modified nodes on canvas from YAML diffs
 - [ ] Remote NodeDef registry — community-shared node types via HTTP API
 - [ ] iPad app (Tauri 2.0 mobile)
-- [ ] Additional AI models (OpenAI, Ollama) via ChatProvider interface
-- [ ] API key provider — direct Anthropic API, no bridge needed
 - [ ] Starter architecture templates
 
 ### v3+ — Long-term
@@ -275,7 +271,6 @@ The codebase follows strict layering — each layer only depends on the one belo
 | State | Zustand 5, Immer |
 | Validation | Zod 4 |
 | Serialization | yaml (YAML 1.2) |
-| AI | Claude Agent SDK, Claude Code SDK |
 | Desktop | Tauri 2.0 |
 | Build | Vite 7, TypeScript 5.9 |
 | Testing | Vitest 4, Playwright |
