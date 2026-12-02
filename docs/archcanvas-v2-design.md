@@ -675,23 +675,18 @@ Open project directory
   │    → Show onboarding wizard
   │
   └─ No .archcanvas/ folder?
-       → Create .archcanvas/ + empty main.yaml (idempotent)
-       → Show onboarding wizard
+       → Show onboarding wizard (nothing is written until the user chooses)
 ```
 
 ### Onboarding Wizard
 
-A short guided flow that collects context.
+A short guided flow with one question, "How should we initialize?". It asks nothing about the project; the name is the folder's.
 
-**Step 1: "What's this project?"**
-- Project name
-- Brief description
-- (Optional) Select primary tech stack from presets
+- **Option A**: "Set up with your agent" — the app shows a prompt (including the format guide) to copy into any coding agent, which maps the codebase into `.archcanvas/*.yaml`. "Open canvas" creates `.archcanvas/main.yaml` (a blank canvas named after the project folder) only if it is missing or empty, then opens the canvas; the app watches the files and the canvas updates as the agent writes
+- **Option B**: "Blank Canvas" — the same blank `main.yaml`, written only if missing or empty
+- **Option C**: "Start from Template" (microservices starter, monolith, etc.) — writes the template as `main.yaml`
 
-**Step 2: "How should we initialize?"**
-- **Option A**: "Set up with your agent" — the app shows a prompt (including the format guide) to copy into any coding agent, which maps the codebase into `.archcanvas/*.yaml`; the app watches the files and the canvas updates as they change
-- **Option B**: "Blank Canvas"
-- **Option C**: "Start from Template" (microservices starter, monolith, etc.)
+A `main.yaml` that already has content is never overwritten by A or B.
 
 ---
 
