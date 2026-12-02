@@ -24,7 +24,7 @@ esac
 
 # ─── Validate prerequisites ────────────────────────────────────────────
 SIGNING_KEY_PATH="$HOME/.archcanvas/updater-private-key"
-REQUIRED_CMDS=(rustc bun node npm gh npx)
+REQUIRED_CMDS=(rustc node npm gh npx)
 
 for cmd in "${REQUIRED_CMDS[@]}"; do
   if ! command -v "$cmd" &>/dev/null; then
@@ -86,7 +86,6 @@ export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 TAURI_SIGNING_PRIVATE_KEY=$(cat "$SIGNING_KEY_PATH")
 
 TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
-BUN_TARGETS=(bun-darwin-arm64 bun-darwin-x64)
 ARTIFACT_PREFIXES=(ArchCanvas-aarch64 ArchCanvas-x64)
 
 RELEASE_DIR="release"
@@ -95,16 +94,10 @@ mkdir -p "$RELEASE_DIR"
 
 for i in 0 1; do
   RUST_TARGET="${TARGETS[$i]}"
-  BUN_TARGET="${BUN_TARGETS[$i]}"
   PREFIX="${ARTIFACT_PREFIXES[$i]}"
 
   echo ""
   echo "═══ Building for $RUST_TARGET ═══"
-
-  # Build sidecar
-  echo "Building sidecar ($BUN_TARGET)..."
-  bun build --compile --target="$BUN_TARGET" src-web/bridge/index.ts \
-    --outfile "src-tauri/binaries/archcanvas-bridge-${RUST_TARGET}"
 
   # Build Tauri app (frontend already built — disable beforeBuildCommand)
   # Use --bundles app only; DMG is created manually below to avoid
