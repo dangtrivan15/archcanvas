@@ -14,7 +14,6 @@ import {
   Redo2,
   LayoutGrid,
   Library,
-  MessageSquare,
   GitCompareArrows,
   Palette,
   Sun,
@@ -217,13 +216,6 @@ export function LeftToolbar() {
       shortcut: '',
       active: colorLegendVisible,
       onClick: () => useUiStore.getState().toggleColorLegend(),
-    },
-    {
-      icon: MessageSquare,
-      label: "AI Chat",
-      shortcut: "⌘⇧I",
-      active: rightPanelMode === 'chat',
-      onClick: () => useUiStore.getState().toggleChat(),
     },
     {
       icon: themeIcon,

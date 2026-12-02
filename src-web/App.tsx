@@ -18,18 +18,13 @@ import { ProjectGate } from "@/components/layout/ProjectGate";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
-import { useAiProvider } from '@/components/hooks/useAiProvider';
 import { useRegistryStore } from '@/store/registryStore';
 import { createNodeDefWatcher, type NodeDefWatcher } from '@/core/registry';
 import { useFileStore } from '@/store/fileStore';
 import { watchProjectFiles } from '@/store/diskSyncWatch';
-import { useAiSettingsStore } from '@/store/aiSettingsStore';
-import { useChatStore } from '@/store/chatStore';
-import { loadSettings } from '@/storage/settingsCodec';
 import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout } from '@/store/uiStore';
 import { subscribeValidationAutoRun } from '@/store/validationStore';
 import { AppearanceDialog } from '@/components/AppearanceDialog';
-import { AiSettingsDialog } from '@/components/AiSettingsDialog';
 import { TemplatePickerDialogWrapper } from '@/components/templates/TemplatePickerDialogWrapper';
 import { ExportDialog } from '@/components/ExportDialog';
 import { RegistryStatusDialog } from '@/components/RegistryStatusDialog';
@@ -38,6 +33,7 @@ import { PublishNodeDefDialog } from '@/components/PublishNodeDefDialog';
 import { useAuthStore } from '@/store/authStore';
 import { checkForUpdate } from '@/core/updater';
 import { focusCurrentWindow } from '@/core/focusWindow';
+import { forgetAiKeys } from '@/core/forgetAiKeys';
 import '@/store/themeStore'; // side-effect: applies theme on import
 
 enablePatches();
@@ -48,9 +44,6 @@ export function App() {
 
   // C10: App-level keyboard shortcuts (Cmd+S, Cmd+O, Cmd+Shift+S)
   useAppKeyboard();
-
-  // I6a: Bootstrap AI chat WebSocket provider
-  useAiProvider();
 
   // Project gate: check if a filesystem is bound
   const fs = useFileStore((s) => s.fs);
@@ -107,20 +100,6 @@ export function App() {
         watcher = createNodeDefWatcher(currentFs, () =>
           useRegistryStore.getState().reloadProjectLocal(currentFs),
         );
-
-        // Hydrate AI provider/model preferences from .archcanvas/settings.yaml
-        // (task 16) — read-only load + store hydration; the store's own
-        // setters (not this effect) are what persist future edits back out.
-        loadSettings(currentFs)
-          .then((settings) => {
-            useAiSettingsStore.getState().hydrateFromSettings(settings);
-            if (settings.ai.selectedProviderId) {
-              useChatStore.getState().setActiveProvider(settings.ai.selectedProviderId);
-            }
-          })
-          .catch((err) => {
-            console.error('[App] Failed to load .archcanvas/settings.yaml:', err);
-          });
       }
     });
 
@@ -130,6 +109,11 @@ export function App() {
       unwatchProjectFiles();
       useRegistryStore.getState().disposeRemoteStatus();
     };
+  }, []);
+
+  // Earlier versions kept per-provider API keys in localStorage; drop them.
+  useEffect(() => {
+    forgetAiKeys();
   }, []);
 
   useEffect(() => {
@@ -252,7 +236,6 @@ export function App() {
           </ResizablePanelGroup>
           {showStatusBar && <StatusBar />}
           <AppearanceDialog />
-          <AiSettingsDialog />
           <TemplatePickerDialogWrapper />
           <ExportDialog />
           <RegistryStatusDialog />

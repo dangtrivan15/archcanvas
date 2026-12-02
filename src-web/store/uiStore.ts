@@ -80,16 +80,15 @@ export function persistPanelLayout(state: Partial<PanelLayoutState>): void {
 export type NotificationState = { message: string; type: 'success' | 'error' };
 
 interface UiState {
-  rightPanelMode: 'details' | 'chat' | 'entities' | 'registry' | 'validation';
+  rightPanelMode: 'details' | 'entities' | 'registry' | 'validation';
   setLeftPanelRef: (ref: RefObject<PanelImperativeHandle | null> | null) => void;
   setRightPanelRef: (ref: RefObject<PanelImperativeHandle | null> | null) => void;
   rightPanelCollapsed: boolean;
   leftPanelCollapsed: boolean;
-  setRightPanelMode: (mode: 'details' | 'chat' | 'entities' | 'registry' | 'validation') => void;
+  setRightPanelMode: (mode: 'details' | 'entities' | 'registry' | 'validation') => void;
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   openRightPanel: () => void;
-  toggleChat: () => void;
   sidebarWidthPreset: SidebarWidthPreset;
   setSidebarWidthPreset: (preset: SidebarWidthPreset) => void;
   cycleSidebarWidth: (direction?: 'forward' | 'backward') => void;
@@ -104,9 +103,6 @@ interface UiState {
   showAppearanceDialog: boolean;
   openAppearanceDialog: () => void;
   closeAppearanceDialog: () => void;
-  showAiSettingsDialog: boolean;
-  openAiSettingsDialog: () => void;
-  closeAiSettingsDialog: () => void;
   showTemplatePickerDialog: boolean;
   openTemplatePickerDialog: () => void;
   closeTemplatePickerDialog: () => void;
@@ -273,10 +269,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   openAppearanceDialog: () => set({ showAppearanceDialog: true }),
   closeAppearanceDialog: () => set({ showAppearanceDialog: false }),
 
-  showAiSettingsDialog: false,
-  openAiSettingsDialog: () => set({ showAiSettingsDialog: true }),
-  closeAiSettingsDialog: () => set({ showAiSettingsDialog: false }),
-
   showTemplatePickerDialog: false,
   openTemplatePickerDialog: () => set({ showTemplatePickerDialog: true }),
   closeTemplatePickerDialog: () => set({ showTemplatePickerDialog: false }),
@@ -321,18 +313,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   pendingPublish: null,
   openPublishNodeDefDialog: (def) => set({ showPublishNodeDefDialog: true, pendingPublish: def }),
   closePublishNodeDefDialog: () => set({ showPublishNodeDefDialog: false, pendingPublish: null }),
-
-  toggleChat: () => {
-    if (get().rightPanelMode === 'chat') {
-      set({ rightPanelMode: 'details' });
-    } else {
-      // Opening chat — also expand panel if collapsed
-      get().openRightPanel();
-      set({ rightPanelMode: 'chat' });
-      // Notify ChatPanel to auto-focus (setTimeout so React re-renders first)
-      setTimeout(() => window.dispatchEvent(new CustomEvent('archcanvas:focus-chat')), 0);
-    }
-  },
 }));
 
 // Expose for E2E tests
