@@ -64,6 +64,22 @@ describe('diskSyncStore', () => {
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
   });
 
+  it('an agent change after navigating away and back raises a conflict instead of reloading over unsaved edits', async () => {
+    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }] });
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+    useNavigationStore.getState().diveIn('svc-api');
+    useNavigationStore.getState().goUp();
+    graph().addNode(ROOT_CANVAS_KEY, { id: 'temp', type: 'data/cache' });
+    useHistoryStore.getState().undo();
+
+    fs.seed({ [M]: mainWith({ id: 'cache', type: 'data/cache' }) });
+    await sync().applyBatch([await change(M)]);
+
+    expect(sync().conflicts.get(ROOT_CANVAS_KEY)?.kind).toBe('changed');
+    expect(nodeIds(ROOT_CANVAS_KEY)).toContain('mine');
+    expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('cache');
+  });
+
   describe('a reload of a canvas that is not on screen', () => {
     const agent = () => svcYaml('Agent rename');
 

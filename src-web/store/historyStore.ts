@@ -175,6 +175,10 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
   clear() {
     canvasVersions.clear();
     savePointVersions.clear();
+    // With the entries gone, no reachable version of a dirty canvas matches its file on disk.
+    for (const canvasId of useFileStore.getState().dirtyCanvases) {
+      savePointVersions.set(canvasId, Number.NaN);
+    }
     set({
       undoStack: [],
       redoStack: [],

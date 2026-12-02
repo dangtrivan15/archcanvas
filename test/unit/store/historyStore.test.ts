@@ -504,6 +504,28 @@ describe('historyStore', () => {
       expect(isDirty()).toBe(false);
     });
 
+    it('a canvas dirty when history is cleared stays dirty after an edit and its undo', () => {
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'unsaved', type: 'compute/service' });
+      expect(isDirty()).toBe(true);
+
+      // Navigation clears history; the unsaved node is still in memory, not on disk.
+      useHistoryStore.getState().clear();
+
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'after-nav', type: 'compute/service' });
+      useHistoryStore.getState().undo();
+
+      expect(isDirty()).toBe(true);
+    });
+
+    it('a canvas clean when history is cleared is clean again after an edit and its undo', () => {
+      useHistoryStore.getState().clear();
+
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'temp', type: 'compute/service' });
+      useHistoryStore.getState().undo();
+
+      expect(isDirty()).toBe(false);
+    });
+
     it('undo past save point marks dirty again', async () => {
       // Add node and save (save point at version 1)
       useGraphStore.getState().addNode(ROOT_CANVAS_KEY, {
