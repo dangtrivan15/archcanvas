@@ -173,34 +173,53 @@ test('Auto Layout on an auto-placed canvas moves nothing and saves every positio
   expect(((await readDisk(page, MAIN))!.match(/position:/g) ?? []).length).toBe(3);
 });
 
+const viewportTransform = (page: Page) =>
+  page.locator('.react-flow__viewport').evaluate((el) => (el as HTMLElement).style.transform);
+
 test('an empty canvas fills from disk and the nodes are in view', async ({ page }) => {
   await openFiles(page, { [MAIN]: `apiVersion: v1\nproject:\n  name: place\nnodes: []\n` }, null);
   await page.getByRole('button', { name: /Blank Canvas/ }).click();
   await expect(page.locator('.react-flow')).toBeVisible();
-  await writeFile(page, MAIN, yaml(['n1', 'n2', 'n3', 'n4'], [['n1', 'n2'], ['n2', 'n3'], ['n3', 'n4']]));
-  await expect(page.locator('.react-flow__node')).toHaveCount(4);
+  const before = await viewportTransform(page);
+
+  // A chain this long is wider than the canvas at zoom 1 (and fits within the minimum zoom), so only a fit can bring it into view.
+  const ids = Array.from({ length: 4 }, (_, i) => `n${i + 1}`);
+  const chain = ids.slice(1).map((id, i): [string, string] => [ids[i], id]);
+  await writeFile(page, MAIN, yaml(ids, chain));
+  await expect(page.locator('.react-flow__node')).toHaveCount(ids.length);
 
   const flow = (await page.locator('.react-flow').first().boundingBox())!;
   await expect.poll(async () => {
-    for (const id of ['n1', 'n2', 'n3', 'n4']) {
+    for (const id of ids) {
       const b = await node(page, id).boundingBox();
       if (!b) return false;
       if (b.x < flow.x || b.y < flow.y || b.x + b.width > flow.x + flow.width || b.y + b.height > flow.y + flow.height) return false;
     }
     return true;
   }).toBe(true);
+  expect(await viewportTransform(page)).not.toBe(before);
 });
 
 test('an agent edit re-places an unarranged canvas', async ({ page }) => {
-  await openProject(page, SEED, 'a');
-  const next = yaml(IDS, [...EDGES, ['a', 'c']]);
-  await writeFile(page, MAIN, next);
+  // b and c share a layer until the new edge b -> c pushes c one layer to the right.
+  const seed = yaml(IDS, [['a', 'b'], ['a', 'c']]);
+  await openProject(page, seed, 'a');
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  const before = await translates(page, IDS);
+  expect(before.b.x).toBe(before.c.x);
+
+  await writeFile(page, MAIN, yaml(IDS, [['a', 'b'], ['a', 'c'], ['b', 'c']]));
   await expect.poll(() => page.evaluate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     () => (window as any).__archcanvas_fileStore__.getState().getCanvas('__root__')?.data.edges?.length as number,
   )).toBe(3);
-  for (const id of IDS) await expect(node(page, id)).toBeVisible();
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+
+  await expect.poll(async () => (await translates(page, IDS)).c.x).not.toBe(before.c.x);
+  const after = await translates(page, IDS);
+  expect(new Set(IDS.map((id) => `${after[id].x},${after[id].y}`)).size).toBe(3);
+  expect(after.c.x).toBeGreaterThan(after.b.x);
+
+  // The reload applied (no conflict was raised, which would have kept the old edges) and the canvas is clean.
   expect(await dirtyCount(page)).toBe(0);
-  await expect(page.getByRole('status').filter({ hasText: 'Saving would overwrite it.' })).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'changed on disk' })).toHaveCount(0);
 });
