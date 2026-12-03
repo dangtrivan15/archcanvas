@@ -1,5 +1,20 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+
+type Pos = { x: number; y: number };
+const pendingRuns: Array<{ input: { canvas: { nodes?: Array<{ id: string }> } }; resolve: (m: Map<string, Pos>) => void }> = [];
+
+vi.mock('@/core/layout/placement', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/core/layout/placement')>();
+  return {
+    ...actual,
+    placeUnpositioned: vi.fn(
+      (input: never) => new Promise<Map<string, Pos>>((resolve) => pendingRuns.push({ input, resolve })),
+    ),
+  };
+});
+import { usePlacementStore } from '@/store/placementStore';
+import { useNavigationStore } from '@/store/navigationStore';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -25,6 +40,8 @@ async function seedAndOpen(
 
 describe('useCanvasRenderer', () => {
   beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map() });
     // Reset fileStore
     useFileStore.setState({
       project: null,
@@ -73,7 +90,7 @@ describe('useCanvasRenderer', () => {
       '.archcanvas/main.yaml': {
         project: { name: 'Test' },
         nodes: [
-          { id: 'api', type: 'compute/service' },
+          { id: 'api', type: 'compute/service', position: { x: 0, y: 0 } },
         ],
       },
     });
@@ -91,7 +108,7 @@ describe('useCanvasRenderer', () => {
       '.archcanvas/main.yaml': {
         project: { name: 'Test' },
         nodes: [
-          { id: 'mystery', type: 'unknown/thing' },
+          { id: 'mystery', type: 'unknown/thing', position: { x: 0, y: 0 } },
         ],
       },
     });
@@ -107,8 +124,8 @@ describe('useCanvasRenderer', () => {
       '.archcanvas/main.yaml': {
         project: { name: 'Test' },
         nodes: [
-          { id: 'inline-node', type: 'compute/service' },
-          { id: 'ref-node', ref: 'some-subsystem' },
+          { id: 'inline-node', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'ref-node', ref: 'some-subsystem', position: { x: 0, y: 0 } },
         ],
       },
       '.archcanvas/some-subsystem.yaml': {
@@ -133,10 +150,10 @@ describe('useCanvasRenderer', () => {
       '.archcanvas/main.yaml': {
         project: { name: 'Test' },
         nodes: [
-          { id: 'a', type: 'compute/service' },
-          { id: 'b', type: 'compute/service' },
-          { id: 'c', type: 'compute/service' },
-          { id: 'd', type: 'compute/service' },
+          { id: 'a', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'b', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'c', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'd', type: 'compute/service', position: { x: 0, y: 0 } },
         ],
         edges: [
           { from: { node: 'a' }, to: { node: 'b' }, protocol: 'HTTP' },
@@ -163,8 +180,8 @@ describe('useCanvasRenderer', () => {
       '.archcanvas/main.yaml': {
         project: { name: 'Test' },
         nodes: [
-          { id: 'x', type: 'compute/service' },
-          { id: 'y', type: 'compute/service' },
+          { id: 'x', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'y', type: 'compute/service', position: { x: 0, y: 0 } },
         ],
         edges: [
           { from: { node: 'x' }, to: { node: 'y' }, protocol: 'WebSocket' },
@@ -183,8 +200,8 @@ describe('useCanvasRenderer', () => {
       '.archcanvas/main.yaml': {
         project: { name: 'Test' },
         nodes: [
-          { id: 'x', type: 'compute/service' },
-          { id: 'y', type: 'compute/service' },
+          { id: 'x', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'y', type: 'compute/service', position: { x: 0, y: 0 } },
         ],
         edges: [
           { from: { node: 'x' }, to: { node: 'y' } },
@@ -196,5 +213,92 @@ describe('useCanvasRenderer', () => {
     const { edges } = result.current;
 
     expect(edges[0].data?.styleCategory).toBe('default');
+  });
+});
+
+describe('useCanvasRenderer placement', () => {
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map() });
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    await useRegistryStore.getState().initialize();
+  });
+
+  it('hides positionless nodes until placement resolves, then draws them at placed positions', async () => {
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Test' },
+        nodes: [
+          { id: 'a', type: 'compute/service' },
+          { id: 'b', type: 'compute/service' },
+        ],
+        edges: [{ from: { node: 'a' }, to: { node: 'b' } }],
+      },
+    });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes).toEqual([]);
+    expect(result.current.edges).toEqual([]);
+    expect(result.current.placementPending).toBe(true);
+
+    await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
+    await act(async () => {
+      pendingRuns[0].resolve(new Map([['a', { x: 10, y: 20 }], ['b', { x: 30, y: 40 }]]));
+    });
+    await vi.waitFor(() => expect(result.current.nodes).toHaveLength(2));
+    expect(result.current.nodes.find((n) => n.id === 'a')?.position).toEqual({ x: 10, y: 20 });
+    expect(result.current.edges).toHaveLength(1);
+    expect(result.current.placementPending).toBe(false);
+    expect(result.current.autoPlacedCount).toBe(2);
+    await vi.waitFor(() =>
+      expect(usePlacementStore.getState().displayed.get(useNavigationStore.getState().currentCanvasId)?.size).toBe(2),
+    );
+  });
+
+  it('a fully positioned canvas renders every node immediately with no pending state', async () => {
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Test' },
+        nodes: [
+          { id: 'a', type: 'compute/service', position: { x: 1, y: 2 } },
+          { id: 'b', type: 'compute/service', position: { x: 3, y: 4 } },
+        ],
+      },
+    });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes).toHaveLength(2);
+    expect(result.current.placementPending).toBe(false);
+    expect(result.current.autoPlacedCount).toBe(0);
+    expect(pendingRuns.length).toBe(0);
+  });
+
+  it('a canvas reloaded mid-placement shows the newer result', async () => {
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Test' },
+        nodes: [{ id: 'a', type: 'compute/service' }],
+      },
+    });
+    const canvasId = useNavigationStore.getState().currentCanvasId;
+    const { result } = renderHook(() => useCanvasRenderer());
+    await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
+
+    act(() => {
+      const c = useFileStore.getState().getCanvas(canvasId)!;
+      useFileStore.getState().updateCanvasData(canvasId, {
+        ...c.data,
+        nodes: [...(c.data.nodes ?? []), { id: 'z', type: 'compute/service' }],
+      });
+    });
+    await vi.waitFor(() => expect(pendingRuns.length).toBe(2));
+
+    await act(async () => {
+      pendingRuns[1].resolve(new Map([['a', { x: 1, y: 1 }], ['z', { x: 2, y: 2 }]]));
+    });
+    await act(async () => {
+      pendingRuns[0].resolve(new Map([['a', { x: 99, y: 99 }]]));
+    });
+    await vi.waitFor(() => expect(result.current.nodes).toHaveLength(2));
+    expect(result.current.nodes.find((n) => n.id === 'a')?.position).toEqual({ x: 1, y: 1 });
+    expect(result.current.placementPending).toBe(false);
   });
 });

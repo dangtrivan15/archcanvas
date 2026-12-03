@@ -70,6 +70,15 @@ export const usePlacementStore = create<PlacementStoreState>((set, get) => ({
   },
 
   setDisplayed(canvasId, positions) {
+    const stored = get().displayed.get(canvasId);
+    if (stored && stored.size === positions.size) {
+      let same = true;
+      for (const [id, p] of positions) {
+        const q = stored.get(id);
+        if (!q || q.x !== p.x || q.y !== p.y) { same = false; break; }
+      }
+      if (same) return;
+    }
     set((s) => ({ displayed: new Map(s.displayed).set(canvasId, positions) }));
   },
 

@@ -19,6 +19,7 @@ import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 import { useHistoryStore } from './historyStore';
 import { useDiskSyncStore } from './diskSyncStore';
+import { usePlacementStore } from './placementStore';
 import type { Canvas } from '@/types';
 
 interface GraphStoreState {
@@ -80,11 +81,47 @@ function applyResult(canvasId: string, result: EngineResult): EngineResult {
   return result;
 }
 
+/**
+ * Run a position-writing op. Nodes that lack a `position` but are drawn at an
+ * auto-placed spot get that spot written first, so the first position write
+ * saves the whole picture. Pins and `op` are one undo entry. A canvas
+ * `resolveCanvas` refuses gets nothing written, pins included.
+ */
+function withPins(
+  canvasId: string,
+  op: () => EngineResult,
+  skipNodeId?: string,
+): EngineResult {
+  const resolved = resolveCanvas(canvasId);
+  if (resolved.error) return resolved.error;
+
+  const pins = usePlacementStore.getState().pinnable(canvasId, resolved.data);
+  if (skipNodeId !== undefined) pins.delete(skipNodeId);
+  if (pins.size === 0) return op();
+
+  const hs = useHistoryStore.getState();
+  hs.beginBatch();
+  try {
+    for (const [nodeId, position] of pins) {
+      // Each write replaces the canvas data, so read it again.
+      const current = useFileStore.getState().getCanvas(canvasId)?.data;
+      if (!current) break;
+      applyResult(canvasId, engineUpdateNodePosition(current, nodeId, position));
+    }
+    return op();
+  } finally {
+    hs.commitBatch();
+  }
+}
+
 export const useGraphStore = create<GraphStoreState>(() => ({
   addNode(canvasId, node) {
-    const resolved = resolveCanvas(canvasId);
-    if (resolved.error) return resolved.error;
-    return applyResult(canvasId, engineAddNode(resolved.data, created(canvasId, node), getRegistry()));
+    const add = () => {
+      const resolved = resolveCanvas(canvasId);
+      if (resolved.error) return resolved.error;
+      return applyResult(canvasId, engineAddNode(resolved.data, created(canvasId, node), getRegistry()));
+    };
+    return node.position ? withPins(canvasId, add) : add();
   },
 
   removeNode(canvasId, nodeId) {
@@ -100,9 +137,11 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   updateNodePosition(canvasId, nodeId, position) {
-    const resolved = resolveCanvas(canvasId);
-    if (resolved.error) return resolved.error;
-    return applyResult(canvasId, engineUpdateNodePosition(resolved.data, nodeId, position));
+    return withPins(canvasId, () => {
+      const resolved = resolveCanvas(canvasId);
+      if (resolved.error) return resolved.error;
+      return applyResult(canvasId, engineUpdateNodePosition(resolved.data, nodeId, position));
+    }, nodeId);
   },
 
   addEdge(canvasId, edge) {

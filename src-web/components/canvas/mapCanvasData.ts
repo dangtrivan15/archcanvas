@@ -90,12 +90,19 @@ interface MapNodesOptions {
   canvasesRef: Map<string, { data: Canvas }> | undefined;
   /** Active canvas diff (undefined when diff overlay is off) */
   diff?: CanvasDiff;
+  /**
+   * Auto-placed positions for nodes without a `position`. When given, a node
+   * with neither is omitted (it is still waiting); when absent, such a node
+   * falls back to (0,0).
+   */
+  placed?: ReadonlyMap<string, { x: number; y: number }>;
 }
 
 export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] {
-  const { canvas, resolve, canvasesRef, diff } = opts;
+  const { canvas, resolve, canvasesRef, diff, placed } = opts;
   const rawNodes = canvas?.nodes ?? [];
-  return rawNodes.map((node) => {
+  const drawn = placed ? rawNodes.filter((n) => n.position || placed.has(n.id)) : rawNodes;
+  return drawn.map((node) => {
     const isRef = 'ref' in node;
     const nodeType = isRef ? undefined : (node as { type?: string }).type;
     const nodeDef = nodeType === undefined ? undefined : resolve(nodeType);
@@ -120,7 +127,7 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
     const rfNode: RFNode<CanvasNodeData> = {
       id: node.id,
       type: 'archNode',
-      position: node.position ?? { x: 0, y: 0 },
+      position: node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 },
       data,
     };
 
@@ -133,11 +140,15 @@ interface MapEdgesOptions {
   selectedEdgeKeys: ReadonlySet<string>;
   /** Active canvas diff (undefined when diff overlay is off) */
   diff?: CanvasDiff;
+  /** Nodes not drawn (still waiting for placement); edges touching them are omitted. */
+  hiddenNodeIds?: ReadonlySet<string>;
 }
 
 export function mapCanvasEdges(opts: MapEdgesOptions): RFEdge<CanvasEdgeData>[] {
-  const { canvas, selectedEdgeKeys, diff } = opts;
-  const rawEdges = canvas?.edges ?? [];
+  const { canvas, selectedEdgeKeys, diff, hiddenNodeIds } = opts;
+  const rawEdges = (canvas?.edges ?? []).filter(
+    (e) => !hiddenNodeIds || (!hiddenNodeIds.has(e.from.node) && !hiddenNodeIds.has(e.to.node)),
+  );
   return rawEdges.map((edge) => {
     const protocol = edge.protocol;
     const styleCategory: 'sync' | 'async' | 'default' =

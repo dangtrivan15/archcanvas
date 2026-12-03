@@ -1,19 +1,29 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useDiffStore } from '@/store/diffStore';
+import { usePlacementStore } from '@/store/placementStore';
+import { placementKey } from '@/core/layout/placement';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
 import { extractInheritedEdges } from '../inheritedEdges';
+import { buildLayoutInput, GHOST_NODE_PREFIX } from '../layoutInput';
 import { mapCanvasNodes, mapCanvasEdges, mapRemovedNodes, mapRemovedEdges } from '../mapCanvasData';
 
-export const GHOST_NODE_PREFIX = '__ghost__';
+export { GHOST_NODE_PREFIX };
+
+type Placed = ReadonlyMap<string, { x: number; y: number }>;
+const NO_POSITIONS: Placed = new Map();
 
 export function useCanvasRenderer(): {
   nodes: RFNode<CanvasNodeData>[];
   edges: RFEdge<CanvasEdgeData>[];
+  /** Positionless nodes exist and their placement has not finished for the current canvas data. */
+  placementPending: boolean;
+  /** Drawn nodes whose position came from auto-placement. */
+  autoPlacedCount: number;
 } {
   const canvasId = useNavigationStore((s) => s.currentCanvasId);
   const canvas = useFileStore((s) => s.getCanvas(canvasId));
@@ -39,14 +49,51 @@ export function useCanvasRenderer(): {
   const showRemoved = useDiffStore((s) => s.filter.showRemoved);
   const diffEnabled = useDiffStore((s) => s.enabled);
 
+  // Placement of nodes that have no `position`. The same layout input as Auto
+  // Layout; the store runs it asynchronously and keeps the newest result.
+  const layoutInput = useMemo(
+    () => (canvas ? buildLayoutInput(canvas.data, canvasId, breadcrumb, parentEdges) : null),
+    [canvas, canvasId, breadcrumb, parentEdges],
+  );
+  const key = useMemo(() => (layoutInput ? placementKey(layoutInput) : null), [layoutInput]);
+  const result = usePlacementStore((s) => s.results.get(canvasId));
+
+  useEffect(() => {
+    if (layoutInput) usePlacementStore.getState().ensure(canvasId, layoutInput);
+  }, [canvasId, layoutInput]);
+
+  // A fully positioned canvas has no `placed` map: nothing is hidden, nothing is async.
+  // While a newer placement runs, the previous result keeps the nodes it knows on screen.
+  const placed: Placed | undefined = key === null ? undefined : (result?.positions ?? NO_POSITIONS);
+  const placementPending = key !== null && result?.key !== key;
+
+  const { hiddenNodeIds, autoPlaced } = useMemo(() => {
+    if (!placed) return { hiddenNodeIds: undefined, autoPlaced: NO_POSITIONS };
+    const hidden = new Set<string>();
+    const drawn = new Map<string, { x: number; y: number }>();
+    for (const n of canvas?.data.nodes ?? []) {
+      if (n.position) continue;
+      const p = placed.get(n.id);
+      if (p) drawn.set(n.id, p);
+      else hidden.add(n.id);
+    }
+    return { hiddenNodeIds: hidden, autoPlaced: drawn as Placed };
+  }, [canvas, placed]);
+
+  // Publish what is drawn so a position write can pin it. Not subscribed to: this hook writes it.
+  useEffect(() => {
+    if (key !== null) usePlacementStore.getState().setDisplayed(canvasId, autoPlaced);
+  }, [canvasId, key, autoPlaced]);
+
   const nodes = useMemo<RFNode<CanvasNodeData>[]>(
     () => mapCanvasNodes({
       canvas: canvas?.data,
       resolve,
       canvasesRef,
       diff: canvasDiff,
+      placed,
     }),
-    [canvas, resolve, canvasesRef, canvasDiff],
+    [canvas, resolve, canvasesRef, canvasDiff, placed],
   );
 
   const edges = useMemo<RFEdge<CanvasEdgeData>[]>(
@@ -54,8 +101,9 @@ export function useCanvasRenderer(): {
       canvas: canvas?.data,
       selectedEdgeKeys,
       diff: canvasDiff,
+      hiddenNodeIds,
     }),
-    [canvas, selectedEdgeKeys, canvasDiff],
+    [canvas, selectedEdgeKeys, canvasDiff, hiddenNodeIds],
   );
 
   // Ghost nodes/edges for removed items (from the base canvas, not in current)
@@ -144,5 +192,5 @@ export function useCanvasRenderer(): {
     return [...edges, ...extras];
   }, [edges, inheritedRFEdges, removedEdges]);
 
-  return { nodes: allNodes, edges: allEdges };
+  return { nodes: allNodes, edges: allEdges, placementPending, autoPlacedCount: autoPlaced.size };
 }

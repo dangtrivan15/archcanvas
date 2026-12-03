@@ -123,4 +123,14 @@ describe('placementStore', () => {
     expect(entry.key).toBe(placementKey(k1));
     expect(entry.positions.get('a')).toEqual({ x: 1, y: 1 });
   });
+
+  it('setDisplayed keeps the stored map when the positions are equal', () => {
+    const st = usePlacementStore.getState();
+    st.setDisplayed('c', new Map([['a', { x: 1, y: 2 }]]));
+    const first = usePlacementStore.getState().displayed;
+    st.setDisplayed('c', new Map([['a', { x: 1, y: 2 }]]));
+    expect(usePlacementStore.getState().displayed).toBe(first);
+    st.setDisplayed('c', new Map([['a', { x: 1, y: 3 }]]));
+    expect(usePlacementStore.getState().displayed).not.toBe(first);
+  });
 });

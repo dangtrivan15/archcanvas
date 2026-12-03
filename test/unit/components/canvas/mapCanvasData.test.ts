@@ -88,6 +88,54 @@ describe('mapCanvasNodes', () => {
   });
 });
 
+describe('mapCanvasNodes placement', () => {
+  const canvas = makeCanvas({
+    nodes: [
+      { id: 'a', type: 'compute/service' },
+      { id: 'b', type: 'compute/service', position: { x: 5, y: 6 } },
+    ],
+  } as any);
+  const base = { canvas, resolve: () => undefined, canvasesRef: undefined };
+
+  it('uses the placed position for a node without one', () => {
+    const result = mapCanvasNodes({ ...base, placed: new Map([['a', { x: 30, y: 40 }]]) });
+    expect(result.find((n) => n.id === 'a')?.position).toEqual({ x: 30, y: 40 });
+    expect(result.find((n) => n.id === 'b')?.position).toEqual({ x: 5, y: 6 });
+  });
+
+  it('omits a node with neither position nor placement when placed is given', () => {
+    const result = mapCanvasNodes({ ...base, placed: new Map() });
+    expect(result.map((n) => n.id)).toEqual(['b']);
+  });
+
+  it('keeps (0,0) when placed is not given', () => {
+    const result = mapCanvasNodes(base);
+    expect(result.find((n) => n.id === 'a')?.position).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('mapCanvasEdges hidden nodes', () => {
+  it('omits edges touching hidden nodes', () => {
+    const canvas = makeCanvas({
+      nodes: [
+        { id: 'a', type: 'compute/service' },
+        { id: 'b', type: 'compute/service' },
+        { id: 'c', type: 'compute/service' },
+      ],
+      edges: [
+        { from: { node: 'a' }, to: { node: 'b' } },
+        { from: { node: 'b' }, to: { node: 'c' } },
+      ],
+    } as any);
+    const result = mapCanvasEdges({
+      canvas,
+      selectedEdgeKeys: new Set(),
+      hiddenNodeIds: new Set(['c']),
+    });
+    expect(result.map((e) => e.id)).toEqual(['a-b']);
+  });
+});
+
 describe('mapRemovedNodes', () => {
   it('returns empty array when diff is undefined', () => {
     const result = mapRemovedNodes({ diff: undefined, baseCanvas: undefined, resolve: () => undefined });
