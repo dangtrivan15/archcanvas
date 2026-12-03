@@ -23,6 +23,8 @@ interface PlacementStoreState {
   /** Start placing a canvas unless its key is null or already stored or in flight. */
   ensure(canvasId: string, input: PlacementInput): void;
   setDisplayed(canvasId: string, positions: Positions): void;
+  /** Forget every result and displayed position, and orphan runs in flight (a different project opened). */
+  reset(): void;
   /** Displayed positions for nodes that still lack `position`; ghosts never included. */
   pinnable(canvasId: string, canvas: Canvas): Map<string, { x: number; y: number }>;
 }
@@ -66,6 +68,11 @@ export const usePlacementStore = create<PlacementStoreState>((set, get) => ({
       console.error('Auto-placement failed; using a grid layout instead.', err);
       store(gridPlacement(input));
     });
+  },
+
+  reset() {
+    inFlight.clear();
+    set({ results: new Map(), displayed: new Map() });
   },
 
   setDisplayed(canvasId, positions) {

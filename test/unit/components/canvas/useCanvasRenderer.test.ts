@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
 type Pos = { x: number; y: number };
@@ -338,5 +338,92 @@ describe('useCanvasRenderer placement', () => {
     expect(result.current.nodes.find((n) => n.id === 'b')?.position).toEqual({ x: 30, y: 40 });
     expect(result.current.placementPending).toBe(false);
     expect(pendingRuns.length).toBe(1);
+  });
+
+  describe('first entry to a canvas', () => {
+    const ROOT = { id: '__root__', displayName: 'Root' } as never;
+    const enter = (canvasId: string, parentEdges: unknown[]) =>
+      useNavigationStore.setState({
+        currentCanvasId: canvasId,
+        breadcrumb: [ROOT, { canvasId, displayName: canvasId }] as never,
+        parentEdges: parentEdges as never,
+      });
+    afterEach(() => {
+      useNavigationStore.setState({ currentCanvasId: '__root__', breadcrumb: [ROOT], parentEdges: [] });
+    });
+
+    const child = {
+      '.archcanvas/main.yaml': {
+        project: { name: 'Test' },
+        nodes: [{ id: 'svc', ref: 'svc.yaml', position: { x: 0, y: 0 } }, { id: 'api', type: 'compute/service', position: { x: 9, y: 9 } }],
+      },
+      '.archcanvas/svc.yaml': {
+        id: 'svc',
+        type: 'compute/service',
+        nodes: [{ id: 'a', type: 'compute/service' }, { id: 'b', type: 'compute/service' }],
+        edges: [{ from: { node: 'a' }, to: { node: 'b' } }],
+      },
+    };
+    const inherited = [{ from: { node: 'api' }, to: { node: '@svc/a' } }];
+
+    it('a child canvas with inherited edges draws nothing until placement resolves, then everything', async () => {
+      await seedAndOpen(child);
+      enter('svc', inherited);
+      const { result } = renderHook(() => useCanvasRenderer());
+      expect(result.current.nodes).toEqual([]);
+      expect(result.current.edges).toEqual([]);
+      expect(result.current.placementPending).toBe(true);
+
+      await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
+      await act(async () => {
+        pendingRuns[0].resolve(new Map([['a', { x: 1, y: 1 }], ['b', { x: 2, y: 2 }], ['__ghost__@api', { x: 0, y: 0 }]]));
+      });
+      await vi.waitFor(() => expect(result.current.nodes).toHaveLength(3));
+      expect(result.current.edges).toHaveLength(2);
+      expect(result.current.placementPending).toBe(false);
+    });
+
+    it('a mixed canvas draws nothing on first entry until placement resolves', async () => {
+      await seedAndOpen({
+        '.archcanvas/main.yaml': {
+          project: { name: 'Test' },
+          nodes: [
+            { id: 'p', type: 'compute/service', position: { x: 5, y: 5 } },
+            { id: 'a', type: 'compute/service' },
+          ],
+        },
+      });
+      const { result } = renderHook(() => useCanvasRenderer());
+      expect(result.current.nodes).toEqual([]);
+      await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
+      await act(async () => {
+        pendingRuns[0].resolve(new Map([['a', { x: 1, y: 1 }]]));
+      });
+      await vi.waitFor(() => expect(result.current.nodes).toHaveLength(2));
+    });
+
+    it('an inherited edge to a node hidden by re-placement is not drawn', async () => {
+      await seedAndOpen(child);
+      enter('svc', [...inherited, { from: { node: 'api' }, to: { node: '@svc/y' } }]);
+      const { result } = renderHook(() => useCanvasRenderer());
+      await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
+      await act(async () => {
+        pendingRuns[0].resolve(new Map([['a', { x: 1, y: 1 }], ['b', { x: 2, y: 2 }]]));
+      });
+      await vi.waitFor(() => expect(result.current.placementPending).toBe(false));
+
+      act(() => {
+        const c = useFileStore.getState().getCanvas('svc')!;
+        useFileStore.getState().updateCanvasData('svc', {
+          ...c.data,
+          nodes: [...(c.data.nodes ?? []), { id: 'y', type: 'compute/service' }],
+        });
+      });
+      await vi.waitFor(() => expect(pendingRuns.length).toBe(2));
+      expect(result.current.placementPending).toBe(true);
+      const ids = result.current.edges.map((e) => e.target + '|' + e.source);
+      expect(ids.some((i) => i.includes('y'))).toBe(false);
+      expect(result.current.nodes.some((n) => n.id === 'a')).toBe(true);
+    });
   });
 });

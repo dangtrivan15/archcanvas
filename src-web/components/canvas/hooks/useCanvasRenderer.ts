@@ -66,6 +66,9 @@ export function useCanvasRenderer(): {
   // While a newer placement runs, the previous result keeps the nodes it knows on screen.
   const placed: Placed | undefined = key === null ? undefined : (result?.positions ?? NO_POSITIONS);
   const placementPending = key !== null && result?.key !== key;
+  // First entry to this canvas, nothing placed yet: draw none of it, so the view
+  // that frames the canvas on entry sees every node and edge at once.
+  const awaitingFirstPlacement = placementPending && result === undefined;
 
   const { hiddenNodeIds, autoPlaced } = useMemo(() => {
     if (!placed) return { hiddenNodeIds: undefined, autoPlaced: NO_POSITIONS };
@@ -87,23 +90,23 @@ export function useCanvasRenderer(): {
 
   const nodes = useMemo<RFNode<CanvasNodeData>[]>(
     () => mapCanvasNodes({
-      canvas: canvas?.data,
+      canvas: awaitingFirstPlacement ? undefined : canvas?.data,
       resolve,
       canvasesRef,
       diff: canvasDiff,
       placed,
     }),
-    [canvas, resolve, canvasesRef, canvasDiff, placed],
+    [canvas, resolve, canvasesRef, canvasDiff, placed, awaitingFirstPlacement],
   );
 
   const edges = useMemo<RFEdge<CanvasEdgeData>[]>(
     () => mapCanvasEdges({
-      canvas: canvas?.data,
+      canvas: awaitingFirstPlacement ? undefined : canvas?.data,
       selectedEdgeKeys,
       diff: canvasDiff,
       hiddenNodeIds,
     }),
-    [canvas, selectedEdgeKeys, canvasDiff, hiddenNodeIds],
+    [canvas, selectedEdgeKeys, canvasDiff, hiddenNodeIds, awaitingFirstPlacement],
   );
 
   // Ghost nodes/edges for removed items (from the base canvas, not in current)
@@ -119,7 +122,7 @@ export function useCanvasRenderer(): {
 
   // Inherited edges from parent scope (only when inside a child canvas)
   const { inheritedRFEdges, ghostNodes } = useMemo(() => {
-    if (breadcrumb.length <= 1 || parentEdges.length === 0) {
+    if (awaitingFirstPlacement || breadcrumb.length <= 1 || parentEdges.length === 0) {
       return { inheritedRFEdges: [] as RFEdge<CanvasEdgeData>[], ghostNodes: [] as RFNode<CanvasNodeData>[] };
     }
 
@@ -132,6 +135,8 @@ export function useCanvasRenderer(): {
     const rfEdges: RFEdge<CanvasEdgeData>[] = [];
 
     for (const ie of inherited) {
+      // Its local end is not drawn yet; ReactFlow has no node to attach the edge to.
+      if (hiddenNodeIds?.has(ie.localEndpoint)) continue;
       const ghostId = `${GHOST_NODE_PREFIX}${ie.ghostEndpoint}`;
 
       // Create ghost node if not already created
@@ -177,7 +182,7 @@ export function useCanvasRenderer(): {
     }
 
     return { inheritedRFEdges: rfEdges, ghostNodes: Array.from(ghostNodeMap.values()) };
-  }, [breadcrumb, parentEdges, canvasId]);
+  }, [breadcrumb, parentEdges, canvasId, hiddenNodeIds, awaitingFirstPlacement]);
 
   // Merge inherited edges/ghost nodes and diff-removed ghosts with regular ones
   const allNodes = useMemo(() => {

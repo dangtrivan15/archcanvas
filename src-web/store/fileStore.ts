@@ -17,6 +17,7 @@ import { useHistoryStore } from './historyStore';
 import { useDiskSyncStore } from './diskSyncStore';
 import { contentHash } from '../storage/contentHash';
 import { persistLastActiveProject } from '../core/lastActiveProject';
+import { usePlacementStore } from './placementStore';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -227,6 +228,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   },
 
   openProject: async (fs) => {
+    usePlacementStore.getState().reset();
     set({ status: 'loading', error: null });
     try {
       // Auto-set projectPath from fs if available (Node/Tauri).
@@ -623,6 +625,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   },
 
   loadProject: async (fs) => {
+    // A reload of the project already open (disk sync) keeps its placements; any other project starts clean.
+    if (get().fs !== fs) usePlacementStore.getState().reset();
     try {
       const project = await loadProjectFile(fs);
       set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });

@@ -133,4 +133,14 @@ describe('placementStore', () => {
     st.setDisplayed('c', new Map([['a', { x: 1, y: 3 }]]));
     expect(usePlacementStore.getState().displayed).not.toBe(first);
   });
+
+  it('reset empties results and displayed and orphans a run in flight', async () => {
+    usePlacementStore.getState().ensure('c', { canvas: canvas(['a']) });
+    usePlacementStore.setState({ displayed: new Map([['c', new Map([['a', { x: 0, y: 0 }]])]]) });
+    usePlacementStore.getState().reset();
+    pending[0].resolve(new Map([['a', { x: 5, y: 6 }]]));
+    await flush();
+    expect(usePlacementStore.getState().results.size).toBe(0);
+    expect(usePlacementStore.getState().displayed.size).toBe(0);
+  });
 });
