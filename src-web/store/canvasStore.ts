@@ -86,23 +86,24 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
 
     // Batch all deletions so they produce a single undo entry
     hs.beginBatch();
-
-    for (const nodeId of selectedNodeIds) {
-      const result = gs.removeNode(canvasId, nodeId);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+    try {
+      for (const nodeId of selectedNodeIds) {
+        const result = gs.removeNode(canvasId, nodeId);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
-    }
 
-    for (const edgeKey of selectedEdgeKeys) {
-      const [from, to] = edgeKey.split('→');
-      const result = gs.removeEdge(canvasId, from, to);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+      for (const edgeKey of selectedEdgeKeys) {
+        const [from, to] = edgeKey.split('→');
+        const result = gs.removeEdge(canvasId, from, to);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
+    } finally {
+      hs.commitBatch();
     }
-
-    hs.commitBatch();
 
     set({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
     return firstFailure;
@@ -140,22 +141,23 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     let firstFailure: EngineResult | null = null;
 
     hs.beginBatch();
-
-    for (const node of nodes) {
-      const result = gs.addNode(canvasId, node);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+    try {
+      for (const node of nodes) {
+        const result = gs.addNode(canvasId, node);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
-    }
 
-    for (const edge of edges) {
-      const result = gs.addEdge(canvasId, edge);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+      for (const edge of edges) {
+        const result = gs.addEdge(canvasId, edge);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
+    } finally {
+      hs.commitBatch();
     }
-
-    hs.commitBatch();
 
     // Select the newly pasted nodes
     set({
@@ -182,22 +184,23 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     let firstFailure: EngineResult | null = null;
 
     hs.beginBatch();
-
-    for (const node of nodes) {
-      const result = gs.addNode(canvasId, node);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+    try {
+      for (const node of nodes) {
+        const result = gs.addNode(canvasId, node);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
-    }
 
-    for (const edge of edges) {
-      const result = gs.addEdge(canvasId, edge);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+      for (const edge of edges) {
+        const result = gs.addEdge(canvasId, edge);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
+    } finally {
+      hs.commitBatch();
     }
-
-    hs.commitBatch();
 
     // Select the newly duplicated nodes
     set({

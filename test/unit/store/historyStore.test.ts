@@ -548,6 +548,14 @@ describe('historyStore', () => {
     });
   });
   describe('nested batches', () => {
+    it('clear() after an unbalanced beginBatch restores normal pushes', async () => {
+      await setupStores();
+      useHistoryStore.getState().beginBatch();
+      useHistoryStore.getState().clear();
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'n1', type: 'compute/service' });
+      expect(useHistoryStore.getState().undoStack.length).toBe(1);
+    });
+
     it('nested batches produce one undo entry', async () => {
       await setupStores();
       const h = useHistoryStore.getState();

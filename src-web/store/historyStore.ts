@@ -179,6 +179,9 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
   },
 
   clear() {
+    // Recovery path: a batch that was never committed must not wedge later ones.
+    batchDepth = 0;
+    batchBuffer = null;
     canvasVersions.clear();
     savePointVersions.clear();
     // With the entries gone, no reachable version of a dirty canvas matches its file on disk.

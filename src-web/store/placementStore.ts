@@ -41,14 +41,19 @@ export const usePlacementStore = create<PlacementStoreState>((set, get) => ({
   ensure(canvasId, input) {
     const key = placementKey(input);
     if (key === null) {
-      inFlight.delete(canvasId);
+      inFlight.delete(canvasId); // orphan any outstanding run
       set((s) => ({
         results: without(s.results, canvasId),
         displayed: without(s.displayed, canvasId),
       }));
       return;
     }
-    if (get().results.get(canvasId)?.key === key || inFlight.get(canvasId) === key) return;
+    if (get().results.get(canvasId)?.key === key) {
+      // Already current: orphan any outstanding run so it cannot overwrite this result.
+      inFlight.delete(canvasId);
+      return;
+    }
+    if (inFlight.get(canvasId) === key) return;
 
     inFlight.set(canvasId, key);
     const store = (positions: Positions) => {

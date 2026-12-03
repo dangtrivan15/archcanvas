@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { enablePatches } from 'immer';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
@@ -302,5 +302,21 @@ describe('canvasStore', () => {
       useCanvasStore.getState().clearHighlight();
       expect(useCanvasStore.getState().highlightedEdgeIds).toEqual([]);
     });
+  });
+  it('a throw inside a batched operation still closes the batch', () => {
+    useCanvasStore.getState().selectNodes(['node-a']);
+    const removeNode = vi.spyOn(useGraphStore.getState(), 'removeNode').mockImplementation(() => {
+      throw new Error('boom');
+    });
+    expect(() => useCanvasStore.getState().deleteSelection(ROOT_CANVAS_KEY)).toThrow('boom');
+    removeNode.mockRestore();
+
+    const before = useHistoryStore.getState().undoStack.length;
+    useHistoryStore.getState().beginBatch();
+    useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'x1', type: 'compute/service' });
+    useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'x2', type: 'compute/service' });
+    useHistoryStore.getState().commitBatch();
+
+    expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
   });
 });

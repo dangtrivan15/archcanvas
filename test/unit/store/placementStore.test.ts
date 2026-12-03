@@ -107,4 +107,20 @@ describe('placementStore', () => {
     const pinned = usePlacementStore.getState().pinnable('c', canvas(['a'], ['p']));
     expect([...pinned.entries()]).toEqual([['a', { x: 1, y: 1 }]]);
   });
+  it('a superseded run cannot overwrite a stored result after the input reverts', async () => {
+    const k1 = { canvas: canvas(['a']) };
+    const k2 = { canvas: canvas(['a', 'b']) };
+    usePlacementStore.getState().ensure('c', k1);
+    pending[0].resolve(new Map([['a', { x: 1, y: 1 }]]));
+    await flush();
+
+    usePlacementStore.getState().ensure('c', k2);
+    usePlacementStore.getState().ensure('c', k1);
+    pending[1].resolve(new Map([['a', { x: 9, y: 9 }], ['b', { x: 9, y: 9 }]]));
+    await flush();
+
+    const entry = usePlacementStore.getState().results.get('c')!;
+    expect(entry.key).toBe(placementKey(k1));
+    expect(entry.positions.get('a')).toEqual({ x: 1, y: 1 });
+  });
 });
