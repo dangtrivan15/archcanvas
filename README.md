@@ -29,7 +29,7 @@ Most architecture tools weren't built for this world. They produce static diagra
 - 3 edge protocols (sync, async, data flow) with labels and entity annotations
 - Nestable canvases — any node can contain child nodes, creating infinite depth
 - Cross-scope edges connecting nodes across different nesting levels
-- Auto-layout via ELK with manual position overrides
+- Nodes without a position are placed automatically (ELK); dragging or Auto Layout saves positions
 - Command palette (`Cmd+K`) with fuzzy search across nodes, actions, types, and entities
 
 ### Working with coding agents

@@ -14,7 +14,7 @@ export function agentSetupPrompt(projectName: string, projectPath: string | null
     '2. Edit `.archcanvas/main.yaml` if it exists; otherwise create it.',
     '3. Add a node for each major service, data store, queue and external system, and an edge for each way they communicate, with its protocol.',
     '4. Give a complex component its own canvas file and reference it from its parent.',
-    '5. Do not write node positions.',
+    '5. Do not write node positions; keep any that exist.',
     '6. If the `archcanvas` CLI is installed, run `archcanvas validate` and fix every finding.',
     '',
     'The file format is described below.',

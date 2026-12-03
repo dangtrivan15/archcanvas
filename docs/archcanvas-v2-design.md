@@ -255,6 +255,9 @@ The reference is resolved at load time, and an unresolvable one is reported rath
 5. **Edges are scoped.** Each file contains only the edges for its canvas level.
 6. **Cross-scope via `@<ref-node-id>/<node-id>`.** An edge can end inside a subsystem it has a ref node for.
 7. **Entities are scoped.** Defined per canvas file, referenced by name on edges.
+8. **Positions are optional.** See below.
+
+**Node positions.** A node without a `position` is placed by the app with ELK, in memory only: the file is not changed and the canvas stays clean. Agents do not write positions and keep any that exist. The first time the app writes a position into a canvas (a drag, an add, a paste, a duplicate or Auto Layout), it also saves the displayed placement of every positionless node, as one undo step. When some nodes already have positions, the positionless ones are placed as a block below them.
 
 ### Versioning and Unknown Fields
 
