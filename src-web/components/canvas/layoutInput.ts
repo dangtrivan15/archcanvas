@@ -39,9 +39,16 @@ export function buildLayoutInput(
     }
   }
 
+  // An edge to a node the canvas does not hold would make ELK throw for the whole canvas.
+  const known = new Set<string>((canvas.nodes ?? []).map((n) => n.id));
+  for (const g of ghostNodes) known.add(g.id);
+  const edges = remapCrossScopeEdgesForLayout(canvas.edges ?? []).filter(
+    (e) => known.has(e.from.node) && known.has(e.to.node),
+  );
+
   return {
-    canvas: { ...canvas, edges: remapCrossScopeEdgesForLayout(canvas.edges ?? []) },
+    canvas: { ...canvas, edges },
     ghostNodes,
-    ghostEdges,
+    ghostEdges: ghostEdges.filter((e) => known.has(e.source) && known.has(e.target)),
   };
 }

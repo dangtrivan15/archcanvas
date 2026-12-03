@@ -8,6 +8,7 @@ import { useFileStore } from './fileStore';
 import { useClipboardStore } from './clipboardStore';
 import { usePlacementStore } from './placementStore';
 import type { Canvas } from '@/types';
+import { isBaseOwnedEntry } from '@/storage/patchCanvases';
 
 /**
  * The canvas with each positionless node given the spot it is drawn at, so a
@@ -17,10 +18,12 @@ import type { Canvas } from '@/types';
 function withDrawnPositions(canvas: Canvas, canvasId: string): Canvas {
   const shown = usePlacementStore.getState().displayed.get(canvasId);
   if (!shown || shown.size === 0) return canvas;
+  const project = useFileStore.getState().project;
   return {
     ...canvas,
     nodes: (canvas.nodes ?? []).map((n) => {
-      const p = n.position ? undefined : shown.get(n.id);
+      const baseOwned = project !== null && isBaseOwnedEntry(project, canvasId, n);
+      const p = n.position || baseOwned ? undefined : shown.get(n.id);
       return p ? { ...n, position: { ...p } } : n;
     }),
   };

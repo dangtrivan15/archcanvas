@@ -25,3 +25,15 @@ function patchFiles(project: ResolvedProject): Set<string> {
   visit(MAIN_CANVAS_FILE);
   return out;
 }
+
+/**
+ * Whether `node` in canvas `canvasId` enriches or removes a base node. Its
+ * position belongs to the base, so the app never writes one on its behalf.
+ */
+export function isBaseOwnedEntry(
+  project: ResolvedProject,
+  canvasId: string,
+  node: { add?: boolean },
+): boolean {
+  return node.add !== true && isPatchCanvas(project, canvasId);
+}

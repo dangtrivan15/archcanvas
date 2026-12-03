@@ -14,7 +14,7 @@ import {
   removeEntity as engineRemoveEntity,
   updateEntity as engineUpdateEntity,
 } from '@/core/graph/engine';
-import { isPatchCanvas } from '@/storage/patchCanvases';
+import { isPatchCanvas, isBaseOwnedEntry } from '@/storage/patchCanvases';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 import { useHistoryStore } from './historyStore';
@@ -96,6 +96,13 @@ function withPins(
   if (resolved.error) return resolved.error;
 
   const pins = usePlacementStore.getState().pinnable(canvasId, resolved.data);
+  // In a patch file the base owns the position of an entry that enriches a base node.
+  const project = useFileStore.getState().project;
+  if (project) {
+    for (const n of resolved.data.nodes ?? []) {
+      if (pins.has(n.id) && isBaseOwnedEntry(project, canvasId, n)) pins.delete(n.id);
+    }
+  }
   if (skipNodeId !== undefined) pins.delete(skipNodeId);
   if (pins.size === 0) return op();
 

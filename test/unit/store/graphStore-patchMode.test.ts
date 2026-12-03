@@ -4,6 +4,8 @@ import { parse } from 'yaml';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useGraphStore } from '@/store/graphStore';
+import { usePlacementStore } from '@/store/placementStore';
+import { useCanvasStore } from '@/store/canvasStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { isPatchCanvas } from '@/storage/patchCanvases';
@@ -123,5 +125,41 @@ describe('graphStore without extends writes no add', () => {
     useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'orders', type: 'compute/service' });
     const root = data(ROOT_CANVAS_KEY);
     for (const item of [...root.nodes!, ...root.edges!, ...root.entities!]) expect(item).not.toHaveProperty('add');
+  });
+});
+
+describe('patch canvases never pin entries that enrich a base node', () => {
+  it('updateNodePosition pins the add: true entry only', async () => {
+    await open(EXTENDING);
+    useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'third', type: 'compute/service' });
+    usePlacementStore.setState({
+      results: new Map(),
+      displayed: new Map([[ROOT_CANVAS_KEY, new Map([
+        ['api', { x: 1, y: 1 }], ['third', { x: 2, y: 2 }], ['extra', { x: 3, y: 3 }],
+      ])]]),
+    });
+    useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'third', { x: 9, y: 9 });
+    expect(nodeOf(ROOT_CANVAS_KEY, 'api').position).toBeUndefined();
+    expect(nodeOf(ROOT_CANVAS_KEY, 'extra').position).toEqual({ x: 3, y: 3 });
+    expect(nodeOf(ROOT_CANVAS_KEY, 'third').position).toEqual({ x: 9, y: 9 });
+  });
+
+  it('an explicit drag of the enrichment still writes its position', async () => {
+    await open(EXTENDING);
+    useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 4, y: 4 });
+    expect(nodeOf(ROOT_CANVAS_KEY, 'api').position).toEqual({ x: 4, y: 4 });
+  });
+
+  it('duplicating an enrichment entry does not fill its position from the drawn one', async () => {
+    await open(EXTENDING);
+    usePlacementStore.setState({
+      results: new Map(),
+      displayed: new Map([[ROOT_CANVAS_KEY, new Map([['api', { x: 1, y: 1 }]])]]),
+    });
+    useCanvasStore.getState().selectNodes(['api']);
+    useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
+    const nodes = data(ROOT_CANVAS_KEY).nodes!;
+    expect(nodes.length).toBeGreaterThan(3);
+    expect(nodes.every((n) => n.position === undefined)).toBe(true);
   });
 });
