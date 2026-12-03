@@ -48,8 +48,8 @@ export function AgentSetupStep({ onBack, onOpen }: AgentSetupStepProps) {
         <h1 className="text-3xl font-bold tracking-tight">Set up with your agent</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Copy this prompt into the coding agent you use, running in this project's folder. It writes the
-          architecture into <code>.archcanvas/</code>, and the canvas updates as it does. When it's done, use Auto Layout
-          to arrange the nodes, then save.
+          architecture into <code>.archcanvas/</code>, and the canvas updates and arranges itself as it does. To keep an
+          arrangement, drag a node or use Auto Layout, then save.
         </p>
       </motion.div>
 
