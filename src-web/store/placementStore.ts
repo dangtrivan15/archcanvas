@@ -42,10 +42,9 @@ export const usePlacementStore = create<PlacementStoreState>((set, get) => ({
     const key = placementKey(input);
     if (key === null) {
       inFlight.delete(canvasId); // orphan any outstanding run
-      set((s) => ({
-        results: without(s.results, canvasId),
-        displayed: without(s.displayed, canvasId),
-      }));
+      // Results stay: placement is a pure function of its key, so an undo that
+      // brings the same key back can reuse the cached positions.
+      set((s) => ({ displayed: without(s.displayed, canvasId) }));
       return;
     }
     if (get().results.get(canvasId)?.key === key) {

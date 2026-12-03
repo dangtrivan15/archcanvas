@@ -83,13 +83,13 @@ describe('placementStore', () => {
     err.mockRestore();
   });
 
-  it('ensure with an all-positioned canvas clears results and displayed', () => {
+  it('ensure with an all-positioned canvas keeps results and clears displayed', () => {
     usePlacementStore.setState({
       results: new Map([['c', { key: 'k', positions: new Map() }]]),
       displayed: new Map([['c', new Map([['a', { x: 0, y: 0 }]])]]),
     });
     usePlacementStore.getState().ensure('c', { canvas: canvas([], ['a']) });
-    expect(usePlacementStore.getState().results.has('c')).toBe(false);
+    expect(usePlacementStore.getState().results.has('c')).toBe(true);
     expect(usePlacementStore.getState().displayed.has('c')).toBe(false);
     expect(pending).toHaveLength(0);
   });

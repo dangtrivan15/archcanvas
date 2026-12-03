@@ -4,6 +4,7 @@ import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useGraphStore } from '@/store/graphStore';
 import { useCanvasStore } from '@/store/canvasStore';
+import { usePlacementStore } from '@/store/placementStore';
 import { useHistoryStore } from '@/store/historyStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
@@ -317,6 +318,60 @@ describe('canvasStore', () => {
     useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'x2', type: 'compute/service' });
     useHistoryStore.getState().commitBatch();
 
+    expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
+  });
+});
+
+describe('copies of auto-placed nodes', () => {
+  const id = ROOT_CANVAS_KEY;
+  const nodesNow = () => useFileStore.getState().getCanvas(id)!.data.nodes!;
+
+  beforeEach(async () => {
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    useHistoryStore.getState().clear();
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': serializeCanvas({
+        project: { name: 'Copies' },
+        nodes: [
+          { id: 'a', type: 'compute/service' },
+          { id: 'b', type: 'compute/service' },
+        ],
+      } as any),
+    });
+    await useFileStore.getState().openProject(fs);
+    await useRegistryStore.getState().initialize();
+    usePlacementStore.setState({
+      results: new Map(),
+      displayed: new Map([[id, new Map([['a', { x: 10, y: 20 }], ['b', { x: 30, y: 40 }]])]]),
+    });
+    useCanvasStore.getState().selectNodes(['a']);
+  });
+
+  function expectPinnedCopy() {
+    const nodes = nodesNow();
+    expect(nodes).toHaveLength(3);
+    expect(nodes.find((n) => n.id === 'a')!.position).toEqual({ x: 10, y: 20 });
+    expect(nodes.find((n) => n.id === 'b')!.position).toEqual({ x: 30, y: 40 });
+    const copy = nodes.find((n) => n.id !== 'a' && n.id !== 'b')!;
+    expect(copy.position).toMatchObject({ x: 40, y: 50 });
+  }
+
+  it('duplicate gives the copy the source position plus the offset, pins the rest, one undo step', () => {
+    const before = useHistoryStore.getState().undoStack.length;
+    useCanvasStore.getState().duplicateSelection(id);
+    expectPinnedCopy();
+    expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
+    useHistoryStore.getState().undo();
+    expect(nodesNow()).toHaveLength(2);
+    expect(nodesNow().every((n) => n.position === undefined)).toBe(true);
+  });
+
+  it('copy then paste behaves the same', () => {
+    const before = useHistoryStore.getState().undoStack.length;
+    useCanvasStore.getState().copySelection(id);
+    useCanvasStore.getState().pasteFromClipboard(id);
+    expectPinnedCopy();
     expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
   });
 });

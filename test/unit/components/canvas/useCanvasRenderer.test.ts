@@ -14,6 +14,8 @@ vi.mock('@/core/layout/placement', async (importOriginal) => {
   };
 });
 import { usePlacementStore } from '@/store/placementStore';
+import { useGraphStore } from '@/store/graphStore';
+import { useHistoryStore } from '@/store/historyStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
@@ -300,5 +302,41 @@ describe('useCanvasRenderer placement', () => {
     await vi.waitFor(() => expect(result.current.nodes).toHaveLength(2));
     expect(result.current.nodes.find((n) => n.id === 'a')?.position).toEqual({ x: 1, y: 1 });
     expect(result.current.placementPending).toBe(false);
+  });
+
+  it('pinning then undoing draws the earlier positions at once without placing again', async () => {
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Test' },
+        nodes: [
+          { id: 'a', type: 'compute/service' },
+          { id: 'b', type: 'compute/service' },
+        ],
+        edges: [{ from: { node: 'a' }, to: { node: 'b' } }],
+      },
+    });
+    const canvasId = useNavigationStore.getState().currentCanvasId;
+    const { result } = renderHook(() => useCanvasRenderer());
+    await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
+    await act(async () => {
+      pendingRuns[0].resolve(new Map([['a', { x: 10, y: 20 }], ['b', { x: 30, y: 40 }]]));
+    });
+    await vi.waitFor(() => expect(result.current.autoPlacedCount).toBe(2));
+    await vi.waitFor(() => expect(usePlacementStore.getState().displayed.get(canvasId)?.size).toBe(2));
+
+    act(() => {
+      useGraphStore.getState().updateNodePosition(canvasId, 'a', { x: 5, y: 5 });
+    });
+    expect(result.current.autoPlacedCount).toBe(0);
+
+    act(() => {
+      useHistoryStore.getState().undo();
+    });
+    expect(result.current.nodes).toHaveLength(2);
+    expect(result.current.edges).toHaveLength(1);
+    expect(result.current.nodes.find((n) => n.id === 'a')?.position).toEqual({ x: 10, y: 20 });
+    expect(result.current.nodes.find((n) => n.id === 'b')?.position).toEqual({ x: 30, y: 40 });
+    expect(result.current.placementPending).toBe(false);
+    expect(pendingRuns.length).toBe(1);
   });
 });
