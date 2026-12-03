@@ -547,4 +547,24 @@ describe('historyStore', () => {
       expect(isDirty()).toBe(false);
     });
   });
+  describe('nested batches', () => {
+    it('nested batches produce one undo entry', async () => {
+      await setupStores();
+      const h = useHistoryStore.getState();
+      const g = useGraphStore.getState();
+      h.beginBatch();
+      h.beginBatch();
+      g.addNode(ROOT_CANVAS_KEY, { id: 'n1', type: 'compute/service' });
+      g.addNode(ROOT_CANVAS_KEY, { id: 'n2', type: 'compute/service' });
+      h.commitBatch();
+      expect(useHistoryStore.getState().undoStack.length).toBe(0);
+      g.addNode(ROOT_CANVAS_KEY, { id: 'n3', type: 'compute/service' });
+      h.commitBatch();
+      expect(useHistoryStore.getState().undoStack.length).toBe(1);
+
+      h.undo();
+      const ids = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.map((n) => n.id);
+      expect(ids).toEqual(['node-a']);
+    });
+  });
 });

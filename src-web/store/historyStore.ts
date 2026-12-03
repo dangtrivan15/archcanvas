@@ -15,6 +15,8 @@ interface HistoryEntry {
 
 // Module-level batch buffer — not reactive state, purely internal coordination
 let batchBuffer: HistoryEntry[] | null = null;
+// Batches nest: only the outermost commit flushes, so inner operations fold into the outer entry
+let batchDepth = 0;
 
 // ---------------------------------------------------------------------------
 // Per-canvas version counters for dirty-state tracking
@@ -93,10 +95,14 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
   },
 
   beginBatch() {
-    batchBuffer = [];
+    if (batchDepth === 0) batchBuffer = [];
+    batchDepth++;
   },
 
   commitBatch() {
+    if (batchDepth === 0) return;
+    batchDepth--;
+    if (batchDepth > 0) return;
     const buf = batchBuffer;
     batchBuffer = null;
 
