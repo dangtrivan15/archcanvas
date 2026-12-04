@@ -9,6 +9,7 @@ import { getCombined } from '@/store/combinedCanvas';
 import { OriginLine } from './OriginLine';
 import { NotesTab } from './NotesTab';
 import { AppendCaption } from './AppendCaption';
+import { useDraft, type Draft } from './useDraft';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
 
 interface Props {
@@ -23,8 +24,8 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   const from = edge.from.node;
   const to = edge.to.node;
 
-  const [label, setLabel] = useState(edge.label ?? '');
-  const [protocol, setProtocol] = useState(edge.protocol ?? '');
+  const label = useDraft(edge.label ?? '');
+  const protocol = useDraft(edge.protocol ?? '');
   const [showEntityInput, setShowEntityInput] = useState(false);
   const [entityQuery, setEntityQuery] = useState('');
   const [highlightIndex, setHighlightIndex] = useState(0);
@@ -89,11 +90,10 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
     return () => document.removeEventListener('mousedown', handler);
   }, [showEntityInput]);
 
-  const saveField = (updates: { label?: string; protocol?: string }) => {
-    // Only what the user changed is written: an untouched field is not pinned into a patch.
-    const changed = Object.entries(updates).some(([k, v]) => v !== edge[k as 'label' | 'protocol']);
-    if (!changed) return;
-    useGraphStore.getState().updateEdge(canvasId, from, to, updates);
+  // Only what the user changed is written: an untouched field is not pinned into a patch.
+  const saveField = (field: 'label' | 'protocol', draft: Draft) => {
+    if (!draft.changed) return;
+    useGraphStore.getState().updateEdge(canvasId, from, to, { [field]: draft.value || undefined });
   };
 
   const assignEntityToEdge = (name: string) => {
@@ -172,11 +172,11 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
           <label className="block font-medium text-gray-700 mb-0.5">Label</label>
           <input
             className={inputClass}
-            value={label}
+            value={label.value}
             placeholder="Optional label"
-            onChange={(e) => setLabel(e.target.value)}
-            onBlur={() => saveField({ label: label || undefined })}
-            onKeyDown={(e) => e.key === 'Enter' && saveField({ label: label || undefined })}
+            onChange={(e) => label.set(e.target.value)}
+            onBlur={() => saveField('label', label)}
+            onKeyDown={(e) => e.key === 'Enter' && saveField('label', label)}
           />
         </div>
 
@@ -185,11 +185,11 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
           <label className="block font-medium text-gray-700 mb-0.5">Protocol</label>
           <input
             className={inputClass}
-            value={protocol}
+            value={protocol.value}
             placeholder="e.g. HTTP, gRPC, Kafka"
-            onChange={(e) => setProtocol(e.target.value)}
-            onBlur={() => saveField({ protocol: protocol || undefined })}
-            onKeyDown={(e) => e.key === 'Enter' && saveField({ protocol: protocol || undefined })}
+            onChange={(e) => protocol.set(e.target.value)}
+            onBlur={() => saveField('protocol', protocol)}
+            onKeyDown={(e) => e.key === 'Enter' && saveField('protocol', protocol)}
           />
         </div>
 

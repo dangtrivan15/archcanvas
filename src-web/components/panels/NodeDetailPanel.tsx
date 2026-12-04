@@ -11,6 +11,7 @@ import { CodeRefsTab } from './CodeRefsTab';
 import { NodeColorPicker } from './NodeColorPicker';
 import { refusalText } from './refusalText';
 import { OriginLine } from './OriginLine';
+import { useDraft } from './useDraft';
 
 interface Props {
   node: InlineNode;
@@ -34,12 +35,17 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
 
   const [refusal, setRefusal] = useState<string | undefined>();
   const [editingName, setEditingName] = useState(false);
-  const [nameValue, setNameValue] = useState(node.displayName ?? node.id);
+  const name = useDraft(node.displayName ?? node.id);
+
+  const startEditingName = () => {
+    name.reset();
+    setEditingName(true);
+  };
 
   const saveName = () => {
     // Blurring without a change writes nothing: a value the user did not touch is not pinned.
-    if (nameValue !== (node.displayName ?? node.id)) {
-      setRefusal(refusalText(useGraphStore.getState().updateNode(canvasId, node.id, { displayName: nameValue })));
+    if (name.changed) {
+      setRefusal(refusalText(useGraphStore.getState().updateNode(canvasId, node.id, { displayName: name.value })));
     }
     setEditingName(false);
   };
@@ -52,8 +58,8 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
           <div className="flex-1 min-w-0">
             {editingName ? (
               <input
-                value={nameValue}
-                onChange={(e) => setNameValue(e.target.value)}
+                value={name.value}
+                onChange={(e) => name.set(e.target.value)}
                 onBlur={saveName}
                 onKeyDown={(e) => e.key === 'Enter' && saveName()}
                 autoFocus
@@ -62,7 +68,7 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
             ) : (
               <h3
                 className="font-medium text-sm cursor-pointer hover:text-blue-600 flex items-center gap-1.5"
-                onClick={() => setEditingName(true)}
+                onClick={startEditingName}
               >
                 {nodeDef?.metadata.icon && (
                   <span className="text-base" aria-hidden="true">{nodeDef.metadata.icon}</span>

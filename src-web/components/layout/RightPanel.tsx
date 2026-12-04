@@ -55,6 +55,8 @@ export function RightPanel() {
 
   // An extending project shows the combined canvas, so the panels edit what is drawn.
   const shown = combined?.canvas ?? canvas?.data;
+  // A panel remounts when the view switches between the combined canvas and the project's own file.
+  const mode = combined ? 'c' : 'o';
   const allNodes = shown?.nodes ?? [];
 
   const selectedNodes = [...selectedNodeIds].flatMap((id) => allNodes.filter((n) => n.id === id).slice(0, 1));
@@ -86,7 +88,7 @@ export function RightPanel() {
     if (edge) {
       contentKey = `edge-${edgeKey}`;
       content = <EdgeDetailPanel
-          key={`${edge.from.node}→${edge.to.node}`}
+          key={`${mode}:${edge.from.node}→${edge.to.node}`}
           edge={edge}
           canvasId={currentCanvasId}
           origin={combined ? edgeOrigin(combined, edgeKeyOf(edge.from.node, edge.from.port, edge.to.node, edge.to.port)) : undefined}
@@ -128,7 +130,7 @@ export function RightPanel() {
     contentKey = `node-${node.id}`;
     content = (
       <NodeDetailPanel
-        key={node.id}
+        key={`${mode}:${node.id}`}
         node={node}
         nodeDef={nodeDef}
         canvasId={currentCanvasId}

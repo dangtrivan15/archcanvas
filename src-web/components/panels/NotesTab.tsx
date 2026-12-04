@@ -36,12 +36,18 @@ function saveNotes(props: Props, updatedNotes: Note[]) {
 
 const emptyForm = { author: '', content: '', tags: '' };
 
+/** What a save of the form would write, so an untouched form writes nothing. */
+const formKey = (f: typeof emptyForm) =>
+  JSON.stringify([f.author.trim() || 'anonymous', f.content.trim(), f.tags.split(',').map((t) => t.trim()).filter(Boolean)]);
+
 export function NotesTab(props: Props) {
   const prefersReduced = useReducedMotion();
   const notes = listEntries(props.notes);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editIndex, setEditIndex] = useState<number | null>(null);
+  /** The note being edited, as the form was loaded from it. */
+  const [editing, setEditing] = useState<{ id?: string; form: typeof emptyForm } | null>(null);
 
   const commitAdd = () => {
     if (!form.content.trim()) return;
@@ -57,10 +63,19 @@ export function NotesTab(props: Props) {
     setShowForm(false);
   };
 
-  const commitEdit = (index: number) => {
+  // The list can change under an open form (the base reloads): the note is found again by its id.
+  const editAt = editing?.id !== undefined ? notes.findIndex((n) => n.id === editing.id) : editIndex;
+  const isEditing = editAt !== null && editAt !== -1;
+
+  const commitEdit = () => {
     if (!form.content.trim()) return;
+    const unchanged = editing !== null && formKey(form) === formKey(editing.form);
+    if (!isEditing || unchanged) {
+      cancelForm();
+      return;
+    }
     const updated = notes.map((n, i) => {
-      if (i !== index) return n;
+      if (i !== editAt) return n;
       return {
         ...n, // preserves id, createdAt, and any other existing fields
         author: form.author.trim() || 'anonymous',
@@ -69,13 +84,14 @@ export function NotesTab(props: Props) {
       };
     });
     saveNotes(props, updated);
-    setEditIndex(null);
-    setForm(emptyForm);
+    cancelForm();
   };
 
   const startEdit = (index: number) => {
     const n = notes[index];
-    setForm({ author: n.author, content: n.content, tags: (n.tags ?? []).join(', ') });
+    const loaded = { author: n.author, content: n.content, tags: (n.tags ?? []).join(', ') };
+    setForm(loaded);
+    setEditing({ id: n.id, form: loaded });
     setEditIndex(index);
     setShowForm(false);
   };
@@ -87,13 +103,14 @@ export function NotesTab(props: Props) {
   const cancelForm = () => {
     setShowForm(false);
     setEditIndex(null);
+    setEditing(null);
     setForm(emptyForm);
   };
 
   return (
     <div className="space-y-2">
       {isAppend(props.notes) && <AppendCaption />}
-      {notes.length === 0 && !showForm && editIndex === null && (
+      {notes.length === 0 && !showForm && !isEditing && (
         <motion.p
           className="text-xs text-gray-400"
           {...withReducedMotion(prefersReduced, entrance.fadeUp)}
@@ -113,11 +130,11 @@ export function NotesTab(props: Props) {
             transition={{ duration: duration.normal, ease: ease.out }}
             className="group rounded border p-2 text-xs space-y-1"
           >
-            {editIndex === i ? (
+            {editAt === i ? (
               <NoteForm
                 form={form}
                 onChange={setForm}
-                onSave={() => commitEdit(i)}
+                onSave={commitEdit}
                 onCancel={cancelForm}
               />
             ) : (
@@ -162,7 +179,7 @@ export function NotesTab(props: Props) {
       </AnimatePresence>
 
       <AnimatePresence>
-        {showForm && editIndex === null && (
+        {showForm && !isEditing && (
           <motion.div
             key="add-note-form"
             initial={prefersReduced ? false : { opacity: 0, y: -10 }}
@@ -181,7 +198,7 @@ export function NotesTab(props: Props) {
         )}
       </AnimatePresence>
 
-      {!showForm && editIndex === null && (
+      {!showForm && !isEditing && (
         <button
           onClick={() => setShowForm(true)}
           className="text-xs text-blue-600 hover:underline mt-1"

@@ -12,6 +12,7 @@ import { getEntitiesForCanvas, findEntityUsages } from '../../core/entity/resolv
 import type { ResolvedProject } from '../../storage/fileResolver';
 import { isAppend, listEntries, withEntries, type Entity } from '../../types/schema';
 import { AppendCaption } from './AppendCaption';
+import { useDraft } from './useDraft';
 import type { EntityUsage } from '../../core/entity/resolver';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
 
@@ -121,9 +122,9 @@ function EntityRow({
 }) {
   const prefersReduced = useReducedMotion();
   const [isEditing, setIsEditing] = useState(false);
-  const [editDescription, setEditDescription] = useState(entity.description ?? '');
+  const editDescription = useDraft(entity.description ?? '');
   const codeRefs = listEntries(entity.codeRefs);
-  const [editCodeRefs, setEditCodeRefs] = useState(codeRefs.join(', '));
+  const editCodeRefs = useDraft(codeRefs.join(', '));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -133,18 +134,19 @@ function EntityRow({
   }, [expanded, project, entity.name]);
 
   const handleEdit = () => {
-    setEditDescription(entity.description ?? '');
-    setEditCodeRefs(codeRefs.join(', '));
+    editDescription.reset();
+    editCodeRefs.reset();
     setIsEditing(true);
   };
 
   const handleSave = () => {
-    const refs = editCodeRefs.split(',').map((s) => s.trim()).filter(Boolean);
+    const refsOf = (text: string) => text.split(',').map((s) => s.trim()).filter(Boolean);
+    const refs = refsOf(editCodeRefs.value);
     // Only what the user changed is written: an untouched field is not pinned into a patch.
     const updates: EntityUpdates = {};
-    const description = editDescription.trim();
-    if (description !== (entity.description ?? '').trim()) updates.description = description;
-    if (refs.join('\n') !== codeRefs.join('\n')) updates.codeRefs = withEntries(entity.codeRefs, refs);
+    const description = editDescription.value.trim();
+    if (description !== editDescription.loaded.trim()) updates.description = description;
+    if (refs.join('\n') !== refsOf(editCodeRefs.loaded).join('\n')) updates.codeRefs = withEntries(entity.codeRefs, refs);
     if (Object.keys(updates).length > 0) {
       useGraphStore.getState().updateEntity(canvasId, entity.name, updates);
     }
@@ -244,8 +246,8 @@ function EntityRow({
                 <div>
                   <span className="text-xs font-medium text-gray-500">Description</span>
                   <textarea
-                    value={editDescription}
-                    onChange={(e) => setEditDescription(e.target.value)}
+                    value={editDescription.value}
+                    onChange={(e) => editDescription.set(e.target.value)}
                     className="w-full px-2 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 resize-none"
                     rows={2}
                   />
@@ -255,8 +257,8 @@ function EntityRow({
                   {isAppend(entity.codeRefs) && <AppendCaption />}
                   <input
                     type="text"
-                    value={editCodeRefs}
-                    onChange={(e) => setEditCodeRefs(e.target.value)}
+                    value={editCodeRefs.value}
+                    onChange={(e) => editCodeRefs.set(e.target.value)}
                     className="w-full px-2 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800"
                     placeholder="Comma-separated paths"
                   />
@@ -386,7 +388,8 @@ export function EntityPanel() {
         ) : (
           filtered.map((entity) => (
             <EntityRow
-              key={entity.name}
+              // A row remounts when the view switches between the combined canvas and this project's own file.
+              key={`${combined ? 'c' : 'o'}:${entity.name}`}
               entity={entity}
               project={project}
               canvasId={currentCanvasId}
