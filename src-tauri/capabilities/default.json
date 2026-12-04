@@ -7,7 +7,6 @@
     "core:default",
     "core:webview:allow-create-webview-window",
     "shell:allow-open",
-    "shell:allow-kill",
     "dialog:default",
     "fs:read-all",
     "fs:write-all",

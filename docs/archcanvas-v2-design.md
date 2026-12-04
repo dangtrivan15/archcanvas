@@ -27,7 +27,7 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 
 **The core loop**: AI uses ArchCanvas as the source of truth for code implementation and maintenance. Humans work only with the visualization. The architecture and codebase evolve together.
 
-**Direction: files are the only integration point.** The in-app AI (chat panel, in-process MCP tools) is slated for removal in a later milestone. External agents will work through the YAML files plus a read-only command-line tool that checks their work (see [The Headless CLI](#the-headless-cli)); the app watches the files and reloads. The reason is coupling: an in-app agent ties every integration to one provider and one session, while files and a CLI work with any agent, in CI, and under code review. Sections 4 and 5 are the contract that direction rests on. Section 7 describes the current in-app implementation.
+**Direction: files are the only integration point.** The in-app AI was removed on 2026-12-03. External agents work through the YAML files plus a read-only command-line tool that checks their work (see [The Headless CLI](#the-headless-cli)); the app watches the files and reloads them. The reason is coupling: an in-app agent ties every integration to one provider and one session, while files and a CLI work with any agent, in CI, and under code review. Sections 4 and 5 are the contract this rests on.
 
 ### Target Users
 
@@ -46,7 +46,7 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 ### What ArchCanvas IS
 
 - A visual architecture design tool backed by human-readable YAML files
-- An AI-native tool: today AI interacts via in-process MCP tools; the direction is external agents editing the files and checking them with the CLI
+- An AI-native tool: external agents edit the files and check them with the CLI; the app watches the files and reloads them
 - A community-extensible platform through NodeDef definitions and a registry
 
 ### What ArchCanvas is NOT
@@ -65,7 +65,7 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 | **Closed-source app, open format** | The file format is open (YAML). The app and ecosystem are the product. |
 | **Nodes are everything** | Every architectural concept is a node. Infrastructure, services, databases, queues — all nodes. Edges are just arrows between ports. |
 | **Nestable by default** | Any node can contain child nodes. A canvas IS a node. Systems contain subsystems recursively. |
-| **AI-native** | AI uses in-process MCP tools to read/write architecture. Two AI backends (API key, Claude Code SDK) behind one chat UI. |
+| **AI-native** | Any coding agent reads and writes the architecture as YAML files, checked with the headless CLI. The app has no AI of its own. |
 | **Community-extensible** | NodeDefs define what types of nodes exist. Built-in set for onboarding. Community registry for sharing custom definitions. |
 | **Git-friendly** | One YAML file per canvas scope. Meaningful diffs in PRs. Visual graph diff on roadmap. |
 
@@ -536,7 +536,7 @@ The matrix is a simple lookup table shipped with the app and updatable in future
 | **Styling** | Tailwind CSS 4 + shadcn/ui | Utility-first, consistent component library |
 | **State** | Zustand | Lightweight, focused stores, no boilerplate |
 | **Desktop + iPad** | Tauri 2.0 | Mac + iPad + Web from one codebase |
-| **AI tools** | Claude Agent SDK + MCP | In-process tools, no external binary |
+| **Agent integration** | YAML files + headless CLI | Works with any agent, in CI, and under code review |
 | **Serialization** | YAML (yaml package) | Human-readable source of truth |
 | **Validation** | Zod | Schema validation at all boundaries |
 | **Icons** | Lucide React | Clean icon set, NodeDefs reference by name |
@@ -585,14 +585,6 @@ core/
     elk.ts             ← auto-layout via elkjs
   history/
     undoManager.ts     ← action-level undo/redo (patch-based via Immer)
-  ai/
-    types.ts           ← ChatProvider interface + ChatEvent types
-    bridgeServer.ts    ← WebSocket + health endpoint server (Node.js only)
-    claudeCodeBridge.ts ← Claude Code SDK session wrapper (Node.js only)
-    mcpTools.ts        ← 20 MCP tools for architecture CRUD (Node.js only)
-    storeActionDispatcher.ts ← provider-agnostic tool → store dispatch
-    webSocketProvider.ts     ← browser-side WebSocket ChatProvider
-    systemPrompt.ts    ← AI system prompt builder
   entity/
     resolver.ts        ← resolve entity references, cross-scope lookup
 ```
@@ -610,7 +602,6 @@ Thin stores that delegate business logic to core functions. Each has a single re
 | **canvasStore** | Viewport, selection, draft edges (UI-only state) |
 | **navigationStore** | Breadcrumb, dive-in/go-up between canvas layers |
 | **uiStore** | Panel sizes, dialog state, command palette open/closed |
-| **chatStore** | AI conversation state, active provider, messages |
 
 **Cross-store communication**: Stores read each other via `getState()`. Side effects (notifications, auto-save triggers) flow through a lightweight event bus, not direct store-to-store calls.
 
@@ -631,7 +622,6 @@ components/
     EdgeRenderer.tsx          ← renders based on protocol
   panels/
     NodeDetailPanel.tsx
-    ChatPanel.tsx             ← single AI chat UI (both backends)
     EntityPanel.tsx           ← browse entities in current scope
   shared/
     CommandPalette.tsx        ← Cmd+K unified search (pluggable providers)
@@ -651,23 +641,6 @@ platform/
   clipboard.ts
 ```
 
-### AI Bridge Architecture
-
-The AI bridge connects the Claude Code SDK (running in Node.js) to the browser's Zustand stores via WebSocket. It runs either embedded in the Vite dev/preview server or as a standalone Tauri sidecar.
-
-```
-bridge/
-  index.ts          ← standalone sidecar entry point (Tauri)
-core/ai/
-  bridgeServer.ts   ← HTTP health + WebSocket server (embeddable or standalone)
-  claudeCodeBridge.ts ← wraps Claude Agent SDK, manages session lifecycle
-  mcpTools.ts       ← 20 MCP tools with Zod schemas + arg translation
-  storeActionDispatcher.ts ← shared tool → Zustand store dispatch (provider-agnostic)
-  vitePlugin.ts     ← thin Vite plugin wrapper around bridgeServer
-```
-
-> **Migration note**: The original design used a CLI (`commander`-based, 9 commands) as the AI interface. This was replaced with in-process MCP tools in 2026-03. See [`docs/specs/2026-03-16-mcp-tools-replace-cli-design.md`](specs/2026-03-16-mcp-tools-replace-cli-design.md) for the migration rationale and architecture.
-
 ### Implementation Note: Module Reuse
 
 Some modules from the current v1 codebase may be stable enough to reuse in the rewrite rather than rebuild from scratch. Candidates include:
@@ -684,162 +657,7 @@ Some modules from the current v1 codebase may be stable enough to reuse in the r
 
 ## 7. AI Integration
 
-> **Direction.** The in-app AI described in this section is planned for removal in a later milestone. Files become the only integration point: external agents edit the YAML under `.archcanvas/` and check it with [the headless CLI](#the-headless-cli), and the app watches the files and reloads. The section stays as a record of the current implementation.
-
-### Five Providers, One Chat UI
-
-```
-┌──────────────────────────────────┐
-│         Chat Panel (UI)          │
-│  Same UI regardless of provider  │
-└──────────────┬───────────────────┘
-               │
-       ChatProvider interface
-               │
-   ┌───────┬───────┬────────┬────────┐
-   │       │       │        │        │
-ClaudeCode ApiKey OpenAi  Ollama   Gemini
-Provider  Provider Provider Provider Provider
-   │       │       │        │        │
-Claude   Anthropic OpenAI  local    Google
-Code SDK  API      API   Ollama    Generative
-(SDK      (app     (app   server   AI API
- manages  manages  manages (app     (app
- tool     tool     tool    manages  manages
- loop)    loop)    loop)   tool     tool
-                            loop)    loop)
-```
-
-User selects their preferred provider + model in Settings. The chat experience is
-identical regardless of provider; a capability badge shows when a model can't call
-tools (see "Capability Model" below). `ClaudeCodeProvider` is the only bridge-backed
-provider (runs the Claude Agent SDK in the Node sidecar); the other four run their own
-manual tool loop directly in the browser, driving the same `storeActionDispatcher`.
-
-### ChatProvider Interface
-
-```typescript
-type ChatEvent =
-  | { type: 'text'; content: string }
-  | { type: 'tool_call'; name: string; args: Record<string, unknown> }
-  | { type: 'tool_result'; name: string; result: string }
-  | { type: 'thinking'; content: string }
-  | { type: 'done' }
-  | { type: 'error'; message: string }
-
-interface ProviderCapabilities {
-  tools: boolean       // can this provider's API/SDK call tools at all?
-  streaming: boolean
-}
-
-interface ModelInfo {
-  id: string
-  label: string
-  supportsTools?: boolean  // undefined = assume tool-capable
-}
-
-interface ChatProvider {
-  readonly capabilities: ProviderCapabilities
-  sendMessage(content: string, context: ProjectContext): AsyncIterable<ChatEvent>
-  interrupt(): void
-  supportsTools(): boolean            // dynamic: does the *selected model* support tools?
-  listModels(): Promise<ModelInfo[]>
-}
-```
-
-### Capability Model
-
-`capabilities` is a static, per-provider descriptor (e.g. the Claude bridge is always
-`{ tools: true, streaming: true }`). `supportsTools()` is the dynamic check that actually
-gates the tool loop for the *currently selected model* — some Ollama models (embedding-only,
-or older bases without function-calling) can't call tools even though the Ollama provider
-itself can. When `supportsTools()` is false, a provider sends the turn with no tool schemas
-and runs no tool loop; the chat panel shows a "Conversation-only" badge instead of "Tools"
-and suppresses AI-driven canvas edits, but the model still answers conversationally. This
-degrades gracefully per-model rather than disabling a provider outright.
-
-### ApiKeyProvider, OpenAiProvider, OllamaProvider, GeminiProvider (implemented)
-
-The app acts as the agent for all four in-browser providers:
-
-1. Sends user message + tool definitions to the provider's API (skipped when `supportsTools()` is false)
-2. Receives response with text + tool-call blocks
-3. Executes tools via `storeActionDispatcher` (in-browser, no bridge needed)
-4. Sends tool results back to the API
-5. Loops until the model is done
-6. Emits all steps as `ChatEvent`s to the UI
-
-Tool definitions mirror the 20 tools in `toolDefs.ts` (`core/ai/toolDefs.ts` is the single
-neutral, provider-agnostic catalogue). `OpenAiProvider` and `OllamaProvider` share a
-`ChatCompletionsProviderBase` (Ollama speaks OpenAI's Chat Completions API on a local host)
-and convert the catalogue with `toOpenAiTools` from `core/ai/providers/toolSchema.ts`;
-`GeminiProvider` converts it with the same module's `toGeminiFunctionDeclarations`, which
-sanitizes the schema down to Gemini's OpenAPI-3.0 subset. `ApiKeyProvider` converts the
-catalogue inline in `apiKeyProvider.ts` (`z.toJSONSchema` into Anthropic's tool shape),
-since Anthropic accepts full JSON Schema and needs no separate converter. The shared
-`storeActionDispatcher` handles all tool → store execution regardless of provider.
-
-### ClaudeCodeProvider (implemented)
-
-Claude Code SDK is the agent:
-
-1. Browser connects to the AI bridge server via WebSocket
-2. Bridge creates a session using `@anthropic-ai/claude-agent-sdk`
-3. SDK receives 20 auto-approved MCP tools spanning architecture CRUD (`add_node`, `add_edge`, `remove_node`, `remove_edge`, `create_subsystem`, `import_yaml`), entities (`add_entity`, `remove_entity`, `update_entity`), discovery (`list`, `describe`, `search`, `catalog`), and project files (`read_project_file`, `write_project_file`, `update_project_file`, `list_project_files`, `glob_project_files`, `search_project_files`, `delete_project_file`)
-4. MCP tool handlers relay store actions to the browser via WebSocket correlation
-5. Browser's `storeActionDispatcher` executes the action against Zustand stores
-6. Results flow back through the bridge to the SDK
-7. SDK streams text/tool events → ChatEvents → UI
-
-The app doesn't manage the tool loop — the SDK handles it autonomously.
-
-### What AI Can Do
-
-All five providers have access to the same 20 architecture tools (subject to the capability
-model above — a provider only sends the subset the currently selected model can use):
-
-| MCP Tool | AI Use Case |
-|----------|------------|
-| `describe` | Understand current architecture |
-| `list` | See what nodes/edges/entities exist |
-| `search` | Find specific components |
-| `catalog` | Browse available node types |
-| `add_node` | Create new components |
-| `add_edge` | Connect components |
-| `remove_node` | Remove components |
-| `remove_edge` | Remove connections |
-| `create_subsystem` | Create a nestable subsystem scope |
-| `import_yaml` | Bulk-create from YAML |
-| `add_entity` / `remove_entity` / `update_entity` | Manage logical domain objects on edges |
-| `read_project_file` / `write_project_file` / `update_project_file` | Read/edit project files |
-| `list_project_files` / `glob_project_files` / `search_project_files` | Discover project files |
-| `delete_project_file` | Remove a project file |
-
-All tools are auto-approved via the SDK's `allowedTools` (Claude Code) or the provider's own
-tool loop (the other four) — the user is never prompted for ArchCanvas tool permissions.
-
-### Tool Execution Architecture
-
-```
-MCP tool call (e.g. add_node)
-  → Tool handler: translate args, call relayStoreAction()
-  → WebSocket: send StoreActionMessage to browser
-  → Browser: storeActionDispatcher → graphStore.addNode()
-  → WebSocket: send StoreActionResult back
-  → Tool handler returns result to SDK
-```
-
-The `storeActionDispatcher` is provider-agnostic — it translates action names into Zustand store calls. Both the WebSocket bridge (Claude Code) and a future API key provider share the same dispatch logic.
-
-### Generalization
-
-The `ChatProvider` interface is model-agnostic. Future providers:
-
-- `OpenAIProvider` — same pattern, different API
-- `OllamaProvider` — local models
-- Any model that supports tool use
-
-All providers share the same `storeActionDispatcher` for tool execution. The Claude Code provider uses a WebSocket bridge (because the SDK runs in Node.js); future in-browser providers would call the dispatcher directly.
+> The in-app AI was removed on 2026-12-03; the `.archcanvas/` files are the only integration point, and the app watches and reloads them.
 
 ---
 
@@ -857,42 +675,18 @@ Open project directory
   │    → Show onboarding wizard
   │
   └─ No .archcanvas/ folder?
-       → Create .archcanvas/ + empty main.yaml (idempotent)
-       → Show onboarding wizard
+       → Show onboarding wizard (nothing is written until the user chooses)
 ```
 
 ### Onboarding Wizard
 
-A short guided flow that collects context and feeds it into an AI prompt.
+A short guided flow with one question, "How should we initialize?". It asks nothing about the project; the name is the folder's.
 
-**Step 1: "What's this project?"**
-- Project name
-- Brief description
-- (Optional) Select primary tech stack from presets
+- **Option A**: "Set up with your agent" — the app shows a prompt (including the format guide) to copy into any coding agent, which maps the codebase into `.archcanvas/*.yaml`. "Open canvas" creates `.archcanvas/main.yaml` (a blank canvas named after the project folder) only if it is missing or empty, then opens the canvas; the app watches the files and the canvas updates as the agent writes
+- **Option B**: "Blank Canvas" — the same blank `main.yaml`, written only if missing or empty
+- **Option C**: "Start from Template" (microservices starter, monolith, etc.) — writes the template as `main.yaml`
 
-**Step 2: "How should we initialize?"**
-- **Option A**: "Let AI analyze the codebase and propose an architecture"
-- **Option B**: "Start with a blank canvas"
-- **Option C**: "Import from a template" (microservices starter, monolith, etc.)
-
-**Step 3 (if Option A): AI Initialization**
-1. App scans the project directory for recognizable patterns (package.json, Dockerfile, go.mod, src/ structure, etc.)
-2. Feeds context into an AI system prompt:
-   > "You are initializing an architecture for [project name]. Here is the project structure: [tree output]. Here are the key config files: [contents]. Create a detailed, layered architecture using the ArchCanvas tools. Be thorough — include subsystems where appropriate."
-3. AI uses MCP tools to build the graph iteratively
-4. User watches the canvas populate in real-time
-5. AI summarizes what it created in the chat
-
-### AI Init Prompt Guidelines
-
-The system prompt injected into the first conversation instructs the AI to:
-- Be detailed with layers (use subsystems, don't flatten everything)
-- Use the built-in NodeDef types
-- Define entities for data flowing between components
-- Add meaningful edge labels and protocols
-- Create notes for architectural decisions it's making
-
-This prompt is part of the app, not user-visible. Tuning it with real projects is a post-v1 activity.
+A `main.yaml` that already has content is never overwritten by A or B.
 
 ---
 
@@ -967,10 +761,8 @@ New categories are added by registering new providers, not by modifying the pale
 | YAML file format | `.archcanvas/` folder, one file per canvas, flat directory |
 | Built-in NodeDefs | ~40 types across 9 namespaces |
 | Project-local NodeDefs | Custom types in `.archcanvas/nodedefs/` |
-| MCP tools | 20 in-process tools for architecture CRUD, entities, discovery, project files |
-| AI chat (API key) | Direct Anthropic API via ChatProvider (future) |
-| AI chat (Claude Code SDK) | Claude Agent SDK via WebSocket bridge |
-| Onboarding wizard | Guided init with AI architecture proposal |
+| Agent integration | `archcanvas` CLI plus file watching and reload |
+| Onboarding wizard | Guided init: set up with your agent, blank canvas or template |
 | Command palette | Unified Cmd+K with pluggable providers |
 | In-app undo/redo | Action-level, patch-based |
 | Entities | Logical domain objects on edges, scoped per canvas |
@@ -986,7 +778,6 @@ New categories are added by registering new providers, not by modifying the pale
 | **Visual git diff** | Parse YAML diffs → highlight added/removed/modified nodes on canvas. Killer feature for PR reviews. |
 | **Remote NodeDef registry** | HTTP API for community-shared NodeDefs. Search, install, publish. |
 | **iPad app** | Tauri 2.0 mobile build. Same codebase. |
-| **Additional AI models** *(delivered)* | OpenAI, Ollama, and Gemini providers via the `ChatProvider` interface (`core/ai/providers/`), each with per-model capability degradation — see §7 "Capability Model". |
 | **Templates** | Starter architectures for onboarding Option C. |
 | **Resolved view in the app (extending projects)** | Show an extending project as its resolved view: base nodes drawn inside their zones; what the project added or changed marked with the visual-diff engine, compared against the base; and editing the patches. It needs read access to the base project. The desktop app has that; the web app has it only when the base sits inside the folder you opened. See [Extending Projects](#extending-projects-patches-and-zones). |
 
@@ -999,17 +790,6 @@ New categories are added by registering new providers, not by modifying the pale
 | **Code scaffolding** | AI generates boilerplate from architecture (Dockerfiles, service stubs, API contracts). |
 | **Registry governance** | Namespaces, verified publishers, versioning, deprecation. npm-like ecosystem. |
 
-### Resolved: AI Bridge in Production Builds
-
-> **Status**: Resolved (I7 + MCP tools migration)
-
-The AI bridge now works in all three modes:
-1. **Vite dev** — `configureServer` hook in `vitePlugin.ts`
-2. **Vite preview** — `configurePreviewServer` hook in `vitePlugin.ts`
-3. **Tauri desktop** — standalone sidecar binary (`src/bridge/index.ts`), auto-started on app launch, port discovery via Rust IPC
-
-The MCP tools migration eliminated the CLI binary dependency — all tool execution is in-process via the Claude Agent SDK.
-
 ### Deferred Decisions
 
 To be resolved during implementation:
@@ -1018,5 +798,3 @@ To be resolved during implementation:
 |----------|---------|
 | **Cross-scope reference syntax** | Decided: `@<ref-node-id>/<node-id>`, written in the parent canvas, reaches one level into a subsystem through its ref node. See Cross-Scope References. |
 | **NodeDef shape extensibility** | Current enum has 9 shapes. Community may want custom SVGs. Decide when building remote registry. |
-| **AI system prompt tuning** | Onboarding init prompt needs iteration with real projects. Post-v1. |
-| **API key provider implementation** | In-browser tool execution via `storeActionDispatcher` — no bridge needed. Target: v2 (additional AI models). |

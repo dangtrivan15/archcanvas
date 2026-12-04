@@ -11,7 +11,6 @@ import { hasNodeType, type InlineNode, type Node } from '@/types';
 import { NodeDetailPanel } from '@/components/panels/NodeDetailPanel';
 import { PatchEntryPanel } from '@/components/panels/PatchEntryPanel';
 import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
-import { ChatPanel } from '@/components/panels/ChatPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
 import { RegistryPanel } from '@/components/registry/RegistryPanel';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
@@ -36,10 +35,6 @@ export function RightPanel() {
         <ChevronLeft className="h-4 w-4" />
       </button>
     );
-  }
-
-  if (rightPanelMode === 'chat') {
-    return <ChatPanel />;
   }
 
   if (rightPanelMode === 'entities') {

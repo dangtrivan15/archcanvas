@@ -1,7 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { aiBridgePlugin, type AiBridgePluginOptions } from "./src-web/core/ai/vitePlugin";
 import { themeFlashPlugin } from "./src-web/core/theme/viteFlashPlugin";
 import path from "path";
 import fs from "fs";
@@ -75,43 +74,18 @@ function serverGuard(): Plugin {
   };
 }
 
-async function resolveBridgeOptions(): Promise<AiBridgePluginOptions | undefined> {
-  if (process.env.MOCK_BRIDGE === '1') {
-    const { createMockSessionFactory } = await import('./test/e2e/mockSessionFactory');
-    return { sessionFactory: createMockSessionFactory() };
-  }
-  return undefined;
-}
-
-export default defineConfig(async () => ({
-  plugins: [serverGuard(), themeFlashPlugin(), aiBridgePlugin(await resolveBridgeOptions()), react(), tailwindcss()],
+export default defineConfig({
+  plugins: [serverGuard(), themeFlashPlugin(), react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src-web"),
     },
   },
-  build: {
-    rollupOptions: {
-      // AI bridge modules (claudeCodeBridge, vitePlugin) and their Node.js-only
-      // dependencies are server-side only and must never enter the browser bundle.
-      //
-      // Tauri plugin packages (@tauri-apps/*) are NOT externalized — they are
-      // browser-compatible JS that communicates with the Rust backend via
-      // window.__TAURI_INTERNALS__ IPC. They must be bundled so the webview
-      // can resolve them. They're code-split via dynamic imports and only
-      // loaded when running inside Tauri.
-      external: [
-        "@anthropic-ai/claude-agent-sdk",
-        "ws",
-      ],
-    },
-  },
   clearScreen: false,
   server: {
     port: 5173,
-    // strictPort: true is required — the AI bridge (CLI's detectBridge) and
-    // WebSocket provider hardcode port 5173. If Vite falls back to another port,
-    // bridge detection will silently fail. See docs/specs/2026-03-13-i6a-*.md.
+    // strictPort: true is required — the desktop shell's devUrl hardcodes
+    // port 5173. If Vite falls back to another port, the shell loads nothing.
     strictPort: true,
     host: host || false,
     hmr: host ? { protocol: "ws", host, port: 5174 } : undefined,
@@ -130,4 +104,4 @@ export default defineConfig(async () => ({
       ],
     },
   },
-}));
+});

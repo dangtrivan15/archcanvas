@@ -109,19 +109,6 @@ function getFilePicker(): FilePicker {
 }
 
 // ---------------------------------------------------------------------------
-// Onboarding survey data (used by completeOnboarding)
-// ---------------------------------------------------------------------------
-
-export interface SurveyData {
-  description: string;
-  techStack: string[];
-  explorationDepth: 'full' | 'top-level' | 'custom';
-  customDepth?: number;
-  focusDirs: string;
-  projectPath?: string;
-}
-
-// ---------------------------------------------------------------------------
 // Store definition
 // ---------------------------------------------------------------------------
 
@@ -157,8 +144,6 @@ interface FileStoreState {
   updateErrors: (update: (errors: LoadIssue[]) => LoadIssue[]) => void;
   getCanvas: (canvasId: string) => LoadedCanvas | undefined;
   getRootCanvas: () => LoadedCanvas | undefined;
-  /** Set the project's absolute filesystem path (for AI CWD and system prompt). */
-  setProjectPath: (path: string) => void;
 
   /** Register a new canvas (subsystem) in the project's canvas map. */
   registerCanvas: (
@@ -173,7 +158,7 @@ interface FileStoreState {
   openNewWithTemplate: (templateId: string) => Promise<void>;
   save: () => Promise<void>;
   isDirty: () => boolean;
-  completeOnboarding: (type: 'blank' | 'ai' | 'template', survey?: SurveyData, template?: import('../core/templates/schema').ArchTemplate) => Promise<void>;
+  completeOnboarding: (type: 'blank' | 'agent' | 'template', template?: import('../core/templates/schema').ArchTemplate) => Promise<void>;
   loadProject: (fs: FileSystem) => Promise<void>;
   /**
    * Abandon onboarding and return to the ProjectGate. Used when the user
@@ -198,6 +183,12 @@ function withCanvas(project: ResolvedProject, canvasId: string, next: LoadedCanv
   const byFile = new Map(project.byFile);
   byFile.set(next.filePath, next);
   return { ...project, root: canvasId === ROOT_CANVAS_KEY ? next : project.root, canvases, byFile };
+}
+
+/** True when `path` does not exist or holds only whitespace. */
+async function isMissingOrEmpty(fs: FileSystem, path: string): Promise<boolean> {
+  if (!(await fs.exists(path))) return true;
+  return (await fs.readFile(path)).trim() === '';
 }
 
 /** The text on disk, or undefined when the file is absent or unreadable. */
@@ -444,10 +435,6 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     return get().project?.root;
   },
 
-  setProjectPath: (path: string) => {
-    set({ projectPath: path });
-  },
-
   registerCanvas: (canvasId, filePath, data) => {
     const { project } = get();
     if (!project || project.canvases.has(canvasId)) {
@@ -622,7 +609,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const { getTemplateById } = await import('../core/templates/loader');
     const template = getTemplateById(templateId);
     if (template) {
-      await get().completeOnboarding('template', undefined, template);
+      await get().completeOnboarding('template', template);
     } else {
       set({
         status: 'error',
@@ -666,7 +653,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     });
   },
 
-  completeOnboarding: async (type, survey, template) => {
+  completeOnboarding: async (type, template) => {
     const { fs } = get();
     if (!fs) return;
 
@@ -682,10 +669,12 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // Template path: write the template's canvas data as main.yaml
       const { applyTemplate } = await import('../core/templates/apply');
       await applyTemplate(fs, template);
-    } else {
-      const description = type === 'ai' && survey ? survey.description : '';
+    } else if (await isMissingOrEmpty(fs, '.archcanvas/main.yaml')) {
+      // 'blank' and 'agent' never overwrite a main.yaml that has content
+      // (a coding agent may have written one while the wizard was open). A
+      // missing or whitespace-only file is what openProject routes to the wizard.
       const mainYaml = serializeCanvas({
-        project: { name, description, version: '1.0.0' },
+        project: { name, description: '', version: '1.0.0' },
         nodes: [],
         edges: [],
         entities: [],
@@ -700,33 +689,6 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     if (get().status === 'loaded') {
       const path = fs.getPath() ?? fs.getName();
       set({ recentProjects: addToRecent(get().recentProjects, name, path) });
-    }
-
-    // 5. AI path: set projectPath from survey, open chat + send init prompt
-    if (get().status === 'loaded' && type === 'ai' && survey) {
-      if (survey.projectPath) get().setProjectPath(survey.projectPath);
-
-      const { useUiStore } = await import('./uiStore');
-      useUiStore.getState().toggleChat();
-      // Wait for next tick so assembleContext() reads valid project state
-      setTimeout(async () => {
-        const { assembleInitPrompt } = await import('../core/ai/initPrompt');
-        const { useChatStore } = await import('./chatStore');
-        const prompt = assembleInitPrompt(name, survey);
-        useChatStore.getState().sendMessage(prompt);
-
-        // Auto-layout when AI finishes creating nodes
-        let wasStreaming = false;
-        const unsub = useChatStore.subscribe((state) => {
-          if (wasStreaming && !state.isStreaming) {
-            unsub();
-            window.dispatchEvent(
-              new CustomEvent('archcanvas:auto-layout'),
-            );
-          }
-          wasStreaming = state.isStreaming;
-        });
-      }, 0);
     }
   },
 }));

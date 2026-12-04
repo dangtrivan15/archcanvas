@@ -6,7 +6,7 @@ test.describe('onboarding wizard', () => {
     await gotoEmptyProject(page);
 
     // Wizard visible — both init-method options should be present
-    await expect(page.getByText('AI Analyze')).toBeVisible();
+    await expect(page.getByText('Set up with your agent')).toBeVisible();
     await expect(page.getByText('Blank Canvas')).toBeVisible();
 
     // Canvas NOT visible
@@ -28,33 +28,44 @@ test.describe('onboarding wizard', () => {
     // wizard may reappear, but no errors should occur.
   });
 
-  test('AI Analyze advances to survey step', async ({ page }) => {
+  test('Set up with your agent shows the prompt and opens the canvas', async ({ page }) => {
     await gotoEmptyProject(page);
 
-    await page.getByText('AI Analyze').click();
+    // The default stub fs forgets writes; swap in one that remembers them so
+    // "Open canvas" can write main.yaml and load it back.
+    await page.evaluate(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const store = (window as any).__archcanvas_fileStore__;
+      const files = new Map<string, string>();
+      store.setState({
+        fs: {
+          getName: () => 'test-project',
+          getPath: () => null,
+          readFile: async (p: string) => {
+            const v = files.get(p);
+            if (v === undefined) throw new Error(`ENOENT: ${p}`);
+            return v;
+          },
+          writeFile: async (p: string, c: string) => { files.set(p, c); },
+          exists: async (p: string) => files.has(p),
+          mkdir: async () => {},
+          listFiles: async () => [],
+        },
+      });
+    });
 
-    // Step 2 should be visible — survey form
-    await expect(page.getByText('Configure AI Analysis')).toBeVisible();
-    await expect(
-      page.getByPlaceholder(/Describe what this project does/i),
-    ).toBeVisible();
-  });
+    await page.getByText('Set up with your agent').click();
+    await expect(page.getByRole('textbox')).toContainText('ArchCanvas format guide');
+    await expect(page.getByRole('button', { name: 'Open canvas' })).toBeInViewport();
 
-  test('back from survey returns to step 1', async ({ page }) => {
-    await gotoEmptyProject(page);
-
-    // Go to Step 2
-    await page.getByText('AI Analyze').click();
-    await expect(
-      page.getByPlaceholder(/Describe what this project does/i),
-    ).toBeVisible();
-
-    // Click Back
-    await page.getByText('Back').click();
-
-    // Step 1 visible again
-    await expect(page.getByText('AI Analyze')).toBeVisible();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByRole('button', { name: /Set up with your agent/ })).toBeVisible();
     await expect(page.getByText('Blank Canvas')).toBeVisible();
+    await expect(page.getByText('Start from Template')).toBeVisible();
+
+    await page.getByRole('button', { name: /Set up with your agent/ }).click();
+    await page.getByRole('button', { name: 'Open canvas' }).click();
+    await expect(page.getByTestId('main-canvas')).toBeVisible();
   });
 
   test('escape hatch returns to the project gate without loading a project', async ({ page }) => {

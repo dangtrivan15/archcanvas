@@ -31,13 +31,6 @@ export function useAppKeyboard() {
         return;
       }
 
-      // Cmd+Shift+I → toggle AI chat (works even from input/textarea)
-      if (mod && (e.key === 'i' || e.key === 'I') && e.shiftKey) {
-        e.preventDefault();
-        useUiStore.getState().toggleChat();
-        return;
-      }
-
       // Cmd+Shift+E → export dialog
       if (mod && (e.key === 'e' || e.key === 'E') && e.shiftKey) {
         e.preventDefault();
@@ -172,15 +165,7 @@ export function useAppKeyboard() {
       }
     };
 
-    const handleToggleChat = () => {
-      useUiStore.getState().toggleChat();
-    };
-
     window.addEventListener('keydown', handler);
-    window.addEventListener('archcanvas:toggle-chat', handleToggleChat);
-    return () => {
-      window.removeEventListener('keydown', handler);
-      window.removeEventListener('archcanvas:toggle-chat', handleToggleChat);
-    };
+    return () => window.removeEventListener('keydown', handler);
   }, []);
 }

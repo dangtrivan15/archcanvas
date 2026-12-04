@@ -310,8 +310,8 @@ describe('InstalledTab — community-installed with update affordances', () => {
     await act(async () => { resolveUpdate(); });
   });
 
-  it('does not call applyUpdate when projectPath is null', async () => {
-    // Override fileStore mock to return null projectPath for this test
+  it('calls applyUpdate with an open project and no projectPath (web)', async () => {
+    // The web has no filesystem path: the open project is `fs` alone
     const { useFileStore } = await import('@/store/fileStore');
     vi.mocked(useFileStore).mockImplementation((selector) =>
       selector({ fs: mockFs, projectPath: null } as Parameters<typeof selector>[0]),
@@ -321,7 +321,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     });
-    expect(mockApplyUpdate).not.toHaveBeenCalled();
+    expect(mockApplyUpdate).toHaveBeenCalledWith(mockFs, 'acme', 'widget');
     // Restore the default mock implementation
     vi.mocked(useFileStore).mockImplementation((selector) =>
       selector({ fs: mockFs, projectPath: '/test/project' } as Parameters<typeof selector>[0]),

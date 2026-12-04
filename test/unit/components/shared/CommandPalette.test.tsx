@@ -283,7 +283,6 @@ vi.mock('@/store/historyStore', () => ({
 const mockUiState = {
   toggleLeftPanel: vi.fn(),
   toggleRightPanel: vi.fn(),
-  toggleChat: vi.fn(),
   setRightPanelMode: vi.fn(),
   openRightPanel: vi.fn(),
 };
@@ -386,7 +385,7 @@ describe('CommandPalette', () => {
     const viewGroup = screen.getByTestId('cmdk-group-View');
     expect(viewGroup.textContent).toContain('Fit View');
     expect(viewGroup.textContent).toContain('Auto Layout');
-    expect(viewGroup.textContent).toContain('Open AI Chat');
+    expect(viewGroup.textContent).not.toContain('AI Chat');
 
     const toolGroup = screen.getByTestId('cmdk-group-Tool');
     expect(toolGroup.textContent).toContain('Select Mode');

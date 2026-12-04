@@ -7,7 +7,7 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build && npm run build:sidecar"
+    "beforeBuildCommand": "npm run build"
   },
   "app": {
     "windows": [
@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost ws://127.0.0.1:* http://127.0.0.1:* https://api.anthropic.com https://github.com https://objects.githubusercontent.com https://registry.archcanvas.dev; img-src 'self' asset: https://asset.localhost data:"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://github.com https://objects.githubusercontent.com https://registry.archcanvas.dev; img-src 'self' asset: https://asset.localhost data:"
     }
   },
   "bundle": {
@@ -48,9 +48,6 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "externalBin": [
-      "binaries/archcanvas-bridge"
     ]
   },
   "plugins": {

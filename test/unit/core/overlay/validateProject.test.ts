@@ -10,6 +10,7 @@ import { loadBuiltins } from '@/core/registry/loader';
 import { ProjectLoadError } from '@/storage/fileResolver';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
 import { buildProjectModel, validateProject, engineWarningId } from '@/core/overlay';
+import { useFileStore } from '@/store/fileStore';
 
 const FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1');
 const { registry } = createRegistry(loadBuiltins(), new Map());
@@ -652,6 +653,22 @@ describe('file-unreferenced', () => {
     const found = unref(await validateView(p.fs('p'), null));
     expect(found.map((f) => f.file)).toEqual(['.archcanvas/stray.yaml']);
     expect(found[0].message).not.toContain('overlay');
+  });
+
+  it('a project with an old settings.yaml opens with no unreferenced-file finding', async () => {
+    const settings = 'ai:\n  selectedProviderId: anthropic\n';
+    const fs = new InMemoryFileSystem('p');
+    fs.seed({
+      '.archcanvas/main.yaml': y(main),
+      '.archcanvas/svc.yaml': y(svc),
+      '.archcanvas/settings.yaml': settings,
+    });
+
+    await useFileStore.getState().openProject(fs);
+
+    expect(useFileStore.getState().status).toBe('loaded');
+    expect(await fs.readFile('.archcanvas/settings.yaml')).toBe(settings);
+    expect(unref(await validateView(fs, null))).toEqual([]);
   });
 
   it('says deployments/ and kind: Deployment files are leftover overlays', async () => {

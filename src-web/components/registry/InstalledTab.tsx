@@ -40,7 +40,6 @@ export function InstalledTab() {
   const allDefs = registry?.list() ?? [];
 
   const fs = useFileStore((s) => s.fs);
-  const projectPath = useFileStore((s) => s.projectPath);
 
   const { isAuthenticated } = useAuthStore();
   const [applyingKey, setApplyingKey] = useState<string | null>(null);
@@ -226,7 +225,7 @@ export function InstalledTab() {
                         <button
                           disabled={isApplying || !fs}
                           onClick={async () => {
-                            if (!fs || !projectPath) return;
+                            if (!fs) return;
                             setApplyingKey(key);
                             try {
                               await applyUpdate(fs, def.metadata.namespace, def.metadata.name);
@@ -342,7 +341,7 @@ export function InstalledTab() {
       {/* Actions */}
       <div className="flex items-center justify-between pt-2 border-t border-border">
         <span className="text-xs text-muted-foreground">
-          {projectPath ? `.archcanvas/nodedefs/` : 'Project path not set'}
+          .archcanvas/nodedefs/
         </span>
         <button
           data-testid="registry-reload-btn"

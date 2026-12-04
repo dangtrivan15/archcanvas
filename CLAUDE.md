@@ -4,7 +4,7 @@
 
 All build, test, and lint commands are centralized in `package.json` scripts. Always use `npm run <script>` rather than invoking tools directly — scripts encode the correct flags, configs, and sequencing.
 
-There is no default `playwright.config.ts`. E2E configs are explicitly named (`playwright.config.no-bridge.ts`, `playwright.config.bridge.ts`) to make the test environment clear. Always use the npm scripts to run them.
+There is no default `playwright.config.ts`. Playwright configs are explicitly named (`playwright.config.no-bridge.ts` for E2E, `playwright.config.visual.ts` for visual tests) to make the test environment clear. Always use the npm scripts to run them.
 
 ## Debugging
 
