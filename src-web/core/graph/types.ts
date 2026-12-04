@@ -27,7 +27,9 @@ export type EngineError =
   | { code: 'UNKNOWN_SUBSYSTEM_TYPE'; type: string }
   | { code: 'BASE_NODE_POSITION'; nodeId: string }
   /** A patch file can't remove one key of a base node's `args` while keeping the others. */
-  | { code: 'BASE_ARG_REMOVAL'; nodeId: string; arg: string };
+  | { code: 'BASE_ARG_REMOVAL'; nodeId: string; arg: string }
+  /** The parent patch already points this subsystem at a file that did not load, so no new patch file is made for it. */
+  | { code: 'PATCH_REF_UNLOADED'; nodeId: string; ref: string };
 
 // --- Warning Codes (soft — operation succeeds) ---
 

@@ -43,7 +43,8 @@ export function composeCanvas(p: {
   canvasId: string;
   baseName: string;
   base?: Canvas;
-  own?: { data: Canvas; filePath: string; isPatch: boolean };
+  /** `referenced`: some canvas of this project names the file in a `ref`. */
+  own?: { data: Canvas; filePath: string; isPatch: boolean; referenced?: boolean };
 }): Combined | undefined {
   const { canvasId, baseName, base, own } = p;
   if (!base && !own) return undefined;
@@ -58,9 +59,10 @@ export function composeCanvas(p: {
   }
   if (!own) return undefined;
 
-  // A file the base also has a canvas for, which no patch entry references, is not this
-  // project's patch (an orphan of an undone first edit): the base shows as it is.
-  if (base && !own.isPatch) {
+  // A file the base also has a canvas for, which no `ref` names, is not this project's
+  // patch (an orphan of an undone first edit): the base shows as it is. One an `add: true`
+  // ref names is a subsystem this project adds, and stays a full canvas.
+  if (base && !own.isPatch && !own.referenced) {
     return { canvas: base, provenance: baseProvenance(base, baseName), issues: [], diff: diffCanvas(base, base, canvasId) };
   }
   if (!own.isPatch || !base) {

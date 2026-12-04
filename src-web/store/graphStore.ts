@@ -27,7 +27,8 @@ import {
   patchUpdateNode,
   type PatchCtx,
 } from '@/core/graph/patchEdit';
-import { isPatchCanvas, isBaseOwnedEntry } from '@/storage/patchCanvases';
+import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCanvases';
+import { isSessionFile } from '@/storage/sessionFiles';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 import { useHistoryStore } from './historyStore';
@@ -152,17 +153,26 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
   const combined = getCombined(canvasId);
   if (!file.project?.extends || !base || !combined || isPatchCanvas(file.project, canvasId)) return null;
 
-  const refused = check?.({ patch: {} as unknown as Canvas, base, combined, registry: getRegistry() });
-  if (refused) return refused;
-
+  // Work out the chain first: nothing is written until the whole edit is known to go through.
   const chain: { id: string; ref: string; parent: string }[] = [];
   let cur = canvasId;
   while (!isPatchCanvas(useFileStore.getState().project!, cur)) {
+    const project = useFileStore.getState().project!;
+    const own = project.canvases.get(cur);
+    // A canvas a ref names is a subsystem this project adds: not the base's, so not ours to patch.
+    if (own && isReferenced(project, own.filePath)) return null;
     const up = baseParentOf(cur);
     if (!up) return null;
+    const parentEntry = (project.canvases.get(up.parent)?.data.nodes ?? []).find((n) => n.id === cur && n.add !== true);
+    if (parentEntry && 'ref' in parentEntry && typeof parentEntry.ref === 'string') {
+      return { ok: false, error: { code: 'PATCH_REF_UNLOADED', nodeId: cur, ref: parentEntry.ref } };
+    }
     chain.unshift({ id: cur, ref: up.ref, parent: up.parent });
     cur = up.parent;
   }
+
+  const refused = check?.({ patch: {} as unknown as Canvas, base, combined, registry: getRegistry() });
+  if (refused) return refused;
 
   for (const { id, ref, parent } of chain) {
     const target = resolveCanvas(parent);
@@ -173,8 +183,12 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
     if (registered) {
       name = registered.filePath.slice(registered.filePath.lastIndexOf('/') + 1);
     } else {
-      const ownFiles = useBaseStore.getState().ownFiles;
-      name = patchFileName(ref, id, (n) => project.byFile.has(`.archcanvas/${n}`) || ownFiles.has(n));
+      const known = new Set([...useBaseStore.getState().ownFiles].map((n) => n.toLowerCase()));
+      const inProject = new Set([...project.byFile.keys()].map((f) => f.slice(f.lastIndexOf('/') + 1).toLowerCase()));
+      name = patchFileName(ref, id, (n) => {
+        const lower = n.toLowerCase();
+        return known.has(lower) || inProject.has(lower) || isSessionFile(n);
+      });
       const reg = useFileStore.getState().registerCanvas(id, `.archcanvas/${name}`, {} as unknown as Canvas);
       if (!reg.ok) return { ok: false, error: reg.error };
       useFileStore.getState().markClean(id);
@@ -345,8 +359,19 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   createSubsystem(parentCanvasId, input) {
-    // 1. Resolve parent canvas; on a combined canvas the id must be new to it
-    const resolved = resolveEdit(parentCanvasId, (ctx) => patchCheckNewId(ctx, input.id));
+    // 1. Resolve parent canvas; on a combined canvas the id must be new to it. A first edit in
+    // a base subsystem creates its patch only once everything that can refuse this call has passed.
+    const resolved = resolveEdit(parentCanvasId, (ctx) => {
+      const clash = patchCheckNewId(ctx, input.id);
+      if (clash) return clash;
+      if (!getRegistry()?.resolve(input.type)) {
+        return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
+      }
+      if (useFileStore.getState().project?.canvases.has(input.id)) {
+        return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
+      }
+      return null;
+    });
     if (resolved.error) return resolved.error;
     const clash = resolved.ctx && patchCheckNewId(resolved.ctx, input.id);
     if (clash) return clash;

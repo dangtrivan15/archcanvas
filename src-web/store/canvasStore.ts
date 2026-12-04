@@ -10,11 +10,26 @@ import { usePlacementStore } from './placementStore';
 import type { Canvas } from '@/types';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
 import { getCombined } from './combinedCanvas';
+import { patchCheckNewId, patchRemoveEdge, patchRemoveNode } from '@/core/graph/patchEdit';
+import { nodeOrigin } from '@/core/graph/combined';
 
 /**
  * The canvas a copy is taken from, with each drawn position filled in: the combined
  * canvas when the canvas has one (so a base node can be copied), else the file's data.
  */
+function copyable(canvasId: string, ids: Set<string>): Set<string> {
+  const combined = getCombined(canvasId);
+  if (!combined) return ids;
+  const out = new Set<string>();
+  for (const id of ids) {
+    const node = (combined.canvas.nodes ?? []).find((n) => n.id === id);
+    // The base's subsystems stay where they are: a copy would carry the base's file name as its ref.
+    if (node && 'ref' in node && nodeOrigin(combined, id) !== 'added') continue;
+    out.add(id);
+  }
+  return out;
+}
+
 function copySource(canvasId: string): Canvas | undefined {
   const combined = getCombined(canvasId);
   if (combined) return withDrawnPositions(combined.canvas, canvasId, true);
@@ -121,7 +136,19 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     let firstFailure: EngineResult | null = null;
 
     // A first edit in a base subsystem creates its patch file before the batch, never inside it.
-    const refused = ensureOwnPatch(canvasId);
+    const refused =
+      selectedNodeIds.size + selectedEdgeKeys.size === 0
+        ? null
+        : ensureOwnPatch(canvasId, (ctx) => {
+            const results = [
+              ...[...selectedNodeIds].map((id) => patchRemoveNode(ctx, id)),
+              ...[...selectedEdgeKeys].map((key) => {
+                const [from, to] = key.split('→');
+                return patchRemoveEdge(ctx, from, to);
+              }),
+            ];
+            return results.some((r) => r.ok) ? null : results[0];
+          });
     if (refused) return refused;
 
     // Batch all deletions so they produce a single undo entry
@@ -156,7 +183,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const source = copySource(canvasId);
     if (!source) return;
 
-    const payload = serializeSelection(source, selectedNodeIds, canvasId);
+    const payload = serializeSelection(source, copyable(canvasId, selectedNodeIds), canvasId);
     if (payload) {
       useClipboardStore.getState().setPayload(payload);
     }
@@ -180,7 +207,12 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const hs = useHistoryStore.getState();
     let firstFailure: EngineResult | null = null;
 
-    const refused = ensureOwnPatch(canvasId);
+    // Only when at least one copy can be added; a refused or empty paste creates nothing.
+    const refused = ensureOwnPatch(canvasId, (ctx) => {
+      if (nodes.length === 0) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: '' } };
+      const clashes = nodes.map((n) => patchCheckNewId(ctx, n.id));
+      return clashes.some((r) => r === null) ? null : clashes[0];
+    });
     if (refused) return refused;
 
     hs.beginBatch();
@@ -218,7 +250,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const source = copySource(canvasId);
     if (!source) return null;
 
-    const payload = serializeSelection(source, selectedNodeIds, canvasId);
+    const payload = serializeSelection(source, copyable(canvasId, selectedNodeIds), canvasId);
     if (!payload) return null;
 
     const { nodes, edges } = deserializeForPaste(payload);
@@ -226,7 +258,12 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const hs = useHistoryStore.getState();
     let firstFailure: EngineResult | null = null;
 
-    const refused = ensureOwnPatch(canvasId);
+    // Only when at least one copy can be added; a refused or empty paste creates nothing.
+    const refused = ensureOwnPatch(canvasId, (ctx) => {
+      if (nodes.length === 0) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: '' } };
+      const clashes = nodes.map((n) => patchCheckNewId(ctx, n.id));
+      return clashes.some((r) => r === null) ? null : clashes[0];
+    });
     if (refused) return refused;
 
     hs.beginBatch();

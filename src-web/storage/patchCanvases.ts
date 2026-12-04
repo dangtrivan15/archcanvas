@@ -45,3 +45,13 @@ export function isBaseOwnedEntry(
   }
   return node.add !== true && isPatchCanvas(project, canvasId);
 }
+
+/** Whether some canvas of this project names `file` (a path under the project root) in a `ref`, with or without `add: true`. */
+export function isReferenced(project: ResolvedProject, file: string): boolean {
+  for (const canvas of project.byFile.values()) {
+    for (const node of canvas.data.nodes ?? []) {
+      if ('ref' in node && typeof node.ref === 'string' && `.archcanvas/${node.ref}` === file) return true;
+    }
+  }
+  return false;
+}

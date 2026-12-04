@@ -143,7 +143,7 @@ function EntityRow({
     // Only what the user changed is written: an untouched field is not pinned into a patch.
     const updates: EntityUpdates = {};
     const description = editDescription.trim();
-    if (description !== (entity.description ?? '')) updates.description = description;
+    if (description !== (entity.description ?? '').trim()) updates.description = description;
     if (refs.join('\n') !== codeRefs.join('\n')) updates.codeRefs = withEntries(entity.codeRefs, refs);
     if (Object.keys(updates).length > 0) {
       useGraphStore.getState().updateEntity(canvasId, entity.name, updates);

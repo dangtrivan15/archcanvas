@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { Canvas } from '../types';
 import { composeCanvas, type Combined } from '../core/graph/combined';
-import { isPatchCanvas } from '../storage/patchCanvases';
+import { isPatchCanvas, isReferenced } from '../storage/patchCanvases';
 import { useFileStore } from './fileStore';
 import { useBaseStore } from './baseStore';
 
@@ -10,6 +10,7 @@ interface Entry {
   base: Canvas | undefined;
   baseName: string;
   isPatch: boolean;
+  referenced: boolean;
   combined: Combined | undefined;
 }
 
@@ -18,8 +19,15 @@ const ownCache = new WeakMap<Canvas, Entry>();
 /** The canvases this project has no file for. */
 const baseOnlyCache = new Map<string, Entry>();
 
-function fresh(e: Entry | undefined, version: number, base: Canvas | undefined, baseName: string, isPatch: boolean) {
-  return e && e.version === version && e.base === base && e.baseName === baseName && e.isPatch === isPatch;
+function fresh(
+  e: Entry | undefined,
+  version: number,
+  base: Canvas | undefined,
+  baseName: string,
+  isPatch: boolean,
+  referenced = false,
+) {
+  return e && e.version === version && e.base === base && e.baseName === baseName && e.isPatch === isPatch && e.referenced === referenced;
 }
 
 /**
@@ -42,20 +50,21 @@ export function getCombined(canvasId: string): Combined | undefined {
     const hit = baseOnlyCache.get(canvasId);
     if (fresh(hit, base.version, baseCanvas, baseName, false)) return hit!.combined;
     const combined = composeCanvas({ canvasId, baseName, base: baseCanvas });
-    baseOnlyCache.set(canvasId, { version: base.version, base: baseCanvas, baseName, isPatch: false, combined });
+    baseOnlyCache.set(canvasId, { version: base.version, base: baseCanvas, baseName, isPatch: false, referenced: false, combined });
     return combined;
   }
 
   const isPatch = isPatchCanvas(project, canvasId);
+  const referenced = isReferenced(project, ownFile.filePath);
   const hit = ownCache.get(ownFile.data);
-  if (fresh(hit, base.version, baseCanvas, baseName, isPatch)) return hit!.combined;
+  if (fresh(hit, base.version, baseCanvas, baseName, isPatch, referenced)) return hit!.combined;
   const combined = composeCanvas({
     canvasId,
     baseName,
     base: baseCanvas,
-    own: { data: ownFile.data, filePath: ownFile.filePath, isPatch },
+    own: { data: ownFile.data, filePath: ownFile.filePath, isPatch, referenced },
   });
-  ownCache.set(ownFile.data, { version: base.version, base: baseCanvas, baseName, isPatch, combined });
+  ownCache.set(ownFile.data, { version: base.version, base: baseCanvas, baseName, isPatch, referenced, combined });
   return combined;
 }
 
@@ -88,7 +97,7 @@ export function toCombined(own: Map<string, Canvas>): Map<string, Canvas> {
       canvasId: id,
       baseName,
       base: base.canvases.get(id),
-      own: data ? { data, filePath, isPatch: isPatchCanvas(project, id) } : undefined,
+      own: data ? { data, filePath, isPatch: isPatchCanvas(project, id), referenced: isReferenced(project, filePath) } : undefined,
     });
     const canvas = combined?.canvas ?? data;
     if (canvas) out.set(id, canvas);

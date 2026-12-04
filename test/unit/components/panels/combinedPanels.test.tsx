@@ -143,6 +143,17 @@ describe('panels on a combined canvas', () => {
     expect(useHistoryStore.getState().undoStack).toHaveLength(0);
   });
 
+  it('an unchanged Save of an entity whose description has surrounding whitespace writes nothing', () => {
+    useBaseStore.setState({ canvases: new Map([[ROOT_CANVAS_KEY, c({ entities: [{ name: 'User', description: '  a user ' }] })]]) });
+    open({});
+    useBaseStore.setState({ canvases: new Map([[ROOT_CANVAS_KEY, c({ entities: [{ name: 'User', description: '  a user ' }] })]]), version: 2 });
+    render(<EntityPanel />);
+    fireEvent.click(screen.getByText('User'));
+    fireEvent.click(screen.getByTitle('Edit entity'));
+    fireEvent.click(screen.getByText('Save'));
+    expect(useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data).toEqual({});
+  });
+
   it('the entity panel lists the combined entities with their origin', () => {
     open({ entities: [{ name: 'Order', add: true }] });
     render(<EntityPanel />);

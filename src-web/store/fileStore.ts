@@ -1,3 +1,5 @@
+import { isReferenced } from '../storage/patchCanvases';
+import { noteSessionFile, resetSessionFiles } from '../storage/sessionFiles';
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
@@ -312,6 +314,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     }
 
     const written = await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
+    noteSessionFile(canvas.filePath);
     get().setDiskHash(canvasId, written);
     const next = new Set(dirtyCanvases);
     next.delete(canvasId);
@@ -323,10 +326,21 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   },
 
   saveAll: async (fs) => {
-    const { dirtyCanvases } = get();
+    const { dirtyCanvases, project } = get();
     const errors: Array<{ canvasId: string; error: string }> = [];
 
-    for (const canvasId of dirtyCanvases) {
+    // A canvas never written to disk that a `ref` names is saved even when clean (an empty
+    // patch left by an undone first edit), so the ref never points at a missing file.
+    const toSave = new Set(dirtyCanvases);
+    if (project) {
+      for (const [canvasId, canvas] of project.canvases) {
+        if (canvas.diskHash === undefined && canvas.filePath !== '' && isReferenced(project, canvas.filePath)) {
+          toSave.add(canvasId);
+        }
+      }
+    }
+
+    for (const canvasId of toSave) {
       try {
         await get().saveCanvas(fs, canvasId);
       } catch (err) {
@@ -445,6 +459,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId } };
     }
 
+    noteSessionFile(filePath);
     const entry = { filePath, data, doc: undefined };
     const nextCanvases = new Map(project.canvases);
     nextCanvases.set(canvasId, entry);
@@ -629,6 +644,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   loadProject: async (fs) => {
     // A reload of the project already open (disk sync) keeps its placements; any other project starts clean.
     const sameProject = get().fs === fs;
+    if (!sameProject) resetSessionFiles();
     const extendedBefore = get().extendsBase;
     if (!sameProject) {
       usePlacementStore.getState().reset();

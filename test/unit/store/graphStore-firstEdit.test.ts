@@ -6,6 +6,7 @@ import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { isPatchCanvas } from '@/storage/patchCanvases';
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
+import { resetSessionFiles, noteSessionFile } from '@/storage/sessionFiles';
 import { useGraphStore, patchFileName } from '@/store/graphStore';
 import { useHistoryStore } from '@/store/historyStore';
 import { useCanvasStore } from '@/store/canvasStore';
@@ -35,7 +36,9 @@ function open(rootPatch: Record<string, unknown> = {}) {
     } as never,
     dirtyCanvases: new Set(),
   });
-  useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: baseCanvases, version: 1 });
+  useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: baseCanvases, version: 1, ownFiles: new Set() });
+  resetSessionFiles();
+  useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
   useHistoryStore.getState().clear();
   usePlacementStore.setState({ results: new Map(), displayed: new Map() });
   useClipboardStore.setState({ payload: null } as never);
@@ -220,11 +223,52 @@ describe('copy and duplicate in a combined canvas', () => {
     expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toContain(added[0].id);
   });
 
-  it('copy then paste of a base node takes the drawn position when the base has none', () => {
-    usePlacementStore.setState({ displayed: new Map([[ROOT_CANVAS_KEY, new Map([['svc', { x: 5, y: 6 }]])]]) });
+  it('copy of a base node takes the drawn position when the base has none', () => {
+    usePlacementStore.setState({ displayed: new Map([[ROOT_CANVAS_KEY, new Map([['db', { x: 5, y: 6 }]])]]) });
+    useBaseStore.setState({
+      canvases: new Map([...baseCanvases, [ROOT_CANVAS_KEY, c({ nodes: [{ id: 'db', type: 'data/database' }, { id: 'svc', ref: 'svc.yaml' }] })]]),
+    });
+    useCanvasStore.getState().selectNodes(['db']);
+    useCanvasStore.getState().copySelection(ROOT_CANVAS_KEY);
+    expect(useClipboardStore.getState().payload!.nodes[0]).toMatchObject({ id: 'db', type: 'data/database', position: { x: 5, y: 6 } });
+  });
+
+  it('base subsystem ref nodes are left out of copy and duplicate; nothing is written when only they are selected', () => {
     useCanvasStore.getState().selectNodes(['svc']);
     useCanvasStore.getState().copySelection(ROOT_CANVAS_KEY);
-    expect(useClipboardStore.getState().payload!.nodes[0]).toMatchObject({ id: 'svc', ref: 'svc.yaml', position: { x: 5, y: 6 } });
+    expect(useClipboardStore.getState().payload).toBeNull();
+    expect(useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY)).toBeNull();
+    expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
+
+    useCanvasStore.getState().selectNodes(['svc', 'api']);
+    useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
+    const added = own(ROOT_CANVAS_KEY)!.data.nodes as unknown as Record<string, unknown>[];
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ type: 'compute/service', add: true });
+    expect(added[0]).not.toHaveProperty('ref');
+  });
+
+  it('an added ref node is still copied', () => {
+    open({ nodes: [{ id: 'mine', ref: 'mine.yaml', add: true }] });
+    useCanvasStore.getState().selectNodes(['mine']);
+    useCanvasStore.getState().copySelection(ROOT_CANVAS_KEY);
+    expect(useClipboardStore.getState().payload!.nodes[0]).toMatchObject({ id: 'mine', ref: 'mine.yaml' });
+  });
+
+  it('edges between two copied nodes are copied with them, remapped', () => {
+    useBaseStore.setState({
+      canvases: new Map([...baseCanvases, [ROOT_CANVAS_KEY, c({
+        nodes: [{ id: 'a', type: 'compute/service' }, { id: 'b', type: 'data/database' }, { id: 'svc', ref: 'svc.yaml' }],
+        edges: [{ from: { node: 'a' }, to: { node: 'b' } }, { from: { node: 'a' }, to: { node: '@svc/w' } }],
+      })]]),
+    });
+    useCanvasStore.getState().selectNodes(['a', 'b', 'svc']);
+    useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
+    const d = own(ROOT_CANVAS_KEY)!.data as unknown as { nodes: { id: string }[]; edges: { from: { node: string }; to: { node: string }; add?: boolean }[] };
+    expect(d.nodes).toHaveLength(2);
+    expect(d.edges).toHaveLength(1);
+    expect(d.edges[0].add).toBe(true);
+    expect([d.edges[0].from.node, d.edges[0].to.node].sort()).toEqual(d.nodes.map((n) => n.id).sort());
   });
 
   it('pasting into an unpatched base subsystem creates its patch first', () => {
@@ -233,5 +277,141 @@ describe('copy and duplicate in a combined canvas', () => {
     expect(useCanvasStore.getState().pasteFromClipboard('svc')).toBeNull();
     expect(own('svc')!.data.nodes).toHaveLength(1);
     expect(useHistoryStore.getState().undoStack.map((e) => e.canvasId)).toEqual([ROOT_CANVAS_KEY, 'svc']);
+  });
+});
+
+const writesOf = () => {
+  const writes: Record<string, string> = {};
+  const fs = {
+    writeFile: async (p: string, content: string) => void (writes[p] = content),
+    readFile: async () => { throw new Error('nf'); },
+    exists: async () => false,
+  } as never;
+  return { writes, fs };
+};
+
+describe('saving after a first edit is undone', () => {
+  beforeEach(() => open({}));
+
+  it('undo of the edit only: save writes the patch file and the ref, and they load again', async () => {
+    useGraphStore.getState().updateNode('svc', 'w', { displayName: 'W' });
+    useHistoryStore.getState().undo();
+    const { writes, fs } = writesOf();
+    await useFileStore.getState().saveAll(fs);
+    expect(Object.keys(writes).sort()).toEqual(['.archcanvas/main.yaml', '.archcanvas/svc.yaml']);
+    expect(writes['.archcanvas/main.yaml']).toContain('ref: svc.yaml');
+    const { parse } = await import('yaml');
+    expect(PatchCanvas.safeParse(parse(writes['.archcanvas/svc.yaml']) ?? {}).success).toBe(true);
+  });
+
+  it('undo of the edit and the ref step: save writes neither', async () => {
+    useGraphStore.getState().updateNode('svc', 'w', { displayName: 'W' });
+    useHistoryStore.getState().undo();
+    useHistoryStore.getState().undo();
+    const { writes, fs } = writesOf();
+    await useFileStore.getState().saveAll(fs);
+    expect(writes).toEqual({});
+  });
+
+  it('nested: undo all three steps leaves the base showing everywhere and nothing dirty', () => {
+    useGraphStore.getState().updateNode('inner', 'leaf', { displayName: 'L' });
+    for (let i = 0; i < 3; i++) useHistoryStore.getState().undo();
+    expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
+    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
+    expect(getCombined('inner')!.canvas).toEqual(baseCanvases.get('inner'));
+    expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+  });
+
+  it('nested: undo of the edit alone saves both patch files', async () => {
+    useGraphStore.getState().updateNode('inner', 'leaf', { displayName: 'L' });
+    useHistoryStore.getState().undo();
+    const { writes, fs } = writesOf();
+    await useFileStore.getState().saveAll(fs);
+    expect(Object.keys(writes).sort()).toEqual(['.archcanvas/inner.yaml', '.archcanvas/main.yaml', '.archcanvas/svc.yaml']);
+  });
+});
+
+describe('batch ops bootstrap only when something applies', () => {
+  beforeEach(() => open({}));
+  const untouched = () => {
+    expect(own('svc')).toBeUndefined();
+    expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+    expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+  };
+
+  it('Delete with nothing selected inside an unpatched base subsystem writes nothing', () => {
+    expect(useCanvasStore.getState().deleteSelection('svc')).toBeNull();
+    untouched();
+  });
+
+  it('Delete with a stale selection writes nothing', () => {
+    useCanvasStore.getState().selectNodes(['gone']);
+    expect(useCanvasStore.getState().deleteSelection('svc')!.ok).toBe(false);
+    untouched();
+  });
+
+  it('paste with nothing copyable and duplicate with nothing selected write nothing', () => {
+    useClipboardStore.setState({ payload: { nodes: [], edges: [], sourceCanvasId: 'svc' } } as never);
+    useCanvasStore.getState().pasteFromClipboard('svc');
+    expect(useCanvasStore.getState().duplicateSelection('svc')).toBeNull();
+    untouched();
+  });
+});
+
+describe('a first edit never hijacks or breaks what the project already says', () => {
+  it('an added subsystem the base also has an id for stays a full canvas', () => {
+    open({ nodes: [{ id: 'cache', ref: 'cache.yaml', add: true }] });
+    const added = { filePath: '.archcanvas/cache.yaml', data: c({ nodes: [{ id: 'mine', type: 'data/cache' }] }), doc: undefined };
+    useFileStore.getState().registerCanvas('cache', added.filePath, added.data);
+    useBaseStore.setState({ canvases: new Map([...baseCanvases, ['cache', c({ nodes: [{ id: 'b', type: 'data/cache' }] })]]) });
+    useHistoryStore.getState().clear();
+    const rootBefore = own(ROOT_CANVAS_KEY)!.data;
+
+    expect(getCombined('cache')!.canvas.nodes!.map((n) => n.id)).toEqual(['mine']);
+    const r = useGraphStore.getState().updateNode('cache', 'mine', { displayName: 'M' });
+    expect(r.ok).toBe(true);
+    expect(own(ROOT_CANVAS_KEY)!.data).toBe(rootBefore);
+    expect(own('cache')!.data.nodes).toEqual([{ id: 'mine', type: 'data/cache', displayName: 'M' }]);
+    // The base's node is not on the added canvas, so there is nothing to patch there.
+    expect(useGraphStore.getState().updateNode('cache', 'b', { displayName: 'B' }).ok).toBe(false);
+    expect(own('cache')!.data.nodes).toEqual([{ id: 'mine', type: 'data/cache', displayName: 'M' }]);
+  });
+
+  it('a parent entry whose ref did not load refuses the edit and writes nothing', () => {
+    open({ nodes: [{ id: 'svc', ref: 'my-svc.yaml' }] });
+    const before = own(ROOT_CANVAS_KEY)!.data;
+    const r = useGraphStore.getState().updateNode('svc', 'w', { displayName: 'W' });
+    expect(r).toEqual({ ok: false, error: { code: 'PATCH_REF_UNLOADED', nodeId: 'svc', ref: 'my-svc.yaml' } });
+    expect(own(ROOT_CANVAS_KEY)!.data).toBe(before);
+    expect(own('svc')).toBeUndefined();
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+  });
+
+  it('createSubsystem refused for its type or an existing canvas creates no patch file', () => {
+    open({});
+    expect(useGraphStore.getState().createSubsystem('svc', { id: 'x', type: 'no/such-type' })).toEqual({
+      ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE', type: 'no/such-type' },
+    });
+    expect(own('svc')).toBeUndefined();
+    expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+  });
+});
+
+describe('patch file names stay free', () => {
+  beforeEach(() => open({}));
+  const edit = () => useGraphStore.getState().updateNode('svc', 'w', { displayName: 'W' });
+
+  it('a name saved this session and then unloaded is not reused', () => {
+    noteSessionFile('.archcanvas/svc.yaml');
+    expect(edit().ok).toBe(true);
+    expect(own('svc')!.filePath).toBe('.archcanvas/svc-2.yaml');
+  });
+
+  it('Svc.yaml on disk blocks svc.yaml', () => {
+    useBaseStore.setState({ ownFiles: new Set(['Svc.yaml']) });
+    expect(edit().ok).toBe(true);
+    expect(own('svc')!.filePath).toBe('.archcanvas/svc-2.yaml');
   });
 });
