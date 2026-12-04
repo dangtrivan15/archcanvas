@@ -223,6 +223,41 @@ describe('watchBaseFiles', () => {
     expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toContain('cache');
   });
 
+  describe('Overwrite writes only the never-written canvases the written canvas reaches', () => {
+    const fresh = { nodes: [], edges: [], entities: [] } as never;
+    async function conflictOnRoot() {
+      app = mem('app', { [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db] }) });
+      await file().openProject(app);
+      return async () => {
+        useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' } as never);
+        app.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db, { id: 'theirs', type: 'data/cache' }] }) });
+        await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
+        expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
+      };
+    }
+
+    it('a child only an unsaved canvas references is not written', async () => {
+      const raise = await conflictOnRoot();
+      file().registerCanvas('api', '.archcanvas/api.yaml', { nodes: [{ id: 'db2', ref: 'db2.yaml' }], edges: [], entities: [] } as never);
+      file().registerCanvas('db2', '.archcanvas/db2.yaml', fresh);
+      await raise();
+      await sync().overwrite(ROOT_CANVAS_KEY);
+      expect(await app.exists('.archcanvas/api.yaml')).toBe(false);
+      expect(await app.exists('.archcanvas/db2.yaml')).toBe(false);
+    });
+
+    it('children reached through refs, directly and through each other, are written', async () => {
+      const raise = await conflictOnRoot();
+      file().registerCanvas('api', '.archcanvas/api.yaml', { nodes: [{ id: 'db2', ref: 'db2.yaml' }], edges: [], entities: [] } as never);
+      file().registerCanvas('db2', '.archcanvas/db2.yaml', fresh);
+      useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'api', ref: 'api.yaml' } as never);
+      await raise();
+      await sync().overwrite(ROOT_CANVAS_KEY);
+      expect(await app.exists('.archcanvas/api.yaml')).toBe(true);
+      expect(await app.exists('.archcanvas/db2.yaml')).toBe(true);
+    });
+  });
+
   it('the base watch stops on reset', async () => {
     await openApp([]);
     base().reset();

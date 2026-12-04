@@ -55,6 +55,11 @@ const EMPTY = {
   watch: [] as { fs: FileSystem; files: Map<string, string | undefined> }[],
 };
 
+/** A shown diff compares combined canvases, so it recomputes when the base changes. Lazy: the stores import each other. */
+function refreshDiff(): void {
+  void import('./diffStore').then((m) => m.useDiffStore.getState().recompute());
+}
+
 let openerOverride: ProjectOpener | null = null;
 /** Bumped by every load and by reset, so a result that arrives after either is dropped. */
 let generation = 0;
@@ -81,13 +86,13 @@ function recording(original: FileSystem, files: Map<string, string | undefined>)
     },
     readFileBytes: (p) => original.readFileBytes(p),
     stat: (p) => original.stat(p),
-    writeFile: (p, c) => original.writeFile(p, c),
+    writeFile: () => Promise.reject(new Error('A base project is read-only')),
     listFiles: (p) => original.listFiles(p),
     exists: (p) => original.exists(p),
-    mkdir: (p) => original.mkdir(p),
+    mkdir: () => Promise.reject(new Error('A base project is read-only')),
     listEntries: (p) => original.listEntries(p),
     listFilesRecursive: (p, i) => original.listFilesRecursive(p, i),
-    deleteFile: (p) => original.deleteFile(p),
+    deleteFile: () => Promise.reject(new Error('A base project is read-only')),
   };
 }
 
@@ -125,8 +130,11 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
     const watch: { fs: FileSystem; files: Map<string, string | undefined> }[] = [];
     const originals = new Map<FileSystem, FileSystem>();
     const opener: ProjectOpener = async (p) => {
-      const opened = await inner(p);
+      // The opener works on real filesystems: a wrapper is private to this load.
+      const opened = await inner({ ...p, from: originals.get(p.from) ?? p.from });
       if (!opened) return null;
+      // A way back to the opened project stays that project's own filesystem, so the cycle check sees it.
+      if (opened === fs) return opened;
       const known = [...originals].find(([, o]) => o === opened || (opened.getPath() !== null && o.getPath() === opened.getPath()));
       if (known) return known[0];
       const files = new Map<string, string | undefined>();
@@ -150,6 +158,7 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
         watch,
       });
       useRegistryStore.getState().setInherited(new Map());
+      refreshDiff();
     };
 
     try {
@@ -162,12 +171,13 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
         throw new ProjectLoadError('base-unreachable', (f?.access as { reason?: string } | undefined)?.reason ?? 'no project found there');
       }
       const view = await loadResolvedProject(baseFs, opener, new Map());
-      const chain = view.chain.map((h) => (h.name === view.self ? { ...h, name: extendsName } : h));
+      const wrapped = view.chain.map((h) => (h.name === view.self ? { ...h, name: extendsName } : h));
+      const chain = wrapped.map((h) => ({ ...h, fs: originals.get(h.fs) ?? h.fs }));
       const canvases = new Map<string, Canvas>();
       for (const [id, c] of view.project.canvases) canvases.set(id, c.data);
       const issues = view.issues.map((i) => (i.project === undefined ? { ...i, project: extendsName } : i));
       const inherited = new Map<string, NodeDef>();
-      for (const h of chain) for (const [k, d] of await typesOf(h.fs)) inherited.set(k, d);
+      for (const h of wrapped) for (const [k, d] of await typesOf(h.fs)) inherited.set(k, d);
       let ownFiles = new Set<string>();
       try {
         ownFiles = new Set((await fs.listEntries('.archcanvas')).map((e) => e.name));
@@ -188,6 +198,7 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
         watch,
         version: s.version + 1,
       }));
+      refreshDiff();
     } catch (err) {
       fail(reasonOf(err));
     }

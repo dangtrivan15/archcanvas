@@ -101,10 +101,35 @@ export function createBaseOpener(ctx: {
     return dir;
   };
 
+  /**
+   * Every web project this opener has given out, the opened one first. The same folder always
+   * gets the same filesystem, so the resolver's identity check sees an `extends` cycle.
+   */
+  const given: { handle: FileSystemDirectoryHandle; fs: WebFileSystem }[] = [];
+  if ('getRootHandle' in openedFs) given.push({ handle: (openedFs as WebFileSystem).getRootHandle(), fs: openedFs as WebFileSystem });
+  const sameFolder = async (a: FileSystemDirectoryHandle, b: FileSystemDirectoryHandle) => {
+    if (a === b) return true;
+    try {
+      return typeof a.isSameEntry === 'function' && (await a.isSameEntry(b));
+    } catch {
+      return false;
+    }
+  };
+
   const web: ProjectOpener = async ({ name, declaredPath, override, from }) => {
     const declared = override ?? declaredPath;
     const give = async (handle: FileSystemDirectoryHandle) => {
+      for (const g of given) {
+        if (await sameFolder(g.handle, handle)) {
+          if (await g.fs.exists(MAIN_FILE)) {
+            record(name, declared, { status: 'ok' });
+            return g.fs;
+          }
+          return undefined;
+        }
+      }
       const fs = new WebFileSystem(handle);
+      given.push({ handle, fs });
       if (await fs.exists(MAIN_FILE)) {
         record(name, declared, { status: 'ok' });
         return fs;

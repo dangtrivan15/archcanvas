@@ -265,4 +265,23 @@ describe('baseStore', () => {
   it('exposes itself on window for e2e tests', () => {
     expect((window as unknown as Record<string, unknown>).__archcanvas_baseStore__).toBe(useBaseStore);
   });
+
+  describe('openers see real filesystems', () => {
+    it('hands the opener the original filesystem as `from`, and chain holds originals', async () => {
+      const coreFs = core();
+      const mid = mem('mid', {
+        '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [] }),
+      });
+      openedWith('mid');
+      const froms: FileSystem[] = [];
+      useBaseStore.getState().setOpenerOverride(async ({ declaredPath, from }) => {
+        froms.push(from);
+        return declaredPath === 'mid' ? mid : declaredPath === 'core' ? coreFs : null;
+      });
+      await useBaseStore.getState().load();
+      expect(useBaseStore.getState().status).toBe('ready');
+      expect(froms[1]).toBe(mid);
+      expect(useBaseStore.getState().chain.map((h) => h.fs)).toEqual([coreFs, mid]);
+    });
+  });
 });

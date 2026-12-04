@@ -131,6 +131,24 @@ describe('baseOpener', () => {
       expect(handleStoreMock.getHandle).not.toHaveBeenCalled();
     });
 
+    it('gives the same filesystem for the same folder, even through a new handle object', async () => {
+      const same = (a: unknown, b: unknown) => (a as { name: string }).name === (b as { name: string }).name;
+      const mk = (name: string) => {
+        const h = dirHandle(name, { '.archcanvas': dirHandle('.archcanvas', {}, ['main.yaml']) });
+        (h as unknown as { isSameEntry: unknown }).isSameEntry = async (o: unknown) => same(h, o);
+        return h;
+      };
+      // Each descent returns a NEW handle object for the same folder, as a browser does.
+      const root = dirHandle('app', {});
+      (root as unknown as { getDirectoryHandle: unknown }).getDirectoryHandle = async (n: string) => mk(n);
+      const from = await webFs(root);
+      const open = createBaseOpener({ openedFs: from, openedKey: 'app', record });
+      const a = await open({ name: 'core', declaredPath: './core', from });
+      const b = await open({ name: 'core', declaredPath: './core', from });
+      expect(a).not.toBeNull();
+      expect(b).toBe(a);
+    });
+
     it('returns the stored handle when read permission is granted', async () => {
       const from = await webFs(dirHandle('app'));
       handleStoreMock.getHandle.mockResolvedValue(project('picked'));
