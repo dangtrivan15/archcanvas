@@ -7,7 +7,7 @@ The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`ar
 ## 1. Files and the loop
 
 - Every file is plain YAML. Edit it like source code and commit it with git.
-- There is nothing to notify and no save step. A running ArchCanvas app watches the files and reloads them when they change.
+- There is nothing to notify and no save step. A running ArchCanvas app watches the files and reloads them when they change, and shows a project that extends another as one combined canvas.
 - \`archcanvas validate\` exits \`0\` (clean), \`1\` (findings at or above \`--fail-on\`) or \`2\` (cannot evaluate).
 - Fields you do not know are preserved. Never delete a field only because you do not recognise it.
 
