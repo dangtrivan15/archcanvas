@@ -4,6 +4,10 @@ import { ValidationPanel } from '@/components/panels/ValidationPanel';
 import { useValidationStore } from '@/store/validationStore';
 import { revealNode } from '@/lib/revealNode';
 import type { ValidationReport } from '@/core/validation';
+import { useFileStore } from '@/store/fileStore';
+import { useBaseStore } from '@/store/baseStore';
+import { useNavigationStore } from '@/store/navigationStore';
+import { ROOT_CANVAS_KEY, MAIN_CANVAS_FILE, type LoadIssue } from '@/storage/fileResolver';
 
 vi.mock('@/lib/revealNode', () => ({
   revealNode: vi.fn(),
@@ -98,5 +102,64 @@ describe('ValidationPanel', () => {
     });
     render(<ValidationPanel />);
     expect(screen.queryByText(/Errors/)).toBeNull();
+  });
+});
+
+describe('ValidationPanel: Combined view section', () => {
+  const file = (data: Record<string, unknown>) => ({ data, filePath: MAIN_CANVAS_FILE, doc: undefined, diskHash: 'h' });
+
+  function extendWith(rootData: Record<string, unknown>, errors: LoadIssue[], baseIssues: LoadIssue[] = []) {
+    const root = file({ apiVersion: 'v1', extends: 'core', project: { name: 'Cloud' }, ...rootData });
+    useFileStore.setState({
+      extendsBase: 'core',
+      project: {
+        root,
+        canvases: new Map([[ROOT_CANVAS_KEY, root]]),
+        byFile: new Map([[MAIN_CANVAS_FILE, root]]),
+        errors,
+        extends: 'core',
+      },
+    } as never);
+    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY });
+    useBaseStore.setState({
+      status: 'ready',
+      baseName: 'core',
+      canvases: new Map([[ROOT_CANVAS_KEY, { nodes: [{ id: 'api', type: 'compute/service' }] } as never]]),
+      issues: baseIssues,
+      version: 1,
+    });
+  }
+
+  beforeEach(() => setReport(null));
+
+  it('lists a patch-target-missing issue with its project name', () => {
+    extendWith({ nodes: [{ id: 'ghost', args: { a: 1 } }] }, []);
+    render(<ValidationPanel />);
+    const section = screen.getByTestId('combined-issues');
+    expect(section.textContent).toContain('Combined view');
+    const row = screen.getAllByTestId('combined-issue')[0];
+    expect(row.textContent).toContain('Cloud');
+    expect(row.textContent).toContain('ghost');
+  });
+
+  it('lists base issues under the base name and own load issues with message and file', () => {
+    extendWith(
+      {},
+      [{ code: 'ref-load-failed', severity: 'error', file: '.archcanvas/main.yaml', message: 'cannot read', target: '.archcanvas/db.yaml' }],
+      [{ code: 'parse-error' as never, severity: 'error', file: '.archcanvas/x.yaml', message: 'bad yaml', project: 'core' }],
+    );
+    render(<ValidationPanel />);
+    const rows = screen.getAllByTestId('combined-issue').map((r) => r.textContent ?? '');
+    expect(rows.some((t) => t.includes('core') && t.includes('bad yaml') && t.includes('.archcanvas/x.yaml'))).toBe(true);
+    const own = rows.find((t) => t.includes('cannot read'))!;
+    expect(own).toContain('Cloud');
+    expect(own).toContain('.archcanvas/main.yaml');
+    expect(own).toContain('.archcanvas/db.yaml');
+  });
+
+  it('has no section for a project that does not extend another', () => {
+    useFileStore.setState({ extendsBase: undefined, project: { canvases: new Map(), byFile: new Map(), errors: [{ code: 'ref-load-failed', file: 'f', message: 'm', severity: 'error' }], extends: undefined } } as never);
+    render(<ValidationPanel />);
+    expect(screen.queryByTestId('combined-issues')).toBeNull();
   });
 });

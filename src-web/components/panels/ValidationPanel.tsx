@@ -1,6 +1,8 @@
 import { AlertTriangle, Info, OctagonX, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useValidationStore } from '@/store/validationStore';
 import { revealNode } from '@/lib/revealNode';
+import { useFileStore } from '@/store/fileStore';
+import { useCombinedIssues, issueAction } from '@/store/combinedIssues';
 import type { Severity, ValidationFinding } from '@/core/validation';
 
 const SEVERITY_ORDER: Severity[] = ['error', 'critical', 'warning', 'info'];
@@ -37,6 +39,37 @@ function FindingRow({ finding }: { finding: ValidationFinding }) {
         {finding.suggestion && (
           <div className="mt-1 text-muted-foreground/80 italic">{finding.suggestion}</div>
         )}
+        <CombinedViewSection />
+      </div>
+    </div>
+  );
+}
+
+/** The issues of an extending project's combined view: composition, base, and this project's own load issues. */
+function CombinedViewSection() {
+  const extending = useFileStore((s) => !!s.project?.extends);
+  const issues = useCombinedIssues();
+  if (!extending || issues.length === 0) return null;
+  return (
+    <div className="p-2" data-testid="combined-issues">
+      <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        Combined view ({issues.length})
+      </div>
+      <div className="space-y-0.5">
+        {issues.map((issue, idx) => (
+          <div key={`${issue.project}-${issue.file}-${issue.code}-${idx}`} data-testid="combined-issue" className="flex items-start gap-2 rounded p-2 text-xs">
+            <span className="mt-0.5 flex-none rounded bg-destructive/15 p-1 text-destructive">
+              <OctagonX className="size-3" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-foreground">
+                {issue.project}: {issue.message}
+              </div>
+              <div className="mt-0.5 break-all text-muted-foreground">{issue.file}</div>
+              <div className="mt-1 text-muted-foreground/80 italic">{issueAction(issue)}</div>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -84,6 +117,7 @@ export function ValidationPanel() {
             ))}
           </div>
         )}
+        <CombinedViewSection />
       </div>
     </div>
   );

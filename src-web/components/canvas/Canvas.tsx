@@ -33,7 +33,7 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
-import { resolveAutoFitAction, baseIsPending, mountedWithContent } from "./autoFitAction";
+import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
 import { computeLayout } from "@/core/layout/elk";
@@ -89,6 +89,13 @@ export function Canvas() {
   // The combined canvas does not exist until the base has loaded; fitting now would frame the patch data.
   const extending = useFileStore((st) => !!st.project?.extends);
   const baseWaiting = useBaseStore((st) => baseIsPending(extending, st.status));
+  // True while "mounted with nodes" holds only because the base was pending.
+  const countedOnlyForBaseRef = useRef(
+    mountedWithNodesRef.current &&
+      (viewOf(useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) === 0,
+  );
+  const baseStatus = useBaseStore((st) => st.status);
+  const prevBaseStatusRef = useRef(baseStatus);
   const hasFittedRef = useRef(false);
   const pendingFitRef = useRef<{ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | null>(null);
 
@@ -168,6 +175,26 @@ export function Canvas() {
   // 'dimensions' events (see refs + onNodesChange above). A safety timeout
   // handles cases where dimensions are already cached.
   // ---------------------------------------------------------------------------
+  // Declared before the fit effect: both react to the same status change, and this one runs first.
+  useEffect(() => {
+    const prev = prevBaseStatusRef.current;
+    prevBaseStatusRef.current = baseStatus;
+    const saved = useNavigationStore.getState().getSavedViewport(useNavigationStore.getState().currentCanvasId);
+    if (shouldRefitForCombined(prev, baseStatus, saved)) {
+      // The combined canvas has arrived over the fallback view the first fit framed.
+      hasFittedRef.current = false;
+      mountedWithNodesRef.current = true;
+      countedOnlyForBaseRef.current = false;
+      return;
+    }
+    mountedWithNodesRef.current = mountedWithNodesAfter(
+      mountedWithNodesRef.current,
+      countedOnlyForBaseRef.current,
+      baseStatus,
+    );
+    if (baseStatus !== 'idle' && baseStatus !== 'loading') countedOnlyForBaseRef.current = false;
+  }, [baseStatus]);
+
   useEffect(() => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
     const saved = useNavigationStore.getState().getSavedViewport(canvasId);

@@ -71,3 +71,22 @@ export function baseIsPending(extending: boolean, status: BaseStatus): boolean {
 export function mountedWithContent(nodeCount: number, extending: boolean, status: BaseStatus): boolean {
   return nodeCount > 0 || baseIsPending(extending, status);
 }
+
+/**
+ * The base became ready after the canvas mounted: the combined view replaces the
+ * fallback (patch-only) one, which the earlier fit framed. It is fitted once more,
+ * unless navigation saved a viewport for this canvas.
+ */
+export function shouldRefitForCombined(prev: BaseStatus, next: BaseStatus, savedViewport: Viewport | undefined): boolean {
+  return prev !== 'ready' && next === 'ready' && !savedViewport;
+}
+
+/**
+ * "Mounted with nodes" once the base has settled. A canvas that counted as content only
+ * because its base was pending reverts to main's rule (mounted empty) when the base
+ * settles without arriving.
+ */
+export function mountedWithNodesAfter(mounted: boolean, countedOnlyForBase: boolean, status: BaseStatus): boolean {
+  if (countedOnlyForBase && (status === 'needs-folder' || status === 'needs-permission' || status === 'failed')) return false;
+  return mounted;
+}
