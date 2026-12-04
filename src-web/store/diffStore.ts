@@ -4,6 +4,7 @@ import type { CanvasDiff, DiffOptions, DiffStatus, ProjectDiff } from '@/core/di
 import { diffProject } from '@/core/diff/engine';
 import { parseCanvas } from '@/storage/yamlCodec';
 import { useFileStore } from './fileStore';
+import { toCombined } from './combinedCanvas';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -128,7 +129,8 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
     }
   },
 
-  computeFromCanvases: (baseCanvases, ref = 'HEAD') => {
+  computeFromCanvases: (ownBaseline, ref = 'HEAD') => {
+    let baseCanvases = ownBaseline;
     set({ loading: true, error: null });
 
     try {
@@ -139,10 +141,14 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
         return;
       }
 
-      const currentCanvases = new Map<string, Canvas>();
+      const currentOwn = new Map<string, Canvas>();
       for (const [id, loaded] of project.canvases) {
-        currentCanvases.set(id, loaded.data);
+        currentOwn.set(id, loaded.data);
       }
+      // An extending project is compared as what it shows: both revisions combined with
+      // the base, so a base node is never marked for a patch entry that came or went.
+      const currentCanvases = toCombined(currentOwn);
+      baseCanvases = toCombined(baseCanvases);
 
       // Compute project-level diff
       const projectDiff = diffProject(baseCanvases, currentCanvases, DEFAULT_OPTIONS);

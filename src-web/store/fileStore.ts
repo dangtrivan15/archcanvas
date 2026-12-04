@@ -206,6 +206,19 @@ async function readDiskVersion(fs: FileSystem, path: string): Promise<string | u
   }
 }
 
+/**
+ * Canvases never written to disk that a `ref` names. They are saved even when clean (an
+ * empty patch left by an undone first edit), so the ref never points at a missing file.
+ */
+export function neverWrittenReferenced(project: ResolvedProject | null | undefined): string[] {
+  const out: string[] = [];
+  if (!project) return out;
+  for (const [canvasId, canvas] of project.canvases) {
+    if (canvas.diskHash === undefined && canvas.filePath !== '' && isReferenced(project, canvas.filePath)) out.push(canvasId);
+  }
+  return out;
+}
+
 export const useFileStore = create<FileStoreState>((set, get) => ({
   project: null,
   dirtyCanvases: new Set(),
@@ -329,16 +342,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const { dirtyCanvases, project } = get();
     const errors: Array<{ canvasId: string; error: string }> = [];
 
-    // A canvas never written to disk that a `ref` names is saved even when clean (an empty
-    // patch left by an undone first edit), so the ref never points at a missing file.
     const toSave = new Set(dirtyCanvases);
-    if (project) {
-      for (const [canvasId, canvas] of project.canvases) {
-        if (canvas.diskHash === undefined && canvas.filePath !== '' && isReferenced(project, canvas.filePath)) {
-          toSave.add(canvasId);
-        }
-      }
-    }
+    for (const canvasId of neverWrittenReferenced(project)) toSave.add(canvasId);
 
     for (const canvasId of toSave) {
       try {

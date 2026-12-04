@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { Canvas } from '../types';
 import { composeCanvas, type Combined } from '../core/graph/combined';
+import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY } from '../storage/fileResolver';
 import { isPatchCanvas, isReferenced } from '../storage/patchCanvases';
 import { useFileStore } from './fileStore';
 import { useBaseStore } from './baseStore';
@@ -79,9 +80,46 @@ export function useCombined(canvasId: string): Combined | undefined {
 }
 
 /**
- * Every canvas of `own` (this project's file data by canvas id) combined with its
- * base, for views that compare whole projects. A canvas without a base canvas
- * stays as it is.
+ * Which of one revision's canvases are patches, and which files some canvas of it
+ * names in a `ref`. Read from the revision's own canvases (root first), so a revision
+ * other than the open one (HEAD, a disk version) is judged by what it says. A revision
+ * without a root says nothing, and the open project answers instead.
+ */
+function revisionShape(
+  own: Map<string, Canvas>,
+  fileOf: (id: string) => string,
+): { patchFiles: Set<string>; refFiles: Set<string> } | undefined {
+  const root = own.get(ROOT_CANVAS_KEY);
+  if (!root) return undefined;
+  const byFile = new Map<string, Canvas>();
+  for (const [id, data] of own) byFile.set(fileOf(id), data);
+  const refFiles = new Set<string>();
+  for (const data of own.values()) {
+    for (const node of data.nodes ?? []) {
+      if ('ref' in node && typeof node.ref === 'string') refFiles.add(`.archcanvas/${node.ref}`);
+    }
+  }
+  const patchFiles = new Set<string>();
+  const visit = (file: string, data: Canvas | undefined) => {
+    if (patchFiles.has(file)) return;
+    patchFiles.add(file);
+    for (const node of data?.nodes ?? []) {
+      if ('ref' in node && typeof node.ref === 'string' && (node as { add?: boolean }).add !== true) {
+        const child = `.archcanvas/${node.ref}`;
+        visit(child, byFile.get(child));
+      }
+    }
+  };
+  visit(fileOf(ROOT_CANVAS_KEY), root);
+  return { patchFiles, refFiles };
+}
+
+/**
+ * Every canvas of `own` (one revision's file data by canvas id: the open project's,
+ * HEAD's, or the disk's) combined with its base, for views that compare whole
+ * projects. Whether a canvas is a patch, and whether a ref names it, is read from
+ * `own` itself; the open project only supplies file names it has and `own` lacks.
+ * A canvas without a base canvas stays as it is.
  */
 export function toCombined(own: Map<string, Canvas>): Map<string, Canvas> {
   const { project } = useFileStore.getState();
@@ -89,15 +127,20 @@ export function toCombined(own: Map<string, Canvas>): Map<string, Canvas> {
   if (!project?.extends || base.status !== 'ready') return new Map(own);
 
   const baseName = base.baseName ?? project.extends;
+  const fileOf = (id: string) =>
+    project.canvases.get(id)?.filePath ?? (id === ROOT_CANVAS_KEY ? MAIN_CANVAS_FILE : `.archcanvas/${id}.yaml`);
+  const shape = revisionShape(own, fileOf);
   const out = new Map<string, Canvas>();
   for (const id of new Set([...own.keys(), ...base.canvases.keys()])) {
     const data = own.get(id);
-    const filePath = project.canvases.get(id)?.filePath ?? `.archcanvas/${id}.yaml`;
+    const filePath = fileOf(id);
+    const isPatch = shape ? shape.patchFiles.has(filePath) : isPatchCanvas(project, id);
+    const referenced = shape ? shape.refFiles.has(filePath) : isReferenced(project, filePath);
     const combined = composeCanvas({
       canvasId: id,
       baseName,
       base: base.canvases.get(id),
-      own: data ? { data, filePath, isPatch: isPatchCanvas(project, id), referenced: isReferenced(project, filePath) } : undefined,
+      own: data ? { data, filePath, isPatch, referenced } : undefined,
     });
     const canvas = combined?.canvas ?? data;
     if (canvas) out.set(id, canvas);
