@@ -6,6 +6,7 @@ import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas, parseCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { Canvas } from '@/types';
+import { usePlacementStore } from '@/store/placementStore';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -98,6 +99,16 @@ describe('fileStore', () => {
       const { project } = useFileStore.getState();
       expect(project?.root.data.project?.name).toBe('Test');
       expect(project?.canvases.has('svc-api')).toBe(true);
+    });
+
+    it('clears placements left over from the previous project', async () => {
+      usePlacementStore.setState({
+        results: new Map([[ROOT_CANVAS_KEY, { key: 'k', positions: new Map([['a', { x: 1, y: 1 }]]) }]]),
+        displayed: new Map([[ROOT_CANVAS_KEY, new Map([['a', { x: 1, y: 1 }]])]]),
+      });
+      await useFileStore.getState().openProject(fs);
+      expect(usePlacementStore.getState().results.size).toBe(0);
+      expect(usePlacementStore.getState().displayed.size).toBe(0);
     });
 
     it('clears dirty canvases on load', async () => {

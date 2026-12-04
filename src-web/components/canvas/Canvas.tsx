@@ -35,16 +35,16 @@ import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
 import { resolveAutoFitAction } from "./autoFitAction";
 import { computeLayout } from "@/core/layout/elk";
-import { remapCrossScopeEdgesForLayout } from "./layoutEdges";
+import { buildLayoutInput } from "./layoutInput";
+import { useHistoryStore } from "@/store/historyStore";
 import { setReactFlowInstance } from '@/lib/reactFlowRef';
-import { extractInheritedEdges } from "./inheritedEdges";
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 
 const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
 
 export function Canvas() {
-  const { nodes: storeNodes, edges } = useCanvasRenderer();
+  const { nodes: storeNodes, edges, placementPending, autoPlacedCount } = useCanvasRenderer();
   const { diveIn, goUp } = useCanvasNavigation();
   const toolMode = useToolStore((s) => s.mode);
 
@@ -73,7 +73,11 @@ export function Canvas() {
   // Auto-fit refs — declared before onNodesChange which references pendingFitRef.
   // See the auto-fit effect further down for the logic that populates these.
   // ---------------------------------------------------------------------------
-  const mountedWithNodesRef = useRef(storeNodes.length > 0);
+  // Counts the canvas data, not the drawn nodes: positionless nodes are hidden
+  // until placed, and that is not "mounted empty".
+  const mountedWithNodesRef = useRef(
+    (useFileStore.getState().getCanvas(useNavigationStore.getState().currentCanvasId)?.data.nodes?.length ?? 0) > 0,
+  );
   const hasFittedRef = useRef(false);
   const pendingFitRef = useRef<{ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | null>(null);
 
@@ -96,11 +100,18 @@ export function Canvas() {
 
     // Commit final position to the engine only when drag ends (creates undo entry)
     // Skip ghost nodes — they are render-only and never saved
+    // (a multi-node drag ends with one change per node: one undo step)
     const canvasId = useNavigationStore.getState().currentCanvasId;
-    for (const change of changes) {
-      if (change.type === 'position' && change.position && !change.dragging && !change.id.startsWith(GHOST_NODE_PREFIX)) {
-        useGraphStore.getState().updateNodePosition(canvasId, change.id, change.position);
+    const hs = useHistoryStore.getState();
+    hs.beginBatch();
+    try {
+      for (const change of changes) {
+        if (change.type === 'position' && change.position && !change.dragging && !change.id.startsWith(GHOST_NODE_PREFIX)) {
+          useGraphStore.getState().updateNodePosition(canvasId, change.id, change.position);
+        }
       }
+    } finally {
+      hs.commitBatch();
     }
   }, [reactFlow]);
 
@@ -149,11 +160,15 @@ export function Canvas() {
   useEffect(() => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
     const saved = useNavigationStore.getState().getSavedViewport(canvasId);
+    // Wait until positionless nodes are placed, or the fit would frame a partial picture.
+    if (placementPending) return;
+    const realCount = storeNodes.filter((n) => !n.id.startsWith(GHOST_NODE_PREFIX)).length;
     const action = resolveAutoFitAction(
       hasFittedRef.current,
       storeNodes.length,
       mountedWithNodesRef.current,
       saved,
+      autoPlacedCount > 0 && autoPlacedCount === realCount,
     );
 
     if (action.type === 'skip') return;
@@ -177,7 +192,7 @@ export function Canvas() {
     }, 500);
 
     return () => clearTimeout(safetyTimer);
-  }, [storeNodes, reactFlow]);
+  }, [storeNodes, reactFlow, placementPending, autoPlacedCount]);
 
   const handleAutoLayout = useCallback(async () => {
     const navState = useNavigationStore.getState();
@@ -185,36 +200,11 @@ export function Canvas() {
     const loaded = useFileStore.getState().getCanvas(canvasId);
     if (!loaded) return;
 
-    // Build ghost node/edge lists for inherited edges (if in a child canvas)
-    const ghostNodes: { id: string }[] = [];
-    const ghostEdges: { source: string; target: string }[] = [];
-
-    if (navState.breadcrumb.length > 1 && navState.parentEdges.length > 0) {
-      const inherited = extractInheritedEdges(navState.parentEdges, canvasId);
-      const seenGhosts = new Set<string>();
-      for (const ie of inherited) {
-        const ghostId = `${GHOST_NODE_PREFIX}${ie.ghostEndpoint}`;
-        if (!seenGhosts.has(ghostId)) {
-          ghostNodes.push({ id: ghostId });
-          seenGhosts.add(ghostId);
-        }
-        const source = ie.direction === 'outbound' ? ie.localEndpoint : ghostId;
-        const target = ie.direction === 'outbound' ? ghostId : ie.localEndpoint;
-        ghostEdges.push({ source, target });
-      }
-    }
-
-    // Cross-scope endpoints (`@refNode/child`) don't exist in the current
-    // canvas's children list and would make ELK throw. Collapse them to the
-    // ref-node, drop self-loops, and dedupe before handing off to layout.
-    const sanitizedCanvas = {
-      ...loaded.data,
-      edges: remapCrossScopeEdgesForLayout(loaded.data.edges ?? []),
-    };
+    const input = buildLayoutInput(loaded.data, canvasId, navState.breadcrumb, navState.parentEdges);
 
     let result;
     try {
-      result = await computeLayout(sanitizedCanvas, { ghostNodes, ghostEdges });
+      result = await computeLayout(input.canvas, { ghostNodes: input.ghostNodes, ghostEdges: input.ghostEdges });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error('Auto layout failed:', err);
@@ -225,11 +215,17 @@ export function Canvas() {
     useCanvasStore.getState().setLayoutError(null);
     const gs = useGraphStore.getState();
 
-    for (const [nodeId, position] of result.positions) {
-      // Only update real nodes in the store — ghost nodes are render-only
-      if (!nodeId.startsWith(GHOST_NODE_PREFIX)) {
-        gs.updateNodePosition(canvasId, nodeId, position);
+    const hs = useHistoryStore.getState();
+    hs.beginBatch();
+    try {
+      for (const [nodeId, position] of result.positions) {
+        // Only update real nodes in the store — ghost nodes are render-only
+        if (!nodeId.startsWith(GHOST_NODE_PREFIX)) {
+          gs.updateNodePosition(canvasId, nodeId, position);
+        }
       }
+    } finally {
+      hs.commitBatch();
     }
 
     // Fit view after layout settles

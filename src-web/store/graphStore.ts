@@ -14,11 +14,12 @@ import {
   removeEntity as engineRemoveEntity,
   updateEntity as engineUpdateEntity,
 } from '@/core/graph/engine';
-import { isPatchCanvas } from '@/storage/patchCanvases';
+import { isPatchCanvas, isBaseOwnedEntry } from '@/storage/patchCanvases';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 import { useHistoryStore } from './historyStore';
 import { useDiskSyncStore } from './diskSyncStore';
+import { usePlacementStore } from './placementStore';
 import type { Canvas } from '@/types';
 
 interface GraphStoreState {
@@ -80,11 +81,54 @@ function applyResult(canvasId: string, result: EngineResult): EngineResult {
   return result;
 }
 
+/**
+ * Run a position-writing op. Nodes that lack a `position` but are drawn at an
+ * auto-placed spot get that spot written first, so the first position write
+ * saves the whole picture. Pins and `op` are one undo entry. A canvas
+ * `resolveCanvas` refuses gets nothing written, pins included.
+ */
+function withPins(
+  canvasId: string,
+  op: () => EngineResult,
+  skipNodeId?: string,
+): EngineResult {
+  const resolved = resolveCanvas(canvasId);
+  if (resolved.error) return resolved.error;
+
+  const pins = usePlacementStore.getState().pinnable(canvasId, resolved.data);
+  // In a patch file the base owns the position of an entry that enriches a base node.
+  const project = useFileStore.getState().project;
+  if (project) {
+    for (const n of resolved.data.nodes ?? []) {
+      if (pins.has(n.id) && isBaseOwnedEntry(project, canvasId, n)) pins.delete(n.id);
+    }
+  }
+  if (skipNodeId !== undefined) pins.delete(skipNodeId);
+  if (pins.size === 0) return op();
+
+  const hs = useHistoryStore.getState();
+  hs.beginBatch();
+  try {
+    for (const [nodeId, position] of pins) {
+      // Each write replaces the canvas data, so read it again.
+      const current = useFileStore.getState().getCanvas(canvasId)?.data;
+      if (!current) break;
+      applyResult(canvasId, engineUpdateNodePosition(current, nodeId, position));
+    }
+    return op();
+  } finally {
+    hs.commitBatch();
+  }
+}
+
 export const useGraphStore = create<GraphStoreState>(() => ({
   addNode(canvasId, node) {
-    const resolved = resolveCanvas(canvasId);
-    if (resolved.error) return resolved.error;
-    return applyResult(canvasId, engineAddNode(resolved.data, created(canvasId, node), getRegistry()));
+    const add = () => {
+      const resolved = resolveCanvas(canvasId);
+      if (resolved.error) return resolved.error;
+      return applyResult(canvasId, engineAddNode(resolved.data, created(canvasId, node), getRegistry()));
+    };
+    return node.position ? withPins(canvasId, add) : add();
   },
 
   removeNode(canvasId, nodeId) {
@@ -100,9 +144,11 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   updateNodePosition(canvasId, nodeId, position) {
-    const resolved = resolveCanvas(canvasId);
-    if (resolved.error) return resolved.error;
-    return applyResult(canvasId, engineUpdateNodePosition(resolved.data, nodeId, position));
+    return withPins(canvasId, () => {
+      const resolved = resolveCanvas(canvasId);
+      if (resolved.error) return resolved.error;
+      return applyResult(canvasId, engineUpdateNodePosition(resolved.data, nodeId, position));
+    }, nodeId);
   },
 
   addEdge(canvasId, edge) {

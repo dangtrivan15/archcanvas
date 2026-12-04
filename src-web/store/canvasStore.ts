@@ -6,6 +6,28 @@ import { useGraphStore } from './graphStore';
 import { useHistoryStore } from './historyStore';
 import { useFileStore } from './fileStore';
 import { useClipboardStore } from './clipboardStore';
+import { usePlacementStore } from './placementStore';
+import type { Canvas } from '@/types';
+import { isBaseOwnedEntry } from '@/storage/patchCanvases';
+
+/**
+ * The canvas with each positionless node given the spot it is drawn at, so a
+ * copy of an auto-placed node lands next to it (and gets pinned) instead of
+ * carrying no position.
+ */
+function withDrawnPositions(canvas: Canvas, canvasId: string): Canvas {
+  const shown = usePlacementStore.getState().displayed.get(canvasId);
+  if (!shown || shown.size === 0) return canvas;
+  const project = useFileStore.getState().project;
+  return {
+    ...canvas,
+    nodes: (canvas.nodes ?? []).map((n) => {
+      const baseOwned = project !== null && isBaseOwnedEntry(project, canvasId, n);
+      const p = n.position || baseOwned ? undefined : shown.get(n.id);
+      return p ? { ...n, position: { ...p } } : n;
+    }),
+  };
+}
 
 export type ZoomTier = 'far' | 'medium' | 'close';
 
@@ -86,23 +108,24 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
 
     // Batch all deletions so they produce a single undo entry
     hs.beginBatch();
-
-    for (const nodeId of selectedNodeIds) {
-      const result = gs.removeNode(canvasId, nodeId);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+    try {
+      for (const nodeId of selectedNodeIds) {
+        const result = gs.removeNode(canvasId, nodeId);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
-    }
 
-    for (const edgeKey of selectedEdgeKeys) {
-      const [from, to] = edgeKey.split('→');
-      const result = gs.removeEdge(canvasId, from, to);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+      for (const edgeKey of selectedEdgeKeys) {
+        const [from, to] = edgeKey.split('→');
+        const result = gs.removeEdge(canvasId, from, to);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
+    } finally {
+      hs.commitBatch();
     }
-
-    hs.commitBatch();
 
     set({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
     return firstFailure;
@@ -115,7 +138,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const canvas = useFileStore.getState().getCanvas(canvasId);
     if (!canvas) return;
 
-    const payload = serializeSelection(canvas.data, selectedNodeIds, canvasId);
+    const payload = serializeSelection(withDrawnPositions(canvas.data, canvasId), selectedNodeIds, canvasId);
     if (payload) {
       useClipboardStore.getState().setPayload(payload);
     }
@@ -140,22 +163,23 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     let firstFailure: EngineResult | null = null;
 
     hs.beginBatch();
-
-    for (const node of nodes) {
-      const result = gs.addNode(canvasId, node);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+    try {
+      for (const node of nodes) {
+        const result = gs.addNode(canvasId, node);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
-    }
 
-    for (const edge of edges) {
-      const result = gs.addEdge(canvasId, edge);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+      for (const edge of edges) {
+        const result = gs.addEdge(canvasId, edge);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
+    } finally {
+      hs.commitBatch();
     }
-
-    hs.commitBatch();
 
     // Select the newly pasted nodes
     set({
@@ -173,7 +197,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const canvas = useFileStore.getState().getCanvas(canvasId);
     if (!canvas) return null;
 
-    const payload = serializeSelection(canvas.data, selectedNodeIds, canvasId);
+    const payload = serializeSelection(withDrawnPositions(canvas.data, canvasId), selectedNodeIds, canvasId);
     if (!payload) return null;
 
     const { nodes, edges } = deserializeForPaste(payload);
@@ -182,22 +206,23 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     let firstFailure: EngineResult | null = null;
 
     hs.beginBatch();
-
-    for (const node of nodes) {
-      const result = gs.addNode(canvasId, node);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+    try {
+      for (const node of nodes) {
+        const result = gs.addNode(canvasId, node);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
-    }
 
-    for (const edge of edges) {
-      const result = gs.addEdge(canvasId, edge);
-      if (!result.ok && firstFailure === null) {
-        firstFailure = result;
+      for (const edge of edges) {
+        const result = gs.addEdge(canvasId, edge);
+        if (!result.ok && firstFailure === null) {
+          firstFailure = result;
+        }
       }
+    } finally {
+      hs.commitBatch();
     }
-
-    hs.commitBatch();
 
     // Select the newly duplicated nodes
     set({

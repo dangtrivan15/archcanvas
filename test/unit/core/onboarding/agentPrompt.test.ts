@@ -21,7 +21,7 @@ describe('agentSetupPrompt', () => {
   it('asks to edit an existing main.yaml, write no positions, and validate', () => {
     const p = agentSetupPrompt('Shop', null);
     expect(p).toContain('Edit `.archcanvas/main.yaml` if it exists');
-    expect(p).toContain('Do not write node positions.');
+    expect(p).toContain('Do not write node positions; keep any that exist.');
     expect(p).toContain('archcanvas validate');
   });
 });

@@ -24,12 +24,16 @@ export type AutoFitAction =
  *                         later via interactive creation.
  * @param savedViewport    Previously saved viewport for this canvas (set by
  *                         dive-in / go-up navigation)
+ * @param allAutoPlaced    Every node drawn got its position from auto-placement.
+ *                         Such nodes appear on their own (an agent wrote them), so
+ *                         the canvas is framed even though it mounted empty.
  */
 export function resolveAutoFitAction(
   hasFitted: boolean,
   nodeCount: number,
   mountedWithNodes: boolean,
   savedViewport: Viewport | undefined,
+  allAutoPlaced = false,
 ): AutoFitAction {
   // Already fired once this mount — don't interfere with user panning
   if (hasFitted) return { type: 'skip' };
@@ -40,7 +44,7 @@ export function resolveAutoFitAction(
   // Component mounted with an empty canvas — nodes appeared later via
   // interactive creation (addNode). Don't auto-fit or the viewport would
   // jump and zoom unexpectedly.
-  if (!mountedWithNodes) return { type: 'skip' };
+  if (!mountedWithNodes && !allAutoPlaced) return { type: 'skip' };
 
   // A previous navigation (dive-in / go-up) saved a viewport for this
   // canvas — restore it for a seamless back-and-forth experience.

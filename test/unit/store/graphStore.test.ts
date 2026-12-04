@@ -3,6 +3,10 @@ import { enablePatches } from 'immer';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useGraphStore } from '@/store/graphStore';
+import { useHistoryStore } from '@/store/historyStore';
+import { usePlacementStore } from '@/store/placementStore';
+import { useCanvasStore } from '@/store/canvasStore';
+import { useClipboardStore } from '@/store/clipboardStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
@@ -447,5 +451,97 @@ describe('graphStore', () => {
     if (!result.ok) {
       expect(result.error.code).toBe('ENTITY_NOT_FOUND');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Pinning auto-placed nodes
+// ---------------------------------------------------------------------------
+
+describe('graphStore pinning of auto-placed nodes', () => {
+  const id = ROOT_CANVAS_KEY;
+  const shown = () =>
+    new Map([[id, new Map([['b', { x: 10, y: 20 }], ['c', { x: 30, y: 40 }]])]]);
+  const nodeOf = (nid: string) =>
+    useFileStore.getState().getCanvas(id)!.data.nodes!.find((n) => n.id === nid)!;
+
+  beforeEach(async () => {
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    useHistoryStore.getState().clear();
+    useDiskSyncStore.setState({ readOnly: new Map() });
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': serializeCanvas({
+        project: { name: 'Pins' },
+        nodes: [
+          { id: 'a', type: 'compute/service' },
+          { id: 'b', type: 'compute/service' },
+          { id: 'c', type: 'compute/service' },
+        ],
+      } as any),
+    });
+    await useFileStore.getState().openProject(fs);
+    await useRegistryStore.getState().initialize();
+    usePlacementStore.setState({ results: new Map(), displayed: shown() });
+  });
+
+  it('updateNodePosition pins every displayed node in the same undo step', () => {
+    const before = useHistoryStore.getState().undoStack.length;
+    useGraphStore.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
+    expect(nodeOf('a').position).toMatchObject({ x: 1, y: 2 });
+    expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
+    expect(nodeOf('c').position).toEqual({ x: 30, y: 40 });
+    expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
+    useHistoryStore.getState().undo();
+    for (const n of ['a', 'b', 'c']) expect(nodeOf(n).position).toBeUndefined();
+  });
+
+  it('undo of a pin returns the canvas to clean when it was clean before', () => {
+    expect(useFileStore.getState().isDirty()).toBe(false);
+    useGraphStore.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
+    expect(useFileStore.getState().isDirty()).toBe(true);
+    useHistoryStore.getState().undo();
+    expect(useFileStore.getState().isDirty()).toBe(false);
+  });
+
+  it('addNode with a position pins; addNode without one does not', () => {
+    useGraphStore.getState().addNode(id, { id: 'd', type: 'compute/service' });
+    expect(nodeOf('b').position).toBeUndefined();
+    useGraphStore.getState().addNode(id, { id: 'e', type: 'compute/service', position: { x: 7, y: 8 } });
+    expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
+    expect(nodeOf('c').position).toEqual({ x: 30, y: 40 });
+    expect(nodeOf('e').position).toMatchObject({ x: 7, y: 8 });
+  });
+
+  it('paste on an auto-placed canvas is one undo step including the pins', () => {
+    useClipboardStore.getState().setPayload({
+      nodes: [{ id: 'p', type: 'compute/service', position: { x: 3, y: 4 } }],
+      edges: [],
+    } as any);
+    const before = useHistoryStore.getState().undoStack.length;
+    useCanvasStore.getState().pasteFromClipboard(id);
+    expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
+    expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
+    useHistoryStore.getState().undo();
+    expect(nodeOf('b').position).toBeUndefined();
+    expect(useFileStore.getState().getCanvas(id)!.data.nodes!.some((n) => n.id !== 'a' && n.id !== 'b' && n.id !== 'c')).toBe(false);
+  });
+
+  it('a read-only canvas refuses the op and writes no pins', () => {
+    const issue = { code: 'file-unparseable' as const, severity: 'error' as const, file: 'x', message: 'bad' };
+    useDiskSyncStore.setState({ readOnly: new Map([[id, issue]]) });
+    const r = useGraphStore.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
+    expect(r.ok).toBe(false);
+    for (const n of ['a', 'b', 'c']) expect(nodeOf(n).position).toBeUndefined();
+    expect(useHistoryStore.getState().undoStack.length).toBe(0);
+  });
+
+  it('a node still waiting (not in displayed) stays without a position after a drag', () => {
+    usePlacementStore.setState({
+      displayed: new Map([[id, new Map([['b', { x: 10, y: 20 }]])]]),
+    });
+    useGraphStore.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
+    expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
+    expect(nodeOf('c').position).toBeUndefined();
   });
 });

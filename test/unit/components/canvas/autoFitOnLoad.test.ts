@@ -169,6 +169,14 @@ describe('auto-fit store integration', () => {
     });
   });
 
+  it('fits when the canvas mounted empty and every node that appeared was auto-placed', () => {
+    expect(resolveAutoFitAction(false, 3, false, undefined, true)).toEqual({ type: 'fitView' });
+  });
+
+  it('still skips when the canvas mounted empty and nodes were created with positions', () => {
+    expect(resolveAutoFitAction(false, 3, false, undefined, false)).toEqual({ type: 'skip' });
+  });
+
   it('decision function integrates with store: fresh load → fitView', () => {
     const canvasId = ROOT_CANVAS_KEY;
     const saved = useNavigationStore.getState().getSavedViewport(canvasId);

@@ -23,7 +23,7 @@ The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`ar
 
 - Subsystem files are flat: \`.archcanvas/<name>.yaml\`, never nested folders. File names are unique across the project.
 - In a project that extends another (section 7), every canvas file is a patch over the base, not a full canvas.
-- Do not write node positions. Today a node without a position is drawn at (0,0) until someone moves it in the app; automatic placement arrives in a later release.
+- Do not write node positions, and keep any that are already there. The app places nodes that have no position; once someone arranges a canvas in the app, it saves every node's position.
 - Leave \`nodedefs/\` and \`registry.lock.yaml\` alone unless you are defining a new type.
 
 ## 3. Canvas format
