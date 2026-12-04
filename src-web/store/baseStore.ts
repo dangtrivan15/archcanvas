@@ -1,0 +1,198 @@
+import { create } from 'zustand';
+import type { FileSystem } from '../platform/fileSystem';
+import type { Canvas, ProjectLink } from '../types';
+import { PatchCanvas } from '../types';
+import { createBaseOpener, baseHandleKey, type BaseAccess } from '../platform/baseOpener';
+import { loadResolvedProject, type ProjectOpener } from '../storage/extendsResolver';
+import { ProjectLoadError, loadRootCanvas, type LoadIssue } from '../storage/fileResolver';
+import { reasonOf } from '../storage/errorText';
+import type { NodeDef } from '../types/nodeDefSchema';
+import { loadProjectLocal } from '../core/registry';
+import { loadLockfile } from '../core/registry/lockfile';
+import { useFileStore } from './fileStore';
+import { useRegistryStore } from './registryStore';
+
+export type BaseStatus = 'idle' | 'loading' | 'ready' | 'needs-folder' | 'needs-permission' | 'failed';
+
+interface BaseStoreState {
+  status: BaseStatus;
+  baseName?: string;
+  declaredPath?: string;
+  message?: string;
+  /** Combined canvases of the base, by canvas id (ROOT_CANVAS_KEY for the root). Empty unless `ready`. */
+  canvases: Map<string, Canvas>;
+  /** Every base issue, tagged with the name of the project it came from. */
+  issues: LoadIssue[];
+  /** Bumped on every successful (re)load. */
+  version: number;
+  /** The base projects, outermost first; the last is the immediate base. */
+  chain: { name: string; fs: FileSystem }[];
+
+  load(): Promise<void>;
+  reload(): Promise<void>;
+  reset(): void;
+  /** Tests and e2e only: replaces the platform opener. */
+  setOpenerOverride(opener: ProjectOpener | null): void;
+  /** Web: pick a folder, check it holds a project, remember it, and load. */
+  chooseFolder(baseName: string): Promise<void>;
+  /** Web: ask for read access to the remembered folder, then load. */
+  allowAccess(baseName: string): Promise<void>;
+}
+
+const EMPTY = {
+  canvases: new Map<string, Canvas>(),
+  issues: [] as LoadIssue[],
+  chain: [] as { name: string; fs: FileSystem }[],
+};
+
+let openerOverride: ProjectOpener | null = null;
+/** Bumped by every load and by reset, so a result that arrives after either is dropped. */
+let generation = 0;
+
+const openedKeyOf = (fs: FileSystem) => fs.getPath() ?? fs.getName();
+
+/** One base's own types, all tiers merged lowest first. A base whose types can't be read adds none. */
+async function typesOf(fs: FileSystem): Promise<Map<string, NodeDef>> {
+  try {
+    const local = await loadProjectLocal(fs, await loadLockfile(fs));
+    return new Map([...local.remoteOfficialNodeDefs, ...local.remoteInstalledNodeDefs, ...local.nodeDefs]);
+  } catch {
+    return new Map();
+  }
+}
+
+export const useBaseStore = create<BaseStoreState>((set, get) => {
+  async function run(showLoading: boolean): Promise<void> {
+    const { fs, project } = useFileStore.getState();
+    const extendsName = project?.extends;
+    if (!fs || !project || !extendsName) {
+      get().reset();
+      return;
+    }
+    const mine = ++generation;
+    const current = () => mine === generation;
+    const declared = (project.root.data as { projects?: Record<string, ProjectLink> | null }).projects;
+    const declaredPath = declared && Object.hasOwn(declared, extendsName) ? declared[extendsName].path : undefined;
+
+    if (showLoading) set({ status: 'loading', ...EMPTY, message: undefined, baseName: extendsName, declaredPath });
+
+    /** The most recent base the opener could not reach, and why. */
+    let failure: { name: string; declaredPath: string; access: BaseAccess } | null = null;
+    const record = (name: string, path: string, access: BaseAccess) => {
+      if (access.status !== 'ok') failure = { name, declaredPath: path, access };
+    };
+    const opener = openerOverride ?? createBaseOpener({ openedFs: fs, openedKey: openedKeyOf(fs), record });
+
+    const fail = (message: string) => {
+      if (!current()) return;
+      const f = failure as { name: string; declaredPath: string; access: BaseAccess } | null;
+      const status: BaseStatus =
+        f && (f.access.status === 'needs-folder' || f.access.status === 'needs-permission') ? f.access.status : 'failed';
+      set({
+        status,
+        ...EMPTY,
+        baseName: f?.name ?? extendsName,
+        declaredPath: f?.declaredPath ?? declaredPath,
+        message: status === 'failed' ? message : (f?.access as { reason?: string }).reason,
+      });
+      useRegistryStore.getState().setInherited(new Map());
+    };
+
+    try {
+      if (declaredPath === undefined) {
+        throw new ProjectLoadError('base-unloadable', `'${extendsName}' is not declared under projects:`);
+      }
+      const baseFs = await opener({ name: extendsName, declaredPath, from: fs });
+      if (!baseFs) {
+        const f = failure as { access: BaseAccess } | null;
+        throw new ProjectLoadError('base-unreachable', (f?.access as { reason?: string } | undefined)?.reason ?? 'no project found there');
+      }
+      const view = await loadResolvedProject(baseFs, opener, new Map());
+      const chain = view.chain.map((h) => (h.name === view.self ? { ...h, name: extendsName } : h));
+      const canvases = new Map<string, Canvas>();
+      for (const [id, c] of view.project.canvases) canvases.set(id, c.data);
+      const issues = view.issues.map((i) => (i.project === undefined ? { ...i, project: extendsName } : i));
+      const inherited = new Map<string, NodeDef>();
+      for (const h of chain) for (const [k, d] of await typesOf(h.fs)) inherited.set(k, d);
+      if (!current()) return;
+      useRegistryStore.getState().setInherited(inherited);
+      set((s) => ({
+        status: 'ready',
+        baseName: extendsName,
+        declaredPath,
+        message: undefined,
+        canvases,
+        issues,
+        chain,
+        version: s.version + 1,
+      }));
+    } catch (err) {
+      fail(reasonOf(err));
+    }
+  }
+
+  return {
+    status: 'idle',
+    ...EMPTY,
+    version: 0,
+
+    load: () => run(true),
+    reload: () => run(false),
+
+    reset() {
+      generation++;
+      set({ status: 'idle', baseName: undefined, declaredPath: undefined, message: undefined, ...EMPTY, version: 0 });
+      useRegistryStore.getState().setInherited(new Map());
+    },
+
+    setOpenerOverride(opener) {
+      openerOverride = opener;
+    },
+
+    async chooseFolder(baseName) {
+      const fs = useFileStore.getState().fs;
+      if (!fs) return;
+      try {
+        const handle = await (
+          window as unknown as { showDirectoryPicker(o: { mode: 'read' }): Promise<FileSystemDirectoryHandle> }
+        ).showDirectoryPicker({ mode: 'read' });
+        const { WebFileSystem } = await import('../platform/webFileSystem');
+        try {
+          await loadRootCanvas(new WebFileSystem(handle), PatchCanvas);
+        } catch (err) {
+          set({ message: `That folder is not an ArchCanvas project: ${reasonOf(err)}` });
+          return;
+        }
+        const { storeHandle } = await import('../platform/handleStore');
+        await storeHandle(baseHandleKey(openedKeyOf(fs), baseName), handle);
+      } catch (err) {
+        // The user closing the picker is not an error.
+        if ((err as { name?: string })?.name !== 'AbortError') set({ message: reasonOf(err) });
+        return;
+      }
+      await get().load();
+    },
+
+    async allowAccess(baseName) {
+      const fs = useFileStore.getState().fs;
+      if (!fs) return;
+      try {
+        const { getHandle, requestHandlePermission } = await import('../platform/handleStore');
+        const handle = await getHandle(baseHandleKey(openedKeyOf(fs), baseName));
+        if (!handle) {
+          set({ status: 'needs-folder' });
+          return;
+        }
+        await requestHandlePermission(handle, 'read');
+      } catch (err) {
+        set({ message: reasonOf(err) });
+        return;
+      }
+      await get().load();
+    },
+  };
+});
+
+if (typeof window !== 'undefined') {
+  (window as unknown as Record<string, unknown>).__archcanvas_baseStore__ = useBaseStore;
+}

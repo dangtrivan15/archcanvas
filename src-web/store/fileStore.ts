@@ -18,6 +18,7 @@ import { useDiskSyncStore } from './diskSyncStore';
 import { contentHash } from '../storage/contentHash';
 import { persistLastActiveProject } from '../core/lastActiveProject';
 import { usePlacementStore } from './placementStore';
+import { useBaseStore } from './baseStore';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -229,6 +230,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
 
   openProject: async (fs) => {
     usePlacementStore.getState().reset();
+    useBaseStore.getState().reset();
     set({ status: 'loading', error: null });
     try {
       // Auto-set projectPath from fs if available (Node/Tauri).
@@ -626,10 +628,23 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
 
   loadProject: async (fs) => {
     // A reload of the project already open (disk sync) keeps its placements; any other project starts clean.
-    if (get().fs !== fs) usePlacementStore.getState().reset();
+    const sameProject = get().fs === fs;
+    const extendedBefore = get().extendsBase;
+    if (!sameProject) {
+      usePlacementStore.getState().reset();
+      useBaseStore.getState().reset();
+    }
     try {
       const project = await loadProjectFile(fs);
       set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
+
+      // The base loads in the background: the project opens even when the base is slow or unreachable.
+      // A reload of the same project keeps its base unless `extends` changed.
+      if (!project.extends) {
+        if (extendedBefore) useBaseStore.getState().reset();
+      } else if (useBaseStore.getState().status === 'idle' || extendedBefore !== project.extends) {
+        void useBaseStore.getState().load();
+      }
 
       // Persist last active project for Tauri startup restore
       persistLastActiveProject(get().projectPath);

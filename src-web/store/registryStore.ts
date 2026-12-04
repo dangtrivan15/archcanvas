@@ -14,6 +14,8 @@ import { syncOfficialNodeDefs as syncOfficialNodeDefsFn } from '@/core/registry/
 interface RegistryStoreState {
   registry: NodeDefRegistry | null;
   status: 'idle' | 'loading' | 'ready' | 'error';
+  /** Types inherited from the projects this one extends; they rank above built-ins and below every tier of this project. */
+  inherited: Map<string, NodeDef>;
 
   // Metadata for status dashboard and AI awareness
   builtinCount: number;
@@ -35,6 +37,7 @@ interface RegistryStoreState {
   fetchRemoteRegistryStatus(signal?: AbortSignal): Promise<void>;
   disposeRemoteStatus(): void;
 
+  setInherited(defs: Map<string, NodeDef>): void;
   initialize(fs?: FileSystem): Promise<void>;
   reloadProjectLocal(fs: FileSystem): Promise<void>;
   installRemoteNodeDef(fs: FileSystem, summary: RemoteNodeDefRef): Promise<void>;
@@ -47,6 +50,20 @@ interface RegistryStoreState {
   list(): NodeDef[];
   search(query: string): NodeDef[];
   listByNamespace(namespace: string): NodeDef[];
+}
+
+/** The project's own tiers as last loaded, kept so inherited types can be swapped without reloading from disk. */
+interface Tiers {
+  authored: Map<string, NodeDef>;
+  remoteInstalled: Map<string, NodeDef>;
+  remoteOfficial: Map<string, NodeDef>;
+  lockfile: LockfileData | null;
+}
+let lastTiers: Tiers | null = null;
+
+/** Built-ins overridden by inherited types, outermost base first so the nearest base wins. */
+function withInherited(builtins: Map<string, NodeDef>, inherited: Map<string, NodeDef>): Map<string, NodeDef> {
+  return inherited.size === 0 ? builtins : new Map([...builtins, ...inherited]);
 }
 
 let remoteStatusIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -90,6 +107,7 @@ function extractOverrideKeys(warnings: string[]): string[] {
 export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   registry: null,
   status: 'idle',
+  inherited: new Map(),
   builtinCount: 0,
   builtinKeys: new Set(),
   projectLocalCount: 0,
@@ -123,8 +141,20 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
     }
   },
 
+  setInherited: (defs) => {
+    if (defs.size === 0 && get().inherited.size === 0) return;
+    set({ inherited: defs });
+    if (!lastTiers || !get().registry) return;
+    const { authored, remoteInstalled, remoteOfficial, lockfile } = lastTiers;
+    const { registry, warnings } = createRegistry(
+      withInherited(loadBuiltins(), defs), authored, lockfile, remoteOfficial, remoteInstalled,
+    );
+    set({ registry, overrides: extractOverrideKeys(warnings) });
+  },
+
   initialize: async (fs?: FileSystem) => {
     set({ status: 'loading' });
+    lastTiers = null;
     try {
       const builtins = loadBuiltins();
 
@@ -145,13 +175,19 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         loadErrors = result.errors;
       }
 
-      const { registry, warnings } = createRegistry(builtins, authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
+      const own = createRegistry(builtins, authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
 
-      // Auto-generate lockfile if none existed
+      // Auto-generate lockfile if none existed (from this project's own types only)
       if (!lockfile && fs) {
-        lockfile = generateLockfile(registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), new Set(remoteOfficialNodeDefs.keys()));
+        lockfile = generateLockfile(own.registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), new Set(remoteOfficialNodeDefs.keys()));
         await saveLockfile(fs, lockfile);
       }
+
+      const inherited = get().inherited;
+      const { registry, warnings } = inherited.size === 0
+        ? own
+        : createRegistry(withInherited(builtins, inherited), authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
+      lastTiers = { authored, remoteInstalled, remoteOfficial: remoteOfficialNodeDefs, lockfile };
 
       const overrides = extractOverrideKeys(warnings);
 
@@ -232,8 +268,9 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
 
       // Step 4: Final registry with lockfile for resolveVersioned()
       const { registry, warnings } = createRegistry(
-        builtins, authored, lockfile, remoteOfficialNodeDefs, remoteInstalled,
+        withInherited(builtins, get().inherited), authored, lockfile, remoteOfficialNodeDefs, remoteInstalled,
       );
+      lastTiers = { authored, remoteInstalled, remoteOfficial: remoteOfficialNodeDefs, lockfile };
 
       const overrides = extractOverrideKeys(warnings);
 

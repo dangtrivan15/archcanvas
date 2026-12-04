@@ -24,11 +24,14 @@ vi.mock('@/store/themeStore', () => ({
   useThemeStore: vi.fn((selector) => selector({ statusBarDensity: 'comfortable' })),
 }));
 vi.mock('@/store/registryStore', () => ({
-  useRegistryStore: vi.fn((selector) =>
-    selector({
-      builtinCount: 0, projectLocalCount: 0, overrides: [], loadErrors: [],
-      availableUpdates: new Map(), pinnedVersions: new Map(), remoteStatus: 'unknown', communityTotalCount: 0,
-    }),
+  useRegistryStore: Object.assign(
+    vi.fn((selector) =>
+      selector({
+        builtinCount: 0, projectLocalCount: 0, overrides: [], loadErrors: [],
+        availableUpdates: new Map(), pinnedVersions: new Map(), remoteStatus: 'unknown', communityTotalCount: 0,
+      }),
+    ),
+    { getState: () => ({ setInherited: () => {} }) },
   ),
   computeEffectiveUpdateCount: () => 0,
 }));
