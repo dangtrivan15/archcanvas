@@ -1,7 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 
-const MAIN = '.archcanvas/main.yaml';
-
 // The base and the extending project mirror test/fixtures/format-v1/extends/{base,local}.
 const BASE = `apiVersion: v1
 project:
