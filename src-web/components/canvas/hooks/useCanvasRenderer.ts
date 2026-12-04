@@ -11,6 +11,7 @@ import { usePlacementStore } from '@/store/placementStore';
 import { edgeKey } from '@/core/diff/engine';
 import { placementKey } from '@/core/layout/placement';
 import { isBaseNode } from '@/core/graph/combined';
+import { isBaseOwnedEntry, isPatchCanvas } from '@/storage/patchCanvases';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
 import { extractInheritedEdges } from '../inheritedEdges';
 import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, layoutView } from '../layoutInput';
@@ -67,12 +68,15 @@ export function useCanvasRenderer(): {
   const marks = diffEnabled ? canvasDiff : combined?.diff;
 
   // The base's own nodes: drawn where the base puts them, and never moved from here.
-  const baseNodeIds = useMemo(
-    () => combined
-      ? new Set((combined.canvas.nodes ?? []).filter((n) => isBaseNode(combined, n.id)).map((n) => n.id))
-      : undefined,
-    [combined],
-  );
+  // Before the base is ready, they are the patch entries without `add: true`.
+  const isPatch = useFileStore((s) => !!s.project && isPatchCanvas(s.project, canvasId));
+  const baseNodeIds = useMemo(() => {
+    if (combined) return new Set((combined.canvas.nodes ?? []).filter((n) => isBaseNode(combined, n.id)).map((n) => n.id));
+    const project = useFileStore.getState().project;
+    if (!isPatch || !project) return undefined;
+    const ids = (view?.nodes ?? []).filter((n) => isBaseOwnedEntry(project, canvasId, n)).map((n) => n.id);
+    return ids.length > 0 ? new Set(ids) : undefined;
+  }, [combined, isPatch, view, canvasId]);
 
   // Placement of nodes that have no `position`, in two stages for a combined canvas.
   // Stage 1 lays the base out on its own, so its nodes land where they do when the

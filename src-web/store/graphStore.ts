@@ -304,9 +304,15 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   updateNodePosition(canvasId, nodeId, position) {
-    // The base owns the layout of its own nodes: nothing is written, pins included.
+    // The base owns the layout of its own nodes: nothing is written, pins included. Before
+    // the base is ready, a patch entry without `add: true` is one of them.
     const combined = getCombined(canvasId);
-    if (combined && isBaseNode(combined, nodeId)) {
+    const project = useFileStore.getState().project;
+    const entry = useFileStore.getState().getCanvas(canvasId)?.data.nodes?.find((n) => n.id === nodeId);
+    const baseOwned = combined
+      ? isBaseNode(combined, nodeId)
+      : !!project && !!entry && isBaseOwnedEntry(project, canvasId, entry);
+    if (baseOwned) {
       return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId } };
     }
     return withPins(canvasId, () => {

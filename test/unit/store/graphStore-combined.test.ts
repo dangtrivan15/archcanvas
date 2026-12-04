@@ -81,6 +81,71 @@ describe('graphStore on a combined canvas', () => {
   });
 });
 
+describe('positions in the view shown before the base is ready (1A)', () => {
+  const fallback = (status: 'needs-folder' | 'loading' | 'failed') =>
+    useBaseStore.setState({ status, baseName: 'core', canvases: new Map(), version: 1 });
+
+  beforeEach(() => {
+    useHistoryStore.getState().clear();
+    usePlacementStore.setState({ results: new Map(), displayed: new Map() });
+  });
+
+  it('a drag of an entry without add: true is refused and writes nothing', () => {
+    for (const status of ['needs-folder', 'loading', 'failed'] as const) {
+      open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'svc', ref: 'svc.yaml' }] }));
+      fallback(status);
+      const before = patchData();
+      for (const id of ['api', 'svc']) {
+        expect(useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, id, { x: 500, y: 500 })).toEqual({
+          ok: false, error: { code: 'BASE_NODE_POSITION', nodeId: id },
+        });
+      }
+      expect(patchData()).toBe(before);
+      expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+    }
+  });
+
+  it('once the base is ready, the base node is drawn where the base puts it', () => {
+    open(c({ nodes: [{ id: 'api', description: 'mine' }] }));
+    fallback('needs-folder');
+    useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 500, y: 500 });
+    useBaseStore.setState({ status: 'ready', canvases: new Map([[ROOT_CANVAS_KEY, baseRoot]]), version: 2 });
+    const api = getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api')!;
+    expect(api.position).toEqual({ x: 0, y: 0 });
+  });
+
+  it('an entry this project adds still moves, and pins no base entry', () => {
+    open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'a1', add: true, type: 'compute/service' }, { id: 'a2', add: true, type: 'compute/service' }] }));
+    fallback('needs-folder');
+    usePlacementStore.setState({
+      displayed: new Map([[ROOT_CANVAS_KEY, new Map([['api', { x: 1, y: 1 }], ['a1', { x: 2, y: 2 }], ['a2', { x: 3, y: 3 }]])]]),
+    });
+    expect(useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'a1', { x: 40, y: 50 }).ok).toBe(true);
+    expect(entry('a1').position).toMatchObject({ x: 40, y: 50 });
+    expect(entry('a2').position).toMatchObject({ x: 3, y: 3 });
+    expect(entry('api').position).toBeUndefined();
+  });
+
+  it('Auto Layout writes no position for a base entry', () => {
+    open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'a1', add: true, type: 'compute/service' }] }));
+    fallback('needs-folder');
+    applyLayout(ROOT_CANVAS_KEY, new Map([['api', { x: 7, y: 7 }], ['a1', { x: 1, y: 2 }]]));
+    expect(entry('api').position).toBeUndefined();
+    expect(entry('a1').position).toMatchObject({ x: 1, y: 2 });
+  });
+
+  it('a project that extends nothing moves every node as before', () => {
+    const loaded = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'api', type: 'compute/service' }] }), doc: undefined };
+    useFileStore.setState({
+      project: { root: loaded, canvases: new Map([[ROOT_CANVAS_KEY, loaded]]), byFile: new Map([[loaded.filePath, loaded]]), errors: [] } as never,
+      dirtyCanvases: new Set(),
+    });
+    useBaseStore.getState().reset();
+    expect(useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 5, y: 6 }).ok).toBe(true);
+    expect(entry('api').position).toMatchObject({ x: 5, y: 6 });
+  });
+});
+
 describe('isBaseOwnedEntry with a combined canvas', () => {
   it('decides by origin, not by add', () => {
     open(c({ nodes: [{ id: 'api', description: 'x' }, { id: 'mine', add: true, type: 'compute/service' }] }));

@@ -37,7 +37,9 @@ import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitFor
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
 import { computeLayout } from "@/core/layout/elk";
-import { buildLayoutInput, layoutAddedNodes } from "./layoutInput";
+import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes } from "./layoutInput";
+import { usePlacementStore } from "@/store/placementStore";
+import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
 import { useHistoryStore } from "@/store/historyStore";
 import { setReactFlowInstance } from '@/lib/reactFlowRef';
@@ -242,7 +244,10 @@ export function Canvas() {
     if (!loaded) return;
 
     // A combined canvas: the base keeps its layout, only this project's nodes are laid out.
+    // Before the base is ready, the same holds for a patch file's entries by the `add` rule.
     const combined = getCombined(canvasId);
+    const project = useFileStore.getState().project;
+    const patch = !combined && !!project && isPatchCanvas(project, canvasId);
 
     let positions: ReadonlyMap<string, { x: number; y: number }>;
     try {
@@ -250,6 +255,15 @@ export function Canvas() {
         positions = await layoutAddedNodes(
           combined,
           useBaseStore.getState().canvases.get(canvasId),
+          canvasId,
+          navState.breadcrumb,
+          navState.parentEdges,
+        );
+      } else if (patch) {
+        positions = await layoutAddedEntries(
+          loaded.data,
+          (n) => isBaseOwnedEntry(project!, canvasId, n),
+          usePlacementStore.getState().displayed.get(canvasId),
           canvasId,
           navState.breadcrumb,
           navState.parentEdges,

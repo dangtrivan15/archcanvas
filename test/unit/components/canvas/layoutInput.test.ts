@@ -75,3 +75,51 @@ describe('layoutAddedNodes', () => {
     for (const p of out.values()) expect(p.y).toBeGreaterThan(Math.max(0, b2.y));
   });
 });
+
+describe('Auto Layout keeps the size of an added node', () => {
+  const sized = {
+    canvas: {
+      nodes: [
+        { id: 'big', type: 'compute/service', position: { x: 5000, y: 5000, width: 900, height: 300 } },
+        { id: 'next', type: 'compute/service' },
+      ],
+      edges: [{ from: { node: 'big' }, to: { node: 'next' } }],
+    },
+    provenance: { nodes: new Map([['big', { origin: 'added' }], ['next', { origin: 'added' }]]), edges: new Map(), entities: new Map() },
+    issues: [], diff: { nodes: new Map(), edges: new Map() },
+  } as never;
+
+  it('drops only x and y', async () => {
+    const { layoutView } = await import('@/components/canvas/layoutInput');
+    const big = layoutView(sized, undefined, true).nodes!.find((n) => n.id === 'big')!;
+    expect(big.position).toEqual({ width: 900, height: 300 });
+  });
+
+  it('lays the node out at its own size', async () => {
+    const { layoutAddedNodes } = await import('@/components/canvas/layoutInput');
+    const out = await layoutAddedNodes(sized, undefined, '__root__', [{}], []);
+    expect(out.get('next')!.x - out.get('big')!.x).toBeGreaterThanOrEqual(900);
+  });
+});
+
+describe('layoutAddedEntries (the view shown before the base is ready)', () => {
+  const pos = (x: number, y: number) => ({ x, y });
+  const canvas = {
+    nodes: [
+      { id: 'b1', position: pos(0, 0) },
+      { id: 'b2' },
+      { id: 'a1', type: 'compute/service', add: true, position: pos(5000, 5000) },
+      { id: 'a2', type: 'compute/service', add: true },
+    ],
+    edges: [],
+  } as unknown as Canvas;
+  const isBase = (n: { add?: boolean }) => n.add !== true;
+
+  it('positions the added entries only, below every base entry as drawn', async () => {
+    const { layoutAddedEntries } = await import('@/components/canvas/layoutInput');
+    const drawn = new Map([['b2', pos(0, 400)]]);
+    const out = await layoutAddedEntries(canvas, isBase, drawn, '__root__', [{}], []);
+    expect([...out.keys()].sort()).toEqual(['a1', 'a2']);
+    for (const p of out.values()) expect(p.y).toBeGreaterThan(400);
+  });
+});

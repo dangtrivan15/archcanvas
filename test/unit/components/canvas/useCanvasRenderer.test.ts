@@ -587,6 +587,14 @@ describe('useCanvasRenderer: layout of a project that extends another (1A)', () 
     expect(result.current.nodes.find((n) => n.id === 'mine')!.draggable).toBeUndefined();
   });
 
+  it('before the base is ready, an entry without add: true is not draggable; an add: true entry is', () => {
+    open({ nodes: [{ id: 'api', description: 'mine', position: pos(1, 1) }, { id: 'mine', add: true, type: 'data/cache', position: pos(9, 9) }] });
+    useBaseStore.setState({ status: 'needs-folder', baseName: 'core', canvases: new Map() });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.find((n) => n.id === 'api')!.draggable).toBe(false);
+    expect(result.current.nodes.find((n) => n.id === 'mine')!.draggable).toBeUndefined();
+  });
+
   it('a base node with a patch position is drawn there', () => {
     open({ nodes: [{ id: 'api', position: pos(70, 80) }] });
     baseReady({ nodes: [{ id: 'api', type: 'compute/service' }] });

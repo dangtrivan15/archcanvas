@@ -1,4 +1,4 @@
-import type { Canvas, Edge } from '@/types';
+import type { Canvas, Edge, Node } from '@/types';
 import { placeUnpositioned, type PlacementInput } from '@/core/layout/placement';
 import { isBaseNode, type Combined } from '@/core/graph/combined';
 import type { GhostLayoutEdge, GhostLayoutNode } from '@/core/layout/elk';
@@ -56,14 +56,23 @@ export function buildLayoutInput(
 
 type Positions = ReadonlyMap<string, { x: number; y: number }>;
 
+/** `n` for Auto Layout to place again: without x and y, keeping its size. */
+function freed<T extends Node>(n: T): T {
+  if (!n.position) return n;
+  const { x: _x, y: _y, ...size } = n.position;
+  if (Object.keys(size).length > 0) return { ...n, position: size };
+  const { position: _position, ...rest } = n;
+  return rest as T;
+}
+
 /** Id of the placement entry for a base canvas laid out on its own, apart from the combined canvas's entry. */
 export const baseStageId = (canvasId: string) => `base:${canvasId}`;
 
 /**
  * The combined canvas as the placement of its added nodes sees it: every base
  * node sits at its saved (or patch) position, else the position the base gets
- * when laid out alone. `addedFree` also drops the added nodes' own positions, so
- * all of them are laid out again.
+ * when laid out alone. `addedFree` also drops the added nodes' own x and y, so
+ * all of them are laid out again at their own size.
  */
 export function layoutView(
   combined: Combined,
@@ -77,11 +86,7 @@ export function layoutView(
         const p = !n.position ? baseAlone?.get(n.id) : undefined;
         return p ? { ...n, position: { ...p } } : n;
       }
-      if (addedFree && n.position) {
-        const { position: _position, ...rest } = n;
-        return rest as typeof n;
-      }
-      return n;
+      return addedFree ? freed(n) : n;
     }),
   };
 }
@@ -106,6 +111,37 @@ export async function layoutAddedNodes(
   const out = new Map<string, { x: number; y: number }>();
   for (const [id, p] of placed) {
     if (!isBaseNode(combined, id)) out.set(id, p);
+  }
+  return out;
+}
+
+/**
+ * Auto Layout of an extending project's patch file while its base isn't ready: the
+ * same as `layoutAddedNodes`, judged by the `add` rule. The entries `isBase` names
+ * stay where they are drawn (their own position, else `drawn`); the rest are laid
+ * out as one block below them.
+ */
+export async function layoutAddedEntries(
+  canvas: Canvas,
+  isBase: (n: Node) => boolean,
+  drawn: Positions | undefined,
+  canvasId: string,
+  breadcrumb: readonly unknown[],
+  parentEdges: Edge[],
+): Promise<Map<string, { x: number; y: number }>> {
+  const view: Canvas = {
+    ...canvas,
+    nodes: (canvas.nodes ?? []).map((n) => {
+      if (!isBase(n)) return freed(n);
+      const p = !n.position ? drawn?.get(n.id) : undefined;
+      return p ? { ...n, position: { ...p } } : n;
+    }),
+  };
+  const placed = await placeUnpositioned(buildLayoutInput(view, canvasId, breadcrumb, parentEdges));
+  const out = new Map<string, { x: number; y: number }>();
+  for (const n of canvas.nodes ?? []) {
+    const p = placed.get(n.id);
+    if (p && !isBase(n)) out.set(n.id, p);
   }
   return out;
 }
