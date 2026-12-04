@@ -3,7 +3,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import type { Node as RFNode } from '@xyflow/react';
 import type { CanvasNodeData } from '../canvas/types';
 import type { PortDef } from '@/types/nodeDefSchema';
-import { useFileStore } from '@/store/fileStore';
+import { viewOf } from '@/store/combinedCanvas';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useDiffStore } from '@/store/diffStore';
 import { resolveIcon } from './iconMap';
@@ -46,8 +46,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   const displayName = (() => {
     if (isRef && 'ref' in node) {
       // Canvas map is keyed by node.id, not the ref filename
-      const refCanvas = useFileStore.getState().getCanvas(node.id);
-      return refCanvas?.data.displayName ?? node.id;
+      return viewOf(node.id)?.displayName ?? node.id;
     }
     return ('displayName' in node && node.displayName) ? node.displayName : node.id;
   })();
@@ -124,6 +123,8 @@ export function NodeRenderer({ data }: NodeRendererProps) {
           {(() => {
             const IconComponent = resolveIcon(nodeDef?.metadata.icon);
             return IconComponent
+              // resolveIcon looks the component up in a static map; nothing is created here.
+              // eslint-disable-next-line react-hooks/static-components
               ? <IconComponent className="h-4 w-4 inline-block" />
               : icon;
           })()}

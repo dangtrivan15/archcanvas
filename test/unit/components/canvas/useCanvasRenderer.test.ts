@@ -19,6 +19,8 @@ import { useHistoryStore } from '@/store/historyStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { useBaseStore } from '@/store/baseStore';
+import { useDiffStore } from '@/store/diffStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { useCanvasRenderer } from '@/components/canvas/hooks/useCanvasRenderer';
@@ -425,5 +427,106 @@ describe('useCanvasRenderer placement', () => {
       expect(ids.some((i) => i.includes('y'))).toBe(false);
       expect(result.current.nodes.some((n) => n.id === 'a')).toBe(true);
     });
+  });
+});
+
+describe('useCanvasRenderer: a project that extends another', () => {
+  const pos = (x: number) => ({ x, y: x });
+  const baseRoot = {
+    nodes: [
+      { id: 'api', type: 'compute/service', displayName: 'API', position: pos(1) },
+      { id: 'db', type: 'data/database', position: pos(2) },
+      { id: 'q', type: 'messaging/message-queue', position: pos(3) },
+    ],
+    edges: [{ from: { node: 'api' }, to: { node: 'db' } }],
+  };
+
+  function open(patch: Record<string, unknown>, extendsName: string | null = 'core') {
+    const loaded = { filePath: '.archcanvas/main.yaml', data: patch, doc: undefined };
+    useFileStore.setState({
+      project: {
+        root: loaded,
+        canvases: new Map([['__root__', loaded]]),
+        byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+        errors: [],
+        extends: extendsName ?? undefined,
+      } as never,
+    });
+  }
+  const baseReady = () =>
+    useBaseStore.setState({
+      status: 'ready',
+      baseName: 'core',
+      version: 1,
+      canvases: new Map([['__root__', baseRoot as never]]),
+    });
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map() });
+    useNavigationStore.setState({ currentCanvasId: '__root__', breadcrumb: [{ canvasId: '__root__', displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    await useRegistryStore.getState().initialize();
+  });
+
+  it('an extending canvas renders combined nodes with base types', () => {
+    open({ nodes: [{ id: 'api', displayName: 'Gateway' }, { id: 'cache', add: true, type: 'data/cache', position: pos(9) }] });
+    baseReady();
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.map((n) => n.id).sort()).toEqual(['api', 'cache', 'db', 'q']);
+    const api = result.current.nodes.find((n) => n.id === 'api')!;
+    expect(api.data.nodeDef?.metadata.name).toBeTruthy();
+    expect(api.data.node).toMatchObject({ type: 'compute/service', displayName: 'Gateway' });
+    expect(result.current.edges).toHaveLength(1);
+    expect(result.current.nodes.find((n) => n.id === 'cache')!.data.diffStatus).toBe('added');
+  });
+
+  it('an enriched node gets diffStatus modified', () => {
+    open({ nodes: [{ id: 'api', displayName: 'Gateway' }] });
+    baseReady();
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.find((n) => n.id === 'api')!.data.diffStatus).toBe('modified');
+    expect(result.current.nodes.find((n) => n.id === 'db')!.data.diffStatus).toBeUndefined();
+  });
+
+  it('a removed base node renders as a ghost unless its id is present', () => {
+    open({ nodes: [{ id: 'q', remove: true }] });
+    baseReady();
+    const { result } = renderHook(() => useCanvasRenderer());
+    const q = result.current.nodes.filter((n) => n.id === 'q');
+    expect(q).toHaveLength(1);
+    expect(q[0].data.diffStatus).toBe('removed');
+    expect(q[0].selectable).toBe(false);
+    // A patch that removes and re-adds the id keeps one real node and no ghost.
+    open({ nodes: [{ id: 'api', displayName: 'X' }] });
+    const again = renderHook(() => useCanvasRenderer());
+    expect(again.result.current.nodes.filter((n) => n.id === 'api')).toHaveLength(1);
+    expect(again.result.current.nodes.filter((n) => n.data.diffStatus === 'removed')).toHaveLength(0);
+  });
+
+  it('the git overlay replaces the marks while enabled', () => {
+    open({ nodes: [{ id: 'api', displayName: 'Gateway' }] });
+    baseReady();
+    useDiffStore.setState({ enabled: true, canvasDiffs: new Map(), baseCanvases: new Map() });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.find((n) => n.id === 'api')!.data.diffStatus).toBeUndefined();
+  });
+
+  it('a project without extends renders exactly as before', () => {
+    open({ nodes: [{ id: 'api', type: 'compute/service', position: pos(1) }] }, null);
+    baseReady();
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.map((n) => n.id)).toEqual(['api']);
+    expect(result.current.nodes[0].data.diffStatus).toBeUndefined();
+  });
+
+  it('keeps the node array stable across re-renders', () => {
+    open({ nodes: [{ id: 'api', displayName: 'Gateway' }] });
+    baseReady();
+    const { result, rerender } = renderHook(() => useCanvasRenderer());
+    const first = result.current.nodes;
+    rerender();
+    expect(result.current.nodes).toBe(first);
   });
 });

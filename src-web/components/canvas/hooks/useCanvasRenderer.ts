@@ -5,6 +5,8 @@ import { useRegistryStore } from '@/store/registryStore';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useDiffStore } from '@/store/diffStore';
+import { useBaseStore } from '@/store/baseStore';
+import { useCombined, viewsOf } from '@/store/combinedCanvas';
 import { usePlacementStore } from '@/store/placementStore';
 import { placementKey } from '@/core/layout/placement';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
@@ -41,7 +43,17 @@ export function useCanvasRenderer(): {
 
   // Subscribe to canvases Map reference for reactivity — the Map is cloned on
   // every canvas mutation, so this re-runs auto-fit sizing when child content changes.
-  const canvasesRef = useFileStore((s) => s.project?.canvases);
+  const ownCanvasesRef = useFileStore((s) => s.project?.canvases);
+  // A project that extends another shows the combined canvas; every other project shows its own file.
+  const combined = useCombined(canvasId);
+  const baseVersion = useBaseStore((s) => s.version);
+  const baseOfCanvas = useBaseStore((s) => s.canvases.get(canvasId));
+  const canvasesRef = useMemo(
+    () => (combined ? viewsOf(ownCanvasesRef) : ownCanvasesRef),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ownCanvasesRef, combined !== undefined, baseVersion],
+  );
+  const view = combined?.canvas ?? canvas?.data;
 
   // Diff overlay state — only subscribe to canvas diff when enabled
   const canvasDiff = useDiffStore((s) => s.enabled ? s.canvasDiffs.get(canvasId) : undefined);
@@ -49,11 +61,14 @@ export function useCanvasRenderer(): {
   const showRemoved = useDiffStore((s) => s.filter.showRemoved);
   const diffEnabled = useDiffStore((s) => s.enabled);
 
+  // What marks nodes and edges: the git overlay while it is on, else this project's changes to its base.
+  const marks = diffEnabled ? canvasDiff : combined?.diff;
+
   // Placement of nodes that have no `position`. The same layout input as Auto
   // Layout; the store runs it asynchronously and keeps the newest result.
   const layoutInput = useMemo(
-    () => (canvas ? buildLayoutInput(canvas.data, canvasId, breadcrumb, parentEdges) : null),
-    [canvas, canvasId, breadcrumb, parentEdges],
+    () => (view ? buildLayoutInput(view, canvasId, breadcrumb, parentEdges) : null),
+    [view, canvasId, breadcrumb, parentEdges],
   );
   const key = useMemo(() => (layoutInput ? placementKey(layoutInput) : null), [layoutInput]);
   const result = usePlacementStore((s) => s.results.get(canvasId));
@@ -74,14 +89,14 @@ export function useCanvasRenderer(): {
     if (!placed) return { hiddenNodeIds: undefined, autoPlaced: NO_POSITIONS };
     const hidden = new Set<string>();
     const drawn = new Map<string, { x: number; y: number }>();
-    for (const n of canvas?.data.nodes ?? []) {
+    for (const n of view?.nodes ?? []) {
       if (n.position) continue;
       const p = placed.get(n.id);
       if (p) drawn.set(n.id, p);
       else hidden.add(n.id);
     }
     return { hiddenNodeIds: hidden, autoPlaced: drawn as Placed };
-  }, [canvas, placed]);
+  }, [view, placed]);
 
   // Publish what is drawn so a position write can pin it. Not subscribed to: this hook writes it.
   useEffect(() => {
@@ -90,35 +105,48 @@ export function useCanvasRenderer(): {
 
   const nodes = useMemo<RFNode<CanvasNodeData>[]>(
     () => mapCanvasNodes({
-      canvas: awaitingFirstPlacement ? undefined : canvas?.data,
+      canvas: awaitingFirstPlacement ? undefined : view,
       resolve,
       canvasesRef,
-      diff: canvasDiff,
+      diff: marks,
       placed,
     }),
-    [canvas, resolve, canvasesRef, canvasDiff, placed, awaitingFirstPlacement],
+    [view, resolve, canvasesRef, marks, placed, awaitingFirstPlacement],
   );
 
   const edges = useMemo<RFEdge<CanvasEdgeData>[]>(
     () => mapCanvasEdges({
-      canvas: awaitingFirstPlacement ? undefined : canvas?.data,
+      canvas: awaitingFirstPlacement ? undefined : view,
       selectedEdgeKeys,
-      diff: canvasDiff,
+      diff: marks,
       hiddenNodeIds,
     }),
-    [canvas, selectedEdgeKeys, canvasDiff, hiddenNodeIds, awaitingFirstPlacement],
+    [view, selectedEdgeKeys, marks, hiddenNodeIds, awaitingFirstPlacement],
   );
 
   // Ghost nodes/edges for removed items (from the base canvas, not in current)
   const { removedNodes, removedEdges } = useMemo(() => {
-    if (!diffEnabled || !showRemoved) {
-      return { removedNodes: [] as RFNode<CanvasNodeData>[], removedEdges: [] as RFEdge<CanvasEdgeData>[] };
+    if (diffEnabled) {
+      if (!showRemoved) {
+        return { removedNodes: [] as RFNode<CanvasNodeData>[], removedEdges: [] as RFEdge<CanvasEdgeData>[] };
+      }
+      return {
+        removedNodes: mapRemovedNodes({ diff: canvasDiff, baseCanvas, resolve }),
+        removedEdges: mapRemovedEdges({ diff: canvasDiff, baseCanvas }),
+      };
     }
-    return {
-      removedNodes: mapRemovedNodes({ diff: canvasDiff, baseCanvas, resolve }),
-      removedEdges: mapRemovedEdges({ diff: canvasDiff, baseCanvas }),
-    };
-  }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve]);
+    if (combined) {
+      // Removed items come from the base. An id that is on the canvas again is not a ghost.
+      const present = new Set((combined.canvas.nodes ?? []).map((n) => n.id));
+      return {
+        removedNodes: mapRemovedNodes({ diff: combined.diff, baseCanvas: baseOfCanvas, resolve }).filter(
+          (n) => !present.has(n.id),
+        ),
+        removedEdges: mapRemovedEdges({ diff: combined.diff, baseCanvas: baseOfCanvas }),
+      };
+    }
+    return { removedNodes: [] as RFNode<CanvasNodeData>[], removedEdges: [] as RFEdge<CanvasEdgeData>[] };
+  }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve, combined, baseOfCanvas]);
 
   // Inherited edges from parent scope (only when inside a child canvas)
   const { inheritedRFEdges, ghostNodes } = useMemo(() => {

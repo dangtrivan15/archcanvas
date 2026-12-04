@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { useFileStore } from './fileStore';
+import { viewOf } from './combinedCanvas';
 import { useHistoryStore } from './historyStore';
 import { useCanvasStore } from './canvasStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -46,20 +46,18 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
 
   diveIn(refNodeId) {
     const { currentCanvasId } = get();
-    const fileStore = useFileStore.getState();
-    const canvas = fileStore.getCanvas(currentCanvasId);
+    const canvas = viewOf(currentCanvasId);
     if (!canvas) return;
 
     // Find the node with the given id
-    const node = (canvas.data.nodes ?? []).find((n) => n.id === refNodeId);
+    const node = (canvas.nodes ?? []).find((n) => n.id === refNodeId);
     if (!node || !('ref' in node) || !node.ref) return;
 
     // Canvas map is keyed by node.id (the ref-node identity), not the ref filename
     const targetCanvasId = refNodeId;
 
     // A subsystem whose file isn't loaded still opens: the canvas area then says why.
-    const targetCanvas = fileStore.getCanvas(targetCanvasId);
-    const displayName = targetCanvas?.data.displayName ?? refNodeId;
+    const displayName = viewOf(targetCanvasId)?.displayName ?? refNodeId;
 
     useHistoryStore.getState().clear();
     useCanvasStore.getState().clearHighlight();
@@ -70,7 +68,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
         { canvasId: targetCanvasId, displayName },
       ],
       parentCanvasId: currentCanvasId,
-      parentEdges: canvas.data.edges ?? [],
+      parentEdges: canvas.edges ?? [],
     }));
   },
 
@@ -86,12 +84,12 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
     // Restore parent context if still nested (depth >= 2)
     if (newBreadcrumb.length >= 2) {
       const parentEntry = newBreadcrumb[newBreadcrumb.length - 2];
-      const parentCanvas = useFileStore.getState().getCanvas(parentEntry.canvasId);
+      const parentCanvas = viewOf(parentEntry.canvasId);
       set({
         breadcrumb: newBreadcrumb,
         currentCanvasId: target.canvasId,
         parentCanvasId: parentEntry.canvasId,
-        parentEdges: parentCanvas?.data.edges ?? [],
+        parentEdges: parentCanvas?.edges ?? [],
       });
     } else {
       set({ breadcrumb: newBreadcrumb, currentCanvasId: target.canvasId, parentCanvasId: null, parentEdges: [] });
@@ -116,12 +114,12 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
     // Restore parent context if target is nested (index >= 1)
     if (index >= 1) {
       const parentEntry = newBreadcrumb[index - 1];
-      const parentCanvas = useFileStore.getState().getCanvas(parentEntry.canvasId);
+      const parentCanvas = viewOf(parentEntry.canvasId);
       set({
         breadcrumb: newBreadcrumb,
         currentCanvasId: target.canvasId,
         parentCanvasId: parentEntry.canvasId,
-        parentEdges: parentCanvas?.data.edges ?? [],
+        parentEdges: parentCanvas?.edges ?? [],
       });
     } else {
       set({ breadcrumb: newBreadcrumb, currentCanvasId: target.canvasId, parentCanvasId: null, parentEdges: [] });
@@ -136,9 +134,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
       return;
     }
 
-    const fileStore = useFileStore.getState();
-    const targetCanvas = fileStore.getCanvas(canvasId);
-    const displayName = targetCanvas?.data.displayName ?? canvasId;
+    const displayName = viewOf(canvasId)?.displayName ?? canvasId;
 
     // Simplified breadcrumb: root + target (full path resolution not available yet)
     set({
