@@ -33,9 +33,12 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
-import { resolveAutoFitAction } from "./autoFitAction";
+import { resolveAutoFitAction, baseIsPending, mountedWithContent } from "./autoFitAction";
+import { useBaseStore } from "@/store/baseStore";
+import { getCombined, viewOf } from "@/store/combinedCanvas";
 import { computeLayout } from "@/core/layout/elk";
-import { buildLayoutInput } from "./layoutInput";
+import { buildLayoutInput, layoutAddedNodes } from "./layoutInput";
+import { applyLayout } from "./applyLayout";
 import { useHistoryStore } from "@/store/historyStore";
 import { setReactFlowInstance } from '@/lib/reactFlowRef';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
@@ -75,9 +78,17 @@ export function Canvas() {
   // ---------------------------------------------------------------------------
   // Counts the canvas data, not the drawn nodes: positionless nodes are hidden
   // until placed, and that is not "mounted empty".
+  // An extending project's base loads after mount; its combined canvas is content too (see baseIsPending).
   const mountedWithNodesRef = useRef(
-    (useFileStore.getState().getCanvas(useNavigationStore.getState().currentCanvasId)?.data.nodes?.length ?? 0) > 0,
+    mountedWithContent(
+      viewOf(useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0,
+      !!useFileStore.getState().project?.extends,
+      useBaseStore.getState().status,
+    ),
   );
+  // The combined canvas does not exist until the base has loaded; fitting now would frame the patch data.
+  const extending = useFileStore((st) => !!st.project?.extends);
+  const baseWaiting = useBaseStore((st) => baseIsPending(extending, st.status));
   const hasFittedRef = useRef(false);
   const pendingFitRef = useRef<{ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | null>(null);
 
@@ -161,11 +172,14 @@ export function Canvas() {
     const canvasId = useNavigationStore.getState().currentCanvasId;
     const saved = useNavigationStore.getState().getSavedViewport(canvasId);
     // Wait until positionless nodes are placed, or the fit would frame a partial picture.
-    if (placementPending) return;
-    const realCount = storeNodes.filter((n) => !n.id.startsWith(GHOST_NODE_PREFIX)).length;
+    if (placementPending || baseWaiting) return;
+    // Ghosts (inherited-edge ends, removed base nodes) are not content to frame.
+    const realCount = storeNodes.filter(
+      (n) => !n.id.startsWith(GHOST_NODE_PREFIX) && n.data.diffStatus !== 'removed',
+    ).length;
     const action = resolveAutoFitAction(
       hasFittedRef.current,
-      storeNodes.length,
+      realCount,
       mountedWithNodesRef.current,
       saved,
       autoPlacedCount > 0 && autoPlacedCount === realCount,
@@ -192,7 +206,7 @@ export function Canvas() {
     }, 500);
 
     return () => clearTimeout(safetyTimer);
-  }, [storeNodes, reactFlow, placementPending, autoPlacedCount]);
+  }, [storeNodes, reactFlow, placementPending, baseWaiting, autoPlacedCount]);
 
   const handleAutoLayout = useCallback(async () => {
     const navState = useNavigationStore.getState();
@@ -200,11 +214,23 @@ export function Canvas() {
     const loaded = useFileStore.getState().getCanvas(canvasId);
     if (!loaded) return;
 
-    const input = buildLayoutInput(loaded.data, canvasId, navState.breadcrumb, navState.parentEdges);
+    // A combined canvas: the base keeps its layout, only this project's nodes are laid out.
+    const combined = getCombined(canvasId);
 
-    let result;
+    let positions: ReadonlyMap<string, { x: number; y: number }>;
     try {
-      result = await computeLayout(input.canvas, { ghostNodes: input.ghostNodes, ghostEdges: input.ghostEdges });
+      if (combined) {
+        positions = await layoutAddedNodes(
+          combined,
+          useBaseStore.getState().canvases.get(canvasId),
+          canvasId,
+          navState.breadcrumb,
+          navState.parentEdges,
+        );
+      } else {
+        const input = buildLayoutInput(loaded.data, canvasId, navState.breadcrumb, navState.parentEdges);
+        positions = (await computeLayout(input.canvas, { ghostNodes: input.ghostNodes, ghostEdges: input.ghostEdges })).positions;
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error('Auto layout failed:', err);
@@ -213,20 +239,7 @@ export function Canvas() {
     }
 
     useCanvasStore.getState().setLayoutError(null);
-    const gs = useGraphStore.getState();
-
-    const hs = useHistoryStore.getState();
-    hs.beginBatch();
-    try {
-      for (const [nodeId, position] of result.positions) {
-        // Only update real nodes in the store — ghost nodes are render-only
-        if (!nodeId.startsWith(GHOST_NODE_PREFIX)) {
-          gs.updateNodePosition(canvasId, nodeId, position);
-        }
-      }
-    } finally {
-      hs.commitBatch();
-    }
+    applyLayout(canvasId, positions);
 
     // Fit view after layout settles
     requestAnimationFrame(() => reactFlow.fitView({ duration: 400, padding: 0.15 }));

@@ -9,6 +9,7 @@ import { useClipboardStore } from './clipboardStore';
 import { usePlacementStore } from './placementStore';
 import type { Canvas } from '@/types';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
+import { getCombined } from './combinedCanvas';
 
 /**
  * The canvas with each positionless node given the spot it is drawn at, so a
@@ -19,10 +20,11 @@ function withDrawnPositions(canvas: Canvas, canvasId: string): Canvas {
   const shown = usePlacementStore.getState().displayed.get(canvasId);
   if (!shown || shown.size === 0) return canvas;
   const project = useFileStore.getState().project;
+  const combined = getCombined(canvasId);
   return {
     ...canvas,
     nodes: (canvas.nodes ?? []).map((n) => {
-      const baseOwned = project !== null && isBaseOwnedEntry(project, canvasId, n);
+      const baseOwned = project !== null && isBaseOwnedEntry(project, canvasId, n, combined);
       const p = n.position || baseOwned ? undefined : shown.get(n.id);
       return p ? { ...n, position: { ...p } } : n;
     }),

@@ -1,4 +1,5 @@
 import { MAIN_CANVAS_FILE, type ResolvedProject } from './fileResolver';
+import { nodeOrigin, type Combined } from '../core/graph/combined';
 
 /**
  * Whether the app holds canvas `canvasId` of an extending project as a patch
@@ -27,13 +28,20 @@ function patchFiles(project: ResolvedProject): Set<string> {
 }
 
 /**
- * Whether `node` in canvas `canvasId` enriches or removes a base node. Its
- * position belongs to the base, so the app never writes one on its behalf.
+ * Whether `node` in canvas `canvasId` belongs to the base: its position is the
+ * base's, so the app never writes one on its behalf. With the canvas's combined
+ * view that is decided by origin (an entry that enriches or replaces a base node
+ * is base-owned, an added one is not); an entry the combined view does not hold,
+ * and every canvas without one, follows the `add` rule.
  */
 export function isBaseOwnedEntry(
   project: ResolvedProject,
   canvasId: string,
-  node: { add?: boolean },
+  node: { id?: string; add?: boolean },
+  combined?: Combined,
 ): boolean {
+  if (combined && node.id !== undefined && combined.provenance.nodes.has(node.id)) {
+    return nodeOrigin(combined, node.id) !== 'added';
+  }
   return node.add !== true && isPatchCanvas(project, canvasId);
 }

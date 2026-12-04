@@ -37,3 +37,41 @@ describe('buildLayoutInput', () => {
     expect([...positions.keys()].sort()).toEqual(['a', 'b']);
   });
 });
+
+describe('layoutAddedNodes', () => {
+  const pos = (x: number, y: number) => ({ x, y });
+  const base = {
+    nodes: [
+      { id: 'b1', type: 'compute/service', position: pos(0, 0) },
+      { id: 'b2', type: 'compute/service' },
+    ],
+    edges: [],
+  } as unknown as Canvas;
+  const combined = {
+    canvas: {
+      nodes: [
+        { id: 'b1', type: 'compute/service', position: pos(0, 0) },
+        { id: 'b2', type: 'compute/service' },
+        { id: 'a1', type: 'compute/service', position: pos(5000, 5000) },
+        { id: 'a2', type: 'compute/service' },
+      ],
+      edges: [],
+    },
+    provenance: {
+      nodes: new Map([
+        ['b1', { origin: 'base' }], ['b2', { origin: 'base' }],
+        ['a1', { origin: 'added' }], ['a2', { origin: 'added' }],
+      ]),
+      edges: new Map(), entities: new Map(),
+    },
+    issues: [], diff: { nodes: new Map(), edges: new Map() },
+  } as never;
+
+  it('positions added nodes only, below every base node, ignoring their old positions', async () => {
+    const { layoutAddedNodes } = await import('@/components/canvas/layoutInput');
+    const out = await layoutAddedNodes(combined, base, '__root__', [{}], []);
+    expect([...out.keys()].sort()).toEqual(['a1', 'a2']);
+    const b2 = (await placeUnpositioned(buildLayoutInput(base, '__root__', [{}], []))).get('b2')!;
+    for (const p of out.values()) expect(p.y).toBeGreaterThan(Math.max(0, b2.y));
+  });
+});

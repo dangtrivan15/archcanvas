@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { resolveAutoFitAction, type AutoFitAction } from '@/components/canvas/autoFitAction';
+import { resolveAutoFitAction, baseIsPending, mountedWithContent, type AutoFitAction } from '@/components/canvas/autoFitAction';
 import { useNavigationStore } from '@/store/navigationStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 
@@ -193,5 +193,29 @@ describe('auto-fit store integration', () => {
       type: 'restoreViewport',
       viewport: vp,
     });
+  });
+});
+
+describe('auto-fit of a project that extends another', () => {
+  it('waits while the base is still loading, and not otherwise', () => {
+    expect(baseIsPending(true, 'idle')).toBe(true);
+    expect(baseIsPending(true, 'loading')).toBe(true);
+    expect(baseIsPending(true, 'ready')).toBe(false);
+    expect(baseIsPending(true, 'failed')).toBe(false);
+    expect(baseIsPending(true, 'needs-folder')).toBe(false);
+    expect(baseIsPending(false, 'loading')).toBe(false);
+  });
+
+  it('counts a canvas as mounted with content while its base is pending, even if the patch has no nodes', () => {
+    expect(mountedWithContent(0, true, 'loading')).toBe(true);
+    expect(mountedWithContent(0, true, 'ready')).toBe(false);
+    expect(mountedWithContent(0, false, 'loading')).toBe(false);
+    expect(mountedWithContent(2, false, 'idle')).toBe(true);
+  });
+
+  it('the combined canvas fits once when it first appears, with no saved viewport', () => {
+    const mounted = mountedWithContent(0, true, 'loading');
+    expect(resolveAutoFitAction(false, 7, mounted, undefined)).toEqual({ type: 'fitView' });
+    expect(resolveAutoFitAction(true, 7, mounted, undefined)).toEqual({ type: 'skip' });
   });
 });

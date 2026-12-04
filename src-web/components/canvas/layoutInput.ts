@@ -1,5 +1,6 @@
 import type { Canvas, Edge } from '@/types';
-import type { PlacementInput } from '@/core/layout/placement';
+import { placeUnpositioned, type PlacementInput } from '@/core/layout/placement';
+import { nodeOrigin, type Combined } from '@/core/graph/combined';
 import type { GhostLayoutEdge, GhostLayoutNode } from '@/core/layout/elk';
 import { extractInheritedEdges } from './inheritedEdges';
 import { remapCrossScopeEdgesForLayout } from './layoutEdges';
@@ -51,4 +52,65 @@ export function buildLayoutInput(
     ghostNodes,
     ghostEdges: ghostEdges.filter((e) => known.has(e.source) && known.has(e.target)),
   };
+}
+
+type Positions = ReadonlyMap<string, { x: number; y: number }>;
+
+/** Id of the placement entry for a base canvas laid out on its own, apart from the combined canvas's entry. */
+export const baseStageId = (canvasId: string) => `base:${canvasId}`;
+
+/** Whether the combined canvas's node `id` is the base's (untouched or changed) rather than this project's. */
+export function isBaseNode(combined: Combined, id: string): boolean {
+  return combined.provenance.nodes.has(id) && nodeOrigin(combined, id) !== 'added';
+}
+
+/**
+ * The combined canvas as the placement of its added nodes sees it: every base
+ * node sits at its saved (or patch) position, else the position the base gets
+ * when laid out alone. `addedFree` also drops the added nodes' own positions, so
+ * all of them are laid out again.
+ */
+export function layoutView(
+  combined: Combined,
+  baseAlone: Positions | undefined,
+  addedFree = false,
+): Canvas {
+  return {
+    ...combined.canvas,
+    nodes: (combined.canvas.nodes ?? []).map((n) => {
+      if (isBaseNode(combined, n.id)) {
+        const p = !n.position ? baseAlone?.get(n.id) : undefined;
+        return p ? { ...n, position: { ...p } } : n;
+      }
+      if (addedFree && n.position) {
+        const { position: _position, ...rest } = n;
+        return rest as typeof n;
+      }
+      return n;
+    }),
+  };
+}
+
+/**
+ * Auto Layout of a combined canvas: positions for the nodes this project added
+ * and no others, as one block below the base. The base's layout is never touched.
+ */
+export async function layoutAddedNodes(
+  combined: Combined,
+  baseCanvas: Canvas | undefined,
+  canvasId: string,
+  breadcrumb: readonly unknown[],
+  parentEdges: Edge[],
+): Promise<Map<string, { x: number; y: number }>> {
+  const needsBase = (combined.canvas.nodes ?? []).some((n) => isBaseNode(combined, n.id) && !n.position);
+  const baseAlone = needsBase && baseCanvas
+    ? await placeUnpositioned(buildLayoutInput(baseCanvas, canvasId, breadcrumb, parentEdges))
+    : undefined;
+  const view = layoutView(combined, baseAlone, true);
+  const placed = await placeUnpositioned(buildLayoutInput(view, canvasId, breadcrumb, parentEdges));
+  const out = new Map<string, { x: number; y: number }>();
+  for (const [id, p] of placed) {
+    if (!isBaseNode(combined, id)) out.set(id, p);
+  }
+  return out;
 }

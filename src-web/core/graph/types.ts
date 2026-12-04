@@ -24,7 +24,8 @@ export type EngineError =
   | { code: 'CROSS_SCOPE_REF_NOT_FOUND'; message: string }
   | { code: 'PROTOCOL_MISMATCH'; message: string }
   | { code: 'CANVAS_ALREADY_EXISTS'; canvasId: string }
-  | { code: 'UNKNOWN_SUBSYSTEM_TYPE'; type: string };
+  | { code: 'UNKNOWN_SUBSYSTEM_TYPE'; type: string }
+  | { code: 'BASE_NODE_POSITION'; nodeId: string };
 
 // --- Warning Codes (soft — operation succeeds) ---
 

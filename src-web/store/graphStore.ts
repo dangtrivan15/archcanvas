@@ -20,6 +20,8 @@ import { useRegistryStore } from './registryStore';
 import { useHistoryStore } from './historyStore';
 import { useDiskSyncStore } from './diskSyncStore';
 import { usePlacementStore } from './placementStore';
+import { getCombined } from './combinedCanvas';
+import { nodeOrigin } from '@/core/graph/combined';
 import type { Canvas } from '@/types';
 
 interface GraphStoreState {
@@ -99,8 +101,9 @@ function withPins(
   // In a patch file the base owns the position of an entry that enriches a base node.
   const project = useFileStore.getState().project;
   if (project) {
+    const combined = getCombined(canvasId);
     for (const n of resolved.data.nodes ?? []) {
-      if (pins.has(n.id) && isBaseOwnedEntry(project, canvasId, n)) pins.delete(n.id);
+      if (pins.has(n.id) && isBaseOwnedEntry(project, canvasId, n, combined)) pins.delete(n.id);
     }
   }
   if (skipNodeId !== undefined) pins.delete(skipNodeId);
@@ -144,6 +147,11 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   updateNodePosition(canvasId, nodeId, position) {
+    // The base owns the layout of its own nodes: nothing is written, pins included.
+    const combined = getCombined(canvasId);
+    if (combined && combined.provenance.nodes.has(nodeId) && nodeOrigin(combined, nodeId) !== 'added') {
+      return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId } };
+    }
     return withPins(canvasId, () => {
       const resolved = resolveCanvas(canvasId);
       if (resolved.error) return resolved.error;

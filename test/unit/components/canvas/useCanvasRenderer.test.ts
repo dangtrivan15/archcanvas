@@ -547,3 +547,110 @@ describe('useCanvasRenderer: a project that extends another', () => {
     expect(result.current.nodes).toBe(first);
   });
 });
+
+describe('useCanvasRenderer: layout of a project that extends another (1A)', () => {
+  const pos = (x: number, y: number) => ({ x, y });
+
+  function open(patch: Record<string, unknown>) {
+    const loaded = { filePath: '.archcanvas/main.yaml', data: patch, doc: undefined };
+    useFileStore.setState({
+      project: {
+        root: loaded,
+        canvases: new Map([['__root__', loaded]]),
+        byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+        errors: [],
+        extends: 'core',
+      } as never,
+    });
+  }
+  const baseReady = (root: Record<string, unknown>) =>
+    useBaseStore.setState({ status: 'ready', baseName: 'core', version: 1, canvases: new Map([['__root__', root as never]]) });
+  // The nodes a run has to place; the rest of its canvas is fixed.
+  const idsOf = (run: { input: { canvas: { nodes?: Array<{ id: string; position?: unknown }> } } }) =>
+    (run.input.canvas.nodes ?? []).filter((n) => !n.position).map((n) => n.id).sort();
+  const settle = async () => { await act(async () => { await Promise.resolve(); }); };
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map() });
+    useNavigationStore.setState({ currentCanvasId: '__root__', breadcrumb: [{ canvasId: '__root__', displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    await useRegistryStore.getState().initialize();
+  });
+
+  it('a base node is not draggable; an added node is', () => {
+    open({ nodes: [{ id: 'mine', add: true, type: 'data/cache', position: pos(9, 9) }] });
+    baseReady({ nodes: [{ id: 'api', type: 'compute/service', position: pos(1, 1) }] });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.find((n) => n.id === 'api')!.draggable).toBe(false);
+    expect(result.current.nodes.find((n) => n.id === 'mine')!.draggable).toBeUndefined();
+  });
+
+  it('a base node with a patch position is drawn there', () => {
+    open({ nodes: [{ id: 'api', position: pos(70, 80) }] });
+    baseReady({ nodes: [{ id: 'api', type: 'compute/service' }] });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(pendingRuns).toHaveLength(0); // nothing to place: the patch gives the base node its position
+    const api = result.current.nodes.find((n) => n.id === 'api');
+    expect(api?.position).toEqual(pos(70, 80));
+  });
+
+  it('positionless base nodes take the placement of the base canvas alone', async () => {
+    open({ nodes: [{ id: 'mine', add: true, type: 'data/cache' }] });
+    baseReady({ nodes: [{ id: 'b1', type: 'compute/service' }, { id: 'b2', type: 'compute/service' }] });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes).toEqual([]); // nothing drawn before the first placement
+    expect(pendingRuns).toHaveLength(1);
+    expect(idsOf(pendingRuns[0])).toEqual(['b1', 'b2']); // the base canvas alone, not the added node
+    expect((pendingRuns[0].input.canvas.nodes ?? []).map((n) => n.id).sort()).toEqual(['b1', 'b2']);
+
+    await act(async () => { pendingRuns[0].resolve(new Map([['b1', pos(10, 10)], ['b2', pos(10, 300)]])); });
+    await settle();
+    await act(async () => { pendingRuns[1].resolve(new Map([['mine', pos(10, 600)]])); });
+    await settle();
+    expect(result.current.nodes.find((n) => n.id === 'b1')!.position).toEqual(pos(10, 10));
+    expect(result.current.nodes.find((n) => n.id === 'mine')!.position).toEqual(pos(10, 600));
+  });
+
+  it('a positionless added node is placed below all base nodes', async () => {
+    open({ nodes: [{ id: 'mine', add: true, type: 'data/cache' }] });
+    baseReady({ nodes: [{ id: 'b1', type: 'compute/service' }, { id: 'b2', type: 'compute/service', position: pos(0, 500) }] });
+    renderHook(() => useCanvasRenderer());
+    expect(idsOf(pendingRuns[0])).toEqual(['b1']);
+    await act(async () => { pendingRuns[0].resolve(new Map([['b1', pos(0, 0)]])); });
+    await settle();
+    // Stage 2: the added node alone, laid out against every base node.
+    const stage2 = pendingRuns[1];
+    expect(stage2).toBeDefined();
+    expect(idsOf(stage2 as never)).toEqual(['mine']);
+    const nodes = (stage2.input.canvas.nodes ?? []) as Array<{ id: string; position?: { x: number; y: number } }>;
+    expect(nodes.find((n) => n.id === 'b1')!.position).toMatchObject(pos(0, 0));
+    expect(nodes.find((n) => n.id === 'b2')!.position).toMatchObject(pos(0, 500));
+    expect(nodes.find((n) => n.id === 'mine')!.position).toBeUndefined();
+  });
+
+  it('draws nothing, ghosts included, while the canvas awaits its first placement', () => {
+    open({ nodes: [{ id: 'q', remove: true }] });
+    baseReady({
+      nodes: [{ id: 'q', type: 'compute/service' }, { id: 'api', type: 'compute/service', position: pos(1, 1) }, { id: 'z', type: 'compute/service' }],
+      edges: [{ from: { node: 'q' }, to: { node: 'z' } }],
+    });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.placementPending).toBe(true);
+    expect(result.current.nodes).toEqual([]);
+    expect(result.current.edges).toEqual([]);
+  });
+
+  it('a ghost of a positionless base node takes its base-alone placement', async () => {
+    open({ nodes: [{ id: 'q', remove: true }] });
+    baseReady({ nodes: [{ id: 'q', type: 'compute/service' }, { id: 'api', type: 'compute/service', position: pos(1, 1) }] });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(idsOf(pendingRuns[0])).toEqual(['q']);
+    await act(async () => { pendingRuns[0].resolve(new Map([['q', pos(333, 444)]])); });
+    await settle();
+    const q = result.current.nodes.find((n) => n.id === 'q')!;
+    expect(q.data.diffStatus).toBe('removed');
+    expect(q.position).toEqual(pos(333, 444));
+  });
+});

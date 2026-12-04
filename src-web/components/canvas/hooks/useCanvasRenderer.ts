@@ -12,7 +12,7 @@ import { edgeKey } from '@/core/diff/engine';
 import { placementKey } from '@/core/layout/placement';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
 import { extractInheritedEdges } from '../inheritedEdges';
-import { buildLayoutInput, GHOST_NODE_PREFIX } from '../layoutInput';
+import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, isBaseNode, layoutView } from '../layoutInput';
 import { mapCanvasNodes, mapCanvasEdges, mapRemovedNodes, mapRemovedEdges } from '../mapCanvasData';
 
 export { GHOST_NODE_PREFIX };
@@ -65,12 +65,42 @@ export function useCanvasRenderer(): {
   // What marks nodes and edges: the git overlay while it is on, else this project's changes to its base.
   const marks = diffEnabled ? canvasDiff : combined?.diff;
 
-  // Placement of nodes that have no `position`. The same layout input as Auto
-  // Layout; the store runs it asynchronously and keeps the newest result.
-  const layoutInput = useMemo(
-    () => (view ? buildLayoutInput(view, canvasId, breadcrumb, parentEdges) : null),
-    [view, canvasId, breadcrumb, parentEdges],
+  // The base's own nodes: drawn where the base puts them, and never moved from here.
+  const baseNodeIds = useMemo(
+    () => combined
+      ? new Set((combined.canvas.nodes ?? []).filter((n) => isBaseNode(combined, n.id)).map((n) => n.id))
+      : undefined,
+    [combined],
   );
+
+  // Placement of nodes that have no `position`, in two stages for a combined canvas.
+  // Stage 1 lays the base out on its own, so its nodes land where they do when the
+  // base is opened by itself. Stage 2 is the same placement as for any canvas, with
+  // every base node fixed where stage 1 left it, so only this project's nodes move.
+  const stage1Id = baseStageId(canvasId);
+  const stage1Input = useMemo(() => {
+    if (!combined || !baseOfCanvas) return null;
+    const free = new Set<string>();
+    for (const n of combined.canvas.nodes ?? []) if (!n.position && baseNodeIds?.has(n.id)) free.add(n.id);
+    for (const [id, d] of combined.diff.nodes) if (d.status === 'removed') free.add(id);
+    if (!(baseOfCanvas.nodes ?? []).some((n) => !n.position && free.has(n.id))) return null;
+    return buildLayoutInput(baseOfCanvas, canvasId, breadcrumb, parentEdges);
+  }, [combined, baseOfCanvas, baseNodeIds, canvasId, breadcrumb, parentEdges]);
+  const stage1Key = useMemo(() => (stage1Input ? placementKey(stage1Input) : null), [stage1Input]);
+  const stage1Result = usePlacementStore((s) => s.results.get(stage1Id));
+  const stage1Current = stage1Key === null || stage1Result?.key === stage1Key;
+
+  useEffect(() => {
+    if (stage1Input) usePlacementStore.getState().ensure(stage1Id, stage1Input);
+  }, [stage1Id, stage1Input]);
+
+  // Stage 2 waits for stage 1, or it would treat the base's positionless nodes as its own.
+  const layoutInput = useMemo(() => {
+    if (!view) return null;
+    if (!combined) return buildLayoutInput(view, canvasId, breadcrumb, parentEdges);
+    if (!stage1Current) return null;
+    return buildLayoutInput(layoutView(combined, stage1Result?.positions), canvasId, breadcrumb, parentEdges);
+  }, [view, combined, stage1Current, stage1Result, canvasId, breadcrumb, parentEdges]);
   const key = useMemo(() => (layoutInput ? placementKey(layoutInput) : null), [layoutInput]);
   const result = usePlacementStore((s) => s.results.get(canvasId));
 
@@ -80,11 +110,24 @@ export function useCanvasRenderer(): {
 
   // A fully positioned canvas has no `placed` map: nothing is hidden, nothing is async.
   // While a newer placement runs, the previous result keeps the nodes it knows on screen.
-  const placed: Placed | undefined = key === null ? undefined : (result?.positions ?? NO_POSITIONS);
-  const placementPending = key !== null && result?.key !== key;
+  const placed: Placed | undefined = useMemo(() => {
+    if (!combined) return key === null ? undefined : (result?.positions ?? NO_POSITIONS);
+    if (key === null && stage1Key === null) return undefined;
+    const merged = new Map<string, { x: number; y: number }>();
+    for (const n of view?.nodes ?? []) {
+      if (!n.position && baseNodeIds?.has(n.id)) {
+        const p = stage1Result?.positions.get(n.id);
+        if (p) merged.set(n.id, p);
+      }
+    }
+    for (const [id, p] of result?.positions ?? NO_POSITIONS) merged.set(id, p);
+    return merged;
+  }, [combined, key, stage1Key, view, baseNodeIds, stage1Result, result]);
+  const placementPending = (key !== null && result?.key !== key) || !stage1Current;
   // First entry to this canvas, nothing placed yet: draw none of it, so the view
   // that frames the canvas on entry sees every node and edge at once.
-  const awaitingFirstPlacement = placementPending && result === undefined;
+  const awaitingFirstPlacement =
+    placementPending && (stage1Current ? result === undefined : stage1Result === undefined);
 
   const { hiddenNodeIds, autoPlaced } = useMemo(() => {
     if (!placed) return { hiddenNodeIds: undefined, autoPlaced: NO_POSITIONS };
@@ -100,9 +143,10 @@ export function useCanvasRenderer(): {
   }, [view, placed]);
 
   // Publish what is drawn so a position write can pin it. Not subscribed to: this hook writes it.
+  const hasPlaced = placed !== undefined;
   useEffect(() => {
-    if (key !== null) usePlacementStore.getState().setDisplayed(canvasId, autoPlaced);
-  }, [canvasId, key, autoPlaced]);
+    if (hasPlaced) usePlacementStore.getState().setDisplayed(canvasId, autoPlaced);
+  }, [canvasId, hasPlaced, autoPlaced]);
 
   const nodes = useMemo<RFNode<CanvasNodeData>[]>(
     () => mapCanvasNodes({
@@ -111,8 +155,9 @@ export function useCanvasRenderer(): {
       canvasesRef,
       diff: marks,
       placed,
+      fixedNodeIds: baseNodeIds,
     }),
-    [view, resolve, canvasesRef, marks, placed, awaitingFirstPlacement],
+    [view, resolve, canvasesRef, marks, placed, awaitingFirstPlacement, baseNodeIds],
   );
 
   const edges = useMemo<RFEdge<CanvasEdgeData>[]>(
@@ -129,6 +174,8 @@ export function useCanvasRenderer(): {
   const { removedNodes, removedEdges } = useMemo(() => {
     const none = { removedNodes: [] as RFNode<CanvasNodeData>[], removedEdges: [] as RFEdge<CanvasEdgeData>[] };
     let ghosts = none;
+    // Nothing is drawn yet: a ghost alone, or an edge to a node not drawn, would be misleading.
+    if (awaitingFirstPlacement) return ghosts;
     if (diffEnabled) {
       if (showRemoved) {
         ghosts = {
@@ -138,7 +185,7 @@ export function useCanvasRenderer(): {
       }
     } else if (combined) {
       ghosts = {
-        removedNodes: mapRemovedNodes({ diff: combined.diff, baseCanvas: baseOfCanvas, resolve }),
+        removedNodes: mapRemovedNodes({ diff: combined.diff, baseCanvas: baseOfCanvas, resolve, placed: stage1Result?.positions }),
         removedEdges: mapRemovedEdges({ diff: combined.diff, baseCanvas: baseOfCanvas }),
       };
     }
@@ -149,9 +196,12 @@ export function useCanvasRenderer(): {
     const presentEdges = new Set((combined.canvas.edges ?? []).map(edgeKey));
     return {
       removedNodes: ghosts.removedNodes.filter((n) => !present.has(n.id)),
-      removedEdges: ghosts.removedEdges.filter((e) => !e.data || !presentEdges.has(edgeKey(e.data.edge))),
+      removedEdges: ghosts.removedEdges.filter(
+        (e) => (!e.data || !presentEdges.has(edgeKey(e.data.edge)))
+          && !hiddenNodeIds?.has(e.source) && !hiddenNodeIds?.has(e.target),
+      ),
     };
-  }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve, combined, baseOfCanvas]);
+  }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve, combined, baseOfCanvas, awaitingFirstPlacement, stage1Result, hiddenNodeIds]);
 
   // Inherited edges from parent scope (only when inside a child canvas)
   const { inheritedRFEdges, ghostNodes } = useMemo(() => {
