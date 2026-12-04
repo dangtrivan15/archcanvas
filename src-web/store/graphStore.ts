@@ -113,6 +113,22 @@ function baseParentOf(id: string): { parent: string; ref: string } | undefined {
   return undefined;
 }
 
+/**
+ * The file name (under `.archcanvas`) for this project's patch of base subsystem `id`.
+ * A base's `ref` is never used as a path: only its last segment is kept, and only if it
+ * is a plain `.yaml` name; otherwise the name comes from the canvas id. A name already
+ * taken (by a canvas of the project, or by a file the project does not load) gets `-2`, `-3`, ….
+ */
+export function patchFileName(ref: string, id: string, taken: (name: string) => boolean): string {
+  const last = ref.split(/[\\/]/).pop() ?? '';
+  const plain = /^[A-Za-z0-9._-]+\.yaml$/.test(last) && !last.startsWith('.');
+  const stem0 = (plain ? last.slice(0, -'.yaml'.length) : id.replace(/[^A-Za-z0-9._-]/g, '_')).replace(/^\.+/, '_');
+  const stem = stem0 === '' ? 'canvas' : stem0;
+  let name = `${stem}.yaml`;
+  for (let n = 2; taken(name); n++) name = `${stem}-${n}.yaml`;
+  return name;
+}
+
 /** What an op says about an edit on a canvas: the error that refuses it, or null. */
 type Check = (ctx: PatchCtx) => EngineResult | null;
 const failure = (r: EngineResult): EngineResult | null => (r.ok ? null : r);
@@ -151,16 +167,23 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
   for (const { id, ref, parent } of chain) {
     const target = resolveCanvas(parent);
     if (target.error) return target.error;
-    if (!useFileStore.getState().project!.canvases.has(id)) {
-      const reg = useFileStore.getState().registerCanvas(id, `.archcanvas/${ref}`, {} as unknown as Canvas);
+    const project = useFileStore.getState().project!;
+    const registered = project.canvases.get(id);
+    let name: string;
+    if (registered) {
+      name = registered.filePath.slice(registered.filePath.lastIndexOf('/') + 1);
+    } else {
+      const ownFiles = useBaseStore.getState().ownFiles;
+      name = patchFileName(ref, id, (n) => project.byFile.has(`.archcanvas/${n}`) || ownFiles.has(n));
+      const reg = useFileStore.getState().registerCanvas(id, `.archcanvas/${name}`, {} as unknown as Canvas);
       if (!reg.ok) return { ok: false, error: reg.error };
       useFileStore.getState().markClean(id);
     }
     const [data, patches, inversePatches] = produceWithPatches(target.data, (draft) => {
       const nodes = (draft.nodes ??= []) as unknown as Record<string, unknown>[];
       const entry = nodes.find((n) => n.id === id && n.add !== true);
-      if (entry) entry.ref = ref;
-      else nodes.push({ id, ref });
+      if (entry) entry.ref = name;
+      else nodes.push({ id, ref: name });
     });
     applyResult(parent, { ok: true, data, patches, inversePatches, warnings: [] });
   }

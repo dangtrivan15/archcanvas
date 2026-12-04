@@ -23,6 +23,8 @@ interface BaseStoreState {
   canvases: Map<string, Canvas>;
   /** Every base issue, tagged with the name of the project it came from. */
   issues: LoadIssue[];
+  /** File names directly under the opened project's `.archcanvas`, as of the last load: names a new patch file must not take. */
+  ownFiles: Set<string>;
   /** Bumped on every successful (re)load. */
   version: number;
   /** The base projects, outermost first; the last is the immediate base. */
@@ -43,6 +45,7 @@ const EMPTY = {
   canvases: new Map<string, Canvas>(),
   issues: [] as LoadIssue[],
   chain: [] as { name: string; fs: FileSystem }[],
+  ownFiles: new Set<string>(),
 };
 
 let openerOverride: ProjectOpener | null = null;
@@ -114,6 +117,12 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
       const issues = view.issues.map((i) => (i.project === undefined ? { ...i, project: extendsName } : i));
       const inherited = new Map<string, NodeDef>();
       for (const h of chain) for (const [k, d] of await typesOf(h.fs)) inherited.set(k, d);
+      let ownFiles = new Set<string>();
+      try {
+        ownFiles = new Set((await fs.listEntries('.archcanvas')).map((e) => e.name));
+      } catch {
+        // An unreadable listing only means no names are known to be taken.
+      }
       if (!current()) return;
       useRegistryStore.getState().setInherited(inherited);
       set((s) => ({
@@ -122,6 +131,7 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
         declaredPath,
         message: undefined,
         canvases,
+        ownFiles,
         issues,
         chain,
         version: s.version + 1,
