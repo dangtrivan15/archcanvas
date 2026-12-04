@@ -9,6 +9,7 @@ import { reasonOf } from '../storage/errorText';
 import type { NodeDef } from '../types/nodeDefSchema';
 import { loadProjectLocal } from '../core/registry';
 import { loadLockfile } from '../core/registry/lockfile';
+import { contentHash } from '../storage/contentHash';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 
@@ -29,6 +30,11 @@ interface BaseStoreState {
   version: number;
   /** The base projects, outermost first; the last is the immediate base. */
   chain: { name: string; fs: FileSystem }[];
+  /**
+   * Every base filesystem the last load opened, with the hash of each file as the load read it
+   * (`undefined` = it was not there). Kept when the load fails, so the base can be watched back to health.
+   */
+  watch: { fs: FileSystem; files: Map<string, string | undefined> }[];
 
   load(): Promise<void>;
   reload(): Promise<void>;
@@ -46,6 +52,7 @@ const EMPTY = {
   issues: [] as LoadIssue[],
   chain: [] as { name: string; fs: FileSystem }[],
   ownFiles: new Set<string>(),
+  watch: [] as { fs: FileSystem; files: Map<string, string | undefined> }[],
 };
 
 let openerOverride: ProjectOpener | null = null;
@@ -53,6 +60,36 @@ let openerOverride: ProjectOpener | null = null;
 let generation = 0;
 
 const openedKeyOf = (fs: FileSystem) => fs.getPath() ?? fs.getName();
+
+/**
+ * Wraps a base filesystem so every file the loader reads is hashed as it is read. The
+ * wrapper is what the loader sees; `original` is what the watch uses.
+ */
+function recording(original: FileSystem, files: Map<string, string | undefined>): FileSystem {
+  return {
+    getName: () => original.getName(),
+    getPath: () => original.getPath(),
+    async readFile(path) {
+      try {
+        const content = await original.readFile(path);
+        files.set(path, contentHash(content));
+        return content;
+      } catch (err) {
+        files.set(path, undefined);
+        throw err;
+      }
+    },
+    readFileBytes: (p) => original.readFileBytes(p),
+    stat: (p) => original.stat(p),
+    writeFile: (p, c) => original.writeFile(p, c),
+    listFiles: (p) => original.listFiles(p),
+    exists: (p) => original.exists(p),
+    mkdir: (p) => original.mkdir(p),
+    listEntries: (p) => original.listEntries(p),
+    listFilesRecursive: (p, i) => original.listFilesRecursive(p, i),
+    deleteFile: (p) => original.deleteFile(p),
+  };
+}
 
 /** One base's own types, all tiers merged lowest first. A base whose types can't be read adds none. */
 async function typesOf(fs: FileSystem): Promise<Map<string, NodeDef>> {
@@ -84,7 +121,20 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
     const record = (name: string, path: string, access: BaseAccess) => {
       if (access.status !== 'ok') failure = { name, declaredPath: path, access };
     };
-    const opener = openerOverride ?? createBaseOpener({ openedFs: fs, openedKey: openedKeyOf(fs), record });
+    const inner = openerOverride ?? createBaseOpener({ openedFs: fs, openedKey: openedKeyOf(fs), record });
+    const watch: { fs: FileSystem; files: Map<string, string | undefined> }[] = [];
+    const originals = new Map<FileSystem, FileSystem>();
+    const opener: ProjectOpener = async (p) => {
+      const opened = await inner(p);
+      if (!opened) return null;
+      const known = [...originals].find(([, o]) => o === opened || (opened.getPath() !== null && o.getPath() === opened.getPath()));
+      if (known) return known[0];
+      const files = new Map<string, string | undefined>();
+      const wrapped = recording(opened, files);
+      originals.set(wrapped, opened);
+      watch.push({ fs: opened, files });
+      return wrapped;
+    };
 
     const fail = (message: string) => {
       if (!current()) return;
@@ -97,6 +147,7 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
         baseName: f?.name ?? extendsName,
         declaredPath: f?.declaredPath ?? declaredPath,
         message: status === 'failed' ? message : (f?.access as { reason?: string }).reason,
+        watch,
       });
       useRegistryStore.getState().setInherited(new Map());
     };
@@ -134,6 +185,7 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
         ownFiles,
         issues,
         chain,
+        watch,
         version: s.version + 1,
       }));
     } catch (err) {

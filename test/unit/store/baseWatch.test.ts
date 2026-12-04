@@ -181,6 +181,48 @@ describe('watchBaseFiles', () => {
     expect(await app.exists('.archcanvas/fresh.yaml')).toBe(true);
   });
 
+  it('the first hashes are what the load read: a change made right after that read is not adopted', async () => {
+    const readsOfMain = async (mutateAt: number) => {
+      core = mem('core', { [M]: baseYaml(api, db) });
+      app = mem('app', { [M]: ownYaml() });
+      const realRead = core.readFile.bind(core);
+      let reads = 0;
+      vi.spyOn(core, 'readFile').mockImplementation(async (p: string) => {
+        const text = await realRead(p);
+        if (p === M && ++reads === mutateAt) core.seed({ [M]: baseYaml(api, db, { id: 'late', type: 'data/cache' }) });
+        return text;
+      });
+      created.length = 0;
+      base().reset();
+      base().setOpenerOverride(async () => core);
+      await file().openProject(app);
+      await vi.waitFor(() => expect(base().status).toBe('ready'));
+      return { reads, original: contentHash(baseYaml(api, db)), now: contentHash(await realRead(M)) };
+    };
+    // Count how often the loader reads main.yaml, then change it right after the last read.
+    const { reads } = await readsOfMain(0);
+    vi.restoreAllMocks();
+    const { original, now } = await readsOfMain(reads);
+    const known = created[created.length - 1].opts.watched().get(M);
+    expect(known).toBe(original);
+    expect(known).not.toBe(now);
+  });
+
+  it('the base watch survives a failed reload and the next change brings the base back', async () => {
+    await openApp([]);
+    core.seed({ [M]: 'nodes: [unclosed' });
+    await created[0].opts.onBatch([{ path: M, content: await core.readFile(M) }]);
+    await vi.waitFor(() => expect(base().status).toBe('failed'));
+    await vi.waitFor(() => expect(created).toHaveLength(2));
+    expect(created[1].stop).not.toHaveBeenCalled();
+    expect(created[1].opts.watched().get(M)).toBe(contentHash(await core.readFile(M)));
+
+    core.seed({ [M]: baseYaml(api, db, { id: 'cache', type: 'data/cache' }) });
+    await created[1].opts.onBatch([{ path: M, content: await core.readFile(M) }]);
+    await vi.waitFor(() => expect(base().status).toBe('ready'));
+    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toContain('cache');
+  });
+
   it('the base watch stops on reset', async () => {
     await openApp([]);
     base().reset();
