@@ -67,11 +67,12 @@ export function composeCanvas(p: {
   }
   if (!own.isPatch || !base) {
     if (own.isPatch) return undefined;
+    // A subsystem this project adds owes nothing to a base canvas of the same id.
     return {
       canvas: own.data,
       provenance: addedProvenance(own.data),
       issues: [],
-      diff: diffCanvas(base ?? EMPTY, own.data, canvasId),
+      diff: diffCanvas(EMPTY, own.data, canvasId),
     };
   }
 

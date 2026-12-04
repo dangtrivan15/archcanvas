@@ -131,12 +131,12 @@ function setField(entry: Obj, key: string, value: unknown): void {
   }
   const current = entry[key];
   if (Object.hasOwn(entry, key) && same(current, value)) return;
+  // Copies, so the patch never shares objects with the base or combined canvases.
   if (key === 'args' && isObj(current) && isObj(value)) {
     for (const k of Object.keys(current)) if (!Object.hasOwn(value, k)) delete current[k];
-    for (const [k, v] of Object.entries(value)) if (!Object.hasOwn(current, k) || !same(current[k], v)) current[k] = v;
+    for (const [k, v] of Object.entries(value)) if (!Object.hasOwn(current, k) || !same(current[k], v)) current[k] = structuredClone(v);
     return;
   }
-  // A copy, so the patch never shares objects with the base or combined canvases.
   entry[key] = structuredClone(value);
 }
 

@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
 import type { Canvas } from '@/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
-import { getCombined, toCombined } from '@/store/combinedCanvas';
+import { getCombined, toCombined, useCombined } from '@/store/combinedCanvas';
 
 const c = (x: Record<string, unknown>) => x as unknown as Canvas;
 const baseRoot = c({ nodes: [{ id: 'api', type: 'compute/service' }] });
@@ -76,4 +77,30 @@ describe('combinedCanvas', () => {
     const out = toCombined(new Map([[ROOT_CANVAS_KEY, c({ nodes: [{ id: 'api', displayName: 'Z' }] })]]));
     expect(out.get(ROOT_CANVAS_KEY)?.nodes?.[0]).toMatchObject({ type: 'compute/service', displayName: 'Z' });
   });
+
+  it('useCombined follows a change to the ref that makes a canvas a patch', () => {
+    const subBase = c({ nodes: [{ id: 'w', type: 'compute/worker' }] });
+    const subOwn = c({ nodes: [{ id: 'w', displayName: 'Mine' }] });
+    const root = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'sub', ref: 'sub.yaml' }] }), doc: undefined };
+    const sub = { filePath: '.archcanvas/sub.yaml', data: subOwn, doc: undefined };
+    const project = (rootData: Canvas) => {
+      const r = { ...root, data: rootData };
+      return {
+        root: r,
+        canvases: new Map([[ROOT_CANVAS_KEY, r], ['sub', sub]]),
+        byFile: new Map([[r.filePath, r], [sub.filePath, sub]]),
+        errors: [],
+        extends: 'core',
+      } as never;
+    };
+    useFileStore.setState({ project: project(root.data) });
+    baseReady(1, new Map([[ROOT_CANVAS_KEY, c({ nodes: [{ id: 'sub', ref: 'sub.yaml' }] })], ['sub', subBase]]));
+    const { result } = renderHook(() => useCombined('sub'));
+    expect(result.current!.canvas.nodes![0]).toMatchObject({ displayName: 'Mine' });
+
+    // The parent's ref goes (an undo of a first edit's ref step): the file is an orphan and the base shows as it is.
+    act(() => useFileStore.setState({ project: project(c({})) }));
+    expect(result.current!.canvas).toBe(subBase);
+  });
 });
+

@@ -60,8 +60,24 @@ describe('base commands', () => {
     const fs = new InMemoryFileSystem('core') as InMemoryFileSystem & { getRootHandle(): unknown };
     fs.getRootHandle = () => ({});
     handles.storeHandle.mockRejectedValue(new Error('idb'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     useBaseStore.setState({ status: 'ready', baseName: 'core', chain: [{ name: 'core', fs }] });
     await expect(openBaseProject()).resolves.toBeUndefined();
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it('a failing handle store opens nothing, not even a Recent project with the base folder\'s name', async () => {
+    const fs = new InMemoryFileSystem('core') as InMemoryFileSystem & { getRootHandle(): unknown };
+    fs.getRootHandle = () => ({});
+    handles.getHandle.mockRejectedValue(new Error('idb'));
+    handles.storeHandle.mockRejectedValue(new Error('idb'));
+    useFileStore.setState({ error: null });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useBaseStore.setState({ status: 'ready', baseName: 'core', chain: [{ name: 'core', fs }] });
+    await openBaseProject();
+    expect(openRecent).not.toHaveBeenCalled();
+    expect(useFileStore.getState().error).toBe('Failed to open the base project.');
+    vi.mocked(console.error).mockRestore();
   });
 
   it('Change base folder is hidden when the declared path stays inside the opened folder', () => {

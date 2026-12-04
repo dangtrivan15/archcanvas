@@ -29,8 +29,12 @@ export async function openBaseProject(): Promise<void> {
         key = openBaseKey(openedKey, base.name);
         await storeHandle(key, (base.fs as unknown as { getRootHandle(): FileSystemDirectoryHandle }).getRootHandle());
       }
-    } catch {
-      // IndexedDB unavailable: openRecent reports that the folder is not accessible.
+    } catch (err) {
+      // IndexedDB unavailable. The bare folder name is a Recent projects key, which may be
+      // another project with the same name, so nothing is opened.
+      console.error('[baseCommands] Failed to open the base project:', err);
+      useFileStore.setState({ error: 'Failed to open the base project.' });
+      return;
     }
   }
   await useFileStore.getState().openRecent(key);

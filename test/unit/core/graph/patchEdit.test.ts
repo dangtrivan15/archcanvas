@@ -125,6 +125,18 @@ describe('patchUpdateNode on a base node', () => {
     expect(out.nodes).toEqual([{ id: 'api', args: { description: 'x' } }]);
   });
 
+  it('args written into an existing entry share no object with the base canvas', () => {
+    const zones = ['eu', 'us'];
+    const b = c({ nodes: [{ id: 'api', type: 'compute/service', args: { runtime: 'node', zones } }] });
+    const p = c({ nodes: [{ id: 'api', args: { runtime: 'go' } }] });
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: b, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    const out = data(patchUpdateNode({ patch: p, base: b, combined }, 'api', { args: { runtime: 'go', zones, mirror: zones } as never }));
+    const written = (out.nodes![0] as unknown as { args: { mirror: string[] } }).args.mirror;
+    expect(written).toEqual(['eu', 'us']);
+    // Its own copy: a later change to the patch's value can't reach the base canvas.
+    expect(written).not.toBe(zones);
+  });
+
   it('args: removing every arg writes args: null', () => {
     const out = data(patchUpdateNode(ctx({ nodes: [{ id: 'api', args: { runtime: 'go' } }] }), 'api', { args: {} }));
     expect(out.nodes).toEqual([{ id: 'api', args: null }]);

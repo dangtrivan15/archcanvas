@@ -69,14 +69,17 @@ export function getCombined(canvasId: string): Combined | undefined {
   return combined;
 }
 
-/** `getCombined` that re-renders when the canvas's file data or the base changes. */
+/**
+ * `getCombined` that re-renders when the project or the base changes. The whole project,
+ * not only this canvas's data: whether the canvas is a patch, and whether a ref names
+ * it, is said by the canvases above it. An unchanged canvas still gets the same object.
+ */
 export function useCombined(canvasId: string): Combined | undefined {
-  const data = useFileStore((s) => s.project?.canvases.get(canvasId)?.data);
-  const extending = useFileStore((s) => s.project?.extends);
+  const project = useFileStore((s) => s.project);
   const version = useBaseStore((s) => s.version);
   const status = useBaseStore((s) => s.status);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => getCombined(canvasId), [canvasId, data, extending, version, status]);
+  return useMemo(() => getCombined(canvasId), [canvasId, project, version, status]);
 }
 
 /**

@@ -480,3 +480,71 @@ describe('fix round 2', () => {
     expect(refusalText({ ok: false, error: { code: 'PATCH_REF_UNLOADED', nodeId: 'a', ref: 'a.yaml' } })).toMatch(/patch file couldn't be loaded/);
   });
 });
+
+describe('final review', () => {
+  beforeEach(() => open({}));
+  const anyType = () => useRegistryStore.setState({ registry: { resolve: () => ({ metadata: { displayName: 'S' } }) } } as never);
+
+  it('a first edit inside a subsystem this project removes is refused and writes nothing', () => {
+    open({ nodes: [{ id: 'svc', remove: true }] });
+    const before = own(ROOT_CANVAS_KEY)!.data;
+    const r = useGraphStore.getState().updateNode('svc', 'w', { displayName: 'W' });
+    expect(r).toEqual({ ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId: 'svc' } });
+    expect(own(ROOT_CANVAS_KEY)!.data).toBe(before);
+    expect(own('svc')).toBeUndefined();
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+  });
+
+  it('the same holds two levels down', () => {
+    open({ nodes: [{ id: 'svc', remove: true }] });
+    expect(useGraphStore.getState().updateNode('inner', 'leaf', { displayName: 'L' }).ok).toBe(false);
+    expect(own('svc')).toBeUndefined();
+    expect(own('inner')).toBeUndefined();
+    expect(own(ROOT_CANVAS_KEY)!.data).toEqual({ nodes: [{ id: 'svc', remove: true }] });
+  });
+
+  it('createSubsystem refuses the id of a base canvas on a canvas that already has its patch', () => {
+    open({ nodes: [{ id: 'api', description: 'x' }] });
+    anyType();
+    const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'inner', type: 'compute/service' });
+    useRegistryStore.setState({ registry: null } as never);
+    expect(r).toEqual({ ok: false, error: { code: 'CANVAS_ALREADY_EXISTS', canvasId: 'inner' } });
+    expect(own('inner')).toBeUndefined();
+    expect(own(ROOT_CANVAS_KEY)!.data).toEqual({ nodes: [{ id: 'api', description: 'x' }] });
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+  });
+
+  it('createSubsystem takes a free file name: a name some file holds gets -2', () => {
+    open({ nodes: [{ id: 'api', description: 'x' }] });
+    useBaseStore.setState({ ownFiles: new Set(['main.yaml', 'Orders.yaml']) });
+    anyType();
+    const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'orders', type: 'compute/service' });
+    useRegistryStore.setState({ registry: null } as never);
+    expect(r.ok).toBe(true);
+    expect(own('orders')!.filePath).toBe('.archcanvas/orders-2.yaml');
+    expect(own(ROOT_CANVAS_KEY)!.data.nodes).toContainEqual({ id: 'orders', ref: 'orders-2.yaml', add: true });
+  });
+
+  it('createSubsystem in a project that extends nothing avoids a loaded file and a name saved this session', () => {
+    const root = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'x', ref: 'billing.yaml' }] }), doc: undefined };
+    const billing = { filePath: '.archcanvas/billing.yaml', data: c({ nodes: [] }), doc: undefined };
+    useFileStore.setState({
+      project: {
+        root,
+        canvases: new Map([[ROOT_CANVAS_KEY, root], ['x', billing]]),
+        byFile: new Map([[root.filePath, root], [billing.filePath, billing]]),
+        errors: [],
+      } as never,
+    });
+    useBaseStore.getState().reset();
+    noteSessionFile('.archcanvas/audit.yaml');
+    anyType();
+    expect(useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'billing', type: 'compute/service' }).ok).toBe(true);
+    expect(useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'audit', type: 'compute/service' }).ok).toBe(true);
+    useRegistryStore.setState({ registry: null } as never);
+    expect(own('billing')!.filePath).toBe('.archcanvas/billing-2.yaml');
+    expect(own('audit')!.filePath).toBe('.archcanvas/audit-2.yaml');
+    expect(own(ROOT_CANVAS_KEY)!.data.nodes).toContainEqual({ id: 'billing', ref: 'billing-2.yaml' });
+  });
+});
+

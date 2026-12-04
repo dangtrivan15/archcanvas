@@ -49,26 +49,36 @@ function CombinedViewSection() {
   const extending = useFileStore((s) => !!s.project?.extends);
   const issues = useCombinedIssues();
   if (!extending || issues.length === 0) return null;
+  // Errors first; each row is drawn at its own severity.
+  const ordered = [...issues.filter((i) => i.severity === 'error'), ...issues.filter((i) => i.severity !== 'error')];
   return (
     <div className="p-2" data-testid="combined-issues">
       <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         Combined view ({issues.length})
       </div>
       <div className="space-y-0.5">
-        {issues.map((issue, idx) => (
-          <div key={`${issue.project}-${issue.file}-${issue.code}-${idx}`} data-testid="combined-issue" className="flex items-start gap-2 rounded p-2 text-xs">
-            <span className="mt-0.5 flex-none rounded bg-destructive/15 p-1 text-destructive">
-              <OctagonX className="size-3" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="font-medium text-foreground">
-                {issue.project}: {issue.message}
+        {ordered.map((issue, idx) => {
+          const { tint, icon: Icon } = SEVERITY_CONFIG[issue.severity];
+          return (
+            <div
+              key={`${issue.project}-${issue.file}-${issue.code}-${idx}`}
+              data-testid="combined-issue"
+              data-severity={issue.severity}
+              className="flex items-start gap-2 rounded p-2 text-xs"
+            >
+              <span className={`mt-0.5 flex-none rounded p-1 ${tint}`}>
+                <Icon className="size-3" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="font-medium text-foreground">
+                  {issue.project}: {issue.message}
+                </div>
+                <div className="mt-0.5 break-all text-muted-foreground">{issue.file}</div>
+                <div className="mt-1 text-muted-foreground/80 italic">{issueAction(issue)}</div>
               </div>
-              <div className="mt-0.5 break-all text-muted-foreground">{issue.file}</div>
-              <div className="mt-1 text-muted-foreground/80 italic">{issueAction(issue)}</div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

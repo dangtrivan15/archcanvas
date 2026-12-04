@@ -178,6 +178,23 @@ describe('ValidationPanel: Combined view section', () => {
     expect(screen.getByTestId('combined-issues')).toBeTruthy();
   });
 
+  it('draws a warning as a warning and an error as an error, errors first', () => {
+    extendWith(
+      {},
+      [],
+      [
+        { code: 'patch-target-missing', severity: 'warning', file: '.archcanvas/x.yaml', message: 'stale entry', project: 'core' },
+        { code: 'ref-load-failed', severity: 'error', file: '.archcanvas/y.yaml', message: 'cannot read', project: 'core' },
+      ],
+    );
+    render(<ValidationPanel />);
+    const rows = screen.getAllByTestId('combined-issue');
+    expect(rows.map((r) => r.getAttribute('data-severity'))).toEqual(['error', 'warning']);
+    expect(rows[0].querySelector('span')!.className).toContain('text-destructive');
+    expect(rows[1].querySelector('span')!.className).toContain('text-amber-500');
+    expect(rows[1].textContent).toContain('stale entry');
+  });
+
   it('has no section for a project that does not extend another', () => {
     useFileStore.setState({ extendsBase: undefined, project: { canvases: new Map(), byFile: new Map(), errors: [{ code: 'ref-load-failed', file: 'f', message: 'm', severity: 'error' }], extends: undefined } } as never);
     render(<ValidationPanel />);

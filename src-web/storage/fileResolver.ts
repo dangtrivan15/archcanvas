@@ -50,7 +50,8 @@ export type LoadIssueCode =
 
 export interface LoadIssue {
   code: LoadIssueCode;
-  severity: 'error';
+  /** The loaders raise only errors today. */
+  severity: 'error' | 'warning';
   file: string;
   message: string;
   address?: string;

@@ -130,6 +130,23 @@ export function patchFileName(ref: string, id: string, taken: (name: string) => 
   return name;
 }
 
+/**
+ * Whether a file name under `.archcanvas` is taken: by a canvas of the project, by a
+ * file some `ref` of the project names (loaded or not), by a file on disk the project
+ * does not load, or by a file this session registered or saved. Case-insensitive.
+ */
+function nameTaken(): (name: string) => boolean {
+  const project = useFileStore.getState().project;
+  const taken = new Set([...useBaseStore.getState().ownFiles].map((n) => n.toLowerCase()));
+  for (const [file, canvas] of project?.byFile ?? []) {
+    taken.add(file.slice(file.lastIndexOf('/') + 1).toLowerCase());
+    for (const node of canvas.data.nodes ?? []) {
+      if ('ref' in node && typeof node.ref === 'string') taken.add(node.ref.slice(node.ref.lastIndexOf('/') + 1).toLowerCase());
+    }
+  }
+  return (name) => taken.has(name.toLowerCase()) || isSessionFile(name);
+}
+
 /** What an op says about an edit on a canvas: the error that refuses it, or null. */
 type Check = (ctx: PatchCtx) => EngineResult | null;
 const failure = (r: EngineResult): EngineResult | null => (r.ok ? null : r);
@@ -163,7 +180,12 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
     if (own && isReferenced(project, own.filePath)) return null;
     const up = baseParentOf(cur);
     if (!up) return null;
-    const parentEntry = (project.canvases.get(up.parent)?.data.nodes ?? []).find((n) => n.id === cur);
+    const parentEntries = (project.canvases.get(up.parent)?.data.nodes ?? []).filter((n) => n.id === cur);
+    // This project removes the subsystem: there is nothing to edit, and a ref on a removal entry is dead.
+    if (parentEntries.some((n) => (n as { remove?: boolean }).remove === true)) {
+      return { ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId } };
+    }
+    const parentEntry = parentEntries[0];
     if (parentEntry && 'ref' in parentEntry && typeof parentEntry.ref === 'string') {
       return { ok: false, error: { code: 'PATCH_REF_UNLOADED', nodeId: cur, ref: parentEntry.ref } };
     }
@@ -183,18 +205,7 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
     if (registered) {
       name = registered.filePath.slice(registered.filePath.lastIndexOf('/') + 1);
     } else {
-      const known = new Set([...useBaseStore.getState().ownFiles].map((n) => n.toLowerCase()));
-      const inProject = new Set([...project.byFile.keys()].map((f) => f.slice(f.lastIndexOf('/') + 1).toLowerCase()));
-      // A name some ref of this project points at is taken, loaded or not.
-      for (const canvas of project.byFile.values()) {
-        for (const node of canvas.data.nodes ?? []) {
-          if ('ref' in node && typeof node.ref === 'string') inProject.add(node.ref.slice(node.ref.lastIndexOf('/') + 1).toLowerCase());
-        }
-      }
-      name = patchFileName(ref, id, (n) => {
-        const lower = n.toLowerCase();
-        return known.has(lower) || inProject.has(lower) || isSessionFile(n);
-      });
+      name = patchFileName(ref, id, nameTaken());
       const reg = useFileStore.getState().registerCanvas(id, `.archcanvas/${name}`, {} as unknown as Canvas);
       if (!reg.ok) return { ok: false, error: reg.error };
       useFileStore.getState().markClean(id);
@@ -388,6 +399,10 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     if (resolved.error) return resolved.error;
     const clash = resolved.ctx && patchCheckNewId(resolved.ctx, input.id);
     if (clash) return clash;
+    // A subsystem with a base canvas's id would hide that canvas, wherever the base has it.
+    if (useFileStore.getState().project?.extends && useBaseStore.getState().canvases.has(input.id)) {
+      return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
+    }
 
     // 2. Validate type against registry
     const registry = getRegistry();
@@ -397,7 +412,8 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     }
     const displayName = input.displayName ?? nodeDef.metadata.displayName;
 
-    // 3. Register child canvas in fileStore (check canvas collision first)
+    // 3. Register child canvas in fileStore (check canvas collision first), under a file name no file holds
+    const fileName = patchFileName(`${input.id}.yaml`, input.id, nameTaken());
     const childData = {
       id: input.id,
       type: input.type,
@@ -407,7 +423,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     };
     const regResult = useFileStore.getState().registerCanvas(
       input.id,
-      `.archcanvas/${input.id}.yaml`,
+      `.archcanvas/${fileName}`,
       childData,
     );
     if (!regResult.ok) {
@@ -415,7 +431,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     }
 
     // 5. Add RefNode to parent canvas
-    const refNode = created(parentCanvasId, { id: input.id, ref: `${input.id}.yaml` } as Node);
+    const refNode = created(parentCanvasId, { id: input.id, ref: fileName } as Node);
     const engineResult = engineAddNode(resolved.data, refNode, getRegistry());
 
     // 6. Apply result (marks parent dirty + pushes undo patches)
