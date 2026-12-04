@@ -4,6 +4,9 @@ import { isAppend, listEntries, withEntries, type Edge } from '@/types';
 import { useGraphStore } from '@/store/graphStore';
 import { useFileStore } from '@/store/fileStore';
 import { isPatchCanvas } from '@/storage/patchCanvases';
+import type { Origin3 } from '@/core/graph/combined';
+import { getCombined } from '@/store/combinedCanvas';
+import { OriginLine } from './OriginLine';
 import { NotesTab } from './NotesTab';
 import { AppendCaption } from './AppendCaption';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
@@ -11,9 +14,11 @@ import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
 interface Props {
   edge: Edge;
   canvasId: string;
+  /** Where the edge comes from, on a combined canvas. */
+  origin?: Origin3;
 }
 
-export function EdgeDetailPanel({ edge, canvasId }: Props) {
+export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   const prefersReduced = useReducedMotion();
   const from = edge.from.node;
   const to = edge.to.node;
@@ -29,6 +34,8 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
 
   // Get all canvas entities for autocomplete
   const canvasEntities = useMemo(() => {
+    const combined = getCombined(canvasId);
+    if (combined) return combined.canvas.entities ?? [];
     const canvas = useFileStore.getState().getCanvas(canvasId);
     return canvas?.data.entities ?? [];
   }, [canvasId]);
@@ -83,6 +90,9 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
   }, [showEntityInput]);
 
   const saveField = (updates: { label?: string; protocol?: string }) => {
+    // Only what the user changed is written: an untouched field is not pinned into a patch.
+    const changed = Object.entries(updates).some(([k, v]) => v !== edge[k as 'label' | 'protocol']);
+    if (!changed) return;
     useGraphStore.getState().updateEdge(canvasId, from, to, updates);
   };
 
@@ -150,6 +160,7 @@ export function EdgeDetailPanel({ edge, canvasId }: Props) {
           <span className="text-gray-400 mx-1">&rarr;</span>
           <span className="font-mono">{to}</span>
         </h3>
+        <OriginLine origin={origin} />
         {edge.protocol && (
           <p className="text-xs text-gray-500 mt-0.5">{edge.protocol}</p>
         )}

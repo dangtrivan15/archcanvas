@@ -4,6 +4,10 @@ import { useFileStore } from '../../store/fileStore';
 import { useNavigationStore } from '../../store/navigationStore';
 import { useCanvasStore } from '../../store/canvasStore';
 import { useGraphStore } from '../../store/graphStore';
+import { useCombined, viewOf } from '../../store/combinedCanvas';
+import type { EntityUpdates } from '../../core/graph/engine';
+import { entityOrigin, type Origin3 } from '../../core/graph/combined';
+import { OriginLine } from './OriginLine';
 import { getEntitiesForCanvas, findEntityUsages } from '../../core/entity/resolver';
 import type { ResolvedProject } from '../../storage/fileResolver';
 import { isAppend, listEntries, withEntries, type Entity } from '../../types/schema';
@@ -104,12 +108,14 @@ function EntityRow({
   entity,
   project,
   canvasId,
+  origin,
   expanded,
   onToggle,
 }: {
   entity: Entity;
   project: ResolvedProject;
   canvasId: string;
+  origin?: Origin3;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -134,10 +140,14 @@ function EntityRow({
 
   const handleSave = () => {
     const refs = editCodeRefs.split(',').map((s) => s.trim()).filter(Boolean);
-    useGraphStore.getState().updateEntity(canvasId, entity.name, {
-      description: editDescription.trim(),
-      codeRefs: withEntries(entity.codeRefs, refs),
-    });
+    // Only what the user changed is written: an untouched field is not pinned into a patch.
+    const updates: EntityUpdates = {};
+    const description = editDescription.trim();
+    if (description !== (entity.description ?? '')) updates.description = description;
+    if (refs.join('\n') !== codeRefs.join('\n')) updates.codeRefs = withEntries(entity.codeRefs, refs);
+    if (Object.keys(updates).length > 0) {
+      useGraphStore.getState().updateEntity(canvasId, entity.name, updates);
+    }
     setIsEditing(false);
   };
 
@@ -159,6 +169,7 @@ function EntityRow({
       >
         <div className="min-w-0">
           <span className="text-sm font-medium">{entity.name}</span>
+          <OriginLine origin={origin} />
           {entity.description && (
             <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{entity.description}</p>
           )}
@@ -319,10 +330,12 @@ export function EntityPanel() {
   const project = useFileStore((s) => s.project);
   const currentCanvasId = useNavigationStore((s) => s.currentCanvasId);
 
+  const combined = useCombined(currentCanvasId);
   const entities = useMemo(() => {
+    if (combined) return (combined.canvas.entities ?? []) as Entity[];
     if (!project) return [];
     return getEntitiesForCanvas(project, currentCanvasId);
-  }, [project, currentCanvasId]);
+  }, [project, currentCanvasId, combined]);
 
   const filtered = useMemo(() => {
     if (!filter) return entities;
@@ -377,14 +390,14 @@ export function EntityPanel() {
               entity={entity}
               project={project}
               canvasId={currentCanvasId}
+              origin={combined ? entityOrigin(combined, entity.name) : undefined}
               expanded={expandedEntity === entity.name}
               onToggle={() => {
                 const expanding = expandedEntity !== entity.name;
                 setExpandedEntity(expanding ? entity.name : null);
                 if (expanding) {
                   // Highlight edges referencing this entity in the current canvas
-                  const canvas = useFileStore.getState().getCanvas(currentCanvasId);
-                  const edgeIds = (canvas?.data.edges ?? [])
+                  const edgeIds = (viewOf(currentCanvasId)?.edges ?? [])
                     .filter((e) => listEntries(e.entities).includes(entity.name))
                     .map((e) => `${e.from.node}-${e.to.node}`);
                   useCanvasStore.getState().highlightEdges(edgeIds);

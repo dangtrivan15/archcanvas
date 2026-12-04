@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { InlineNode } from '@/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
+import type { Origin3 } from '@/core/graph/combined';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -8,14 +9,17 @@ import { PropertiesTab } from './PropertiesTab';
 import { NotesTab } from './NotesTab';
 import { CodeRefsTab } from './CodeRefsTab';
 import { NodeColorPicker } from './NodeColorPicker';
+import { OriginLine } from './OriginLine';
 
 interface Props {
   node: InlineNode;
   nodeDef: NodeDef | undefined;
   canvasId: string;
+  /** Where the node comes from, on a combined canvas. */
+  origin?: Origin3;
 }
 
-export function NodeDetailPanel({ node, nodeDef, canvasId }: Props) {
+export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
   const [activeTab, setActiveTab] = useState<'properties' | 'notes' | 'code'>('properties');
   const detailPanelTab = useUiStore((s) => s.detailPanelTab);
 
@@ -31,7 +35,10 @@ export function NodeDetailPanel({ node, nodeDef, canvasId }: Props) {
   const [nameValue, setNameValue] = useState(node.displayName ?? node.id);
 
   const saveName = () => {
-    useGraphStore.getState().updateNode(canvasId, node.id, { displayName: nameValue });
+    // Blurring without a change writes nothing: a value the user did not touch is not pinned.
+    if (nameValue !== (node.displayName ?? node.id)) {
+      useGraphStore.getState().updateNode(canvasId, node.id, { displayName: nameValue });
+    }
     setEditingName(false);
   };
 
@@ -61,6 +68,7 @@ export function NodeDetailPanel({ node, nodeDef, canvasId }: Props) {
                 {node.displayName ?? node.id}
               </h3>
             )}
+            <OriginLine origin={origin} />
             <p className="text-xs text-gray-500 mt-0.5">{node.type}</p>
             {nodeDef && (
               <p className="text-xs text-gray-400 mt-0.5">{nodeDef.metadata.displayName}</p>

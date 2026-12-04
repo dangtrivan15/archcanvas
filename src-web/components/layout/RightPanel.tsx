@@ -5,6 +5,9 @@ import { Slide } from '@/components/ui/slide';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { useCombined } from '@/store/combinedCanvas';
+import { nodeOrigin, edgeOrigin } from '@/core/graph/combined';
+import { edgeKeyOf } from '@/types/edgeKey';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useUiStore } from '@/store/uiStore';
 import { hasNodeType, type InlineNode, type Node } from '@/types';
@@ -24,6 +27,7 @@ export function RightPanel() {
   const selectedEdgeKeys = useCanvasStore((s) => s.selectedEdgeKeys);
   const canvas = useFileStore((s) => s.getCanvas(currentCanvasId));
   const resolve = useRegistryStore((s) => s.resolve);
+  const combined = useCombined(currentCanvasId);
 
   if (rightPanelCollapsed) {
     return (
@@ -49,12 +53,15 @@ export function RightPanel() {
     return <ValidationPanel />;
   }
 
-  const allNodes = canvas?.data.nodes ?? [];
+  // An extending project shows the combined canvas, so the panels edit what is drawn.
+  const shown = combined?.canvas ?? canvas?.data;
+  const allNodes = shown?.nodes ?? [];
 
   const selectedNodes = [...selectedNodeIds].flatMap((id) => allNodes.filter((n) => n.id === id).slice(0, 1));
   // Only typed inline nodes get the type-driven form; RefNodes are not editable here.
   const selectedInlineNodes = selectedNodes.filter((n): n is InlineNode => hasNodeType(n));
   // In an extending project, an entry with neither `ref` nor `type` enriches a base node.
+  // Only while the base isn't ready: with a combined canvas every typed node has the full panels.
   const selectedPatchEntries: Node[] = selectedNodes.filter((n: Node) => !('ref' in n) && !hasNodeType(n));
 
   const totalSelected = selectedNodeIds.size + selectedEdgeKeys.size;
@@ -74,11 +81,16 @@ export function RightPanel() {
     // Single edge selected — resolve edge from canvas data
     const edgeKey = [...selectedEdgeKeys][0];
     const [fromNode, toNode] = edgeKey.split('→');
-    const allEdges = canvas?.data.edges ?? [];
+    const allEdges = shown?.edges ?? [];
     const edge = allEdges.find((e) => e.from.node === fromNode && e.to.node === toNode);
     if (edge) {
       contentKey = `edge-${edgeKey}`;
-      content = <EdgeDetailPanel key={`${edge.from.node}→${edge.to.node}`} edge={edge} canvasId={currentCanvasId} />;
+      content = <EdgeDetailPanel
+          key={`${edge.from.node}→${edge.to.node}`}
+          edge={edge}
+          canvasId={currentCanvasId}
+          origin={combined ? edgeOrigin(combined, edgeKeyOf(edge.from.node, edge.from.port, edge.to.node, edge.to.port)) : undefined}
+        />;
     } else {
       contentKey = 'edge-not-found';
       content = (
@@ -115,7 +127,13 @@ export function RightPanel() {
     const nodeDef = resolve(node.type);
     contentKey = `node-${node.id}`;
     content = (
-      <NodeDetailPanel key={node.id} node={node} nodeDef={nodeDef} canvasId={currentCanvasId} />
+      <NodeDetailPanel
+        key={node.id}
+        node={node}
+        nodeDef={nodeDef}
+        canvasId={currentCanvasId}
+        origin={combined ? nodeOrigin(combined, node.id) : undefined}
+      />
     );
   } else if (selectedPatchEntries.length === 1) {
     const node = selectedPatchEntries[0];

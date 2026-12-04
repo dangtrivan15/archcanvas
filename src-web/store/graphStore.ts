@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { produceWithPatches } from 'immer';
 import type { Node, Edge, Entity, Position } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
 import type { InlineNodeUpdates, EdgeUpdates, EntityUpdates } from '@/core/graph/engine';
@@ -102,8 +103,58 @@ function patchCtx(canvasId: string, patch: Canvas): PatchCtx | undefined {
   return { patch, base, combined, registry: getRegistry() };
 }
 
+/** The base canvas holding the ref node `id`, and that node's ref (the base's file name). */
+function baseParentOf(id: string): { parent: string; ref: string } | undefined {
+  for (const [parent, canvas] of useBaseStore.getState().canvases) {
+    for (const n of canvas.nodes ?? []) {
+      if (n.id === id && 'ref' in n && typeof n.ref === 'string') return { parent, ref: n.ref };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Makes sure this project has a patch file for every base subsystem on the way
+ * to `canvasId`, so an edit there has a file to land in. Each unpatched ancestor
+ * is handled top down: its canvas is registered under the base's file name with
+ * an empty patch, then the parent patch's entry for the ref node gets `ref` (a
+ * `{ id, ref }` entry is created if there is none), as a history entry on the
+ * parent. Callers run this before any batch starts, so no batch spans two canvases.
+ * Does nothing unless the base is ready and `canvasId` is a base canvas without a file.
+ */
+export function ensureOwnPatch(canvasId: string): EngineResult | null {
+  const file = useFileStore.getState();
+  if (!file.project?.extends || !getCombined(canvasId) || file.project.canvases.has(canvasId)) return null;
+
+  const chain: { id: string; ref: string; parent: string }[] = [];
+  let cur = canvasId;
+  while (!useFileStore.getState().project!.canvases.has(cur)) {
+    const up = baseParentOf(cur);
+    if (!up) return null;
+    chain.unshift({ id: cur, ref: up.ref, parent: up.parent });
+    cur = up.parent;
+  }
+
+  for (const { id, ref, parent } of chain) {
+    const target = resolveCanvas(parent);
+    if (target.error) return target.error;
+    const reg = useFileStore.getState().registerCanvas(id, `.archcanvas/${ref}`, {} as unknown as Canvas);
+    if (!reg.ok) return { ok: false, error: reg.error };
+    const [data, patches, inversePatches] = produceWithPatches(target.data, (draft) => {
+      const nodes = (draft.nodes ??= []) as unknown as Record<string, unknown>[];
+      const entry = nodes.find((n) => n.id === id && n.add !== true);
+      if (entry) entry.ref = ref;
+      else nodes.push({ id, ref });
+    });
+    applyResult(parent, { ok: true, data, patches, inversePatches, warnings: [] });
+  }
+  return null;
+}
+
 /** `canvasId`'s data and, on a combined canvas, its patch context; or the error that refuses the edit. */
 function resolveEdit(canvasId: string): { data: Canvas; ctx?: PatchCtx; error?: undefined } | { error: EngineResult } {
+  const refused = ensureOwnPatch(canvasId);
+  if (refused) return { error: refused };
   const resolved = resolveCanvas(canvasId);
   if (resolved.error) return { error: resolved.error };
   return { data: resolved.data, ctx: patchCtx(canvasId, resolved.data) };
