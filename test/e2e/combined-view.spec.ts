@@ -13,7 +13,9 @@ nodes:
     args: { language: Go }
   - id: object-store
     type: data/object-storage
-    args: { provider: S3 }
+    displayName: Artifact store
+    description: Holds build artifacts
+    args: { provider: S3, versioning: true }
 edges:
   - from: { node: api }
     to: { node: agent-runtime }
@@ -36,6 +38,12 @@ nodes:
     add: true
     position: { x: 600, y: 300 }
 `;
+
+const baseUntouched = (page: Page) =>
+  page.evaluate(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    () => [...((window as any).__baseFiles__ as Map<string, string>).entries()],
+  );
 
 const WATCH_BANNER = 'This file changed on disk, and you have unsaved changes.';
 
@@ -121,19 +129,22 @@ test("the combined canvas shows base nodes with their types and marks this proje
 test("editing a base node's field writes only that field to the patch entry on save", async ({ page }) => {
   await open(page, true);
   await expect(node(page, 'object-store')).toBeVisible();
-  await graph(page, 'updateNode', ['__root__', 'object-store', { args: { provider: 'MinIO' } }]);
+  await graph(page, 'updateNode', ['__root__', 'object-store', { args: { provider: 'MinIO', versioning: true } }]);
   await expect(node(page, 'object-store').locator('.arch-node')).toHaveClass(/diff-modified/);
   await save(page);
 
   const saved = await disk(page);
   const entry = saved.slice(saved.indexOf('id: object-store'));
-  expect(entry).toContain('provider: MinIO');
   const block = entry.split(/\n {2}- id: /)[0];
-  expect(block).not.toMatch(/type:/);
-  expect(block).not.toMatch(/position:/);
+  expect(block).toContain('provider: MinIO');
+  // Nothing from the base leaks into the entry.
+  for (const leaked of ['type:', 'position:', 'versioning', 'displayName', 'Artifact store', 'description', 'Holds build artifacts', 'S3']) {
+    expect(block).not.toContain(leaked);
+  }
   // The rest of the file is untouched.
   expect(saved).toContain('language: Rust');
   expect(saved).not.toContain('agent-runtime');
+  expect(await baseUntouched(page)).toEqual([['.archcanvas/main.yaml', BASE]]);
 });
 
 test('deleting a base node writes remove: true; undo restores it', async ({ page }) => {
@@ -150,6 +161,7 @@ test('deleting a base node writes remove: true; undo restores it', async ({ page
   await expect(node(page, 'agent-runtime').locator('.arch-node')).not.toHaveClass(/diff-/);
   await save(page);
   expect(await disk(page)).not.toContain('agent-runtime');
+  expect(await baseUntouched(page)).toEqual([['.archcanvas/main.yaml', BASE]]);
 });
 
 test('a node added in this project can be dragged; a base node cannot', async ({ page }) => {
@@ -158,9 +170,18 @@ test('a node added in this project can be dragged; a base node cannot', async ({
   await expect(node(page, 'object-store')).toBeVisible();
   const transform = (id: string) => node(page, id).evaluate((el) => (el as HTMLElement).style.transform);
   const drag = async (id: string) => {
-    const box = (await node(page, id).boundingBox())!;
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
+    // Wait for the viewport to stop moving (fit-to-view animates) before aiming.
+    let box = (await node(page, id).boundingBox())!;
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(200);
+      const next = (await node(page, id).boundingBox())!;
+      const still = next.x === box.x && next.y === box.y && next.width === box.width;
+      box = next;
+      if (still) break;
+    }
+    // Off-centre: an edge may run across the middle of the node.
+    const x = box.x + box.width - 12;
+    const y = box.y + 10;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 40, y + 40, { steps: 8 });
@@ -189,7 +210,11 @@ test('an agent edit to the base file updates the combined canvas without a confl
   }, BASE.replace('edges:', '  - id: queue\n    type: compute/worker\nedges:'));
 
   await expect(node(page, 'queue')).toBeVisible({ timeout: 10000 });
-  await expect(page.getByRole('status').filter({ hasText: WATCH_BANNER })).toHaveCount(0);
+  // No conflict, now or a poll later.
+  for (let i = 0; i < 5; i++) {
+    await expect(page.getByRole('status').filter({ hasText: WATCH_BANNER })).toHaveCount(0);
+    await page.waitForTimeout(500);
+  }
   // The unsaved edit survived the recompute.
   expect(
     await page.evaluate(
