@@ -498,11 +498,28 @@ describe('useCanvasRenderer: a project that extends another', () => {
     expect(q).toHaveLength(1);
     expect(q[0].data.diffStatus).toBe('removed');
     expect(q[0].selectable).toBe(false);
-    // A patch that removes and re-adds the id keeps one real node and no ghost.
-    open({ nodes: [{ id: 'api', displayName: 'X' }] });
-    const again = renderHook(() => useCanvasRenderer());
-    expect(again.result.current.nodes.filter((n) => n.id === 'api')).toHaveLength(1);
-    expect(again.result.current.nodes.filter((n) => n.data.diffStatus === 'removed')).toHaveLength(0);
+  });
+
+  it('never draws a ghost with the id of a node on the combined canvas', () => {
+    // The working copy dropped the patch entry that HEAD had, so the overlay calls `api` removed
+    // while the combined canvas still shows the base's `api`.
+    open({ nodes: [] });
+    baseReady();
+    const head = { nodes: [{ id: 'api', type: 'compute/service', displayName: 'X' }], edges: [{ from: { node: 'api' }, to: { node: 'db' } }] };
+    const diff = {
+      canvasId: '__root__',
+      nodes: new Map([['api', { nodeId: 'api', status: 'removed', properties: [] }]]),
+      edges: new Map([['api:→db:', { edgeKey: 'api:→db:', status: 'removed', properties: [] }]]),
+      summary: {},
+    };
+    useDiffStore.setState({
+      enabled: true,
+      canvasDiffs: new Map([['__root__', diff as never]]),
+      baseCanvases: new Map([['__root__', head as never]]),
+    });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.filter((n) => n.id === 'api')).toHaveLength(1);
+    expect(result.current.edges.filter((e) => e.id.startsWith('diff-removed-'))).toHaveLength(0);
   });
 
   it('the git overlay replaces the marks while enabled', () => {

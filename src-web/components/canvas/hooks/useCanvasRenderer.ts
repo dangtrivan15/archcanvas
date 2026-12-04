@@ -8,6 +8,7 @@ import { useDiffStore } from '@/store/diffStore';
 import { useBaseStore } from '@/store/baseStore';
 import { useCombined, viewsOf } from '@/store/combinedCanvas';
 import { usePlacementStore } from '@/store/placementStore';
+import { edgeKey } from '@/core/diff/engine';
 import { placementKey } from '@/core/layout/placement';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
 import { extractInheritedEdges } from '../inheritedEdges';
@@ -126,26 +127,30 @@ export function useCanvasRenderer(): {
 
   // Ghost nodes/edges for removed items (from the base canvas, not in current)
   const { removedNodes, removedEdges } = useMemo(() => {
+    const none = { removedNodes: [] as RFNode<CanvasNodeData>[], removedEdges: [] as RFEdge<CanvasEdgeData>[] };
+    let ghosts = none;
     if (diffEnabled) {
-      if (!showRemoved) {
-        return { removedNodes: [] as RFNode<CanvasNodeData>[], removedEdges: [] as RFEdge<CanvasEdgeData>[] };
+      if (showRemoved) {
+        ghosts = {
+          removedNodes: mapRemovedNodes({ diff: canvasDiff, baseCanvas, resolve }),
+          removedEdges: mapRemovedEdges({ diff: canvasDiff, baseCanvas }),
+        };
       }
-      return {
-        removedNodes: mapRemovedNodes({ diff: canvasDiff, baseCanvas, resolve }),
-        removedEdges: mapRemovedEdges({ diff: canvasDiff, baseCanvas }),
-      };
-    }
-    if (combined) {
-      // Removed items come from the base. An id that is on the canvas again is not a ghost.
-      const present = new Set((combined.canvas.nodes ?? []).map((n) => n.id));
-      return {
-        removedNodes: mapRemovedNodes({ diff: combined.diff, baseCanvas: baseOfCanvas, resolve }).filter(
-          (n) => !present.has(n.id),
-        ),
+    } else if (combined) {
+      ghosts = {
+        removedNodes: mapRemovedNodes({ diff: combined.diff, baseCanvas: baseOfCanvas, resolve }),
         removedEdges: mapRemovedEdges({ diff: combined.diff, baseCanvas: baseOfCanvas }),
       };
     }
-    return { removedNodes: [] as RFNode<CanvasNodeData>[], removedEdges: [] as RFEdge<CanvasEdgeData>[] };
+    if (!combined) return ghosts;
+    // The nodes are the combined canvas's, so a ghost is drawn only for an id or edge it does not hold
+    // (the overlay's diff compares this project's own files, which can name a base item still on screen).
+    const present = new Set((combined.canvas.nodes ?? []).map((n) => n.id));
+    const presentEdges = new Set((combined.canvas.edges ?? []).map(edgeKey));
+    return {
+      removedNodes: ghosts.removedNodes.filter((n) => !present.has(n.id)),
+      removedEdges: ghosts.removedEdges.filter((e) => !e.data || !presentEdges.has(edgeKey(e.data.edge))),
+    };
   }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve, combined, baseOfCanvas]);
 
   // Inherited edges from parent scope (only when inside a child canvas)
