@@ -58,6 +58,11 @@ export function composeCanvas(p: {
   }
   if (!own) return undefined;
 
+  // A file the base also has a canvas for, which no patch entry references, is not this
+  // project's patch (an orphan of an undone first edit): the base shows as it is.
+  if (base && !own.isPatch) {
+    return { canvas: base, provenance: baseProvenance(base, baseName), issues: [], diff: diffCanvas(base, base, canvasId) };
+  }
   if (!own.isPatch || !base) {
     if (own.isPatch) return undefined;
     return {

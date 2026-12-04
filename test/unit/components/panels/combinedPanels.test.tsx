@@ -9,6 +9,7 @@ import { useFileStore } from '@/store/fileStore';
 import { useHistoryStore } from '@/store/historyStore';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useNavigationStore } from '@/store/navigationStore';
+import { useRegistryStore } from '@/store/registryStore';
 import { useUiStore } from '@/store/uiStore';
 import { getCombined } from '@/store/combinedCanvas';
 import { RightPanel } from '@/components/layout/RightPanel';
@@ -92,10 +93,15 @@ describe('panels on a combined canvas', () => {
 
   it('setting one arg on a replaced-type base node writes only that key', () => {
     open({ nodes: [{ id: 'api', type: 'compute/other' }] });
-    render(<PropertiesTab node={shown('api')} nodeDef={def} canvasId={ROOT_CANVAS_KEY} />);
-    const inputs = screen.getAllByRole('textbox');
-    fireEvent.change(inputs[0], { target: { value: 'new-host' } });
+    useRegistryStore.setState({ resolve: (t: string) => (t === 'compute/other' ? def : undefined) } as never);
+    useCanvasStore.getState().selectNodes(['api']);
+    render(<RightPanel />);
+    // The base's args (port, host) are still shown on the replaced node.
+    expect(screen.getByDisplayValue('80')).toBeTruthy();
+    const host = screen.getByDisplayValue('h');
+    fireEvent.change(host, { target: { value: 'new-host' } });
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(host).toHaveProperty('value', 'new-host');
     expect(patchNodes()).toEqual([{ id: 'api', type: 'compute/other', args: { host: 'new-host' } }]);
   });
 

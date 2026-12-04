@@ -113,22 +113,35 @@ function baseParentOf(id: string): { parent: string; ref: string } | undefined {
   return undefined;
 }
 
+/** What an op says about an edit on a canvas: the error that refuses it, or null. */
+type Check = (ctx: PatchCtx) => EngineResult | null;
+const failure = (r: EngineResult): EngineResult | null => (r.ok ? null : r);
+
 /**
  * Makes sure this project has a patch file for every base subsystem on the way
- * to `canvasId`, so an edit there has a file to land in. Each unpatched ancestor
- * is handled top down: its canvas is registered under the base's file name with
- * an empty patch, then the parent patch's entry for the ref node gets `ref` (a
- * `{ id, ref }` entry is created if there is none), as a history entry on the
- * parent. Callers run this before any batch starts, so no batch spans two canvases.
- * Does nothing unless the base is ready and `canvasId` is a base canvas without a file.
+ * to `canvasId`, so an edit there has a file to land in. Each unreferenced
+ * ancestor is handled top down: its canvas is registered (clean) under the base's
+ * file name with an empty patch, then the parent patch's entry for the ref node
+ * gets `ref` (a `{ id, ref }` entry is created if there is none), as a history
+ * entry on the parent. The canvas becomes dirty only through the edit itself.
+ * Callers run this before any batch starts, so no batch spans two canvases.
+ *
+ * `check` runs the edit against an empty patch first: if the edit would be
+ * refused, nothing is created. Does nothing unless the base is ready and
+ * `canvasId` is a base canvas this project has no patch for.
  */
-export function ensureOwnPatch(canvasId: string): EngineResult | null {
+export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | null {
   const file = useFileStore.getState();
-  if (!file.project?.extends || !getCombined(canvasId) || file.project.canvases.has(canvasId)) return null;
+  const base = useBaseStore.getState().canvases.get(canvasId);
+  const combined = getCombined(canvasId);
+  if (!file.project?.extends || !base || !combined || isPatchCanvas(file.project, canvasId)) return null;
+
+  const refused = check?.({ patch: {} as unknown as Canvas, base, combined, registry: getRegistry() });
+  if (refused) return refused;
 
   const chain: { id: string; ref: string; parent: string }[] = [];
   let cur = canvasId;
-  while (!useFileStore.getState().project!.canvases.has(cur)) {
+  while (!isPatchCanvas(useFileStore.getState().project!, cur)) {
     const up = baseParentOf(cur);
     if (!up) return null;
     chain.unshift({ id: cur, ref: up.ref, parent: up.parent });
@@ -138,8 +151,11 @@ export function ensureOwnPatch(canvasId: string): EngineResult | null {
   for (const { id, ref, parent } of chain) {
     const target = resolveCanvas(parent);
     if (target.error) return target.error;
-    const reg = useFileStore.getState().registerCanvas(id, `.archcanvas/${ref}`, {} as unknown as Canvas);
-    if (!reg.ok) return { ok: false, error: reg.error };
+    if (!useFileStore.getState().project!.canvases.has(id)) {
+      const reg = useFileStore.getState().registerCanvas(id, `.archcanvas/${ref}`, {} as unknown as Canvas);
+      if (!reg.ok) return { ok: false, error: reg.error };
+      useFileStore.getState().markClean(id);
+    }
     const [data, patches, inversePatches] = produceWithPatches(target.data, (draft) => {
       const nodes = (draft.nodes ??= []) as unknown as Record<string, unknown>[];
       const entry = nodes.find((n) => n.id === id && n.add !== true);
@@ -152,8 +168,11 @@ export function ensureOwnPatch(canvasId: string): EngineResult | null {
 }
 
 /** `canvasId`'s data and, on a combined canvas, its patch context; or the error that refuses the edit. */
-function resolveEdit(canvasId: string): { data: Canvas; ctx?: PatchCtx; error?: undefined } | { error: EngineResult } {
-  const refused = ensureOwnPatch(canvasId);
+function resolveEdit(
+  canvasId: string,
+  check?: Check,
+): { data: Canvas; ctx?: PatchCtx; error?: undefined } | { error: EngineResult } {
+  const refused = ensureOwnPatch(canvasId, check);
   if (refused) return { error: refused };
   const resolved = resolveCanvas(canvasId);
   if (resolved.error) return { error: resolved.error };
@@ -212,7 +231,7 @@ function withPins(
 export const useGraphStore = create<GraphStoreState>(() => ({
   addNode(canvasId, node) {
     // An id the combined canvas already shows is refused before any pin is written.
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => patchCheckNewId(ctx, node.id));
     if (target.error) return target.error;
     const clash = target.ctx && patchCheckNewId(target.ctx, node.id);
     if (clash) return clash;
@@ -226,14 +245,14 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   removeNode(canvasId, nodeId) {
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveNode(ctx, nodeId)));
     if (target.error) return target.error;
     const result = target.ctx ? patchRemoveNode(target.ctx, nodeId) : engineRemoveNode(target.data, nodeId);
     return applyResult(canvasId, result);
   },
 
   updateNode(canvasId, nodeId, updates) {
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateNode(ctx, nodeId, updates)));
     if (target.error) return target.error;
     const result = target.ctx
       ? patchUpdateNode(target.ctx, nodeId, updates)
@@ -255,7 +274,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   addEdge(canvasId, edge) {
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => failure(patchAddEdge(ctx, { ...edge, add: true } as Edge)));
     if (target.error) return target.error;
     const stamped = created(canvasId, edge);
     const result = target.ctx ? patchAddEdge(target.ctx, stamped) : engineAddEdge(target.data, stamped, getRegistry());
@@ -263,14 +282,14 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   removeEdge(canvasId, from, to) {
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveEdge(ctx, from, to)));
     if (target.error) return target.error;
     const result = target.ctx ? patchRemoveEdge(target.ctx, from, to) : engineRemoveEdge(target.data, from, to);
     return applyResult(canvasId, result);
   },
 
   updateEdge(canvasId, from, to, updates) {
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateEdge(ctx, from, to, updates)));
     if (target.error) return target.error;
     const result = target.ctx
       ? patchUpdateEdge(target.ctx, from, to, updates)
@@ -279,7 +298,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   addEntity(canvasId, entity) {
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => patchCheckNewEntity(ctx, entity.name));
     if (target.error) return target.error;
     const clash = target.ctx && patchCheckNewEntity(target.ctx, entity.name);
     if (clash) return clash;
@@ -287,14 +306,14 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   },
 
   removeEntity(canvasId, entityName) {
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveEntity(ctx, entityName)));
     if (target.error) return target.error;
     const result = target.ctx ? patchRemoveEntity(target.ctx, entityName) : engineRemoveEntity(target.data, entityName);
     return applyResult(canvasId, result);
   },
 
   updateEntity(canvasId, entityName, updates) {
-    const target = resolveEdit(canvasId);
+    const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateEntity(ctx, entityName, updates)));
     if (target.error) return target.error;
     const result = target.ctx
       ? patchUpdateEntity(target.ctx, entityName, updates)
@@ -304,7 +323,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
 
   createSubsystem(parentCanvasId, input) {
     // 1. Resolve parent canvas; on a combined canvas the id must be new to it
-    const resolved = resolveEdit(parentCanvasId);
+    const resolved = resolveEdit(parentCanvasId, (ctx) => patchCheckNewId(ctx, input.id));
     if (resolved.error) return resolved.error;
     const clash = resolved.ctx && patchCheckNewId(resolved.ctx, input.id);
     if (clash) return clash;

@@ -97,12 +97,51 @@ describe('the first edit inside an unpatched base subsystem', () => {
     expect(own('svc')!.data.nodes).toEqual([{ id: 'w', remove: true }]);
   });
 
-  it('undoing the edit leaves an empty patch plus the ref, which resolves to the base', () => {
+  it('undoing the edit and then the ref step leaves the base showing and nothing dirty', () => {
     useGraphStore.getState().updateNode('svc', 'w', { displayName: 'Worker' });
     useHistoryStore.getState().undo();
+    // Only the edit is undone: an empty patch plus the ref, which resolves to the base.
     expect(own('svc')!.data).toEqual({});
-    expect(own(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => 'ref' in n)).toBe(true);
-    expect(getCombined('svc')!.canvas.nodes!.map((n) => n.id)).toEqual(['inner', 'w']);
+    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
+
+    useHistoryStore.getState().undo();
+    expect(own(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => 'ref' in n)).toBe(false);
+    // The orphan canvas stays registered, but it is not a patch: the base shows, not a blank canvas.
+    expect(own('svc')).toBeDefined();
+    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
+    expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+  });
+
+  it('saving after both undos writes no file for the subsystem', async () => {
+    useGraphStore.getState().updateNode('svc', 'w', { displayName: 'Worker' });
+    useHistoryStore.getState().undo();
+    useHistoryStore.getState().undo();
+    const writes: string[] = [];
+    const fs = { writeFile: async (path: string) => void writes.push(path) } as never;
+    await useFileStore.getState().saveAll(fs);
+    expect(writes).toEqual([]);
+  });
+
+  it('the registered canvas is clean until the edit itself makes it dirty', () => {
+    useGraphStore.getState().updateNode('svc', 'w', { displayName: 'Worker' });
+    expect(dirty('svc')).toBe(true);
+    useHistoryStore.getState().undo();
+    expect(dirty('svc')).toBe(false);
+  });
+
+  it.each([
+    ['BASE_ARG_REMOVAL', () => useGraphStore.getState().updateNode('svc', 'w', { args: { b: 2 } })],
+    ['BASE_NODE_POSITION', () => useGraphStore.getState().updateNode('svc', 'w', { position: { x: 1, y: 1 } })],
+    ['DUPLICATE_NODE_ID', () => useGraphStore.getState().addNode('svc', { id: 'w', type: 'compute/worker' })],
+  ])('a refused first edit (%s) leaves no canvas, no ref, no history and nothing dirty', (code, run) => {
+    const before = own(ROOT_CANVAS_KEY)!.data;
+    const r = run();
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error.code).toBe(code);
+    expect(own('svc')).toBeUndefined();
+    expect(own(ROOT_CANVAS_KEY)!.data).toBe(before);
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+    expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
   });
 
   it('does nothing for a canvas that already has a file or is not in the base', () => {
