@@ -1,5 +1,5 @@
 import { MAIN_CANVAS_FILE, type ResolvedProject } from './fileResolver';
-import { nodeOrigin, type Combined } from '../core/graph/combined';
+import { isBaseNode, type Combined } from '../core/graph/combined';
 
 /**
  * Whether the app holds canvas `canvasId` of an extending project as a patch
@@ -41,7 +41,7 @@ export function isBaseOwnedEntry(
   combined?: Combined,
 ): boolean {
   if (combined && node.id !== undefined && combined.provenance.nodes.has(node.id)) {
-    return nodeOrigin(combined, node.id) !== 'added';
+    return isBaseNode(combined, node.id);
   }
   return node.add !== true && isPatchCanvas(project, canvasId);
 }

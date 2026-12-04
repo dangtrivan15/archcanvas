@@ -1,6 +1,6 @@
 import type { Canvas, Edge } from '@/types';
 import { placeUnpositioned, type PlacementInput } from '@/core/layout/placement';
-import { nodeOrigin, type Combined } from '@/core/graph/combined';
+import { isBaseNode, type Combined } from '@/core/graph/combined';
 import type { GhostLayoutEdge, GhostLayoutNode } from '@/core/layout/elk';
 import { extractInheritedEdges } from './inheritedEdges';
 import { remapCrossScopeEdgesForLayout } from './layoutEdges';
@@ -58,11 +58,6 @@ type Positions = ReadonlyMap<string, { x: number; y: number }>;
 
 /** Id of the placement entry for a base canvas laid out on its own, apart from the combined canvas's entry. */
 export const baseStageId = (canvasId: string) => `base:${canvasId}`;
-
-/** Whether the combined canvas's node `id` is the base's (untouched or changed) rather than this project's. */
-export function isBaseNode(combined: Combined, id: string): boolean {
-  return combined.provenance.nodes.has(id) && nodeOrigin(combined, id) !== 'added';
-}
 
 /**
  * The combined canvas as the placement of its added nodes sees it: every base

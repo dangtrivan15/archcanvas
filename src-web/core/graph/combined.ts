@@ -87,6 +87,11 @@ export function nodeOrigin(c: Combined, nodeId: string): Origin3 {
   return originOf(c.provenance.nodes.get(nodeId)?.origin);
 }
 
+/** Whether the combined canvas's node `id` is the base's (untouched or changed) rather than this project's. */
+export function isBaseNode(c: Combined, id: string): boolean {
+  return c.provenance.nodes.has(id) && nodeOrigin(c, id) !== 'added';
+}
+
 /** `edgeKey` is `edgeKeyOf(from.node, from.port, to.node, to.port)`. */
 export function edgeOrigin(c: Combined, edgeKey: string): Origin3 {
   return originOf(c.provenance.edges.get(edgeKey)?.origin);

@@ -25,7 +25,9 @@ export type EngineError =
   | { code: 'PROTOCOL_MISMATCH'; message: string }
   | { code: 'CANVAS_ALREADY_EXISTS'; canvasId: string }
   | { code: 'UNKNOWN_SUBSYSTEM_TYPE'; type: string }
-  | { code: 'BASE_NODE_POSITION'; nodeId: string };
+  | { code: 'BASE_NODE_POSITION'; nodeId: string }
+  /** A patch file can't remove one key of a base node's `args` while keeping the others. */
+  | { code: 'BASE_ARG_REMOVAL'; nodeId: string; arg: string };
 
 // --- Warning Codes (soft — operation succeeds) ---
 

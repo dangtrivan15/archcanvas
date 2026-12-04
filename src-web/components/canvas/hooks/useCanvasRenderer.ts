@@ -10,9 +10,10 @@ import { useCombined, viewsOf } from '@/store/combinedCanvas';
 import { usePlacementStore } from '@/store/placementStore';
 import { edgeKey } from '@/core/diff/engine';
 import { placementKey } from '@/core/layout/placement';
+import { isBaseNode } from '@/core/graph/combined';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
 import { extractInheritedEdges } from '../inheritedEdges';
-import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, isBaseNode, layoutView } from '../layoutInput';
+import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, layoutView } from '../layoutInput';
 import { mapCanvasNodes, mapCanvasEdges, mapRemovedNodes, mapRemovedEdges } from '../mapCanvasData';
 
 export { GHOST_NODE_PREFIX };

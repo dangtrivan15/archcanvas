@@ -119,3 +119,141 @@ describe('Auto Layout on a combined canvas', () => {
     expect(entry('a2').position).toBeUndefined();
   });
 });
+
+describe('graphStore writes edits on a combined canvas as patch entries', () => {
+  const withEdges = c({
+    nodes: [
+      { id: 'api', type: 'compute/service', position: { x: 0, y: 0 } },
+      { id: 'db', type: 'data/database' },
+    ],
+    edges: [{ from: { node: 'api' }, to: { node: 'db' }, protocol: 'sql' }],
+  });
+
+  function openWith(patch: Canvas, baseCanvas: Canvas = withEdges) {
+    open(patch);
+    useBaseStore.setState({ canvases: new Map([[ROOT_CANVAS_KEY, baseCanvas]]), version: 2 });
+    useHistoryStore.getState().clear();
+  }
+
+  const dirty = () => useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY);
+  const shownNode = (id: string) => getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === id) as Record<string, unknown>;
+
+  it('an edit to a base node then one undo restores the patch exactly and the canvas is clean', () => {
+    const before = c({ nodes: [{ id: 'api', description: 'mine', 'x-k': { a: 1 } }] });
+    openWith(before);
+
+    expect(useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'api', { displayName: 'Gateway' }).ok).toBe(true);
+    expect(patchData().nodes).toEqual([{ id: 'api', description: 'mine', 'x-k': { a: 1 }, displayName: 'Gateway' }]);
+    expect(shownNode('api')).toMatchObject({ type: 'compute/service', displayName: 'Gateway' });
+    expect(dirty()).toBe(true);
+
+    useHistoryStore.getState().undo();
+    expect(patchData()).toEqual(before);
+    expect(shownNode('api')).not.toHaveProperty('displayName');
+    expect(dirty()).toBe(false);
+
+    // An entry the edit created is deleted again by one undo.
+    expect(useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'db', { description: 'store' }).ok).toBe(true);
+    expect(patchData().nodes).toContainEqual({ id: 'db', description: 'store' });
+    useHistoryStore.getState().undo();
+    expect(patchData()).toEqual(before);
+    expect(dirty()).toBe(false);
+  });
+
+  it('delete a base node then undo restores the remove entry and the dropped edge entries in one step', () => {
+    const before = c({
+      nodes: [{ id: 'db', description: 'x' }, { id: 'cache', type: 'data/cache', add: true }],
+      edges: [
+        { from: { node: 'api' }, to: { node: 'db' }, label: 'reads' },
+        { from: { node: 'cache' }, to: { node: 'db' }, add: true },
+      ],
+    });
+    openWith(before);
+    const depth = useHistoryStore.getState().undoStack.length;
+
+    expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'db').ok).toBe(true);
+    expect(patchData().nodes).toEqual([{ id: 'db', remove: true }, { id: 'cache', type: 'data/cache', add: true }]);
+    expect(patchData().edges).toEqual([]);
+    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toEqual(['api', 'cache']);
+    expect(useHistoryStore.getState().undoStack.length).toBe(depth + 1);
+
+    useHistoryStore.getState().undo();
+    expect(patchData()).toEqual(before);
+    expect(dirty()).toBe(false);
+  });
+
+  it('edits route to today\'s ops when the base is not ready', () => {
+    const before = c({ nodes: [{ id: 'api', description: 'mine' }] });
+    openWith(before);
+    useBaseStore.setState({ status: 'loading', canvases: new Map() });
+
+    // Today: an op on an id the patch file does not hold fails, and an entry is edited as is.
+    expect(useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'db', { displayName: 'x' })).toEqual({
+      ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: 'db' },
+    });
+    expect(useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'api', { description: undefined }).ok).toBe(true);
+    expect(patchData().nodes).toEqual([{ id: 'api', description: undefined }]);
+    expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'api').ok).toBe(true);
+    expect(patchData().nodes).toEqual([]);
+  });
+
+  it('addNode, createSubsystem and addEntity refuse a name the combined canvas already shows', () => {
+    openWith(c({ entities: [] }), c({ ...withEdges, entities: [{ name: 'User' }] }));
+    const depth = useHistoryStore.getState().undoStack.length;
+
+    expect(useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'db', type: 'data/database', position: { x: 1, y: 1 } })).toEqual({
+      ok: false, error: { code: 'DUPLICATE_NODE_ID', nodeId: 'db' },
+    });
+    expect(useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'api', type: 'compute/service' })).toEqual({
+      ok: false, error: { code: 'DUPLICATE_NODE_ID', nodeId: 'api' },
+    });
+    expect(useFileStore.getState().getCanvas('api')).toBeUndefined();
+    expect(useGraphStore.getState().addEntity(ROOT_CANVAS_KEY, { name: 'User' })).toEqual({
+      ok: false, error: { code: 'DUPLICATE_ENTITY', name: 'User' },
+    });
+    expect(useHistoryStore.getState().undoStack.length).toBe(depth);
+
+    expect(useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'cache', type: 'data/cache' }).ok).toBe(true);
+    expect(patchData().nodes).toEqual([{ id: 'cache', type: 'data/cache', add: true }]);
+  });
+
+  it('addEdge between two base nodes writes an add: true edge entry', () => {
+    openWith(c({}));
+    expect(useGraphStore.getState().addEdge(ROOT_CANVAS_KEY, { from: { node: 'db' }, to: { node: 'api' } }).ok).toBe(true);
+    expect(patchData().edges).toEqual([{ from: { node: 'db' }, to: { node: 'api' }, add: true }]);
+    expect(useGraphStore.getState().addEdge(ROOT_CANVAS_KEY, { from: { node: 'api' }, to: { node: 'db' } })).toEqual({
+      ok: false, error: { code: 'DUPLICATE_EDGE', from: 'api', to: 'db' },
+    });
+  });
+
+  it('a subsystem this project adds is a full canvas: its edits go to its data as they are', () => {
+    const root = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'extra', ref: 'extra.yaml', add: true }] }), doc: undefined };
+    const extra = { filePath: '.archcanvas/extra.yaml', data: c({ nodes: [{ id: 'w', type: 'compute/worker' }] }), doc: undefined };
+    useFileStore.setState({
+      project: {
+        root,
+        canvases: new Map([[ROOT_CANVAS_KEY, root], ['extra', extra]]),
+        byFile: new Map([[root.filePath, root], [extra.filePath, extra]]),
+        errors: [],
+        extends: 'core',
+      } as never,
+      dirtyCanvases: new Set(),
+    });
+    useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: new Map([[ROOT_CANVAS_KEY, withEdges]]), version: 3 });
+
+    expect(useGraphStore.getState().updateNode('extra', 'w', { displayName: 'Worker' }).ok).toBe(true);
+    expect(useFileStore.getState().getCanvas('extra')!.data.nodes).toEqual([{ id: 'w', type: 'compute/worker', displayName: 'Worker' }]);
+  });
+
+  it('updateEdge, removeEdge, updateEntity and removeEntity on base items write patch entries', () => {
+    openWith(c({}), c({ ...withEdges, entities: [{ name: 'User' }] }));
+    useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, 'api', 'db', { label: 'reads' });
+    expect(patchData().edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, label: 'reads' }]);
+    useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, 'api', 'db');
+    expect(patchData().edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, remove: true }]);
+    useGraphStore.getState().updateEntity(ROOT_CANVAS_KEY, 'User', { description: 'd' });
+    expect(patchData().entities).toEqual([{ name: 'User', description: 'd' }]);
+    useGraphStore.getState().removeEntity(ROOT_CANVAS_KEY, 'User');
+    expect(patchData().entities).toEqual([{ name: 'User', remove: true }]);
+  });
+});
