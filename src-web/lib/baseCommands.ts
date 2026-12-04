@@ -1,5 +1,6 @@
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
+import { baseHandleKey, openBaseKey, declaredPathStaysInside } from '@/platform/baseOpener';
 import { isDirectoryPickerSupported, isTauriRuntime } from '@/platform/filePicker';
 
 /** The base this project extends directly: the last of the chain. Undefined until its filesystem is known. */
@@ -12,18 +13,34 @@ export function immediateBase() {
 export async function openBaseProject(): Promise<void> {
   const base = immediateBase();
   if (!base) return;
-  const key = base.fs.getPath() ?? base.fs.getName();
+  let key = base.fs.getPath() ?? base.fs.getName();
   if (!isTauriRuntime() && 'getRootHandle' in base.fs) {
-    // Recent projects finds a web folder by the handle stored under its key.
-    const { storeHandle } = await import('@/platform/handleStore');
-    await storeHandle(key, (base.fs as unknown as { getRootHandle(): FileSystemDirectoryHandle }).getRootHandle());
+    // A web folder is found by the handle stored under its key. That key never lives in
+    // Recent projects' key space: a Recent entry with the same folder name must keep its own handle.
+    const openedFs = useFileStore.getState().fs;
+    const openedKey = openedFs ? (openedFs.getPath() ?? openedFs.getName()) : '';
+    const { baseName } = useBaseStore.getState();
+    try {
+      const { getHandle, storeHandle } = await import('@/platform/handleStore');
+      const own = baseName ? baseHandleKey(openedKey, baseName) : undefined;
+      if (own && (await getHandle(own))) {
+        key = own;
+      } else {
+        key = openBaseKey(openedKey, base.name);
+        await storeHandle(key, (base.fs as unknown as { getRootHandle(): FileSystemDirectoryHandle }).getRootHandle());
+      }
+    } catch {
+      // IndexedDB unavailable: openRecent reports that the folder is not accessible.
+    }
   }
   await useFileStore.getState().openRecent(key);
 }
 
 /** The web picker is the only way to choose a different folder for a base. */
 export function canChangeBaseFolder(): boolean {
-  const { baseName } = useBaseStore.getState();
+  const { baseName, declaredPath } = useBaseStore.getState();
+  // A path inside the opened folder is resolved before any stored handle, so choosing a folder would change nothing.
+  if (declaredPath !== undefined && declaredPathStaysInside(declaredPath)) return false;
   return !!baseName && !isTauriRuntime() && isDirectoryPickerSupported();
 }
 

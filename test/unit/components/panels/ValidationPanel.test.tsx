@@ -157,6 +157,27 @@ describe('ValidationPanel: Combined view section', () => {
     expect(own).toContain('.archcanvas/db.yaml');
   });
 
+  it('renders the Combined view section once, however many findings there are', () => {
+    extendWith({ nodes: [{ id: 'ghost', args: { a: 1 } }] }, []);
+    setReport({
+      canvasId: ROOT_CANVAS_KEY,
+      findings: [{ ruleId: 'r', severity: 'warning', title: 'T', message: 'm', canvasId: ROOT_CANVAS_KEY, nodeId: 'api' } as never],
+      summary: { error: 0, critical: 0, warning: 1, info: 0, total: 1 },
+      ranAt: 0,
+    });
+    render(<ValidationPanel />);
+    expect(screen.getAllByTestId('combined-issues')).toHaveLength(1);
+    expect(screen.getAllByTestId('validation-finding')).toHaveLength(1);
+    expect(screen.getAllByTestId('validation-finding')[0].querySelector('[data-testid="combined-issues"]')).toBeNull();
+  });
+
+  it('does not say the architecture looks clean while the Combined view has issues', () => {
+    extendWith({ nodes: [{ id: 'ghost', args: { a: 1 } }] }, []);
+    render(<ValidationPanel />);
+    expect(screen.queryByText(/looks clean/i)).toBeNull();
+    expect(screen.getByTestId('combined-issues')).toBeTruthy();
+  });
+
   it('has no section for a project that does not extend another', () => {
     useFileStore.setState({ extendsBase: undefined, project: { canvases: new Map(), byFile: new Map(), errors: [{ code: 'ref-load-failed', file: 'f', message: 'm', severity: 'error' }], extends: undefined } } as never);
     render(<ValidationPanel />);

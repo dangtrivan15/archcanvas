@@ -233,14 +233,14 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
         try {
           await loadRootCanvas(new WebFileSystem(handle), PatchCanvas);
         } catch (err) {
-          set({ message: `That folder is not an ArchCanvas project: ${reasonOf(err)}` });
+          set({ message: `That folder is not an ArchCanvas project (${baseName}): ${reasonOf(err)}` });
           return;
         }
         const { storeHandle } = await import('../platform/handleStore');
         await storeHandle(baseHandleKey(openedKeyOf(fs), baseName), handle);
       } catch (err) {
         // The user closing the picker is not an error.
-        if ((err as { name?: string })?.name !== 'AbortError') set({ message: reasonOf(err) });
+        set({ message: (err as { name?: string })?.name === 'AbortError' ? undefined : reasonOf(err) });
         return;
       }
       await get().load();

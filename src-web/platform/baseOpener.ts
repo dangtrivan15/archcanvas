@@ -16,6 +16,17 @@ export function baseHandleKey(openedKey: string, baseName: string): string {
   return `base:${openedKey}:${baseName}`;
 }
 
+/** The stored-handle key "Open base project" uses on the web, apart from Recent projects' keys. */
+export function openBaseKey(openedKey: string, baseName: string): string {
+  return `open-base:${openedKey}:${baseName}`;
+}
+
+/** Whether a declared path stays inside the folder it is declared from, so the web opener needs no stored handle for it. */
+export function declaredPathStaysInside(declaredPath: string): boolean {
+  const normalized = declaredPath.replace(/\\/g, '/');
+  return !isAbsolute(normalized) && normalizeSegments(normalized, false) !== null;
+}
+
 /** Collapses `.` and `..`; returns null when a `..` climbs above the start of a relative path. */
 function normalizeSegments(path: string, absolute: boolean): string[] | null {
   const out: string[] = [];

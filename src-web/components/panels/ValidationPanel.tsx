@@ -39,7 +39,6 @@ function FindingRow({ finding }: { finding: ValidationFinding }) {
         {finding.suggestion && (
           <div className="mt-1 text-muted-foreground/80 italic">{finding.suggestion}</div>
         )}
-        <CombinedViewSection />
       </div>
     </div>
   );
@@ -82,6 +81,7 @@ export function ValidationPanel() {
   const findings = report?.findings ?? [];
   const groups = groupBySeverity(findings);
   const hasFindings = findings.length > 0;
+  const combinedCount = useCombinedIssues().length;
 
   return (
     <div className="flex h-full flex-col" data-testid="validation-panel">
@@ -96,12 +96,12 @@ export function ValidationPanel() {
         </button>
       </div>
       <div className="flex-1 overflow-y-auto">
-        {!hasFindings ? (
+        {!hasFindings && combinedCount === 0 ? (
           <div className="flex flex-col items-center gap-2 p-6 text-center text-xs text-muted-foreground">
             <ShieldCheck className="size-8 text-emerald-500" />
             <p>No findings — architecture looks clean.</p>
           </div>
-        ) : (
+        ) : hasFindings ? (
           <div className="p-2 space-y-3">
             {SEVERITY_ORDER.filter((s) => groups[s].length > 0).map((severity) => (
               <div key={severity}>
@@ -116,6 +116,8 @@ export function ValidationPanel() {
               </div>
             ))}
           </div>
+        ) : (
+          <p className="p-3 text-xs text-muted-foreground">No architecture findings.</p>
         )}
         <CombinedViewSection />
       </div>

@@ -192,6 +192,17 @@ describe('baseStore', () => {
     vi.unstubAllGlobals();
   });
 
+  it('a cancelled picker clears an earlier refusal message, and a refusal names the base', async () => {
+    webOpened();
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => folder('wrong', false)));
+    await useBaseStore.getState().chooseFolder('core');
+    expect(useBaseStore.getState().message).toContain('(core)');
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => { throw Object.assign(new Error('x'), { name: 'AbortError' }); }));
+    await useBaseStore.getState().chooseFolder('core');
+    expect(useBaseStore.getState().message).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
   it('chooseFolder with a loadable project stores the handle under the base key and loads', async () => {
     webOpened();
     const text = y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'api', type: 'compute/service' }] });

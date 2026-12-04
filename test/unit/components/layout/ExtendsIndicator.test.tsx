@@ -46,6 +46,13 @@ describe('ExtendsIndicator (status bar)', () => {
     expect(open).toHaveBeenCalled();
   });
 
+  it('names the immediate base, not a deeper failing one', () => {
+    setup('ready');
+    useBaseStore.setState({ baseName: 'deep' });
+    render(<ExtendsIndicator />);
+    expect(screen.getByTestId('extends-indicator').textContent).toBe('extends core');
+  });
+
   it('on the web, clicking "extends core" changes the base folder', () => {
     setup('needs-folder');
     render(<ExtendsIndicator />);

@@ -7,10 +7,9 @@ import { canChangeBaseFolder, changeBaseFolder } from '@/lib/baseCommands';
 /** Status bar item for an extending project: its base, and how many issues the combined view has. */
 export function ExtendsIndicator() {
   const base = useFileStore((s) => s.extendsBase);
-  const baseName = useBaseStore((s) => s.baseName) ?? base;
-  useBaseStore((s) => s.status);
   const issues = useCombinedIssues();
   const openValidationPanel = useUiStore((s) => s.openValidationPanel);
+  useBaseStore((s) => s.declaredPath); // re-evaluates the check below when the base is declared differently
   const changeable = canChangeBaseFolder();
 
   return (
@@ -22,10 +21,10 @@ export function ExtendsIndicator() {
           onClick={() => void changeBaseFolder()}
           className="rounded px-1.5 py-0.5 hover:bg-accent/50 transition-colors cursor-pointer"
         >
-          extends {baseName}
+          extends {base}
         </button>
       ) : (
-        <span data-testid="extends-indicator">extends {baseName}</span>
+        <span data-testid="extends-indicator">extends {base}</span>
       )}
       {issues.length > 0 && (
         <button

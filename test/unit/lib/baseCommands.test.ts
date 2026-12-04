@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const handles = vi.hoisted(() => ({ storeHandle: vi.fn() }));
+const handles = vi.hoisted(() => ({ storeHandle: vi.fn(), getHandle: vi.fn() }));
 vi.mock('@/platform/handleStore', () => handles);
 
-import { openBaseProject, immediateBase } from '@/lib/baseCommands';
+import { openBaseProject, immediateBase, canChangeBaseFolder } from '@/lib/baseCommands';
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -13,6 +13,8 @@ describe('base commands', () => {
   beforeEach(() => {
     openRecent.mockReset();
     handles.storeHandle.mockReset();
+    handles.getHandle.mockReset();
+    useFileStore.setState({ fs: new InMemoryFileSystem('app') } as never);
     useFileStore.setState({ openRecent } as never);
   });
 
@@ -31,8 +33,44 @@ describe('base commands', () => {
     fs.getRootHandle = () => handle;
     useBaseStore.setState({ status: 'ready', chain: [{ name: 'core', fs }] });
     await openBaseProject();
-    expect(handles.storeHandle).toHaveBeenCalledWith('core', handle);
-    expect(openRecent).toHaveBeenCalledWith('core');
+    expect(handles.storeHandle).toHaveBeenCalledWith('open-base:app:core', handle);
+    expect(openRecent).toHaveBeenCalledWith('open-base:app:core');
+  });
+
+  it('never writes into the Recent projects key space', async () => {
+    const fs = new InMemoryFileSystem('core') as InMemoryFileSystem & { getRootHandle(): unknown };
+    fs.getRootHandle = () => ({});
+    useBaseStore.setState({ status: 'ready', baseName: 'core', chain: [{ name: 'core', fs }] });
+    await openBaseProject();
+    expect(handles.storeHandle.mock.calls.every(([key]) => key !== 'core')).toBe(true);
+    expect(openRecent).not.toHaveBeenCalledWith('core');
+  });
+
+  it('reuses the base\'s own stored handle key when it exists', async () => {
+    const fs = new InMemoryFileSystem('core') as InMemoryFileSystem & { getRootHandle(): unknown };
+    fs.getRootHandle = () => ({});
+    handles.getHandle.mockResolvedValue({});
+    useBaseStore.setState({ status: 'ready', baseName: 'core', chain: [{ name: 'core', fs }] });
+    await openBaseProject();
+    expect(handles.storeHandle).not.toHaveBeenCalled();
+    expect(openRecent).toHaveBeenCalledWith('base:app:core');
+  });
+
+  it('a failing handle store does not reject', async () => {
+    const fs = new InMemoryFileSystem('core') as InMemoryFileSystem & { getRootHandle(): unknown };
+    fs.getRootHandle = () => ({});
+    handles.storeHandle.mockRejectedValue(new Error('idb'));
+    useBaseStore.setState({ status: 'ready', baseName: 'core', chain: [{ name: 'core', fs }] });
+    await expect(openBaseProject()).resolves.toBeUndefined();
+  });
+
+  it('Change base folder is hidden when the declared path stays inside the opened folder', () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    useBaseStore.setState({ baseName: 'core', declaredPath: 'vendor/core' });
+    expect(canChangeBaseFolder()).toBe(false);
+    useBaseStore.setState({ declaredPath: '../core' });
+    expect(canChangeBaseFolder()).toBe(true);
+    vi.unstubAllGlobals();
   });
 
   it('does nothing while the base is not known', async () => {
