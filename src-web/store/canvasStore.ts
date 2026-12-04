@@ -184,17 +184,22 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     if (!source) return;
 
     const payload = serializeSelection(source, copyable(canvasId, selectedNodeIds), canvasId);
-    if (payload) {
-      useClipboardStore.getState().setPayload(payload);
-    }
+    // With nothing copyable the clipboard is emptied, so a later paste never inserts an older copy.
+    if (payload) useClipboardStore.getState().setPayload(payload);
+    else useClipboardStore.getState().clear();
   },
 
   cutSelection(canvasId) {
     const { selectedNodeIds } = get();
     if (selectedNodeIds.size === 0) return;
 
-    // Copy first, then delete
+    // Copy first, then delete only what was copied.
     get().copySelection(canvasId);
+    const copied = useClipboardStore.getState().payload?.nodes.length
+      ? copyable(canvasId, selectedNodeIds)
+      : new Set<string>();
+    if (copied.size === 0) return;
+    set({ selectedNodeIds: copied });
     get().deleteSelection(canvasId);
   },
 

@@ -11,6 +11,8 @@ export function refusalText(result: EngineResult): string | undefined {
       return `The base sets "${result.error.arg}" on this node, and this project cannot remove a single argument of the base.`;
     case 'BASE_NODE_POSITION':
       return "This node's position comes from the base and cannot be changed here.";
+    case 'PATCH_REF_UNLOADED':
+      return "This subsystem's patch file couldn't be loaded; fix it (see Issues) before editing here.";
     default:
       return undefined;
   }

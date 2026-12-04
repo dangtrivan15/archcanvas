@@ -163,7 +163,7 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
     if (own && isReferenced(project, own.filePath)) return null;
     const up = baseParentOf(cur);
     if (!up) return null;
-    const parentEntry = (project.canvases.get(up.parent)?.data.nodes ?? []).find((n) => n.id === cur && n.add !== true);
+    const parentEntry = (project.canvases.get(up.parent)?.data.nodes ?? []).find((n) => n.id === cur);
     if (parentEntry && 'ref' in parentEntry && typeof parentEntry.ref === 'string') {
       return { ok: false, error: { code: 'PATCH_REF_UNLOADED', nodeId: cur, ref: parentEntry.ref } };
     }
@@ -185,6 +185,12 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
     } else {
       const known = new Set([...useBaseStore.getState().ownFiles].map((n) => n.toLowerCase()));
       const inProject = new Set([...project.byFile.keys()].map((f) => f.slice(f.lastIndexOf('/') + 1).toLowerCase()));
+      // A name some ref of this project points at is taken, loaded or not.
+      for (const canvas of project.byFile.values()) {
+        for (const node of canvas.data.nodes ?? []) {
+          if ('ref' in node && typeof node.ref === 'string') inProject.add(node.ref.slice(node.ref.lastIndexOf('/') + 1).toLowerCase());
+        }
+      }
       name = patchFileName(ref, id, (n) => {
         const lower = n.toLowerCase();
         return known.has(lower) || inProject.has(lower) || isSessionFile(n);
@@ -367,7 +373,8 @@ export const useGraphStore = create<GraphStoreState>(() => ({
       if (!getRegistry()?.resolve(input.type)) {
         return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
       }
-      if (useFileStore.getState().project?.canvases.has(input.id)) {
+      // The bootstrap registers the canvases on the way here: a new subsystem may not take one of their ids.
+      if (useFileStore.getState().project?.canvases.has(input.id) || useBaseStore.getState().canvases.has(input.id)) {
         return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
       }
       return null;

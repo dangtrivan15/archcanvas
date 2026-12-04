@@ -6,6 +6,8 @@ import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { isPatchCanvas } from '@/storage/patchCanvases';
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
+import { refusalText } from '@/components/panels/refusalText';
+import { useRegistryStore } from '@/store/registryStore';
 import { resetSessionFiles, noteSessionFile } from '@/storage/sessionFiles';
 import { useGraphStore, patchFileName } from '@/store/graphStore';
 import { useHistoryStore } from '@/store/historyStore';
@@ -413,5 +415,68 @@ describe('patch file names stay free', () => {
     useBaseStore.setState({ ownFiles: new Set(['Svc.yaml']) });
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('.archcanvas/svc-2.yaml');
+  });
+});
+
+describe('fix round 2', () => {
+  beforeEach(() => open({}));
+
+  it('an add: true entry whose file did not load is not hijacked when the base has the same id', () => {
+    open({ nodes: [{ id: 'cache', ref: 'cache.yaml', add: true }] });
+    useBaseStore.setState({
+      canvases: new Map([
+        ...baseCanvases,
+        [ROOT_CANVAS_KEY, c({ nodes: [{ id: 'svc', ref: 'svc.yaml' }, { id: 'cache', ref: 'cache.yaml' }] })],
+        ['cache', c({ nodes: [{ id: 'b', type: 'data/cache' }] })],
+      ]),
+    });
+    const before = own(ROOT_CANVAS_KEY)!.data;
+    const r = useGraphStore.getState().updateNode('cache', 'b', { displayName: 'B' });
+    expect(r).toEqual({ ok: false, error: { code: 'PATCH_REF_UNLOADED', nodeId: 'cache', ref: 'cache.yaml' } });
+    expect(own(ROOT_CANVAS_KEY)!.data).toBe(before);
+    expect(own('cache')).toBeUndefined();
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+  });
+
+  it('a name an unresolved ref points at is taken', () => {
+    open({ nodes: [{ id: 'other', ref: 'svc.yaml', add: true }] });
+    expect(useGraphStore.getState().updateNode('svc', 'w', { displayName: 'W' }).ok).toBe(true);
+    expect(own('svc')!.filePath).toBe('.archcanvas/svc-2.yaml');
+    expect(own(ROOT_CANVAS_KEY)!.data.nodes).toContainEqual({ id: 'other', ref: 'svc.yaml', add: true });
+  });
+
+  it('createSubsystem with the id of a canvas on the bootstrap chain creates nothing', () => {
+    useRegistryStore.setState({ registry: { resolve: () => ({ metadata: { displayName: 'S' } }) } } as never);
+    const r = useGraphStore.getState().createSubsystem('svc', { id: 'svc', type: 'compute/service' });
+    useRegistryStore.setState({ registry: null } as never);
+    expect(r).toEqual({ ok: false, error: { code: 'CANVAS_ALREADY_EXISTS', canvasId: 'svc' } });
+    expect(own('svc')).toBeUndefined();
+    expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+    expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+  });
+
+  it('copy of only base subsystems clears the clipboard; cut of only base subsystems deletes nothing', () => {
+    useCanvasStore.getState().selectNodes(['api']);
+    useCanvasStore.getState().copySelection(ROOT_CANVAS_KEY);
+    expect(useClipboardStore.getState().payload).not.toBeNull();
+    useCanvasStore.getState().selectNodes(['svc']);
+    useCanvasStore.getState().cutSelection(ROOT_CANVAS_KEY);
+    expect(useClipboardStore.getState().payload).toBeNull();
+    expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
+    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+  });
+
+  it('cut of a mix deletes only what it copied', () => {
+    useBaseStore.setState({
+      canvases: new Map([...baseCanvases, [ROOT_CANVAS_KEY, c({ nodes: [{ id: 'svc', ref: 'svc.yaml' }, { id: 'api', type: 'compute/service' }] })]]),
+    });
+    useCanvasStore.getState().selectNodes(['api', 'svc']);
+    useCanvasStore.getState().cutSelection(ROOT_CANVAS_KEY);
+    expect(own(ROOT_CANVAS_KEY)!.data.nodes).toEqual([{ id: 'api', remove: true }]);
+  });
+
+  it('PATCH_REF_UNLOADED is explained to the user', () => {
+    expect(refusalText({ ok: false, error: { code: 'PATCH_REF_UNLOADED', nodeId: 'a', ref: 'a.yaml' } })).toMatch(/patch file couldn't be loaded/);
   });
 });

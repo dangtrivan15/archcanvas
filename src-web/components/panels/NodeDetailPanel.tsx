@@ -9,6 +9,7 @@ import { PropertiesTab } from './PropertiesTab';
 import { NotesTab } from './NotesTab';
 import { CodeRefsTab } from './CodeRefsTab';
 import { NodeColorPicker } from './NodeColorPicker';
+import { refusalText } from './refusalText';
 import { OriginLine } from './OriginLine';
 
 interface Props {
@@ -31,13 +32,14 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
     useUiStore.getState().setDetailPanelTab(null); // clear after applying
   }, [detailPanelTab]);
 
+  const [refusal, setRefusal] = useState<string | undefined>();
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState(node.displayName ?? node.id);
 
   const saveName = () => {
     // Blurring without a change writes nothing: a value the user did not touch is not pinned.
     if (nameValue !== (node.displayName ?? node.id)) {
-      useGraphStore.getState().updateNode(canvasId, node.id, { displayName: nameValue });
+      setRefusal(refusalText(useGraphStore.getState().updateNode(canvasId, node.id, { displayName: nameValue })));
     }
     setEditingName(false);
   };
@@ -69,6 +71,11 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
               </h3>
             )}
             <OriginLine origin={origin} />
+            {refusal && (
+              <p role="alert" className="text-xs text-red-600 mt-0.5">
+                {refusal}
+              </p>
+            )}
             <p className="text-xs text-gray-500 mt-0.5">{node.type}</p>
             {nodeDef && (
               <p className="text-xs text-gray-400 mt-0.5">{nodeDef.metadata.displayName}</p>
