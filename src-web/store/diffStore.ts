@@ -33,6 +33,11 @@ interface DiffStoreState {
   error: string | null;
   /** Base canvas data used for diffing (stored for tooltip lookups) */
   baseCanvases: Map<string, Canvas>;
+  /**
+   * This project's own files at the compared revision, before they are combined with the base.
+   * Every recompute starts from it; `baseCanvases` holds what it shows.
+   */
+  baselineOwn: Map<string, Canvas>;
   /** Whether a git repo is available for diffing (i.e. .git is exposed) */
   available: boolean;
 
@@ -46,6 +51,8 @@ interface DiffStoreState {
   computeFromYaml: (baseYamls: Map<string, string>, ref?: string) => void;
   /** Compute diff from parsed Canvas objects */
   computeFromCanvases: (baseCanvases: Map<string, Canvas>, ref?: string) => void;
+  /** Recompute the shown diff from the own baseline (the base or the project changed). */
+  recompute: () => void;
   /** Clear all diff data */
   clear: () => void;
 
@@ -75,6 +82,7 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
   loading: false,
   error: null,
   baseCanvases: new Map(),
+  baselineOwn: new Map(),
   available: false,
 
   toggle: () => {
@@ -97,6 +105,7 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
       projectDiff: null,
       error: null,
       baseCanvases: new Map(),
+      baselineOwn: new Map(),
     });
   },
 
@@ -130,7 +139,6 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
   },
 
   computeFromCanvases: (ownBaseline, ref = 'HEAD') => {
-    let baseCanvases = ownBaseline;
     set({ loading: true, error: null });
 
     try {
@@ -148,7 +156,7 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
       // An extending project is compared as what it shows: both revisions combined with
       // the base, so a base node is never marked for a patch entry that came or went.
       const currentCanvases = toCombined(currentOwn);
-      baseCanvases = toCombined(baseCanvases);
+      const baseCanvases = toCombined(ownBaseline);
 
       // Compute project-level diff
       const projectDiff = diffProject(baseCanvases, currentCanvases, DEFAULT_OPTIONS);
@@ -159,6 +167,7 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
         canvasDiffs: projectDiff.canvases,
         projectDiff,
         baseCanvases,
+        baselineOwn: ownBaseline,
         loading: false,
         error: null,
       });
@@ -170,6 +179,12 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
     }
   },
 
+  recompute: () => {
+    const { enabled, baselineOwn, baseRef } = get();
+    if (!enabled || baselineOwn.size === 0 || !useFileStore.getState().project) return;
+    get().computeFromCanvases(baselineOwn, baseRef);
+  },
+
   clear: () => {
     set({
       enabled: false,
@@ -177,6 +192,7 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
       projectDiff: null,
       error: null,
       baseCanvases: new Map(),
+      baselineOwn: new Map(),
       baseRef: 'HEAD',
     });
   },

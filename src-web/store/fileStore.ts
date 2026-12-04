@@ -219,6 +219,35 @@ export function neverWrittenReferenced(project: ResolvedProject | null | undefin
   return out;
 }
 
+/**
+ * The never-written canvases that `canvasId` reaches through refs, directly or through other
+ * never-written canvases: what must be written with it so none of its refs dangles. A canvas
+ * only an unsaved canvas references is not reached.
+ */
+export function neverWrittenReachableFrom(project: ResolvedProject | null | undefined, canvasId: string): string[] {
+  const out: string[] = [];
+  const start = project?.canvases.get(canvasId);
+  if (!project || !start) return out;
+  const byFile = new Map([...project.canvases].map(([id, c]) => [c.filePath, id] as const));
+  const seen = new Set<string>([canvasId]);
+  const queue = [start];
+  while (queue.length > 0) {
+    const canvas = queue.shift()!;
+    for (const node of canvas.data.nodes ?? []) {
+      if (!('ref' in node) || typeof node.ref !== 'string') continue;
+      const id = byFile.get(`.archcanvas/${node.ref}`);
+      if (id === undefined || seen.has(id)) continue;
+      seen.add(id);
+      const child = project.canvases.get(id)!;
+      if (child.diskHash === undefined && child.filePath !== '') {
+        out.push(id);
+        queue.push(child);
+      }
+    }
+  }
+  return out;
+}
+
 export const useFileStore = create<FileStoreState>((set, get) => ({
   project: null,
   dirtyCanvases: new Set(),
@@ -616,9 +645,9 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // Recompute a git diff overlay against the same ref: the saved data may differ from it.
     // A disk compare belongs to a conflict, and ends with it, so it is never recomputed here.
     const { useDiffStore } = await import('./diffStore');
-    const { enabled, baseCanvases, baseRef } = useDiffStore.getState();
-    if (enabled && baseRef !== 'disk' && baseCanvases.size > 0) {
-      useDiffStore.getState().computeFromCanvases(baseCanvases, baseRef);
+    const { enabled, baselineOwn, baseRef } = useDiffStore.getState();
+    if (enabled && baseRef !== 'disk' && baselineOwn.size > 0) {
+      useDiffStore.getState().computeFromCanvases(baselineOwn, baseRef);
     }
   },
 

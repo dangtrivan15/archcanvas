@@ -7,7 +7,7 @@ import { contentHash } from '../storage/contentHash';
 import type { FileSystem } from '../platform/fileSystem';
 import { firstLine, reasonOf } from '../storage/errorText';
 import type { DiskChange } from '../storage/diskWatcher';
-import { useFileStore, neverWrittenReferenced } from './fileStore';
+import { useFileStore, neverWrittenReachableFrom } from './fileStore';
 import { useHistoryStore } from './historyStore';
 import { useDiffStore } from './diffStore';
 import { useNavigationStore } from './navigationStore';
@@ -470,8 +470,8 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       get().keepMine(canvasId);
       await useFileStore.getState().saveCanvas(fs, canvasId);
       // A ref the saved canvas now names must not point at a file never written.
-      for (const id of neverWrittenReferenced(useFileStore.getState().project)) {
-        if (id !== canvasId) await useFileStore.getState().saveCanvas(fs, id);
+      for (const id of neverWrittenReachableFrom(useFileStore.getState().project, canvasId)) {
+        await useFileStore.getState().saveCanvas(fs, id);
       }
     },
 
