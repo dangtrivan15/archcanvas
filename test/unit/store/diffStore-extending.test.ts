@@ -9,6 +9,8 @@ import { useDiffStore } from '@/store/diffStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { useGraphStore } from '@/store/graphStore';
 import type { Canvas } from '@/types';
+import type { GitProvider } from '@/platform/git';
+import { readGitBaseline } from '@/core/diff/gitBaseline';
 
 const M = '.archcanvas/main.yaml';
 const api = { id: 'api', type: 'compute/service' };
@@ -79,5 +81,68 @@ describe('the git overlay on an extending project', () => {
     reachable = true;
     await useBaseStore.getState().load();
     await vi.waitFor(() => expect(statuses()).toEqual({ db: 'modified' }));
+  });
+
+  it('a clean tree identical to HEAD shows no marks, typeless entries included', async () => {
+    const own = [
+      { id: 'api', args: { language: 'Rust' } },
+      { id: 'cache', type: 'compute/service', add: true, position: { x: 600, y: 300 } },
+    ];
+    await open(own);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    const atHead = await app.readFile(M);
+    const git: GitProvider = { isRepository: async () => true, readFileAtRef: async (_ref, path) => (path === M ? atHead : null) };
+    const baseline = await readGitBaseline('HEAD', git, app);
+    expect(baseline.errors).toEqual([]);
+    expect(baseline.canvases.get(ROOT_CANVAS_KEY)!.nodes).toEqual(own);
+    useDiffStore.getState().computeFromCanvases(baseline.canvases, 'HEAD');
+    expect(statuses()).toEqual({});
+  });
+});
+
+describe('the diff views when another project opens', () => {
+  const plain = (name: string) => {
+    const fs = new InMemoryFileSystem(name);
+    fs.seed({ [M]: y({ apiVersion: 'v1', project: { name }, nodes: [api] }) });
+    return fs;
+  };
+  const showing = (baseRef: string) =>
+    useDiffStore.getState().computeFromCanvases(new Map([[ROOT_CANVAS_KEY, { nodes: [db] } as unknown as Canvas]]), baseRef);
+
+  beforeEach(() => {
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
+    useDiffStore.getState().clear();
+    useDiskSyncStore.getState().reset();
+  });
+  afterEach(() => useDiffStore.getState().clear());
+
+  it('opening another project turns the git overlay off', async () => {
+    await useFileStore.getState().openProject(plain('one'));
+    showing('HEAD');
+    expect(useDiffStore.getState().enabled).toBe(true);
+    await useFileStore.getState().openProject(plain('two'));
+    const d = useDiffStore.getState();
+    expect(d.enabled).toBe(false);
+    expect(d.baselineOwn.size).toBe(0);
+    expect(d.canvasDiffs.size).toBe(0);
+  });
+
+  it('loading another project ends a Compare', async () => {
+    await useFileStore.getState().openProject(plain('one'));
+    showing('disk');
+    await useFileStore.getState().loadProject(plain('two'));
+    const d = useDiffStore.getState();
+    expect(d.enabled).toBe(false);
+    expect(d.baseRef).toBe('HEAD');
+    expect(d.baselineOwn.size).toBe(0);
+  });
+
+  it('a reload of the same project keeps the overlay', async () => {
+    const one = plain('one');
+    await useFileStore.getState().openProject(one);
+    showing('HEAD');
+    await useFileStore.getState().loadProject(one);
+    expect(useDiffStore.getState().enabled).toBe(true);
+    expect(useDiffStore.getState().baselineOwn.size).toBe(1);
   });
 });

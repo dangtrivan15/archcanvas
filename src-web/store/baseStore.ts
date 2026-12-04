@@ -4,7 +4,7 @@ import type { Canvas, ProjectLink } from '../types';
 import { PatchCanvas } from '../types';
 import { createBaseOpener, baseHandleKey, type BaseAccess } from '../platform/baseOpener';
 import { loadResolvedProject, type ProjectOpener } from '../storage/extendsResolver';
-import { ProjectLoadError, loadRootCanvas, type LoadIssue } from '../storage/fileResolver';
+import { ProjectLoadError, loadRootCanvas, type LoadIssue, type ResolvedProject } from '../storage/fileResolver';
 import { reasonOf } from '../storage/errorText';
 import type { NodeDef } from '../types/nodeDefSchema';
 import { loadProjectLocal } from '../core/registry';
@@ -66,6 +66,13 @@ let generation = 0;
 
 const openedKeyOf = (fs: FileSystem) => fs.getPath() ?? fs.getName();
 
+/** Where the opened project says its base is (`projects.<extends>.path`); undefined if it says nowhere. */
+export function declaredBasePath(project: ResolvedProject): string | undefined {
+  const name = project.extends;
+  const declared = (project.root.data as { projects?: Record<string, ProjectLink> | null }).projects;
+  return name !== undefined && declared && Object.hasOwn(declared, name) ? declared[name].path : undefined;
+}
+
 /**
  * Wraps a base filesystem so every file the loader reads is hashed as it is read. The
  * wrapper is what the loader sees; `original` is what the watch uses.
@@ -116,8 +123,7 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
     }
     const mine = ++generation;
     const current = () => mine === generation;
-    const declared = (project.root.data as { projects?: Record<string, ProjectLink> | null }).projects;
-    const declaredPath = declared && Object.hasOwn(declared, extendsName) ? declared[extendsName].path : undefined;
+    const declaredPath = declaredBasePath(project);
 
     if (showLoading) set({ status: 'loading', ...EMPTY, message: undefined, baseName: extendsName, declaredPath });
 

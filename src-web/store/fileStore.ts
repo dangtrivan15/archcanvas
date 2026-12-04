@@ -20,7 +20,7 @@ import { useDiskSyncStore } from './diskSyncStore';
 import { contentHash } from '../storage/contentHash';
 import { persistLastActiveProject } from '../core/lastActiveProject';
 import { usePlacementStore } from './placementStore';
-import { useBaseStore } from './baseStore';
+import { useBaseStore, declaredBasePath } from './baseStore';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -248,6 +248,15 @@ export function neverWrittenReachableFrom(project: ResolvedProject | null | unde
   return out;
 }
 
+/**
+ * The git overlay and a conflict's Compare belong to the project they were computed for:
+ * another project turns them off, or a recompute would diff it against the old one's files.
+ */
+async function endDiffViews(): Promise<void> {
+  const { useDiffStore } = await import('./diffStore');
+  useDiffStore.getState().clear();
+}
+
 export const useFileStore = create<FileStoreState>((set, get) => ({
   project: null,
   dirtyCanvases: new Set(),
@@ -277,6 +286,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     useBaseStore.getState().reset();
     set({ status: 'loading', error: null });
     try {
+      await endDiffViews();
       // Auto-set projectPath from fs if available (Node/Tauri).
       // If null (Web/InMemory), do NOT overwrite — preserve any manually-set path.
       const fsPath = fs.getPath();
@@ -680,20 +690,31 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const sameProject = get().fs === fs;
     if (!sameProject) resetSessionFiles();
     const extendedBefore = get().extendsBase;
+    const before = get().project;
+    const pathBefore = before ? declaredBasePath(before) : undefined;
     if (!sameProject) {
       usePlacementStore.getState().reset();
       useBaseStore.getState().reset();
+      await endDiffViews();
     }
     try {
       const project = await loadProjectFile(fs);
       set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
 
       // The base loads in the background: the project opens even when the base is slow or unreachable.
-      // A reload of the same project keeps its base unless `extends` changed.
+      // A reload of the same project keeps a ready base unless `extends` or the base's declared path
+      // changed, and tries again, quietly, a base that isn't ready.
+      const base = useBaseStore.getState();
       if (!project.extends) {
-        if (extendedBefore) useBaseStore.getState().reset();
-      } else if (useBaseStore.getState().status === 'idle' || extendedBefore !== project.extends) {
-        void useBaseStore.getState().load();
+        if (extendedBefore) base.reset();
+      } else if (
+        base.status === 'idle'
+        || extendedBefore !== project.extends
+        || pathBefore !== declaredBasePath(project)
+      ) {
+        void base.load();
+      } else if (base.status !== 'ready') {
+        void base.reload();
       }
 
       // Persist last active project for Tauri startup restore
