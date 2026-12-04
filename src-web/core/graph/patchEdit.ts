@@ -25,9 +25,10 @@ import type { EngineResult, EngineWarning } from './types';
  * `EngineResult` over the patch canvas, so history and save points treat it as
  * any other edit.
  *
- * A base item (untouched by the patch, or changed by it) is checked by running
- * the engine op on the combined canvas. Its entry then says only what differs
- * from the base. An item the patch adds is edited on the patch as before.
+ * Every op is checked first by running the engine op on the combined canvas.
+ * A base item (untouched by the patch, or changed by it) then gets an entry that
+ * says only what differs from the base. An item the patch adds is edited on its
+ * own `add: true` entry, as the engine edits any canvas.
  */
 
 export interface PatchCtx {
@@ -177,19 +178,56 @@ function writeRemoval(ctx: PatchCtx, list: ListName, index: number, removal: Obj
   return { ok: true, data, patches, inversePatches, warnings: [] };
 }
 
+const isAdd = (e: object) => (e as Obj).add === true;
+
+/**
+ * The `add: true` entry of the patch's `list` that `matches`, or -1: the entry
+ * `applyPatch` applied for an item this project added. An item is edited there,
+ * not on the first entry with its id or name, which may remove a base item of
+ * the same name.
+ */
+function addedIndex(patch: Canvas, list: ListName, matches: (e: Obj) => boolean): number {
+  return ((patch as unknown as Record<ListName, Obj[] | undefined>)[list] ?? []).findIndex((e) => isAdd(e) && matches(e));
+}
+
+/** Changes the patch's `list` in place; for an entry of an item this project added. */
+function changeList(
+  ctx: PatchCtx,
+  list: ListName,
+  change: (entries: Obj[], draft: Canvas) => void,
+  warnings: EngineWarning[],
+): EngineResult {
+  const [data, patches, inversePatches] = produceWithPatches(ctx.patch, (draft) => {
+    change((draft as unknown as Record<ListName, Obj[]>)[list], draft as Canvas);
+  });
+  return { ok: true, data, patches, inversePatches, warnings };
+}
+
+/** Drops every edge entry with an end on node `id`, or on a node inside it. */
+function dropEdgesTouching(draft: Canvas, id: string): void {
+  const touches = (e: Pick<Edge, 'from' | 'to'>) => touchesEdgeEndpoint(e.from.node, id) || touchesEdgeEndpoint(e.to.node, id);
+  if ((draft.edges ?? []).some(touches)) draft.edges = draft.edges!.filter((e) => !touches(e));
+}
+
 // --- Nodes ---
 
 /** The patch entry that changes base node `id`: the first one without `add`. */
-const nodeEntryIndex = (patch: Canvas, id: string) =>
-  (patch.nodes ?? []).findIndex((n) => n.id === id && (n as Obj).add !== true);
+const nodeEntryIndex = (patch: Canvas, id: string) => (patch.nodes ?? []).findIndex((n) => n.id === id && !isAdd(n));
 
 export function patchUpdateNode(ctx: PatchCtx, nodeId: string, updates: InlineNodeUpdates): EngineResult {
-  if (nodeOrigin(ctx.combined, nodeId) === 'added') return engineUpdateNode(ctx.patch, nodeId, updates, ctx.registry);
+  const notFound: EngineResult = { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
+  if (nodeOrigin(ctx.combined, nodeId) === 'added') {
+    const checked = engineUpdateNode(ctx.combined.canvas, nodeId, updates, ctx.registry);
+    if (!checked.ok) return checked;
+    const index = addedIndex(ctx.patch, 'nodes', (n) => n.id === nodeId);
+    if (index === -1) return notFound;
+    return changeList(ctx, 'nodes', (nodes) => Object.assign(nodes[index], updates), checked.warnings);
+  }
 
   const baseNode = (ctx.base.nodes ?? []).find((n) => n.id === nodeId);
   const checked = engineUpdateNode(ctx.combined.canvas, nodeId, plainLists(updates, baseNode ?? {}, APPEND_FIELDS.node), ctx.registry);
   if (!checked.ok) return checked;
-  if (!baseNode) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
+  if (!baseNode) return notFound;
   if ('position' in updates) return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId } };
 
   const after = (checked.data.nodes ?? []).find((n) => n.id === nodeId)!;
@@ -214,15 +252,20 @@ export function patchUpdateNode(ctx: PatchCtx, nodeId: string, updates: InlineNo
  * own edges to it.
  */
 export function patchRemoveNode(ctx: PatchCtx, nodeId: string): EngineResult {
-  if (nodeOrigin(ctx.combined, nodeId) === 'added') return engineRemoveNode(ctx.patch, nodeId);
-
   const checked = engineRemoveNode(ctx.combined.canvas, nodeId);
   if (!checked.ok) return checked;
-  const touches = (e: Pick<Edge, 'from' | 'to'>) =>
-    touchesEdgeEndpoint(e.from.node, nodeId) || touchesEdgeEndpoint(e.to.node, nodeId);
-  return writeRemoval(ctx, 'nodes', nodeEntryIndex(ctx.patch, nodeId), { id: nodeId, remove: true }, (draft) => {
-    if ((draft.edges ?? []).some(touches)) draft.edges = draft.edges!.filter((e) => !touches(e));
-  });
+
+  if (nodeOrigin(ctx.combined, nodeId) === 'added') {
+    const index = addedIndex(ctx.patch, 'nodes', (n) => n.id === nodeId);
+    if (index === -1) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
+    return changeList(ctx, 'nodes', (nodes, draft) => {
+      nodes.splice(index, 1);
+      dropEdgesTouching(draft, nodeId);
+    }, []);
+  }
+  return writeRemoval(ctx, 'nodes', nodeEntryIndex(ctx.patch, nodeId), { id: nodeId, remove: true }, (draft) =>
+    dropEdgesTouching(draft, nodeId),
+  );
 }
 
 /** `DUPLICATE_NODE_ID` when the combined canvas already shows a node `id`, else null. */
@@ -241,13 +284,21 @@ export function patchCheckNewId(ctx: PatchCtx, id: string): EngineResult | null 
 const keyOf = (e: Pick<Edge, 'from' | 'to'>) => edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port);
 const endpoint = (p: EdgeEndpoint): EdgeEndpoint => (p.port === undefined ? { node: p.node } : { node: p.node, port: p.port });
 const between = (from: string, to: string) => (e: Pick<Edge, 'from' | 'to'>) => e.from.node === from && e.to.node === to;
-const isAdd = (e: object) => (e as Obj).add === true;
+
+interface EdgeEntries {
+  /** Edge key -> the patch entry that changes that edge. */
+  changes: Map<string, number>;
+  /** Edge key -> the patch entry that removes that edge. */
+  removals: Map<string, number>;
+}
 
 /**
- * The patch's edge entry that changes base edge `key`, or -1. It replays how
- * `applyPatch` matches entries in order, so the entry found is the one that applies.
+ * Which patch edge entry applies to which edge. It replays how `applyPatch`
+ * matches entries in order, so with several edges between two nodes each entry
+ * is tied to the edge it really changes or removes.
  */
-function edgeEntryIndex(ctx: PatchCtx, key: string): number {
+function edgeEntries(ctx: PatchCtx): EdgeEntries {
+  const out: EdgeEntries = { changes: new Map(), removals: new Map() };
   const baseIds = new Set((ctx.base.nodes ?? []).map((n) => n.id));
   const removed = (ctx.patch.nodes ?? [])
     .filter((n) => (n as Obj).remove === true && !isAdd(n) && baseIds.has(n.id))
@@ -265,15 +316,16 @@ function edgeEntryIndex(ctx: PatchCtx, key: string): number {
     }
     const { index } = matchEdgeEntry(entry, edges);
     if (index === -1) continue;
-    if (remove) edges = edges.filter((_, j) => j !== index);
-    else if (keyOf(edges[index]) === key) return i;
+    const key = keyOf(edges[index]);
+    if (remove) {
+      if (!out.removals.has(key)) out.removals.set(key, i);
+      edges = edges.filter((_, j) => j !== index);
+    } else if (!out.changes.has(key)) {
+      out.changes.set(key, i);
+    }
   }
-  return -1;
+  return out;
 }
-
-/** The patch's `add: true` entry for edge `key`, or -1. */
-const addedEdgeIndex = (patch: Canvas, key: string) =>
-  (patch.edges ?? []).findIndex((e) => isAdd(e) && keyOf(e) === key);
 
 export function patchUpdateEdge(ctx: PatchCtx, from: string, to: string, updates: EdgeUpdates): EngineResult {
   const notFound: EngineResult = { ok: false, error: { code: 'EDGE_NOT_FOUND', from, to } };
@@ -282,12 +334,9 @@ export function patchUpdateEdge(ctx: PatchCtx, from: string, to: string, updates
   const key = keyOf(edge);
 
   if (edgeOrigin(ctx.combined, key) === 'added') {
-    const index = addedEdgeIndex(ctx.patch, key);
+    const index = addedIndex(ctx.patch, 'edges', (e) => keyOf(e as unknown as Edge) === key);
     if (index === -1) return notFound;
-    const [data, patches, inversePatches] = produceWithPatches(ctx.patch, (draft) => {
-      Object.assign(draft.edges![index], updates);
-    });
-    return { ok: true, data, patches, inversePatches, warnings: [] };
+    return changeList(ctx, 'edges', (edges) => Object.assign(edges[index], updates), []);
   }
 
   const baseEdge = (ctx.base.edges ?? []).find((e) => keyOf(e) === key);
@@ -295,7 +344,7 @@ export function patchUpdateEdge(ctx: PatchCtx, from: string, to: string, updates
   const checked = engineUpdateEdge(ctx.combined.canvas, from, to, plainLists(updates, baseEdge, APPEND_FIELDS.edge));
   if (!checked.ok) return checked;
   const after = (checked.data.edges ?? []).find(between(from, to))!;
-  const index = edgeEntryIndex(ctx, key);
+  const index = edgeEntries(ctx).changes.get(key) ?? -1;
   const entry = index === -1 ? undefined : ctx.patch.edges![index];
   const values = Object.keys(updates).map((k): [string, unknown] => [k, fieldValue(k, baseEdge, after, entry, APPEND_FIELDS.edge)]);
   // The entry carries the base edge's ports, so it matches that edge exactly.
@@ -314,10 +363,11 @@ export function patchRemoveEdge(ctx: PatchCtx, from: string, to: string): Engine
 
   const keys = (ctx.combined.canvas.edges ?? []).filter(between(from, to)).map(keyOf);
   const dropped = new Set(keys.filter((k) => edgeOrigin(ctx.combined, k) === 'added'));
+  const changes = edgeEntries(ctx).changes;
   const removals = keys.flatMap((k) => {
     const b = (ctx.base.edges ?? []).find((e) => keyOf(e) === k);
     if (dropped.has(k) || !b) return [];
-    return [{ index: edgeEntryIndex(ctx, k), entry: { from: endpoint(b.from), to: endpoint(b.to), remove: true } as Edge }];
+    return [{ index: changes.get(k) ?? -1, entry: { from: endpoint(b.from), to: endpoint(b.to), remove: true } as Edge }];
   });
 
   const [data, patches, inversePatches] = produceWithPatches(ctx.patch, (draft) => {
@@ -329,19 +379,19 @@ export function patchRemoveEdge(ctx: PatchCtx, from: string, to: string): Engine
 }
 
 /**
- * Adds `edge` (already marked `add: true`) to the patch. It is checked on the
- * combined canvas, where either end may be a base node. Like the engine on any
- * canvas, it is refused when the patch already holds an entry between the same
- * two nodes, such as the removal of a base edge.
+ * Adds `edge` (already marked `add: true`), checked on the combined canvas,
+ * where either end may be a base node. Drawing again a base edge this patch
+ * removed, with the same ports, deletes the removal instead, so the base edge is
+ * back as the base has it.
  */
 export function patchAddEdge(ctx: PatchCtx, edge: Edge): EngineResult {
   const checked = engineAddEdge(ctx.combined.canvas, edge, ctx.registry);
   if (!checked.ok) return checked;
-  if ((ctx.patch.edges ?? []).some(between(edge.from.node, edge.to.node))) {
-    return { ok: false, error: { code: 'DUPLICATE_EDGE', from: edge.from.node, to: edge.to.node } };
-  }
+  const key = keyOf(edge);
+  const removal = (ctx.base.edges ?? []).some((e) => keyOf(e) === key) ? edgeEntries(ctx).removals.get(key) : undefined;
   const [data, patches, inversePatches] = produceWithPatches(ctx.patch, (draft) => {
-    (draft.edges ??= []).push(edge);
+    if (removal !== undefined) draft.edges!.splice(removal, 1);
+    else (draft.edges ??= []).push(edge);
   });
   return { ok: true, data, patches, inversePatches, warnings: checked.warnings };
 }
@@ -352,12 +402,19 @@ const entityEntryIndex = (patch: Canvas, name: string) =>
   (patch.entities ?? []).findIndex((e) => e.name === name && !isAdd(e));
 
 export function patchUpdateEntity(ctx: PatchCtx, name: string, updates: EntityUpdates): EngineResult {
-  if (entityOrigin(ctx.combined, name) === 'added') return engineUpdateEntity(ctx.patch, name, updates);
+  const notFound: EngineResult = { ok: false, error: { code: 'ENTITY_NOT_FOUND', name } };
+  if (entityOrigin(ctx.combined, name) === 'added') {
+    const checked = engineUpdateEntity(ctx.combined.canvas, name, updates);
+    if (!checked.ok) return checked;
+    const index = addedIndex(ctx.patch, 'entities', (e) => e.name === name);
+    if (index === -1) return notFound;
+    return changeList(ctx, 'entities', (entities) => Object.assign(entities[index], updates), []);
+  }
 
   const baseEntity = (ctx.base.entities ?? []).find((e) => e.name === name);
   const checked = engineUpdateEntity(ctx.combined.canvas, name, plainLists(updates, baseEntity ?? {}, APPEND_FIELDS.entity));
   if (!checked.ok) return checked;
-  if (!baseEntity) return { ok: false, error: { code: 'ENTITY_NOT_FOUND', name } };
+  if (!baseEntity) return notFound;
 
   const after = (checked.data.entities ?? []).find((e) => e.name === name)!;
   const index = entityEntryIndex(ctx.patch, name);
@@ -367,10 +424,14 @@ export function patchUpdateEntity(ctx: PatchCtx, name: string, updates: EntityUp
 }
 
 export function patchRemoveEntity(ctx: PatchCtx, name: string): EngineResult {
-  if (entityOrigin(ctx.combined, name) === 'added') return engineRemoveEntity(ctx.patch, name);
-
   const checked = engineRemoveEntity(ctx.combined.canvas, name);
   if (!checked.ok) return checked;
+
+  if (entityOrigin(ctx.combined, name) === 'added') {
+    const index = addedIndex(ctx.patch, 'entities', (e) => e.name === name);
+    if (index === -1) return { ok: false, error: { code: 'ENTITY_NOT_FOUND', name } };
+    return changeList(ctx, 'entities', (entities) => entities.splice(index, 1), []);
+  }
   return writeRemoval(ctx, 'entities', entityEntryIndex(ctx.patch, name), { name, remove: true });
 }
 

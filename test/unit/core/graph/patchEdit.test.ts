@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { enablePatches, applyPatches } from 'immer';
 import type { Canvas, Edge } from '@/types';
+import { PatchCanvas } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import { composeCanvas } from '@/core/graph/combined';
@@ -59,9 +60,16 @@ function ctx(patch: Record<string, unknown>, registry?: NodeDefRegistry): PatchC
   return { patch: p, base, combined, registry };
 }
 
+/** Every patch a test produces must load again as a patch file. */
+function valid(patch: Canvas): Canvas {
+  const parsed = PatchCanvas.safeParse(patch);
+  expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true);
+  return patch;
+}
+
 function data(r: EngineResult): Canvas {
   if (!r.ok) throw new Error(`expected ok, got ${r.error.code}`);
-  return r.data;
+  return valid(r.data);
 }
 
 /** The canvas the written patch shows: base with the new patch applied. */
@@ -217,11 +225,12 @@ describe('patchUpdateNode on a base node', () => {
     const before = c({ nodes: [{ id: 'api', notes: { append: [N2] }, 'x-k': 1 }] });
     const r = patchUpdateNode(ctx(before as never), 'api', { notes: [N3], displayName: 'G' });
     if (!r.ok) throw new Error();
+    valid(r.data);
     expect(applyPatches(r.data, r.inversePatches)).toEqual(before);
 
     const created = patchUpdateNode(ctx({}), 'db', { description: 'x' });
     if (!created.ok) throw new Error();
-    expect(created.data).toEqual({ nodes: [{ id: 'db', description: 'x' }] });
+    expect(valid(created.data)).toEqual({ nodes: [{ id: 'db', description: 'x' }] });
     expect(applyPatches(created.data, created.inversePatches)).toEqual({});
   });
 });
@@ -230,6 +239,21 @@ describe('patchUpdateNode on an added node', () => {
   it('writes the entry directly, as today', () => {
     const out = data(patchUpdateNode(ctx({ nodes: [{ id: 'cache', type: 'data/cache', add: true }] }), 'cache', { displayName: 'Cache' }));
     expect(out.nodes).toEqual([{ id: 'cache', type: 'data/cache', add: true, displayName: 'Cache' }]);
+  });
+
+  // An agent may remove a base node and add its own under the same id.
+  const reused = { nodes: [{ id: 'db', remove: true }, { id: 'db', type: 'data/cache', add: true }] };
+
+  it('an added node that reuses a removed base id: updateNode edits its add entry, not the removal', () => {
+    const out = data(patchUpdateNode(ctx(reused), 'db', { displayName: 'Cache' }));
+    expect(out.nodes).toEqual([{ id: 'db', remove: true }, { id: 'db', type: 'data/cache', add: true, displayName: 'Cache' }]);
+    expect(node(shown(out), 'db')).toMatchObject({ type: 'data/cache', displayName: 'Cache' });
+  });
+
+  it('an added node that reuses a removed base id: removeNode deletes its add entry and keeps the removal', () => {
+    const out = data(patchRemoveNode(ctx(reused), 'db'));
+    expect(out.nodes).toEqual([{ id: 'db', remove: true }]);
+    expect(node(shown(out), 'db')).toBeUndefined();
   });
 });
 
@@ -285,6 +309,7 @@ describe('patchRemoveNode', () => {
     });
     const r = patchRemoveNode(ctx(before as never), 'db');
     if (!r.ok) throw new Error();
+    valid(r.data);
     expect(applyPatches(r.data, r.inversePatches)).toEqual(before);
   });
 });
@@ -349,11 +374,29 @@ describe('patch edges', () => {
     });
   });
 
-  it('addEdge refuses the ends of an edge this patch removed', () => {
+  it('redrawing a base edge this patch removed deletes the removal, so the base edge is back', () => {
+    const before = { edges: [{ from: { node: 'db' }, to: { node: 'svc' }, add: true }] };
+    const removed = data(patchRemoveEdge(ctx(before), 'api', 'db'));
+    expect(removed.edges).toEqual([...before.edges, { ...apiDb, remove: true }]);
+
+    const redrawn = data(patchAddEdge(ctx(removed as never), { ...apiDb, add: true } as Edge));
+    expect(redrawn).toEqual(before);
+    expect(shown(redrawn).edges).toContainEqual({ ...apiDb, protocol: 'sql' });
+  });
+
+  it('a portless removal of a base edge with ports is found by the edge it removed', () => {
+    const redrawn = data(patchAddEdge(ctx({ edges: [{ from: { node: 'api' }, to: { node: 'db' }, remove: true }] }), { ...apiDb, add: true } as Edge));
+    expect(redrawn.edges).toEqual([]);
+  });
+
+  it('redrawing a removed base edge with other ports adds an edge beside the removal', () => {
     const c0 = ctx({ edges: [{ ...apiDb, remove: true }] });
-    expect(patchAddEdge(c0, { from: { node: 'api' }, to: { node: 'db' }, add: true } as Edge)).toEqual({
-      ok: false, error: { code: 'DUPLICATE_EDGE', from: 'api', to: 'db' },
-    });
+    const other = { from: { node: 'api', port: 'admin' }, to: { node: 'db' }, add: true } as Edge;
+    const out = data(patchAddEdge(c0, other));
+    expect(out.edges).toEqual([{ ...apiDb, remove: true }, other]);
+    expect(shown(out).edges!.filter((e) => e.from.node === 'api' && e.to.node === 'db')).toEqual([
+      { from: { node: 'api', port: 'admin' }, to: { node: 'db' } },
+    ]);
   });
 });
 
@@ -384,6 +427,14 @@ describe('patch entities', () => {
     const c0 = ctx({ entities: [{ name: 'Invoice', add: true }] });
     expect(data(patchUpdateEntity(c0, 'Invoice', { description: 'd' })).entities).toEqual([{ name: 'Invoice', add: true, description: 'd' }]);
     expect(data(patchRemoveEntity(c0, 'Invoice')).entities).toEqual([]);
+  });
+
+  it('an added entity that reuses a removed base name: edits target its add entry and keep the removal', () => {
+    const c0 = ctx({ entities: [{ name: 'Order', remove: true }, { name: 'Order', add: true }] });
+    expect(data(patchUpdateEntity(c0, 'Order', { description: 'mine' })).entities).toEqual([
+      { name: 'Order', remove: true }, { name: 'Order', add: true, description: 'mine' },
+    ]);
+    expect(data(patchRemoveEntity(c0, 'Order')).entities).toEqual([{ name: 'Order', remove: true }]);
   });
 
   it('patchCheckNewEntity rejects a name the combined canvas holds', () => {

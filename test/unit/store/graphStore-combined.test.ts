@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
+import { PatchCanvas } from '@/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
@@ -136,6 +137,12 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
   }
 
   const dirty = () => useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY);
+
+  // Whatever a test leaves in the patch must load again as a patch file.
+  afterEach(() => {
+    const parsed = PatchCanvas.safeParse(patchData());
+    expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true);
+  });
   const shownNode = (id: string) => getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === id) as Record<string, unknown>;
 
   it('an edit to a base node then one undo restores the patch exactly and the canvas is clean', () => {
@@ -243,6 +250,17 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
 
     expect(useGraphStore.getState().updateNode('extra', 'w', { displayName: 'Worker' }).ok).toBe(true);
     expect(useFileStore.getState().getCanvas('extra')!.data.nodes).toEqual([{ id: 'w', type: 'compute/worker', displayName: 'Worker' }]);
+  });
+
+  it('delete a base edge, then draw it again: the patch is back to its prior state and the edge shows', () => {
+    const before = c({ edges: [{ from: { node: 'db' }, to: { node: 'api' }, add: true }] });
+    openWith(before);
+    expect(useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, 'api', 'db').ok).toBe(true);
+    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges!.some((e) => e.from.node === 'api' && e.to.node === 'db')).toBe(false);
+
+    expect(useGraphStore.getState().addEdge(ROOT_CANVAS_KEY, { from: { node: 'api' }, to: { node: 'db' } }).ok).toBe(true);
+    expect(patchData()).toEqual(before);
+    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges).toContainEqual({ from: { node: 'api' }, to: { node: 'db' }, protocol: 'sql' });
   });
 
   it('updateEdge, removeEdge, updateEntity and removeEntity on base items write patch entries', () => {
