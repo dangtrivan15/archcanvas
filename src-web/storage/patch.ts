@@ -114,7 +114,7 @@ function cloneProvenance(p: CanvasProvenance): CanvasProvenance {
  * node list is expanded here, for inline and ref entries alike, so no `{ append }`
  * object ever reaches the resolved view.
  */
-const APPEND_FIELDS = {
+export const APPEND_FIELDS = {
   node: ['codeRefs', 'notes', 'contains', 'acceptsFrom', 'enforcedBy'],
   edge: ['notes', 'entities', 'enforcedBy'],
   entity: ['codeRefs'],
@@ -122,13 +122,26 @@ const APPEND_FIELDS = {
 } as const;
 
 /** The same text for structurally equal values, whatever their key order. */
-function canonical(v: unknown): string {
+export function canonical(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   if (isObj(v)) {
     const keys = Object.keys(v).sort();
     return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
   }
   return JSON.stringify(v) ?? 'undefined';
+}
+
+/** `list` followed by each item of `items` it doesn't already hold, compared by `canonical`; what `{ append: items }` gives over `list`. */
+export function appendTo(list: readonly unknown[], items: readonly unknown[]): unknown[] {
+  const out = [...list];
+  const seen = new Set(out.map(canonical));
+  for (const item of items) {
+    const key = canonical(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
 }
 
 interface Expanded {
@@ -149,16 +162,9 @@ function expandAppends(target: Obj, entry: Obj, fields: readonly string[]): Expa
     const value = own(entry, field);
     if (!isAppend(value)) continue;
     const current = own(target, field);
-    const list = Array.isArray(current) ? [...current] : [];
+    const list = Array.isArray(current) ? current : [];
     kept.set(field, list.length);
-    const seen = new Set(list.map(canonical));
-    for (const item of value.append) {
-      const key = canonical(item);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      list.push(item);
-    }
-    out[field] = list;
+    out[field] = appendTo(list, value.append);
   }
   return { entry: out, kept };
 }
@@ -210,7 +216,35 @@ const ADD_HINT = '; to add it, set add: true';
 /** An `add: true` entry can clash with the base or with an entry this same patch added first. */
 const ALREADY = 'the base or an earlier entry in this patch already has';
 
-const touchesEdgeEndpoint = (address: string, id: string) => address === id || address.startsWith(`@${id}/`);
+/** Whether an edge endpoint `address` is node `id`, or a node inside it (`@id/...`). */
+export const touchesEdgeEndpoint = (address: string, id: string) => address === id || address.startsWith(`@${id}/`);
+
+/**
+ * The edge of `edges` a patch entry without `add` applies to, or -1. An entry
+ * with ports matches on the ports it gives. A portless entry prefers a portless
+ * edge, else the only edge between its nodes; `ambiguous` counts the candidates
+ * when there are several and none is portless.
+ */
+export function matchEdgeEntry(
+  entry: Pick<Edge, 'from' | 'to'>,
+  edges: readonly Pick<Edge, 'from' | 'to'>[],
+): { index: number; ambiguous: number } {
+  const sameEnds = (b: Pick<Edge, 'from' | 'to'>) => b.from.node === entry.from.node && b.to.node === entry.to.node;
+  if (entry.from.port === undefined && entry.to.port === undefined) {
+    const candidates = edges.flatMap((b, i) => (sameEnds(b) ? [i] : []));
+    const portless = candidates.filter((i) => edges[i].from.port === undefined && edges[i].to.port === undefined);
+    if (portless.length > 0) return { index: portless[0], ambiguous: 0 };
+    if (candidates.length === 1) return { index: candidates[0], ambiguous: 0 };
+    return { index: -1, ambiguous: candidates.length };
+  }
+  const index = edges.findIndex(
+    (b) =>
+      sameEnds(b) &&
+      (entry.from.port === undefined || entry.from.port === b.from.port) &&
+      (entry.to.port === undefined || entry.to.port === b.to.port),
+  );
+  return { index, ambiguous: 0 };
+}
 
 /**
  * Why `entry` would turn the base node into another kind of node, or undefined.
@@ -346,7 +380,6 @@ export function applyPatch(
 
   // --- edges ---
   for (const entry of patch.edges ?? []) {
-    const sameEnds = (b: Edge) => b.from.node === entry.from.node && b.to.node === entry.to.node;
     const label = `${entry.from.node} -> ${entry.to.node}`;
     if (addAndRemove(`edge ${label}`, entry)) continue;
     if (own(entry, 'add') === true) {
@@ -362,25 +395,7 @@ export function applyPatch(
       setOwner(prov.edgePathFields, key, added.enforcedBy, kept.get('enforcedBy'), ctx.project);
       continue;
     }
-    let match: number;
-    let ambiguous = 0;
-    if (entry.from.port === undefined && entry.to.port === undefined) {
-      const candidates = edges.flatMap((b, i) => (sameEnds(b) ? [i] : []));
-      const portless = candidates.filter((i) => edges[i].from.port === undefined && edges[i].to.port === undefined);
-      if (portless.length > 0) match = portless[0];
-      else if (candidates.length === 1) match = candidates[0];
-      else {
-        match = -1;
-        ambiguous = candidates.length;
-      }
-    } else {
-      match = edges.findIndex(
-        (b) =>
-          sameEnds(b) &&
-          (entry.from.port === undefined || entry.from.port === b.from.port) &&
-          (entry.to.port === undefined || entry.to.port === b.to.port),
-      );
-    }
+    const { index: match, ambiguous } = matchEdgeEntry(entry, edges);
     if (match !== -1) {
       const key = edgeKey(edges[match]);
       if (own(entry, 'remove') === true) {

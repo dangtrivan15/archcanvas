@@ -16,6 +16,7 @@ import { useDiffStore } from '@/store/diffStore';
 import { useValidationStore } from '@/store/validationStore';
 import { toggleDiffOverlay } from '@/core/diff/orchestrator';
 import { resolveIcon } from '@/components/nodes/iconMap';
+import { immediateBase, openBaseProject, canChangeBaseFolder, changeBaseFolder } from '@/lib/baseCommands';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 
@@ -193,6 +194,25 @@ const toolActions: ActionDef[] = [
   { id: 'action:tool-pan', title: 'Pan Mode', subtitle: 'Drag to pan the canvas', icon: '✋', category: 'Tool', execute: () => useToolStore.getState().setMode('pan') },
 ];
 
+/** Which of these exist depends on the base the project extends, so the list is built per search. */
+function baseActions(): ActionDef[] {
+  const actions: ActionDef[] = [];
+  const base = immediateBase();
+  if (base) {
+    actions.push({ id: 'action:open-base', title: `Open base project (${base.name})`, icon: '📂', category: 'Base project', execute: () => void openBaseProject() });
+  }
+  if (canChangeBaseFolder()) {
+    actions.push({ id: 'action:change-base-folder', title: 'Change base folder\u2026', subtitle: 'Pick a different folder for the base project', icon: '📁', category: 'Base project', execute: () => void changeBaseFolder() });
+  }
+  return actions;
+}
+
+const BaseActionProvider: PaletteProvider = {
+  category: 'Base project',
+  search: (query) => filterActions(baseActions(), query),
+  onSelect: (result) => baseActions().find((a) => a.id === result.id)?.execute(),
+};
+
 const FileActionProvider = createActionProvider('File', fileActions);
 const EditActionProvider = createActionProvider('Edit', editActions);
 const ViewActionProvider = createActionProvider('View', viewActions);
@@ -310,6 +330,7 @@ const ACTION_PROVIDERS: PaletteProvider[] = [
   EditActionProvider,
   ViewActionProvider,
   ToolActionProvider,
+  BaseActionProvider,
 ];
 
 const ALL_PROVIDERS: PaletteProvider[] = [

@@ -96,10 +96,12 @@ interface MapNodesOptions {
    * falls back to (0,0).
    */
   placed?: ReadonlyMap<string, { x: number; y: number }>;
+  /** Nodes the user cannot move (the base's own, in a combined canvas). */
+  fixedNodeIds?: ReadonlySet<string>;
 }
 
 export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] {
-  const { canvas, resolve, canvasesRef, diff, placed } = opts;
+  const { canvas, resolve, canvasesRef, diff, placed, fixedNodeIds } = opts;
   const rawNodes = canvas?.nodes ?? [];
   const drawn = placed ? rawNodes.filter((n) => n.position || placed.has(n.id)) : rawNodes;
   return drawn.map((node) => {
@@ -130,6 +132,7 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
       position: node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 },
       data,
     };
+    if (fixedNodeIds?.has(node.id)) rfNode.draggable = false;
 
     return rfNode;
   });
@@ -179,6 +182,8 @@ interface MapRemovedNodesOptions {
   diff: CanvasDiff | undefined;
   baseCanvas: Canvas | undefined;
   resolve: (type: string) => import('@/types/nodeDefSchema').NodeDef | undefined;
+  /** Where a ghost of a node with no saved position is drawn: where the base places it. */
+  placed?: ReadonlyMap<string, { x: number; y: number }>;
 }
 
 /**
@@ -188,7 +193,7 @@ interface MapRemovedNodesOptions {
  * dashed border, etc.).
  */
 export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNodeData>[] {
-  const { diff, baseCanvas, resolve } = opts;
+  const { diff, baseCanvas, resolve, placed } = opts;
   if (!diff || !baseCanvas) return [];
 
   const baseNodeMap = new Map(
@@ -208,7 +213,7 @@ export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNode
     ghosts.push({
       id: nodeId,
       type: 'archNode',
-      position: baseNode.position ?? { x: 0, y: 0 },
+      position: baseNode.position ?? placed?.get(nodeId) ?? { x: 0, y: 0 },
       data: {
         node: baseNode,
         nodeDef,

@@ -1,6 +1,8 @@
 import { AlertTriangle, Info, OctagonX, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useValidationStore } from '@/store/validationStore';
 import { revealNode } from '@/lib/revealNode';
+import { useFileStore } from '@/store/fileStore';
+import { useCombinedIssues, issueAction } from '@/store/combinedIssues';
 import type { Severity, ValidationFinding } from '@/core/validation';
 
 const SEVERITY_ORDER: Severity[] = ['error', 'critical', 'warning', 'info'];
@@ -42,6 +44,46 @@ function FindingRow({ finding }: { finding: ValidationFinding }) {
   );
 }
 
+/** The issues of an extending project's combined view: composition, base, and this project's own load issues. */
+function CombinedViewSection() {
+  const extending = useFileStore((s) => !!s.project?.extends);
+  const issues = useCombinedIssues();
+  if (!extending || issues.length === 0) return null;
+  // Errors first; each row is drawn at its own severity.
+  const ordered = [...issues.filter((i) => i.severity === 'error'), ...issues.filter((i) => i.severity !== 'error')];
+  return (
+    <div className="p-2" data-testid="combined-issues">
+      <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        Combined view ({issues.length})
+      </div>
+      <div className="space-y-0.5">
+        {ordered.map((issue, idx) => {
+          const { tint, icon: Icon } = SEVERITY_CONFIG[issue.severity];
+          return (
+            <div
+              key={`${issue.project}-${issue.file}-${issue.code}-${idx}`}
+              data-testid="combined-issue"
+              data-severity={issue.severity}
+              className="flex items-start gap-2 rounded p-2 text-xs"
+            >
+              <span className={`mt-0.5 flex-none rounded p-1 ${tint}`}>
+                <Icon className="size-3" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="font-medium text-foreground">
+                  {issue.project}: {issue.message}
+                </div>
+                <div className="mt-0.5 break-all text-muted-foreground">{issue.file}</div>
+                <div className="mt-1 text-muted-foreground/80 italic">{issueAction(issue)}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function ValidationPanel() {
   const report = useValidationStore((s) => s.report);
   const status = useValidationStore((s) => s.status);
@@ -49,6 +91,7 @@ export function ValidationPanel() {
   const findings = report?.findings ?? [];
   const groups = groupBySeverity(findings);
   const hasFindings = findings.length > 0;
+  const combinedCount = useCombinedIssues().length;
 
   return (
     <div className="flex h-full flex-col" data-testid="validation-panel">
@@ -63,12 +106,12 @@ export function ValidationPanel() {
         </button>
       </div>
       <div className="flex-1 overflow-y-auto">
-        {!hasFindings ? (
+        {!hasFindings && combinedCount === 0 ? (
           <div className="flex flex-col items-center gap-2 p-6 text-center text-xs text-muted-foreground">
             <ShieldCheck className="size-8 text-emerald-500" />
             <p>No findings — architecture looks clean.</p>
           </div>
-        ) : (
+        ) : hasFindings ? (
           <div className="p-2 space-y-3">
             {SEVERITY_ORDER.filter((s) => groups[s].length > 0).map((severity) => (
               <div key={severity}>
@@ -83,7 +126,10 @@ export function ValidationPanel() {
               </div>
             ))}
           </div>
+        ) : (
+          <p className="p-3 text-xs text-muted-foreground">No architecture findings.</p>
         )}
+        <CombinedViewSection />
       </div>
     </div>
   );

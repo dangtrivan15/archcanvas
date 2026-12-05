@@ -2,6 +2,8 @@ import { motion, useReducedMotion } from 'motion/react';
 import type { InlineNode } from '@/types';
 import type { ArgDef, NodeDef } from '@/types/nodeDefSchema';
 import type { PropertyValue } from '@/types/schema';
+import { useState } from 'react';
+import { refusalText } from './refusalText';
 import { useGraphStore } from '@/store/graphStore';
 import { Checkbox } from '@/components/ui/checkbox';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
@@ -16,10 +18,15 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
   const prefersReduced = useReducedMotion();
   const args = node.args ?? {};
 
+  const [refusal, setRefusal] = useState<string | undefined>();
+
+  // `args` is the node as drawn (on a combined canvas: the base's args with this
+  // project's changes), so only the key the user changed differs from what is there.
   const updateArg = (name: string, value: PropertyValue) => {
-    useGraphStore.getState().updateNode(canvasId, node.id, {
+    const result = useGraphStore.getState().updateNode(canvasId, node.id, {
       args: { ...args, [name]: value },
     });
+    setRefusal(refusalText(result));
   };
 
   // If no NodeDef, show raw key-value editor
@@ -27,6 +34,11 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
     return (
       <div className="space-y-2">
         <p className="text-xs text-amber-600">Unknown node type — raw args editor</p>
+        {refusal && (
+          <p role="alert" className="text-xs text-red-600">
+            {refusal}
+          </p>
+        )}
         {Object.entries(args).map(([key, val]) => (
           <div key={key} className="flex items-center gap-2 text-xs">
             <span className="font-mono text-gray-600 w-24 truncate">{key}</span>
@@ -46,6 +58,11 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
 
   return (
     <div className="space-y-3">
+      {refusal && (
+        <p role="alert" className="text-xs text-red-600">
+          {refusal}
+        </p>
+      )}
       {specArgs.map((arg, index) => (
         <motion.div
           key={arg.name}

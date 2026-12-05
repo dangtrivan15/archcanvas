@@ -1,5 +1,6 @@
 import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { useFileStore } from '@/store/fileStore';
+import { useCombined } from '@/store/combinedCanvas';
 import { useNavigationStore } from '@/store/navigationStore';
 import { unloadedRef } from '@/store/diskSyncRefs';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -12,7 +13,8 @@ const BUTTON =
 export function UnavailableCanvas() {
   const canvasId = useNavigationStore((s) => s.currentCanvasId);
   const project = useFileStore((s) => s.project);
-  if (!project || canvasId === ROOT_CANVAS_KEY || project.canvases.has(canvasId)) return null;
+  const combined = useCombined(canvasId);
+  if (combined || !project || canvasId === ROOT_CANVAS_KEY || project.canvases.has(canvasId)) return null;
 
   const ref = unloadedRef(project, canvasId);
   const message = ref?.issue

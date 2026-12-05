@@ -7,6 +7,8 @@ import { serializeCanvas, parseCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { Canvas } from '@/types';
 import { usePlacementStore } from '@/store/placementStore';
+import { useBaseStore } from '@/store/baseStore';
+import { stringify } from 'yaml';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -600,5 +602,124 @@ describe('fileStore', () => {
       expect(s.project!.byFile.get('.archcanvas/cache.yaml')).toBe(s.project!.canvases.get('cache'));
       expect(s.dirtyCanvases.has('cache')).toBe(false);
     });
+  });
+});
+
+describe('fileStore — base loading', () => {
+  const y = (d: Record<string, unknown>) => stringify(d);
+  const baseFs = () => {
+    const b = new InMemoryFileSystem('core');
+    b.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'api', type: 'compute/service' }] }) });
+    return b;
+  };
+  const extending = (name: string) => {
+    const f = new InMemoryFileSystem(name);
+    f.seed({
+      '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'x', add: true, type: 'data/database' }] }),
+    });
+    return f;
+  };
+
+  beforeEach(() => {
+    useBaseStore.getState().reset();
+    useBaseStore.getState().setOpenerOverride(async () => baseFs());
+    useFileStore.setState({ project: null, fs: null, status: 'idle', extendsBase: undefined, dirtyCanvases: new Set() });
+  });
+  afterEach(() => {
+    useBaseStore.getState().setOpenerOverride(null);
+    useBaseStore.getState().reset();
+  });
+
+  it('opening a project with extends starts the base load', async () => {
+    await useFileStore.getState().openProject(extending('app'));
+    expect(useFileStore.getState().status).toBe('loaded');
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+  });
+
+  it('opens the project without waiting for a slow base', async () => {
+    let release!: () => void;
+    useBaseStore.getState().setOpenerOverride(() => new Promise((r) => { release = () => r(baseFs()); }));
+    await useFileStore.getState().openProject(extending('app'));
+    expect(useFileStore.getState().status).toBe('loaded');
+    expect(useBaseStore.getState().status).toBe('loading');
+    release();
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+  });
+
+  it('opening another project resets baseStore', async () => {
+    await useFileStore.getState().openProject(extending('app'));
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    await useFileStore.getState().openProject(createSeededFs('other'));
+    expect(useBaseStore.getState().status).toBe('idle');
+    expect(useBaseStore.getState().canvases.size).toBe(0);
+  });
+
+  it('a same-project reload (diskSync) keeps baseStore', async () => {
+    const app = extending('app');
+    await useFileStore.getState().openProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    const version = useBaseStore.getState().version;
+    await useFileStore.getState().loadProject(app);
+    expect(useBaseStore.getState().status).toBe('ready');
+    expect(useBaseStore.getState().version).toBe(version);
+  });
+
+  it('a same-project reload after the declared path is fixed loads the base', async () => {
+    useBaseStore.getState().setOpenerOverride(async ({ declaredPath }) => (declaredPath === 'good' ? baseFs() : null));
+    const app = new InMemoryFileSystem('app');
+    app.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'wrong' } } }) });
+    await useFileStore.getState().openProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
+    // The user (or an agent) fixes the path; the disk reload calls loadProject with the same filesystem.
+    await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'good' } } }));
+    await useFileStore.getState().loadProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    expect(useBaseStore.getState().declaredPath).toBe('good');
+  });
+
+  it('a same-project reload while the base is not ready tries the base again', async () => {
+    let reachable = false;
+    useBaseStore.getState().setOpenerOverride(async () => (reachable ? baseFs() : null));
+    const app = extending('app');
+    await useFileStore.getState().openProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
+    reachable = true;
+    await useFileStore.getState().loadProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+  });
+
+  it('a same-project reload that moves the base while it is ready loads the new one', async () => {
+    const other = new InMemoryFileSystem('core2');
+    other.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'web', type: 'compute/service' }] }) });
+    useBaseStore.getState().setOpenerOverride(async ({ declaredPath }) => (declaredPath === 'core2' ? other : baseFs()));
+    const app = extending('app');
+    await useFileStore.getState().openProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core2' } } }));
+    await useFileStore.getState().loadProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().declaredPath).toBe('core2'));
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    expect(useBaseStore.getState().canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toEqual(['web']);
+  });
+
+  it('a same-project reload that names another base loads that one', async () => {
+    const app = extending('app');
+    await useFileStore.getState().openProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    const version = useBaseStore.getState().version;
+    await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'platform', projects: { platform: { path: 'platform' } } }));
+    await useFileStore.getState().loadProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().baseName).toBe('platform'));
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    expect(useBaseStore.getState().version).toBeGreaterThan(version);
+  });
+
+  it('a same-project reload that changes extends loads again, and dropping extends resets', async () => {
+    const app = extending('app');
+    await useFileStore.getState().openProject(app);
+    await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+    await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', project: { name: 'App' }, nodes: [{ id: 'x', type: 'data/database' }] }));
+    await useFileStore.getState().loadProject(app);
+    expect(useBaseStore.getState().status).toBe('idle');
   });
 });

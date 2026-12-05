@@ -1,4 +1,5 @@
 import type { Viewport } from '@/store/navigationStore';
+import type { BaseStatus } from '@/store/baseStore';
 
 // ---------------------------------------------------------------------------
 // Auto-fit decision logic — pure function for testability
@@ -52,4 +53,40 @@ export function resolveAutoFitAction(
 
   // Fresh canvas with nodes loaded from disk — fit everything into view.
   return { type: 'fitView' };
+}
+
+/**
+ * An extending project's combined canvas does not exist until its base has loaded,
+ * so the canvas it will show is not the one on screen yet: the fit waits for it.
+ */
+export function baseIsPending(extending: boolean, status: BaseStatus): boolean {
+  return extending && (status === 'idle' || status === 'loading');
+}
+
+/**
+ * Whether the canvas counts as "mounted with nodes" (loaded from a project, not
+ * built up by hand). A pending base counts even when the patch file alone has
+ * no node, because the combined canvas will arrive with the base's nodes.
+ */
+export function mountedWithContent(nodeCount: number, extending: boolean, status: BaseStatus): boolean {
+  return nodeCount > 0 || baseIsPending(extending, status);
+}
+
+/**
+ * The base became ready after the canvas mounted: the combined view replaces the
+ * fallback (patch-only) one, which the earlier fit framed. It is fitted once more,
+ * unless navigation saved a viewport for this canvas.
+ */
+export function shouldRefitForCombined(prev: BaseStatus, next: BaseStatus, savedViewport: Viewport | undefined): boolean {
+  return prev !== 'ready' && next === 'ready' && !savedViewport;
+}
+
+/**
+ * "Mounted with nodes" once the base has settled. A canvas that counted as content only
+ * because its base was pending reverts to main's rule (mounted empty) when the base
+ * settles without arriving.
+ */
+export function mountedWithNodesAfter(mounted: boolean, countedOnlyForBase: boolean, status: BaseStatus): boolean {
+  if (countedOnlyForBase && (status === 'needs-folder' || status === 'needs-permission' || status === 'failed')) return false;
+  return mounted;
 }

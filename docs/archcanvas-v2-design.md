@@ -658,6 +658,10 @@ Some modules from the current v1 codebase may be stable enough to reuse in the r
 
 ---
 
+### M5: The Combined View in the App
+
+When a project has `extends`, the app loads the base chain through a platform `ProjectOpener` (a path on desktop; a folder inside the opened one, or a folder the user chooses, on the web) and shows the resolved canvases instead of the raw patch files. Base nodes keep their types and cannot be dragged; what this project added or changed is marked with the visual-diff styling, and removed base nodes appear as faded ghosts. Combined data is derived, never stored: `fileStore` keeps exactly what each file holds, so saving writes only this project's patch entries (targeted edits, `remove: true` for deleted base nodes) and the base is never written. A poll-and-hash watcher reloads the combined canvas when a base file changes, without raising a conflict. While the base is not ready (no folder chosen, permission lapsed, load failed), the app shows only this project's files and a banner explains why.
+
 ## 7. AI Integration
 
 > The in-app AI was removed on 2026-12-03; the `.archcanvas/` files are the only integration point, and the app watches and reloads them.

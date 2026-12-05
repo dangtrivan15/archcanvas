@@ -36,6 +36,7 @@ Most architecture tools weren't built for this world. They produce static diagra
 - Your coding agent edits the `.archcanvas/*.yaml` files directly; the files are the only integration point
 - The `archcanvas` CLI helps it along: `archcanvas guide` (format reference), `archcanvas validate` (check the result) and `archcanvas catalog` (available node types)
 - The running app watches the files and reloads them when they change. If you have unsaved edits, you choose between Keep mine, Load from disk and Compare; saving over a newer version on disk asks before overwriting
+- A project that extends another opens as one combined canvas: the base's nodes with their types, and what this project adds or changes marked. Edits to base nodes are saved as patch entries in this project's own files, and the base is never written
 - Onboarding offers "Set up with your agent": a prompt to copy into any coding agent, including the format guide, so it can map your codebase. "Blank Canvas" and "Start from Template" are the other options
 
 ### Data Model

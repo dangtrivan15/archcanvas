@@ -1,7 +1,8 @@
-import { useState, useCallback } from 'react';
+import { useCallback } from 'react';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Button } from '@/components/ui/Button';
 import { useGraphStore } from '@/store/graphStore';
+import { useDraft } from './useDraft';
 
 interface Props {
   canvasId: string;
@@ -23,7 +24,8 @@ const PRESET_SWATCHES = [
 ] as const;
 
 export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
-  const [customColor, setCustomColor] = useState(currentColor ?? '#3b82f6');
+  // Follows the node's colour (the base can change it) until the user picks another.
+  const customColor = useDraft(currentColor ?? '#3b82f6');
 
   const applyColor = useCallback(
     (color: string | undefined) => {
@@ -74,14 +76,14 @@ export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
           <div className="flex items-center gap-2 mt-1">
             <input
               type="color"
-              value={customColor}
-              onChange={(e) => setCustomColor(e.target.value)}
+              value={customColor.value}
+              onChange={(e) => customColor.set(e.target.value)}
               className="w-7 h-7 rounded cursor-pointer border-0 p-0"
               title="Pick custom color"
             />
             <button
               className="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-              onClick={() => applyColor(customColor)}
+              onClick={() => applyColor(customColor.value)}
             >
               Apply
             </button>

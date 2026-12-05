@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { InlineNode } from '@/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
+import type { Origin3 } from '@/core/graph/combined';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -8,14 +9,19 @@ import { PropertiesTab } from './PropertiesTab';
 import { NotesTab } from './NotesTab';
 import { CodeRefsTab } from './CodeRefsTab';
 import { NodeColorPicker } from './NodeColorPicker';
+import { refusalText } from './refusalText';
+import { OriginLine } from './OriginLine';
+import { useDraft } from './useDraft';
 
 interface Props {
   node: InlineNode;
   nodeDef: NodeDef | undefined;
   canvasId: string;
+  /** Where the node comes from, on a combined canvas. */
+  origin?: Origin3;
 }
 
-export function NodeDetailPanel({ node, nodeDef, canvasId }: Props) {
+export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
   const [activeTab, setActiveTab] = useState<'properties' | 'notes' | 'code'>('properties');
   const detailPanelTab = useUiStore((s) => s.detailPanelTab);
 
@@ -27,11 +33,20 @@ export function NodeDetailPanel({ node, nodeDef, canvasId }: Props) {
     useUiStore.getState().setDetailPanelTab(null); // clear after applying
   }, [detailPanelTab]);
 
+  const [refusal, setRefusal] = useState<string | undefined>();
   const [editingName, setEditingName] = useState(false);
-  const [nameValue, setNameValue] = useState(node.displayName ?? node.id);
+  const name = useDraft(node.displayName ?? node.id);
+
+  const startEditingName = () => {
+    name.reset();
+    setEditingName(true);
+  };
 
   const saveName = () => {
-    useGraphStore.getState().updateNode(canvasId, node.id, { displayName: nameValue });
+    // Blurring without a change writes nothing: a value the user did not touch is not pinned.
+    if (name.changed) {
+      setRefusal(refusalText(useGraphStore.getState().updateNode(canvasId, node.id, { displayName: name.value })));
+    }
     setEditingName(false);
   };
 
@@ -43,8 +58,8 @@ export function NodeDetailPanel({ node, nodeDef, canvasId }: Props) {
           <div className="flex-1 min-w-0">
             {editingName ? (
               <input
-                value={nameValue}
-                onChange={(e) => setNameValue(e.target.value)}
+                value={name.value}
+                onChange={(e) => name.set(e.target.value)}
                 onBlur={saveName}
                 onKeyDown={(e) => e.key === 'Enter' && saveName()}
                 autoFocus
@@ -53,13 +68,19 @@ export function NodeDetailPanel({ node, nodeDef, canvasId }: Props) {
             ) : (
               <h3
                 className="font-medium text-sm cursor-pointer hover:text-blue-600 flex items-center gap-1.5"
-                onClick={() => setEditingName(true)}
+                onClick={startEditingName}
               >
                 {nodeDef?.metadata.icon && (
                   <span className="text-base" aria-hidden="true">{nodeDef.metadata.icon}</span>
                 )}
                 {node.displayName ?? node.id}
               </h3>
+            )}
+            <OriginLine origin={origin} />
+            {refusal && (
+              <p role="alert" className="text-xs text-red-600 mt-0.5">
+                {refusal}
+              </p>
             )}
             <p className="text-xs text-gray-500 mt-0.5">{node.type}</p>
             {nodeDef && (
