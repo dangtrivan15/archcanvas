@@ -46,6 +46,14 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   fi
 done
 
+# The release rewrites these files: a dry run reverts them (discarding any
+# edits) and a real run commits them into the bump commit.
+VERSION_FILES=(package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock)
+git diff --quiet HEAD -- "${VERSION_FILES[@]}" || {
+  echo "Error: commit or discard changes to ${VERSION_FILES[*]} first (the release rewrites them)"
+  exit 1
+}
+
 # ─── Calculate version ─────────────────────────────────────────────────
 LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
 CURRENT="${LATEST_TAG#v}"
@@ -82,6 +90,8 @@ echo "Building frontend..."
 npm run build
 
 # ─── Build CLI binaries (fail before anything ships) ───────────────────
+# bun downloads each --target runtime on first use, so the first release on a
+# fresh machine needs network access. Binaries follow the installed bun version.
 echo "Smoke-testing the CLI binary..."
 npm run test:cli-binary
 echo "Building CLI binaries..."
