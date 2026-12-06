@@ -465,3 +465,64 @@ describe('patchCheckNewId', () => {
     expect(patchCheckNewId(ctx({}), 'fresh')).toBeNull();
   });
 });
+
+describe('undo after a field returns to its base value', () => {
+  /** set -> set back to base -> undo must restore the state after the first set, once; redo must delete the entry again. */
+  function roundTrip(
+    first: (ctx0: PatchCtx) => EngineResult,
+    second: (ctx1: PatchCtx) => EngineResult,
+  ): { afterSet: Canvas; afterBack: Canvas; undone: Canvas; redone: Canvas } {
+    const r1 = first(ctx({}));
+    if (!r1.ok) throw new Error('step 1');
+    const r2 = second(ctx(r1.data as unknown as Record<string, unknown>));
+    if (!r2.ok) throw new Error('step 2');
+    const undone = applyPatches(r2.data, r2.inversePatches);
+    const redone = applyPatches(undone, r2.patches);
+    return { afterSet: r1.data, afterBack: r2.data, undone, redone };
+  }
+
+  const apiDb = { from: { node: 'api', port: 'http-out' }, to: { node: 'db', port: 'sql-in' } };
+
+  it('edge scalar: protocol back to the base value', () => {
+    const t = roundTrip(
+      (x) => patchUpdateEdge(x, 'api', 'db', { protocol: 'grpc' }),
+      (x) => patchUpdateEdge(x, 'api', 'db', { protocol: 'sql' }),
+    );
+    expect(t.afterSet.edges).toEqual([{ ...apiDb, protocol: 'grpc' }]);
+    expect(t.afterBack.edges).toEqual([]);
+    expect(t.undone).toEqual(t.afterSet);
+    expect(t.undone.edges).toHaveLength(1);
+    expect(t.redone).toEqual(t.afterBack);
+  });
+
+  it('edge scalar: label cleared back to the base (no label)', () => {
+    const t = roundTrip(
+      (x) => patchUpdateEdge(x, 'api', 'db', { label: 'y' }),
+      (x) => patchUpdateEdge(x, 'api', 'db', { label: undefined }),
+    );
+    expect(t.undone).toEqual(t.afterSet);
+    expect(t.undone.edges).toHaveLength(1);
+    expect(t.redone).toEqual(t.afterBack);
+  });
+
+  it('node scalar: displayName back to the base value', () => {
+    const t = roundTrip(
+      (x) => patchUpdateNode(x, 'api', { displayName: 'Other' }),
+      (x) => patchUpdateNode(x, 'api', { displayName: 'API' }),
+    );
+    expect(t.afterSet.nodes).toEqual([{ id: 'api', displayName: 'Other' }]);
+    expect(t.undone).toEqual(t.afterSet);
+    expect(t.undone.nodes).toHaveLength(1);
+    expect(t.redone).toEqual(t.afterBack);
+  });
+
+  it('node args: a key back to the base value', () => {
+    const t = roundTrip(
+      (x) => patchUpdateNode(x, 'api', { args: { runtime: 'bun', replicas: 2 } }),
+      (x) => patchUpdateNode(x, 'api', { args: { runtime: 'node', replicas: 2 } }),
+    );
+    expect(t.undone).toEqual(t.afterSet);
+    expect(t.undone.nodes).toHaveLength(1);
+    expect(t.redone).toEqual(t.afterBack);
+  });
+});
