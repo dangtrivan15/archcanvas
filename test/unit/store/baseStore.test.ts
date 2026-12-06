@@ -14,6 +14,9 @@ import type { ProjectOpener } from '@/storage/extendsResolver';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
+import { createRegistry } from '@/core/registry/core';
+import { loadBuiltins } from '@/core/registry/loader';
+import { useRegistryStore } from '@/store/registryStore';
 
 const y = (d: Record<string, unknown>) => stringify(d);
 
@@ -294,5 +297,29 @@ describe('baseStore', () => {
       expect(froms[1]).toBe(mid);
       expect(useBaseStore.getState().chain.map((h) => h.fs)).toEqual([coreFs, mid]);
     });
+  });
+
+  it('a base\'s stale official copy does not replace a newer built-in in the inherited types', async () => {
+    const stale = [
+      'kind: NodeDef', 'apiVersion: v1', 'metadata:', '  name: auth-provider', '  namespace: security',
+      '  version: 1.0.0', '  displayName: Old', '  description: stale', '  icon: Shield', '  shape: octagon', 'spec: {}', '',
+    ].join('\n');
+    const withStale = mem('core', {
+      '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [] }),
+      '.archcanvas/nodedefs/auth-provider.yaml': stale,
+      '.archcanvas/registry.lock.yaml': y({
+        lockfileVersion: 1,
+        resolvedAt: '2026-01-01T00:00:00.000Z',
+        entries: { 'security/auth-provider': { version: '1.0.0', source: 'remote-official' } },
+      }),
+    });
+    openedWith('core');
+    useBaseStore.getState().setOpenerOverride(opener({ core: withStale }));
+    await useBaseStore.getState().load();
+    const { inherited } = useRegistryStore.getState();
+    expect(inherited.has('security/auth-provider')).toBe(false);
+    const { registry } = createRegistry(new Map([...loadBuiltins(), ...inherited]), new Map());
+    expect(registry.resolve('security/auth-provider')?.metadata.version).toBe('1.1.0');
+    expect(registry.resolve('security/auth-provider')?.metadata.tags).toContain('trust-enforcer');
   });
 });

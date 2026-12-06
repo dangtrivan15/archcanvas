@@ -298,7 +298,7 @@ describe('generateLockfile', () => {
       registry,
       new Set(),
       new Set(),
-      new Set(['compute/service']),
+      new Map([['compute/service', defs[0]]]),
     );
     expect(result.entries['compute/service'].source).toBe('remote-official');
     expect(result.entries['data/database'].source).toBe('builtin');
@@ -318,7 +318,7 @@ describe('generateLockfile', () => {
       registry,
       new Set(),
       new Set(['compute/service']),  // also in remoteInstalledKeys
-      new Set(['compute/service']),  // also in remoteOfficialKeys — should win
+      new Map([['compute/service', defs[0]]]),  // also in remoteOfficial — should win
     );
     expect(result.entries['compute/service'].source).toBe('remote-official');
   });

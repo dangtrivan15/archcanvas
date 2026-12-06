@@ -1,7 +1,7 @@
 import type { NodeDef } from '@/types';
+import { fallbackBeatsOfficial } from './inherited';
 import type { LockfileData, LockfileEntry } from './lockfile';
 import {
-  compareSemVer,
   parseSemVer,
   versionSatisfies,
   type TypeRef,
@@ -64,8 +64,7 @@ export function createRegistry(
     const official = remoteOfficial?.get(typeKey);
     const fallback = builtins.get(typeKey);
     if (!official || !fallback) return official ?? fallback;
-    const cmp = compareSemVer(fallback.metadata.version, official.metadata.version);
-    return cmp !== null && cmp > 0 ? fallback : official;
+    return fallbackBeatsOfficial(official, fallback) ? fallback : official;
   }
 
   function resolveByKey(typeKey: string): NodeDef | undefined {

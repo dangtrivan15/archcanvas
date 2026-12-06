@@ -71,21 +71,21 @@ export function serializeLockfile(data: LockfileData): string {
  * @param registry            The fully merged NodeDef registry
  * @param projectLocalKeys    Set of type keys (namespace/name) that come from authored project-local defs
  * @param remoteInstalledKeys Optional set of type keys for community-installed defs (source:'remote')
- * @param remoteOfficialKeys  Optional official registry defs (source:'remote-official'). Pass the map to record the
+ * @param remoteOfficial      Optional official registry defs (source:'remote-official'); each entry records the
  *                            official file's own version even when a newer built-in won the key.
  */
 export function generateLockfile(
   registry: NodeDefRegistry,
   projectLocalKeys: Set<string>,
   remoteInstalledKeys?: Set<string>,
-  remoteOfficialKeys?: Set<string> | Map<string, NodeDef>,
+  remoteOfficial?: Map<string, NodeDef>,
 ): LockfileData {
   const entries: Record<string, LockfileEntry> = {};
 
   for (const def of registry.list()) {
     const key = `${def.metadata.namespace}/${def.metadata.name}`;
     let source: 'builtin' | 'local' | 'remote' | 'remote-official';
-    if (remoteOfficialKeys?.has(key)) {
+    if (remoteOfficial?.has(key)) {
       source = 'remote-official';
     } else if (remoteInstalledKeys?.has(key)) {
       source = 'remote';
@@ -95,8 +95,8 @@ export function generateLockfile(
       source = 'builtin';
     }
     entries[key] = {
-      version: source === 'remote-official' && remoteOfficialKeys instanceof Map
-        ? remoteOfficialKeys.get(key)!.metadata.version
+      version: source === 'remote-official'
+        ? remoteOfficial!.get(key)!.metadata.version
         : def.metadata.version,
       source,
     };

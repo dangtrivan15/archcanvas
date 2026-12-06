@@ -1,3 +1,4 @@
+import { mergeBaseTiers } from '@/core/registry/inherited';
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { Canvas, ProjectLink } from '../types';
@@ -8,6 +9,7 @@ import { ProjectLoadError, loadRootCanvas, type LoadIssue, type ResolvedProject 
 import { reasonOf } from '../storage/errorText';
 import type { NodeDef } from '../types/nodeDefSchema';
 import { loadProjectLocal } from '../core/registry';
+import { loadBuiltins } from '../core/registry/loader';
 import { loadLockfile } from '../core/registry/lockfile';
 import { contentHash } from '../storage/contentHash';
 import { useFileStore } from './fileStore';
@@ -110,7 +112,11 @@ function recording(original: FileSystem, files: Map<string, string | undefined>)
 async function typesOf(fs: FileSystem): Promise<Map<string, NodeDef>> {
   try {
     const local = await loadProjectLocal(fs, await loadLockfile(fs));
-    return new Map([...local.remoteOfficialNodeDefs, ...local.remoteInstalledNodeDefs, ...local.nodeDefs]);
+    return mergeBaseTiers(loadBuiltins(), {
+      official: local.remoteOfficialNodeDefs,
+      installed: local.remoteInstalledNodeDefs,
+      authored: local.nodeDefs,
+    });
   } catch {
     return new Map();
   }

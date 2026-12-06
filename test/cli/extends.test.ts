@@ -628,3 +628,92 @@ describe('crossings: callback edges', () => {
     }
   });
 });
+
+function nodeDefYaml(ns: string, name: string, version: string, tags: string[] = []): string {
+  return [
+    'kind: NodeDef',
+    'apiVersion: v1',
+    'metadata:',
+    `  name: ${name}`,
+    `  namespace: ${ns}`,
+    `  version: ${version}`,
+    `  displayName: ${name} ${version}`,
+    '  description: test copy',
+    '  icon: Shield',
+    '  shape: octagon',
+    ...(tags.length ? [`  tags: [${tags.join(', ')}]`] : []),
+    'spec: {}',
+    '',
+  ].join('\n');
+}
+
+const lockOfficial = (key: string, version: string) =>
+  `lockfileVersion: 1\nresolvedAt: "2026-01-01T00:00:00.000Z"\nentries:\n  ${key}:\n    version: ${version}\n    source: remote-official\n`;
+
+function writeTree(dir: string, files: Record<string, string>) {
+  for (const [rel, text] of Object.entries(files)) {
+    const p = join(dir, rel);
+    mkdirSync(join(p, '..'), { recursive: true });
+    writeFileSync(p, text);
+  }
+}
+
+describe('official copies in an extending project follow the newer-version rule', () => {
+  const extMain = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\n';
+
+  it('a stale official auth-provider in the base does not replace the newer built-in', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-extends-')));
+    try {
+      writeTree(dir, {
+        'base/.archcanvas/main.yaml': [
+          'apiVersion: v1',
+          'project: { name: Core }',
+          'trustLevels: [low, high]',
+          'nodes:',
+          '  - { id: outer, type: zone/environment, trust: low, contains: [a] }',
+          '  - { id: inner, type: zone/environment, trust: high, contains: [b] }',
+          '  - { id: a, type: compute/service }',
+          '  - { id: b, type: security/auth-provider }',
+          'edges:',
+          '  - { from: { node: a }, to: { node: b } }',
+          '',
+        ].join('\n'),
+        'base/.archcanvas/nodedefs/auth-provider.yaml': nodeDefYaml('security', 'auth-provider', '1.0.0', ['auth']),
+        'base/.archcanvas/registry.lock.yaml': lockOfficial('security/auth-provider', '1.0.0'),
+        'ext/.archcanvas/main.yaml': extMain,
+      });
+      const root = join(dir, 'ext');
+      const c = await json(['crossings', '--root', root]);
+      expect(c.doc.result.crossings).toHaveLength(1);
+      expect(c.doc.result.crossings[0]).toMatchObject({ enforced: true });
+      const cat = await json(['catalog', '--root', root]);
+      const entry = cat.doc.result.types.find((t: any) => t.key === 'security/auth-provider');
+      expect(entry.version).toBe('1.1.0');
+      expect(entry.source).toBe('builtin');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['lower', '1.0.0', 'base', '2.0.0'],
+    ['equal', '2.0.0', 'official', '2.0.0'],
+    ['higher', '3.0.0', 'official', '3.0.0'],
+  ])('own official copy %s than the base type', async (_n, ownVersion, source, wantVersion) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-extends-')));
+    try {
+      writeTree(dir, {
+        'base/.archcanvas/main.yaml': 'apiVersion: v1\nproject: { name: Core }\nnodes: []\n',
+        'base/.archcanvas/nodedefs/widget.yaml': nodeDefYaml('custom', 'widget', '2.0.0'),
+        'ext/.archcanvas/main.yaml': extMain,
+        'ext/.archcanvas/nodedefs/widget.yaml': nodeDefYaml('custom', 'widget', ownVersion),
+        'ext/.archcanvas/registry.lock.yaml': lockOfficial('custom/widget', ownVersion),
+      });
+      const cat = await json(['catalog', '--root', join(dir, 'ext')]);
+      const entry = cat.doc.result.types.find((t: any) => t.key === 'custom/widget');
+      expect(entry).toMatchObject({ version: wantVersion, source });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
