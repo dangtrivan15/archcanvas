@@ -133,12 +133,13 @@ export function patchFileName(ref: string, id: string, taken: (name: string) => 
 
 /**
  * Whether a file name under `.archcanvas` is taken: by a canvas of the project, by a
- * file some `ref` of the project names (loaded or not), by a file on disk the project
+ * file some `ref` of the project names (loaded or not), by (with `withBase`) a canvas file of the base chain, by a file on disk the project
  * does not load, or by a file this session registered or saved. Case-insensitive.
  */
-function nameTaken(): (name: string) => boolean {
+function nameTaken(withBase = false): (name: string) => boolean {
   const project = useFileStore.getState().project;
-  const taken = new Set([...useBaseStore.getState().ownFiles].map((n) => n.toLowerCase()));
+  const { ownFiles, baseFiles } = useBaseStore.getState();
+  const taken = new Set([...ownFiles, ...(withBase ? baseFiles : [])].map((n) => n.toLowerCase()));
   for (const [file, canvas] of project?.byFile ?? []) {
     taken.add(file.slice(file.lastIndexOf('/') + 1).toLowerCase());
     for (const node of canvas.data.nodes ?? []) {
@@ -152,7 +153,7 @@ function nameTaken(): (name: string) => boolean {
 function refuseFileName(fileName: string | undefined): EngineResult | null {
   if (fileName === undefined) return null;
   if (!isFlatYamlName(fileName)) return { ok: false, error: { code: 'INVALID_FILE_NAME', fileName } };
-  if (nameTaken()(fileName)) return { ok: false, error: { code: 'FILE_NAME_TAKEN', fileName } };
+  if (nameTaken(true)(fileName)) return { ok: false, error: { code: 'FILE_NAME_TAKEN', fileName } };
   return null;
 }
 
@@ -427,7 +428,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     // A bootstrap above may have taken the requested name, so it is checked again.
     const fileRefusal = refuseFileName(input.fileName);
     if (fileRefusal) return fileRefusal;
-    const fileName = input.fileName ?? patchFileName(`${input.id}.yaml`, input.id, nameTaken());
+    const fileName = input.fileName ?? patchFileName(`${input.id}.yaml`, input.id, nameTaken(true));
     const childData = {
       id: input.id,
       type: input.type,

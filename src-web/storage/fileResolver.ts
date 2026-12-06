@@ -59,7 +59,7 @@ export interface LoadIssue {
   address?: string;
   /** Set when the issue is in a base project's files: the name its extending project gave it. */
   project?: string;
-  /** On `ref-load-failed`: the path of the file that could not be read. */
+  /** On `ref-load-failed`: the path of the file that could not be read. On `ref-invalid`: the ref exactly as written. */
   target?: string;
 }
 

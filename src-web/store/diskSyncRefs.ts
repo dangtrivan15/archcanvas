@@ -1,5 +1,6 @@
 import type { z } from 'zod/v4';
 import type { FileSystem } from '../platform/fileSystem';
+import { isFlatYamlName } from '../core/refName';
 import {
   loadCanvasFile,
   MAIN_CANVAS_FILE,
@@ -106,6 +107,7 @@ export function unresolvedRefPaths(): Set<string> {
   const out = new Set<string>();
   for (const canvas of project?.canvases.values() ?? []) {
     for (const node of refNodes(canvas)) {
+      if (!isFlatYamlName(node.ref)) continue; // a bad ref names no file to wait for
       const path = refPath(node.ref);
       if (!project!.byFile.has(path)) out.add(path);
     }

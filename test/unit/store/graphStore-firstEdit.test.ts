@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
 import { PatchCanvas } from '@/types';
@@ -548,3 +548,30 @@ describe('final review', () => {
   });
 });
 
+
+describe('a new subsystem in an extending project', () => {
+  beforeEach(() => {
+    open({});
+    useBaseStore.setState({ baseFiles: new Set(['main.yaml', 'svc.yaml', 'inner.yaml']) });
+    useRegistryStore.setState({ registry: { resolve: () => ({ metadata: { displayName: 'S' } }) } } as never);
+  });
+  afterEach(() => useRegistryStore.setState({ registry: null } as never));
+  const make = (fileName?: string) =>
+    useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'billing', type: 'compute/service', fileName });
+
+  it('refuses a typed file name that a base canvas already uses, in any case', () => {
+    for (const name of ['svc.yaml', 'SVC.yaml']) {
+      const r = make(name);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.code).toBe('FILE_NAME_TAKEN');
+    }
+    expect(own('billing')).toBeUndefined();
+    expect(dirty(ROOT_CANVAS_KEY)).toBe(false);
+  });
+
+  it('a derived name that a base canvas uses gets a -2 name', () => {
+    useBaseStore.setState({ baseFiles: new Set(['billing.yaml']) });
+    expect(make().ok).toBe(true);
+    expect(own('billing')!.filePath).toBe('.archcanvas/billing-2.yaml');
+  });
+});

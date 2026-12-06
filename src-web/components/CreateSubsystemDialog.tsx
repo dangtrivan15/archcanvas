@@ -28,7 +28,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
   // Auto-derive ID and filename from name (unless user has overridden)
   const derivedId = useMemo(() => deriveId(name), [name]);
   const effectiveId = idOverride ? idValue : derivedId;
-  const effectiveFile = fileOverride ? fileName : `${derivedId}.yaml`;
+  const effectiveFile = fileOverride ? fileName : `${effectiveId}.yaml`;
 
   const handleNameChange = useCallback((value: string) => {
     setName(value);
