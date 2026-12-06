@@ -6,7 +6,7 @@ export const objectStorageDef: NodeDef = {
   metadata: {
     name: 'object-storage',
     namespace: 'data',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Object Storage',
     description:
       'Blob and file storage for unstructured data such as images, backups, and artifacts.',
@@ -20,7 +20,7 @@ export const objectStorageDef: NodeDef = {
         name: 'provider',
         type: 'enum',
         required: true,
-        options: ['S3', 'GCS', 'Azure Blob', 'MinIO'],
+        options: ['S3', 'GCS', 'Azure Blob', 'MinIO', 'S3-compatible'],
         description:
           'Cloud or self-hosted object storage provider.',
       },
