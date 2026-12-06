@@ -1,4 +1,11 @@
 import type { FileSystem } from './fileSystem';
+import { normalizeInsideRoot } from './pathGuard';
+
+/** Splits a FileSystem path into directory-handle steps; refuses paths outside the root. */
+export function webPathParts(path: string): string[] {
+  const clean = normalizeInsideRoot(path);
+  return clean === '' ? [] : clean.split('/');
+}
 
 export class WebFileSystem implements FileSystem {
   constructor(private rootHandle: FileSystemDirectoryHandle) {}
@@ -30,7 +37,7 @@ export class WebFileSystem implements FileSystem {
   }
 
   async stat(path: string): Promise<{ type: 'file' | 'directory'; size: number; mtimeMs: number }> {
-    const parts = path.split('/').filter((p) => p && p !== '.');
+    const parts = webPathParts(path);
     const name = parts.pop();
     let dir = this.rootHandle;
     for (const part of parts) {
@@ -88,6 +95,7 @@ export class WebFileSystem implements FileSystem {
   }
 
   async exists(path: string): Promise<boolean> {
+    webPathParts(path); // refuse paths outside the root instead of reporting "absent"
     try {
       const { dir, fileName } = await this.resolve(path);
       try {
@@ -151,7 +159,7 @@ export class WebFileSystem implements FileSystem {
     path: string,
     createDirs = false,
   ): Promise<{ dir: FileSystemDirectoryHandle; fileName: string }> {
-    const parts = path.split('/').filter((p) => p && p !== '.');
+    const parts = webPathParts(path);
     const fileName = parts.pop()!;
     let dir = this.rootHandle;
     for (const part of parts) {
@@ -164,7 +172,7 @@ export class WebFileSystem implements FileSystem {
     path: string,
     create = false,
   ): Promise<FileSystemDirectoryHandle> {
-    const parts = path.split('/').filter((p) => p && p !== '.');
+    const parts = webPathParts(path);
     let dir = this.rootHandle;
     for (const part of parts) {
       dir = await dir.getDirectoryHandle(part, { create });

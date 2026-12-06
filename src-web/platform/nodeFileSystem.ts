@@ -1,6 +1,7 @@
 import { readFile, writeFile, readdir, stat, mkdir, unlink } from 'node:fs/promises';
-import { resolve, basename } from 'node:path';
+import { resolve, basename, relative, isAbsolute, sep } from 'node:path';
 import type { FileSystem } from './fileSystem';
+import { normalizeInsideRoot, PathEscapeError } from './pathGuard';
 
 export class NodeFileSystem implements FileSystem {
   private rootPath: string;
@@ -18,9 +19,11 @@ export class NodeFileSystem implements FileSystem {
   }
 
   private resolvePath(path: string): string {
-    const full = resolve(this.rootPath, path);
-    if (!full.startsWith(this.rootPath + '/') && full !== this.rootPath) {
-      throw new Error(`Path traversal detected: '${path}' escapes root '${this.rootPath}'`);
+    const full = resolve(this.rootPath, normalizeInsideRoot(path));
+    // Second line of defence, e.g. against a path the guard would let through.
+    const rel = relative(this.rootPath, full);
+    if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
+      throw new PathEscapeError(path);
     }
     return full;
   }
@@ -57,8 +60,9 @@ export class NodeFileSystem implements FileSystem {
   }
 
   async exists(path: string): Promise<boolean> {
+    const full = this.resolvePath(path);
     try {
-      await stat(this.resolvePath(path));
+      await stat(full);
       return true;
     } catch {
       return false;

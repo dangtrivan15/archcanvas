@@ -123,4 +123,35 @@ describe('graphStore.createSubsystem', () => {
     // compute/service NodeDef has displayName "Service"
     expect(child!.data.displayName).toBe('Service');
   });
+
+  describe('fileName', () => {
+    const make = (fileName?: string) =>
+      useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+        id: 'order-svc',
+        type: 'compute/service',
+        fileName,
+      });
+
+    it('creates the file the caller named and points the ref at it', () => {
+      expect(make('billing.yaml').ok).toBe(true);
+      expect(useFileStore.getState().getCanvas('order-svc')!.filePath).toBe('.archcanvas/billing.yaml');
+      const node = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === 'order-svc');
+      expect(node).toMatchObject({ ref: 'billing.yaml' });
+    });
+
+    it.each(['a/b.yaml', '../x.yaml', 'x.yml', '.hidden.yaml', ''])('refuses %j and changes nothing', (name) => {
+      const result = make(name);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe('INVALID_FILE_NAME');
+      expect(useFileStore.getState().getCanvas('order-svc')).toBeUndefined();
+      expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+    });
+
+    it('refuses a name another canvas already uses', () => {
+      expect(make('main.yaml').ok).toBe(false);
+      const result = make('MAIN.yaml');
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe('FILE_NAME_TAKEN');
+    });
+  });
 });

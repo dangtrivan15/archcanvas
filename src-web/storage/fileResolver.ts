@@ -4,6 +4,7 @@ import type { FileSystem } from '../platform/fileSystem';
 import { Canvas, PatchCanvas, type Edge } from '../types';
 import { firstLine, reasonOf } from './errorText';
 import { contentHash } from './contentHash';
+import { isFlatYamlName } from '../core/refName';
 import { ParseError, parseCanvas, serializeCanvas, type ParseErrorCode } from './yamlCodec';
 
 export interface LoadedCanvas {
@@ -40,6 +41,7 @@ export interface ResolvedProject {
 export type LoadIssueCode =
   | ParseErrorCode
   | 'ref-load-failed'
+  | 'ref-invalid'
   | 'ref-cycle'
   | 'cross-scope-ref-unresolved'
   | 'patch-target-missing'
@@ -121,6 +123,17 @@ export async function loadCanvasFile<T>(
   referrer: string,
   schema: z.ZodType<T>,
 ): Promise<{ canvas: CanvasFile<T> } | { issue: LoadIssue }> {
+  if (!isFlatYamlName(ref)) {
+    return {
+      issue: {
+        code: 'ref-invalid',
+        severity: 'error',
+        file: referrer,
+        message: `Ref '${ref}' must be a file name ending in .yaml inside .archcanvas/ (no folders).`,
+        target: ref,
+      },
+    };
+  }
   const filePath = `.archcanvas/${ref}`;
   let content: string;
   try {

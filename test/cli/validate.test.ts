@@ -232,4 +232,15 @@ describe('validate', () => {
       expect(doc.error.code).toBe('usage');
     });
   });
+
+  it('a ref that leaves .archcanvas/ is a ref-invalid error and exits 1', async () => {
+    mkdirSync(join(tmp, '.archcanvas'));
+    writeFileSync(
+      join(tmp, '.archcanvas', 'main.yaml'),
+      'apiVersion: v1\nproject:\n  name: P\nnodes:\n  - id: sub\n    ref: ../x.yaml\n',
+    );
+    const { code, doc } = await validateJson(['--root', tmp]);
+    expect(code).toBe(1);
+    expect(ids(doc)).toContain('ref-invalid');
+  });
 });

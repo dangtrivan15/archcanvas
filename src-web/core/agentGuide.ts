@@ -21,7 +21,7 @@ The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`ar
   layout/              node positions (planned for a later release)
 ~~~
 
-- Subsystem files are flat: \`.archcanvas/<name>.yaml\`, never nested folders. File names are unique across the project.
+- Subsystem files are flat: \`.archcanvas/<name>.yaml\`, never nested folders. File names are unique across the project. A \`ref\` is that file name, ending in \`.yaml\` (\`ref: orders.yaml\`); a path, a folder or another extension is a \`ref-invalid\` error.
 - In a project that extends another (section 7), every canvas file is a patch over the base, not a full canvas.
 - Do not write node positions, and keep any that are already there. The app places nodes that have no position; once someone arranges a canvas in the app, it saves every node's position.
 - Leave \`nodedefs/\` and \`registry.lock.yaml\` alone unless you are defining a new type.
@@ -239,7 +239,7 @@ nodes:
 - A patch entry for a ref node that exists in the base, with \`ref: <file>\`, names this project's patch file for that subsystem. It does not change which subsystem the base uses, and canvas names and addresses stay the base's. A base subsystem with no such entry is inherited unchanged.
 - A ref node that is not in the base, with \`ref: <file>\`, adds a subsystem. Its file is a full canvas, not a patch, because there is no base counterpart. Its name must differ from every base canvas name (\`file-invalid\`, error).
 - One patch per canvas. A base subsystem reached through two parent canvases may be patched through either ref node. Naming two different files gives \`patch-ref-conflict\` (error), and the first in load order is used.
-- Patch files get the same load checks as any canvas: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\` and \`version-unsupported\`.
+- Patch files get the same load checks as any canvas: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` and \`version-unsupported\`.
 
 **Nodes** are matched by \`id\` against the base canvas:
 
@@ -426,7 +426,7 @@ nodes:
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
 - \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
-- Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-cycle\` (errors).
+- Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` (a \`ref\` that is not a flat \`.yaml\` file name), \`ref-cycle\` (errors).
 
 ## 11. Command reference
 

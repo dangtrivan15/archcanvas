@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { deriveId } from '@/lib/deriveId';
+import { isFlatYamlName } from '@/core/refName';
 import { useFileStore } from '@/store/fileStore';
 import { useGraphStore } from '@/store/graphStore';
 import { useNavigationStore } from '@/store/navigationStore';
@@ -50,6 +51,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
     if (!name.trim()) return 'Subsystem name is required.';
     if (!effectiveId) return 'ID cannot be empty.';
     if (!effectiveFile) return 'File name cannot be empty.';
+    if (!isFlatYamlName(effectiveFile)) return "File name must end in .yaml and can't contain folders.";
 
     const project = useFileStore.getState().project;
     if (!project) return 'No project loaded.';
@@ -87,10 +89,15 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
       id: effectiveId,
       type,
       displayName: name.trim(),
+      fileName: effectiveFile,
     });
 
     if (!result.ok) {
-      setError(`Failed: ${result.error.code}`);
+      setError(
+        result.error.code === 'FILE_NAME_TAKEN'
+          ? `File "${effectiveFile}" already exists. Choose a different file name.`
+          : `Failed: ${result.error.code}`,
+      );
       return;
     }
 
@@ -102,7 +109,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
     setFileOverride(false);
     setError(null);
     onClose();
-  }, [validate, effectiveId, type, name, onClose]);
+  }, [validate, effectiveId, effectiveFile, type, name, onClose]);
 
   const handleOpenChange = useCallback((isOpen: boolean) => {
     if (!isOpen) {

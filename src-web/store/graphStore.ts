@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { produceWithPatches } from 'immer';
 import type { Node, Edge, Entity, Position } from '@/types';
+import { isFlatYamlName } from '@/core/refName';
 import type { EngineResult } from '@/core/graph/types';
 import type { InlineNodeUpdates, EdgeUpdates, EntityUpdates } from '@/core/graph/engine';
 import {
@@ -52,7 +53,7 @@ interface GraphStoreState {
   updateEntity(canvasId: string, entityName: string, updates: EntityUpdates): EngineResult;
   createSubsystem(
     parentCanvasId: string,
-    input: { id: string; type: string; displayName?: string },
+    input: { id: string; type: string; displayName?: string; fileName?: string },
   ): EngineResult;
 }
 
@@ -122,7 +123,7 @@ function baseParentOf(id: string): { parent: string; ref: string } | undefined {
  */
 export function patchFileName(ref: string, id: string, taken: (name: string) => boolean): string {
   const last = ref.split(/[\\/]/).pop() ?? '';
-  const plain = /^[A-Za-z0-9._-]+\.yaml$/.test(last) && !last.startsWith('.');
+  const plain = isFlatYamlName(last);
   const stem0 = (plain ? last.slice(0, -'.yaml'.length) : id.replace(/[^A-Za-z0-9._-]/g, '_')).replace(/^\.+/, '_');
   const stem = stem0 === '' ? 'canvas' : stem0;
   let name = `${stem}.yaml`;
@@ -145,6 +146,14 @@ function nameTaken(): (name: string) => boolean {
     }
   }
   return (name) => taken.has(name.toLowerCase()) || isSessionFile(name);
+}
+
+/** Refuses a caller-chosen subsystem file name that is not a flat `.yaml` name or is already taken. */
+function refuseFileName(fileName: string | undefined): EngineResult | null {
+  if (fileName === undefined) return null;
+  if (!isFlatYamlName(fileName)) return { ok: false, error: { code: 'INVALID_FILE_NAME', fileName } };
+  if (nameTaken()(fileName)) return { ok: false, error: { code: 'FILE_NAME_TAKEN', fileName } };
+  return null;
 }
 
 /** What an op says about an edit on a canvas: the error that refuses it, or null. */
@@ -390,6 +399,8 @@ export const useGraphStore = create<GraphStoreState>(() => ({
       if (!getRegistry()?.resolve(input.type)) {
         return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
       }
+      const fileRefusal = refuseFileName(input.fileName);
+      if (fileRefusal) return fileRefusal;
       // The bootstrap registers the canvases on the way here: a new subsystem may not take one of their ids.
       if (useFileStore.getState().project?.canvases.has(input.id) || useBaseStore.getState().canvases.has(input.id)) {
         return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
@@ -413,7 +424,10 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     const displayName = input.displayName ?? nodeDef.metadata.displayName;
 
     // 3. Register child canvas in fileStore (check canvas collision first), under a file name no file holds
-    const fileName = patchFileName(`${input.id}.yaml`, input.id, nameTaken());
+    // A bootstrap above may have taken the requested name, so it is checked again.
+    const fileRefusal = refuseFileName(input.fileName);
+    if (fileRefusal) return fileRefusal;
+    const fileName = input.fileName ?? patchFileName(`${input.id}.yaml`, input.id, nameTaken());
     const childData = {
       id: input.id,
       type: input.type,

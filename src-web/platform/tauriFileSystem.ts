@@ -1,5 +1,5 @@
 import type { FileSystem } from './fileSystem';
-import { resolveTauriPath } from './tauriPath';
+import { resolveTauriFsPath } from './tauriPath';
 import {
   readTextFile,
   writeTextFile,
@@ -30,7 +30,7 @@ export class TauriFileSystem implements FileSystem {
   }
 
   private resolve(path: string): string {
-    return resolveTauriPath(this.rootPath, path);
+    return resolveTauriFsPath(this.rootPath, path);
   }
 
   async readFile(path: string): Promise<string> {

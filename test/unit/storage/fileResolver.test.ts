@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { loadProject, ProjectLoadError, saveCanvas, ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { Canvas } from '@/types';
+import { loadCanvasFile, loadProject, ProjectLoadError, saveCanvas, ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { contentHash } from '@/storage/contentHash';
 
@@ -8,6 +9,46 @@ function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return serializeCanvas(data as any);
 }
+
+describe('loadCanvasFile', () => {
+  it.each(['../x.yaml', 'a/b.yaml', 'x.yml', 'svc-api', '/etc/x.yaml', '.hidden.yaml'])(
+    'refuses ref %j with ref-invalid and reads nothing',
+    async (ref) => {
+      const fs = new InMemoryFileSystem();
+      const reads: string[] = [];
+      const read = fs.readFile.bind(fs);
+      fs.readFile = async (p) => (reads.push(p), read(p));
+      const result = await loadCanvasFile(fs, ref, '.archcanvas/main.yaml', Canvas);
+      expect(result).toEqual({
+        issue: {
+          code: 'ref-invalid',
+          severity: 'error',
+          file: '.archcanvas/main.yaml',
+          message: `Ref '${ref}' must be a file name ending in .yaml inside .archcanvas/ (no folders).`,
+          target: ref,
+        },
+      });
+      expect(reads).toEqual([]);
+    },
+  );
+});
+
+describe('loadProject ref names', () => {
+  it('keeps the node and reports ref-invalid for a ref outside .archcanvas', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': yamlOf({
+        project: { name: 'Test' },
+        nodes: [{ id: 'svc', ref: '../x.yaml' }],
+      }),
+      'x.yaml': yamlOf({ id: 'x', type: 'compute/service' }),
+    });
+    const project = await loadProject(fs);
+    expect(project.errors.map((e) => e.code)).toEqual(['ref-invalid']);
+    expect(project.root.data.nodes).toHaveLength(1);
+    expect(project.canvases.size).toBe(1);
+  });
+});
 
 describe('loadProject', () => {
   let fs: InMemoryFileSystem;
