@@ -6,6 +6,7 @@ import {
   versionSatisfies,
   formatSemVer,
   formatConstraint,
+  compareSemVer,
 } from '@/core/registry/version';
 
 describe('parseSemVer', () => {
@@ -253,5 +254,18 @@ describe('formatConstraint', () => {
       const parsed = parseVersionConstraint(str)!;
       expect(formatConstraint(parsed)).toBe(str);
     }
+  });
+});
+
+describe('compareSemVer', () => {
+  it('orders versions', () => {
+    expect(compareSemVer('1.1.0', '1.0.0')).toBeGreaterThan(0);
+    expect(compareSemVer('1.0.9', '1.1.0')).toBeLessThan(0);
+    expect(compareSemVer('2.0.0', '1.9.9')).toBeGreaterThan(0);
+    expect(compareSemVer('1.0.0', '1.0.0')).toBe(0);
+  });
+  it('is null when either side does not parse', () => {
+    expect(compareSemVer('x', '1.0.0')).toBeNull();
+    expect(compareSemVer('1.0.0', '1.0')).toBeNull();
   });
 });

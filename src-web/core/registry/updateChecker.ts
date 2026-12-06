@@ -6,18 +6,12 @@
 // ---------------------------------------------------------------------------
 
 import { checkUpdatesRemote } from './remoteRegistry';
-import { parseSemVer } from './version';
+import { compareSemVer } from './version';
 
 /** Returns true iff latest is strictly greater than current by semver. Falls back to string inequality if either version isn't parseable. */
 function isNewerVersion(latest: string, current: string): boolean {
-  const latestSv = parseSemVer(latest);
-  const currentSv = parseSemVer(current);
-  if (!latestSv || !currentSv) {
-    return latest !== current;
-  }
-  if (latestSv.major !== currentSv.major) return latestSv.major > currentSv.major;
-  if (latestSv.minor !== currentSv.minor) return latestSv.minor > currentSv.minor;
-  return latestSv.patch > currentSv.patch;
+  const cmp = compareSemVer(latest, current);
+  return cmp === null ? latest !== current : cmp > 0;
 }
 
 /**

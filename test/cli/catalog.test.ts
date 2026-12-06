@@ -67,6 +67,36 @@ describe('catalog', () => {
     expect(other.source).toBe('builtin');
   });
 
+  it('an older downloaded official copy loses to a newer built-in and reports builtin', async () => {
+    const builtin = loadBuiltins().get('security/auth-provider')!;
+    mkdirSync(join(tmp, '.archcanvas', 'nodedefs'), { recursive: true });
+    writeFileSync(
+      join(tmp, '.archcanvas', 'nodedefs', 'auth-provider.yaml'),
+      [
+        'kind: NodeDef',
+        'apiVersion: v1',
+        'metadata:',
+        '  name: auth-provider',
+        '  namespace: security',
+        '  version: 1.0.0',
+        '  displayName: Old Auth',
+        '  description: Stale copy',
+        '  icon: Shield',
+        '  shape: octagon',
+        'spec: {}',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(tmp, '.archcanvas', 'registry.lock.yaml'),
+      'lockfileVersion: 1\nresolvedAt: "2026-01-01T00:00:00.000Z"\nentries:\n  security/auth-provider:\n    version: 1.0.0\n    source: remote-official\n',
+    );
+    const { doc } = await catalogJson();
+    const entry = doc.result.types.find((t: any) => t.key === 'security/auth-provider');
+    expect(entry.source).toBe('builtin');
+    expect(entry.version).toBe(builtin.metadata.version);
+  });
+
   it('entries carry no layer field and zone types are listed', async () => {
     const { doc } = await catalogJson();
     expect(doc.result.types.some((t: any) => 'layer' in t)).toBe(false);

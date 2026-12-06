@@ -265,6 +265,22 @@ describe('generateLockfile', () => {
     expect(result.entries['data/database'].source).toBe('builtin');
   });
 
+  it("records the official file's own version when a newer built-in won the key", () => {
+    const official = makeNodeDef('compute', 'service');
+    official.metadata.version = '1.0.0';
+    const winner = makeNodeDef('compute', 'service');
+    winner.metadata.version = '1.1.0';
+    const registry: NodeDefRegistry = {
+      resolve: () => undefined,
+      resolveVersioned: () => ({ nodeDef: undefined, versionMatch: false }),
+      list: () => [winner],
+      search: () => [],
+      listByNamespace: () => [],
+    };
+    const result = generateLockfile(registry, new Set(), new Set(), new Map([['compute/service', official]]));
+    expect(result.entries['compute/service']).toEqual({ version: '1.0.0', source: 'remote-official' });
+  });
+
   it('marks remoteOfficialKeys with source: remote-official', () => {
     const defs = [
       makeNodeDef('compute', 'service'),

@@ -35,6 +35,17 @@ export function parseSemVer(raw: string): SemVer | null {
 }
 
 /**
+ * Compare two semver strings: negative, zero or positive as `a` is lower than, equal to or higher than `b`.
+ * Returns null when either side is not valid semver.
+ */
+export function compareSemVer(a: string, b: string): number | null {
+  const x = parseSemVer(a);
+  const y = parseSemVer(b);
+  if (!x || !y) return null;
+  return x.major - y.major || x.minor - y.minor || x.patch - y.patch;
+}
+
+/**
  * Parse a version constraint string (e.g., '^1.2.3', '~1.0.0', '1.2.3').
  * Returns null for non-matching input.
  */

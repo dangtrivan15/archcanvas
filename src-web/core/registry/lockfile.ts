@@ -2,6 +2,7 @@ import { z } from 'zod/v4';
 import { parse, stringify } from 'yaml';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { NodeDefRegistry } from './core';
+import type { NodeDef } from '@/types';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -70,13 +71,14 @@ export function serializeLockfile(data: LockfileData): string {
  * @param registry            The fully merged NodeDef registry
  * @param projectLocalKeys    Set of type keys (namespace/name) that come from authored project-local defs
  * @param remoteInstalledKeys Optional set of type keys for community-installed defs (source:'remote')
- * @param remoteOfficialKeys  Optional set of type keys for official registry defs (source:'remote-official')
+ * @param remoteOfficialKeys  Optional official registry defs (source:'remote-official'). Pass the map to record the
+ *                            official file's own version even when a newer built-in won the key.
  */
 export function generateLockfile(
   registry: NodeDefRegistry,
   projectLocalKeys: Set<string>,
   remoteInstalledKeys?: Set<string>,
-  remoteOfficialKeys?: Set<string>,
+  remoteOfficialKeys?: Set<string> | Map<string, NodeDef>,
 ): LockfileData {
   const entries: Record<string, LockfileEntry> = {};
 
@@ -93,7 +95,9 @@ export function generateLockfile(
       source = 'builtin';
     }
     entries[key] = {
-      version: def.metadata.version,
+      version: source === 'remote-official' && remoteOfficialKeys instanceof Map
+        ? remoteOfficialKeys.get(key)!.metadata.version
+        : def.metadata.version,
       source,
     };
   }

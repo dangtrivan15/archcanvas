@@ -153,7 +153,11 @@ export async function openProject(root: string, global: GlobalOptions, cwd: stri
   );
 
   // This project's own tiers, lowest first so higher tiers overwrite.
-  for (const k of local.remoteOfficialNodeDefs.keys()) registrySources.set(k, 'official');
+  for (const [k, official] of local.remoteOfficialNodeDefs) {
+    // A key whose fallback copy won on version still reports where that copy came from.
+    const won = registry.resolve(k);
+    if (won === official) registrySources.set(k, 'official');
+  }
   for (const k of local.remoteInstalledNodeDefs.keys()) registrySources.set(k, 'community');
   for (const k of local.nodeDefs.keys()) registrySources.set(k, 'project');
 

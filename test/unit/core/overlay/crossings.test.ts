@@ -39,19 +39,19 @@ const waf = { kind: 'waf', description: 'edge gateway' };
 // ---------------------------------------------------------------------------
 
 
-async function deriveFrom(view: Awaited<ReturnType<typeof loadResolvedProject>>) {
+async function deriveFrom(view: Awaited<ReturnType<typeof loadResolvedProject>>, reg = registry) {
   const index = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
   const { tree } = buildZoneTree(index, view.project.root.data, file);
   const { placements } = resolvePlacements(index, tree);
-  const r = deriveCrossings(index, tree, placements, registry, file);
+  const r = deriveCrossings(index, tree, placements, reg, file);
   return { ...r, tree, file, ids: r.findings.map((f) => f.ruleId).sort() };
 }
 
-async function runR(files: Record<string, Record<string, unknown>>) {
+async function runR(files: Record<string, Record<string, unknown>>, reg = registry) {
   const fs = new InMemoryFileSystem();
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
-  return deriveFrom(await loadResolvedProject(fs, null, new Map()));
+  return deriveFrom(await loadResolvedProject(fs, null, new Map()), reg);
 }
 
 const zn = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'zone/namespace', ...extra });
@@ -236,6 +236,24 @@ const rCases: RCase[] = [
     ids: ['edge-enforcement-unused'],
   },
 ];
+
+describe('deriveCrossings with a downloaded official type', () => {
+  it('a newer built-in auth-provider still enforces over an older downloaded copy without the tag', async () => {
+    const builtin = loadBuiltins().get('security/auth-provider')!;
+    expect(builtin.metadata.tags).toContain('trust-enforcer');
+    const stale = {
+      ...builtin,
+      metadata: { ...builtin.metadata, version: '1.0.0', tags: ['auth', 'identity'] },
+    };
+    const { registry: reg } = createRegistry(loadBuiltins(), new Map(), null, new Map([['security/auth-provider', stale]]));
+    const r = await runR(
+      mainR(lowHigh([], [], [svc('a'), svc('b', 'security/auth-provider')]), [edge('a', 'b')], withLevels),
+      reg,
+    );
+    expect(r.crossings.map((x) => x.enforced)).toEqual([true]);
+    expect(r.crossings[0].enforcedBy.map((e) => e.source)).toEqual(['node']);
+  });
+});
 
 describe('deriveCrossings', () => {
   it.each(rCases)('$name', async (cs) => {
