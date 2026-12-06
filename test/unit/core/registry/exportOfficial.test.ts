@@ -31,12 +31,17 @@ describe('exportOfficialNodeDefs', () => {
     }
   });
 
-  it('blobs are plain JSON with no undefined values', () => {
-    for (const e of entries) {
-      const json = JSON.stringify(e.blob);
-      expect(json).not.toContain('undefined');
-      expect(JSON.parse(json)).toEqual(e.blob);
-    }
+  it('blobs are plain JSON: no undefined or null anywhere', () => {
+    const bad: string[] = [];
+    const walk = (v: unknown, path: string) => {
+      if (v === undefined || v === null) bad.push(path);
+      else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
+      else if (typeof v === 'object') {
+        for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
+      }
+    };
+    for (const e of entries) walk(e.blob, `${e.namespace}/${e.name}`);
+    expect(bad).toEqual([]);
   });
 
   it('carries trust-enforcer on waf and auth-provider', () => {
@@ -75,11 +80,11 @@ describe('exportOfficialNodeDefs', () => {
       expect.arrayContaining(['Browser', 'Shell']),
     );
     expect(byKey('compute/service').version).toBe('1.1.0');
-    expect(argOf('compute/service', 'language')?.required).toBeFalsy();
+    expect(argOf('compute/service', 'language')?.required).toBe(false);
     expect(byKey('data/object-storage').version).toBe('1.1.0');
     expect(argOf('data/object-storage', 'provider')?.options).toContain('S3-compatible');
     expect(byKey('compute/container').version).toBe('1.1.0');
-    expect(argOf('compute/container', 'image')?.required).toBeFalsy();
+    expect(argOf('compute/container', 'image')?.required).toBe(false);
   });
 });
 

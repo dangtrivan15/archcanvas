@@ -1,10 +1,5 @@
 /// <reference types="vite/client" />
 
-declare module '*.yaml?raw' {
-  const content: string;
-  export default content;
-}
-
 interface ImportMetaEnv {
   /** Keycloak base URL, e.g. https://auth.archcanvas.dev */
   readonly VITE_KEYCLOAK_URL: string | undefined;
