@@ -595,3 +595,36 @@ describe('null in a patch deletes the field', () => {
     }
   });
 });
+
+describe('crossings: callback edges', () => {
+  it('lists a callback edge and marks it callback: true in JSON', async () => {
+    const dir = tempProjects({
+      'p/.archcanvas/main.yaml': [
+        'apiVersion: v1',
+        'project: { name: P }',
+        'trustLevels: [low, high]',
+        'nodes:',
+        '  - { id: outer, type: zone/environment, trust: low, contains: [a] }',
+        '  - { id: inner, type: zone/environment, trust: high, contains: [b] }',
+        '  - { id: a, type: compute/service }',
+        '  - { id: b, type: compute/service }',
+        'edges:',
+        '  - { from: { node: a }, to: { node: b } }',
+        '  - { from: { node: b }, to: { node: a }, callback: true }',
+        '',
+      ].join('\n'),
+    });
+    try {
+      const out: string[] = [];
+      const io: CliIo = { stdout: (s) => out.push(s), stderr: () => {}, cwd: dir };
+      await run(['crossings', '--root', join(dir, 'p'), '--json'], io);
+      const crossings = JSON.parse(out.join('')).result.crossings;
+      const fwd = crossings.find((c: any) => c.from === 'main:a');
+      const back = crossings.find((c: any) => c.from === 'main:b');
+      expect(back).toMatchObject({ direction: 'down', callback: true });
+      expect('callback' in fwd).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

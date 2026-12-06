@@ -431,3 +431,15 @@ describe('extends fixtures', () => {
     expect(r.ids).toEqual([]);
   });
 });
+
+
+describe('deriveCrossings: callback edges', () => {
+  it('counts a callback edge and marks the crossing; a plain edge has no callback key', async () => {
+    const r = await runR(mainR(lowHigh(), [edge('a', 'b', { callback: true }), edge('b', 'a')], withLevels));
+    const up = r.crossings.find((x) => x.from === 'main:a');
+    const down = r.crossings.find((x) => x.from === 'main:b');
+    expect(up).toMatchObject({ direction: 'up', callback: true });
+    expect(down).toBeDefined();
+    expect('callback' in down!).toBe(false);
+  });
+});

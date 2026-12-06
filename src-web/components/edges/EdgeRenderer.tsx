@@ -32,6 +32,7 @@ export function EdgeRenderer({
   const edge = data?.edge;
   const isInherited = data?.inherited === true;
   const isSelected = data?.isSelected === true;
+  const isCallback = edge?.callback === true;
   const diffStatus = data?.diffStatus;
   const highlightedEdgeIds = useCanvasStore((s) => s.highlightedEdgeIds);
   const isHighlighted = highlightedEdgeIds.includes(id);
@@ -42,6 +43,7 @@ export function EdgeRenderer({
     'react-flow__edge-path',
     `edge-${styleCategory}`,
     isInherited ? 'edge-inherited' : '',
+    isCallback ? 'edge-callback' : '',
     isSelected ? 'edge-selected' : '',
     isHighlighted ? 'edge-highlighted' : '',
     isHovered && !isInherited ? 'edge-hovered' : '',

@@ -208,3 +208,22 @@ describe('EdgeDetailPanel — lists written as { append } in a patch file', () =
     );
   });
 });
+
+describe('EdgeDetailPanel — callback', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const label = /Callback \(reply to a request going the other way\)/;
+
+  it('checking the box writes callback: true', () => {
+    setup();
+    fireEvent.click(screen.getByLabelText(label));
+    expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', 'svc-a', 'svc-b', { callback: true });
+  });
+
+  it('unchecking writes undefined, never false', () => {
+    setup({ ...testEdge, callback: true });
+    const box = screen.getByLabelText(label) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', 'svc-a', 'svc-b', { callback: undefined });
+  });
+});

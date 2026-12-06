@@ -22,6 +22,8 @@ export interface Crossing {
   toPort?: string;
   protocol?: string;
   label?: string;
+  /** Present only when the edge is marked `callback: true`. */
+  callback?: true;
   /** Zone path the source is placed in; omitted when the source is unplaced. */
   fromZone?: string;
   toZone?: string;
@@ -158,6 +160,7 @@ export function deriveCrossings(
     if (toPort !== undefined) c.toPort = toPort;
     if (ie.edge.protocol !== undefined) c.protocol = ie.edge.protocol;
     if (ie.edge.label !== undefined) c.label = ie.edge.label;
+    if (ie.edge.callback === true) c.callback = true;
     if (toZone !== undefined) c.toZone = toZone;
     if (fromTz !== undefined) c.fromTrustZone = fromTz;
     if (toTz !== undefined) c.toTrustZone = toTz;

@@ -92,6 +92,8 @@ export const Edge = z.looseObject({
   /** Patch files only: states that the entry adds something the base lacks. */
   add: z.boolean().optional(),
   enforcedBy: z.array(EnforcedBy).optional(),
+  /** The reply leg of a request going the other way (a webhook): the cycle check skips it. */
+  callback: z.boolean().optional(),
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
 export type Edge = Omit<KnownKeys<z.infer<typeof Edge>>, 'from' | 'to' | 'notes' | 'enforcedBy'> & {

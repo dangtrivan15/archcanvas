@@ -163,6 +163,12 @@ edges:
     protocol: SQL
     label: persist orders
     entities: [Order]
+  # The reply leg of a request going the other way: the cycle check skips it.
+  - from: { node: mq-kafka }
+    to: { node: svc-order-service }
+    protocol: Kafka
+    label: delivery receipts
+    callback: true
 ```
 
 ### Subsystem Canvas File (`svc-order-service.yaml`)

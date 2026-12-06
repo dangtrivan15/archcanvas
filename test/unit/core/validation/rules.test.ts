@@ -200,6 +200,41 @@ describe('circularDependencyRule', () => {
   });
 });
 
+describe('circularDependencyRule: callback edges', () => {
+  const cb = (from: string, to: string) => makeEdge({ from: { node: from }, to: { node: to }, callback: true });
+  const plain = (from: string, to: string) => makeEdge({ from: { node: from }, to: { node: to } });
+  const run = (nodes: string[], edges: ReturnType<typeof makeEdge>[]) =>
+    circularDependencyRule.evaluate(
+      buildRuleContext(
+        makeCanvas({ nodes: nodes.map((id) => makeNode({ id })), edges }),
+        registryWith(['compute/service', serviceNodeDef]),
+        '__root__',
+      ),
+    );
+
+  it('a 2-cycle whose return edge is a callback is not a cycle', () => {
+    expect(run(['a', 'b'], [plain('a', 'b'), cb('b', 'a')])).toHaveLength(0);
+  });
+
+  it('a 3-cycle with one callback edge is not a cycle', () => {
+    expect(run(['a', 'b', 'c'], [plain('a', 'b'), plain('b', 'c'), cb('c', 'a')])).toHaveLength(0);
+  });
+
+  it('a 3-cycle without a callback edge is flagged with the callback hint', () => {
+    const findings = run(['a', 'b', 'c'], [plain('a', 'b'), plain('b', 'c'), plain('c', 'a')]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].suggestion).toBe(
+      'Break the cycle by removing or inverting one of the edges in the path. If one edge is the reply to a request going the other way (a webhook or callback), mark it callback: true instead.',
+    );
+  });
+
+  it('a node whose only edge is a callback is not an orphan', () => {
+    const canvas = makeCanvas({ nodes: [makeNode({ id: 'w' }), makeNode({ id: 'x' }), makeNode({ id: 'y' })], edges: [cb('w', 'x'), plain('x', 'y')] });
+    const ctx = buildRuleContext(canvas, registryWith(['compute/service', serviceNodeDef]), '__root__');
+    expect(orphanNodeRule.evaluate(ctx).filter((f) => f.nodeId === 'w')).toHaveLength(0);
+  });
+});
+
 describe('orphanNodeRule', () => {
   it('flags a node with no connections', () => {
     const canvas = makeCanvas({
