@@ -38,7 +38,7 @@ function open(rootPatch: Record<string, unknown> = {}) {
     } as never,
     dirtyCanvases: new Set(),
   });
-  useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: baseCanvases, version: 1, ownFiles: new Set() });
+  useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: baseCanvases, version: 1 });
   resetSessionFiles();
   useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
   useHistoryStore.getState().clear();
@@ -190,14 +190,14 @@ describe('the name of the new patch file', () => {
   });
 
   it('a file on disk with the base file name that the project never loaded gets a -2 name', () => {
-    useBaseStore.setState({ ownFiles: new Set(['svc.yaml', 'svc-2.yaml']) });
+    for (const n of ['svc.yaml', 'svc-2.yaml']) noteSessionFile(n);
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('.archcanvas/svc-3.yaml');
     expect(own(ROOT_CANVAS_KEY)!.data.nodes).toContainEqual({ id: 'svc', ref: 'svc-3.yaml' });
   });
 
   it('another canvas of the project using the base file name gets a -2 name', () => {
-    useBaseStore.setState({ ownFiles: new Set(['svc.yaml']) });
+    for (const n of ['svc.yaml']) noteSessionFile(n);
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('.archcanvas/svc-2.yaml');
 
@@ -412,7 +412,7 @@ describe('patch file names stay free', () => {
   });
 
   it('Svc.yaml on disk blocks svc.yaml', () => {
-    useBaseStore.setState({ ownFiles: new Set(['Svc.yaml']) });
+    for (const n of ['Svc.yaml']) noteSessionFile(n);
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('.archcanvas/svc-2.yaml');
   });
@@ -516,7 +516,7 @@ describe('final review', () => {
 
   it('createSubsystem takes a free file name: a name some file holds gets -2', () => {
     open({ nodes: [{ id: 'api', description: 'x' }] });
-    useBaseStore.setState({ ownFiles: new Set(['main.yaml', 'Orders.yaml']) });
+    for (const n of ['main.yaml', 'Orders.yaml']) noteSessionFile(n);
     anyType();
     const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'orders', type: 'compute/service' });
     useRegistryStore.setState({ registry: null } as never);

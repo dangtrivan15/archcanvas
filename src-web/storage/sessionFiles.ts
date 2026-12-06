@@ -1,6 +1,7 @@
 /**
- * File names under `.archcanvas` that this session has registered or saved, kept
- * after their canvas is unloaded, so a new patch file never reuses one. Lower case.
+ * File names under `.archcanvas` that this session has registered or saved, or that
+ * were on disk when the project was opened, kept after their canvas is unloaded, so a
+ * new file never reuses one. Lower case.
  */
 const names = new Set<string>();
 

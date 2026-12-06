@@ -29,6 +29,7 @@ import {
   type PatchCtx,
 } from '@/core/graph/patchEdit';
 import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCanvases';
+import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
 import { isSessionFile } from '@/storage/sessionFiles';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
@@ -133,13 +134,17 @@ export function patchFileName(ref: string, id: string, taken: (name: string) => 
 
 /**
  * Whether a file name under `.archcanvas` is taken: by a canvas of the project, by a
- * file some `ref` of the project names (loaded or not), by (with `withBase`) a canvas file of the base chain, by a file on disk the project
- * does not load, or by a file this session registered or saved. Case-insensitive.
+ * file some `ref` of the project names (loaded or not), by (with `withBase`) a canvas file of the base chain,
+ * by a file the app manages, by a file on disk when the project opened (loaded or not), or by a file this
+ * session registered or saved. Case-insensitive.
  */
 function nameTaken(withBase = false): (name: string) => boolean {
   const project = useFileStore.getState().project;
-  const { ownFiles, baseFiles } = useBaseStore.getState();
-  const taken = new Set([...ownFiles, ...(withBase ? baseFiles : [])].map((n) => n.toLowerCase()));
+  const taken = new Set(
+    [...(withBase ? useBaseStore.getState().baseFiles : []), ...APP_MANAGED_PATHS.filter((p) => !p.endsWith('/'))].map((n) =>
+      n.toLowerCase(),
+    ),
+  );
   for (const [file, canvas] of project?.byFile ?? []) {
     taken.add(file.slice(file.lastIndexOf('/') + 1).toLowerCase());
     for (const node of canvas.data.nodes ?? []) {

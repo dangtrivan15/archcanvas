@@ -91,13 +91,6 @@ describe('baseStore', () => {
     expect(s.version).toBe(1);
   });
 
-  it('load records the file names under the opened project\'s .archcanvas', async () => {
-    const fs = openedWith('core');
-    await fs.writeFile('.archcanvas/svc.yaml', 'x: 1\n');
-    useBaseStore.getState().setOpenerOverride(opener({ core: core() }));
-    await useBaseStore.getState().load();
-    expect(useBaseStore.getState().ownFiles.has('svc.yaml')).toBe(true);
-  });
 
   it('a chain of three (core, cloud, onprem) loads cloud combined over core', async () => {
     openedWith('cloud');

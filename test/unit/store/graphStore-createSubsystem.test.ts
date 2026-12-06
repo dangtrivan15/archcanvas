@@ -6,6 +6,7 @@ import { useGraphStore } from '@/store/graphStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { resetSessionFiles } from '@/storage/sessionFiles';
 
 enablePatches();
 
@@ -153,5 +154,44 @@ describe('graphStore.createSubsystem', () => {
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.code).toBe('FILE_NAME_TAKEN');
     });
+  });
+});
+
+describe('graphStore.createSubsystem in a plain project with files on disk', () => {
+  const STRAY = 'a: stray\n';
+  let fs: InMemoryFileSystem;
+
+  beforeEach(async () => {
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    resetSessionFiles();
+    fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/main.yaml': makeMainYaml(), '.archcanvas/stray.yaml': STRAY });
+    await useFileStore.getState().openProject(fs);
+    await useRegistryStore.getState().initialize();
+  });
+
+  it.each(['stray.yaml', 'STRAY.yaml', 'registry.lock.yaml', 'main.yaml', 'settings.yaml'])(
+    'refuses the typed name %s and creates and writes nothing',
+    (fileName) => {
+      const before = fs.getAll();
+      const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'billing', type: 'compute/service', fileName });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.code).toBe('FILE_NAME_TAKEN');
+      expect(useFileStore.getState().getCanvas('billing')).toBeUndefined();
+      expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+      expect(fs.getAll()).toEqual(before);
+    },
+  );
+
+  it('a derived id that matches a file on disk gets a -2 name; save and reload stay clean', async () => {
+    const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'stray', type: 'compute/service' });
+    expect(r.ok).toBe(true);
+    expect(useFileStore.getState().getCanvas('stray')!.filePath).toBe('.archcanvas/stray-2.yaml');
+    await useFileStore.getState().saveAll(fs);
+    expect(useFileStore.getState().error).toBeNull();
+    await useFileStore.getState().openProject(fs);
+    expect(useFileStore.getState().project!.errors).toEqual([]);
+    expect(useFileStore.getState().getCanvas('stray')!.data.type).toBe('compute/service');
+    expect(fs.getAll()['.archcanvas/stray.yaml']).toBe(STRAY);
   });
 });

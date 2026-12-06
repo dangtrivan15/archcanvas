@@ -93,7 +93,7 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - Use the catalog entry's arg names, enum options and port names exactly.
 - A type that is not in the catalog gives \`unknown-node-type\`; a bad arg gives \`invalid-arg\`; a bad port gives \`unknown-port\` (all warnings).
 - The \`source\` field says where the type came from. From highest priority to lowest: \`project\`, \`community\`, \`official\`, \`base\`, \`builtin\`.
-- A project that extends another inherits the base's types (\`source: base\`), stacked from the outermost base inward. Its own \`nodedefs/\` definition of the same type wins.
+- A project that extends another inherits the base's types (\`source: base\`), stacked from the outermost base inward. Its own \`nodedefs/\` definition of the same type wins. An \`official\` copy is used only when it is at least as new as the \`base\` or built-in type of the same name; otherwise the \`base\` or built-in type is used.
 - \`catalog\` resolves the \`extends\` chain like \`validate\` does, so \`main.yaml\` and every base must load.
 - A base whose type definitions have problems gives one \`file-invalid\` finding at info in the extending project, with \`project\` set, because types it defines may be missing, so \`unknown-node-type\` may follow. Run \`validate\` in that base to see the problems themselves.
 - Prefer a project-specific type over a generic one when it matches the domain.
