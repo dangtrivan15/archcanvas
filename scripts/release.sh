@@ -24,7 +24,7 @@ esac
 
 # ─── Validate prerequisites ────────────────────────────────────────────
 SIGNING_KEY_PATH="$HOME/.archcanvas/updater-private-key"
-REQUIRED_CMDS=(rustc node npm gh npx)
+REQUIRED_CMDS=(rustc node npm gh npx bun)
 
 for cmd in "${REQUIRED_CMDS[@]}"; do
   if ! command -v "$cmd" &>/dev/null; then
@@ -81,6 +81,12 @@ echo "Synced version to $VERSION in package.json, tauri.conf.json, and Cargo.tom
 echo "Building frontend..."
 npm run build
 
+# ─── Build CLI binaries (fail before anything ships) ───────────────────
+echo "Smoke-testing the CLI binary..."
+npm run test:cli-binary
+echo "Building CLI binaries..."
+npm run build:cli:all
+
 # ─── Build per-architecture ─────────────────────────────────────────────
 export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 TAURI_SIGNING_PRIVATE_KEY=$(cat "$SIGNING_KEY_PATH")
@@ -91,6 +97,12 @@ ARTIFACT_PREFIXES=(ArchCanvas-aarch64 ArchCanvas-x64)
 RELEASE_DIR="release"
 rm -rf "$RELEASE_DIR"
 mkdir -p "$RELEASE_DIR"
+
+CLI_BINARIES=(archcanvas-darwin-arm64 archcanvas-darwin-x64 archcanvas-linux-x64 archcanvas-linux-arm64)
+for bin in "${CLI_BINARIES[@]}"; do
+  cp "dist-cli/$bin" "$RELEASE_DIR/$bin"
+done
+(cd "$RELEASE_DIR" && shasum -a 256 archcanvas-* > SHA256SUMS)
 
 for i in 0 1; do
   RUST_TARGET="${TARGETS[$i]}"
@@ -197,7 +209,24 @@ gh release create "$TAG" \
   "$RELEASE_DIR/ArchCanvas-x64.app.tar.gz" \
   "$RELEASE_DIR/ArchCanvas-aarch64.app.tar.gz.sig" \
   "$RELEASE_DIR/ArchCanvas-x64.app.tar.gz.sig" \
-  "$RELEASE_DIR/latest.json"
+  "$RELEASE_DIR/latest.json" \
+  "$RELEASE_DIR"/archcanvas-darwin-arm64 \
+  "$RELEASE_DIR"/archcanvas-darwin-x64 \
+  "$RELEASE_DIR"/archcanvas-linux-x64 \
+  "$RELEASE_DIR"/archcanvas-linux-arm64 \
+  "$RELEASE_DIR"/SHA256SUMS
+
+# ─── Trigger the Homebrew tap ───────────────────────────────────────────
+# The tap's schedule is disabled after 60 idle days and its main only accepts
+# pushes from its own App, so trigger its updater workflow here. The release
+# has already shipped, so a failure only warns.
+TAP_REPO="dangtrivan15/homebrew-tap"
+if ! { gh workflow enable check-releases.yml -R "$TAP_REPO" \
+    && gh workflow run check-releases.yml -R "$TAP_REPO"; }; then
+  echo "Warning: could not trigger the Homebrew tap updater. Run manually:"
+  echo "  gh workflow enable check-releases.yml -R $TAP_REPO"
+  echo "  gh workflow run check-releases.yml -R $TAP_REPO"
+fi
 
 echo ""
 echo "Release $TAG published successfully!"
