@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync, rmSync, realpathSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, lstatSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
@@ -51,6 +53,105 @@ describe('NodeFileSystem escape', () => {
     await expect(fs.writeFile('../outside.txt', 'x')).rejects.toBeInstanceOf(PathEscapeError);
     writeFileSync(join(tmp, 'sibling.txt'), 'keep');
     await expect(fs.readFile('../sibling.txt')).rejects.toBeInstanceOf(PathEscapeError);
+  });
+});
+
+describe('NodeFileSystem symlinks', () => {
+  // tmp/root is the project; tmp/outside holds what a committed symlink could lead to.
+  let root: string;
+  let outside: string;
+  const SECRET = 'db_password: hunter2\n';
+  beforeEach(() => {
+    root = join(tmp, 'root');
+    outside = join(tmp, 'outside');
+    mkdirSync(join(root, '.archcanvas'), { recursive: true });
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'secret.yaml'), SECRET);
+  });
+  const inCanvasDir = (name: string) => join(root, '.archcanvas', name);
+
+  it('refuses a file symlinked to outside the root, on every method', async () => {
+    symlinkSync('../../outside/secret.yaml', inCanvasDir('orders.yaml'));
+    const fs = new NodeFileSystem(root);
+    const p = '.archcanvas/orders.yaml';
+    await expect(fs.readFile(p)).rejects.toThrow('Path escapes the project root through a symlink: .archcanvas/orders.yaml');
+    await expect(fs.readFile(p)).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.readFileBytes(p)).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.stat(p)).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.exists(p)).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.writeFile(p, 'x')).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.deleteFile(p)).rejects.toBeInstanceOf(PathEscapeError);
+    expect(readFileSync(join(outside, 'secret.yaml'), 'utf-8')).toBe(SECRET);
+    expect(lstatSync(inCanvasDir('orders.yaml')).isSymbolicLink()).toBe(true);
+  });
+
+  it('refuses every path under a folder symlinked to outside the root', async () => {
+    rmSync(join(root, '.archcanvas'), { recursive: true });
+    symlinkSync('../outside', join(root, '.archcanvas'));
+    const fs = new NodeFileSystem(root);
+    await expect(fs.readFile('.archcanvas/secret.yaml')).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.listFiles('.archcanvas')).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.listEntries('.archcanvas')).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.listFilesRecursive('.archcanvas')).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.writeFile('.archcanvas/new/x.yaml', 'x')).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.mkdir('.archcanvas/sub')).rejects.toBeInstanceOf(PathEscapeError);
+    expect(existsSync(join(outside, 'new'))).toBe(false);
+    expect(existsSync(join(outside, 'sub'))).toBe(false);
+  });
+
+  it('refuses writing through dangling symlinks that would lead outside the root', async () => {
+    symlinkSync('../../outside/later.yaml', inCanvasDir('later.yaml'));
+    symlinkSync('hop.yaml', inCanvasDir('chain.yaml'));
+    symlinkSync('../../outside/chained.yaml', inCanvasDir('hop.yaml'));
+    const fs = new NodeFileSystem(root);
+    await expect(fs.writeFile('.archcanvas/later.yaml', 'x')).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(fs.writeFile('.archcanvas/chain.yaml', 'x')).rejects.toBeInstanceOf(PathEscapeError);
+    expect(existsSync(join(outside, 'later.yaml'))).toBe(false);
+    expect(existsSync(join(outside, 'chained.yaml'))).toBe(false);
+  });
+
+  it('follows symlinks that stay inside the root, and deletes a link rather than its target', async () => {
+    writeFileSync(inCanvasDir('real.yaml'), 'nodes: []\n');
+    symlinkSync('real.yaml', inCanvasDir('alias.yaml'));
+    mkdirSync(join(root, 'shared'));
+    symlinkSync('../shared', inCanvasDir('shared'));
+    symlinkSync('fresh.yaml', inCanvasDir('pending.yaml'));
+    const fs = new NodeFileSystem(root);
+    expect(await fs.readFile('.archcanvas/alias.yaml')).toBe('nodes: []\n');
+    expect(await fs.exists('.archcanvas/alias.yaml')).toBe(true);
+    await fs.writeFile('.archcanvas/shared/x.yaml', 'x');
+    expect(readFileSync(join(root, 'shared', 'x.yaml'), 'utf-8')).toBe('x');
+    await fs.writeFile('.archcanvas/pending.yaml', 'y');
+    expect(readFileSync(inCanvasDir('fresh.yaml'), 'utf-8')).toBe('y');
+    await fs.deleteFile('.archcanvas/alias.yaml');
+    expect(existsSync(inCanvasDir('alias.yaml'))).toBe(false);
+    expect(readFileSync(inCanvasDir('real.yaml'), 'utf-8')).toBe('nodes: []\n');
+  });
+
+  it('works when the root itself is reached through a symlink', async () => {
+    writeFileSync(join(root, 'main.yaml'), 'm');
+    symlinkSync('root', join(tmp, 'root-link'));
+    symlinkSync('../../outside/secret.yaml', inCanvasDir('orders.yaml'));
+    const fs = new NodeFileSystem(join(tmp, 'root-link'));
+    expect(await fs.readFile('main.yaml')).toBe('m');
+    await fs.writeFile('.archcanvas/new.yaml', 'n');
+    expect(readFileSync(inCanvasDir('new.yaml'), 'utf-8')).toBe('n');
+    await expect(fs.readFile('.archcanvas/orders.yaml')).rejects.toBeInstanceOf(PathEscapeError);
+  });
+
+  it('treats a symlink loop as unreadable, not as an escape', async () => {
+    symlinkSync('b.yaml', inCanvasDir('a.yaml'));
+    symlinkSync('a.yaml', inCanvasDir('b.yaml'));
+    const fs = new NodeFileSystem(root);
+    expect(await fs.exists('.archcanvas/a.yaml')).toBe(false);
+    await expect(fs.readFile('.archcanvas/a.yaml')).rejects.toMatchObject({ code: 'ELOOP' });
+  });
+
+  it('creates a root that does not exist yet when writing into it', async () => {
+    const fs = new NodeFileSystem(join(tmp, 'fresh', 'project'));
+    expect(await fs.exists('.archcanvas/main.yaml')).toBe(false);
+    await fs.writeFile('.archcanvas/main.yaml', 'x');
+    expect(readFileSync(join(tmp, 'fresh', 'project', '.archcanvas', 'main.yaml'), 'utf-8')).toBe('x');
   });
 });
 

@@ -1,7 +1,7 @@
-/** Thrown when a FileSystem path would leave the project root. */
+/** Thrown when a FileSystem path would leave the project root, by its name or through a symlink. */
 export class PathEscapeError extends Error {
-  constructor(path: string) {
-    super(`Path escapes the project root: ${path}`);
+  constructor(path: string, via?: 'symlink') {
+    super(`Path escapes the project root${via ? ' through a symlink' : ''}: ${path}`);
     this.name = 'PathEscapeError';
   }
 }
