@@ -71,7 +71,10 @@ async function walkStaysInside(realRoot: string, segments: string[], path: strin
       }
       target = await readlink(next);
     } catch (err) {
-      return STOPS_THE_OS_TOO.has((err as NodeJS.ErrnoException).code ?? '');
+      const code = (err as NodeJS.ErrnoException).code ?? '';
+      // No file system accepts a name over 255 characters, so the OS stops at this segment too.
+      if (code === 'ENAMETOOLONG' && [...segment].length > 255) return true;
+      return STOPS_THE_OS_TOO.has(code);
     }
     if (++hops > MAX_LINK_HOPS) {
       throw Object.assign(new Error(`ELOOP: too many symbolic links: ${path}`), { code: 'ELOOP' });

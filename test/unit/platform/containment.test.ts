@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-  mkdtempSync, rmSync, realpathSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, lstatSync,
+  mkdtempSync, rmSync, realpathSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, lstatSync, chmodSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -56,6 +56,27 @@ describe('NodeFileSystem escape', () => {
     await expect(fs.readFile('../sibling.txt')).rejects.toBeInstanceOf(PathEscapeError);
   });
 });
+
+/**
+ * Builds 17 nested 250-character folders in `dir`, past PATH_MAX on macOS (1024) and Linux (4096),
+ * with relative `cd` steps so no long path is ever passed in. Returns `<first>/k0`, the start of a
+ * chain of short links, one per level, that ends at `<deepest>/<end>` (or the deepest folder when
+ * `end` is empty). `atDeepest` runs in the deepest folder. Remove `dir` with `rm -rf`: Node's
+ * recursive delete passes absolute paths and fails there.
+ */
+function buildDeepChain(dir: string, end: string, atDeepest: string[] = []): string {
+  const LEVELS = 17;
+  const level = (i: number) => String(i).padStart(2, '0') + 'x'.repeat(248);
+  const lines = ['set -e', `mkdir ${level(0)}`];
+  for (let i = 0; i < LEVELS - 1; i++) {
+    const target = i === LEVELS - 2 ? [level(LEVELS - 1), end].filter(Boolean).join('/') : `${level(i + 1)}/k${i + 1}`;
+    lines.push(`cd ${level(i)} && mkdir ${level(i + 1)} && ln -s ${target} k${i}`);
+  }
+  lines.push(`cd ${level(LEVELS - 1)}`, ...atDeepest);
+  const made = spawnSync('/bin/sh', ['-c', lines.join('\n')], { cwd: dir, encoding: 'utf-8' });
+  if (made.status !== 0) throw new Error(`deep chain setup failed: ${made.stderr}`);
+  return `${level(0)}/k0`;
+}
 
 describe('NodeFileSystem symlinks', () => {
   // tmp/root is the project; tmp/outside holds what a committed symlink could lead to.
@@ -128,22 +149,11 @@ describe('NodeFileSystem symlinks', () => {
   });
 
   it('refuses a chain whose real path inside the root is longer than the OS path limit', async () => {
-    // 17 nested 250-character folders go past PATH_MAX on macOS (1024) and Linux (4096). The OS
-    // still follows the chain link by link to the outside, so "path too long" can't mean "inside".
-    // Built with relative `cd` steps, so no long path is ever passed in, and removed with `rm -rf`.
-    const LEVELS = 17;
-    const level = (i: number) => String(i).padStart(2, '0') + 'x'.repeat(248);
-    const lines = ['set -e', `mkdir ${level(0)}`];
-    for (let i = 0; i < LEVELS - 1; i++) {
-      const target = i === LEVELS - 2 ? `${level(LEVELS - 1)}/esc/secret.yaml` : `${level(i + 1)}/k${i + 1}`;
-      lines.push(`cd ${level(i)} && mkdir ${level(i + 1)} && ln -s ${target} k${i}`);
-    }
-    lines.push(`cd ${level(LEVELS - 1)} && ln -s '${outside}' esc`);
+    // The OS still follows the chain link by link to the outside, so "path too long" can't mean "inside".
     mkdirSync(join(root, 'deep'));
     try {
-      const made = spawnSync('/bin/sh', ['-c', lines.join('\n')], { cwd: join(root, 'deep'), encoding: 'utf-8' });
-      expect(made.status, made.stderr).toBe(0);
-      symlinkSync(`../deep/${level(0)}/k0`, inCanvasDir('orders.yaml'));
+      const first = buildDeepChain(join(root, 'deep'), 'esc/secret.yaml', [`ln -s '${outside}' esc`]);
+      symlinkSync(`../deep/${first}`, inCanvasDir('orders.yaml'));
       expect(readFileSync(inCanvasDir('orders.yaml'), 'utf-8')).toBe(SECRET);
       const fs = new NodeFileSystem(root);
       await expect(fs.readFile('.archcanvas/orders.yaml')).rejects.toBeInstanceOf(PathEscapeError);
@@ -153,6 +163,42 @@ describe('NodeFileSystem symlinks', () => {
     } finally {
       spawnSync('rm', ['-rf', 'deep'], { cwd: root });
     }
+  });
+
+  it('raises the error of a root it cannot resolve instead of trusting the path as given', async () => {
+    // The root's real path is past PATH_MAX, so realpath fails, though the OS can still open files through the link.
+    mkdirSync(join(tmp, 'deep'));
+    try {
+      const first = buildDeepChain(join(tmp, 'deep'), '', ['mkdir .archcanvas', "printf m > .archcanvas/main.yaml"]);
+      symlinkSync(`deep/${first}`, join(tmp, 'long-root'));
+      expect(readFileSync(join(tmp, 'long-root', '.archcanvas', 'main.yaml'), 'utf-8')).toBe('m');
+      const fs = new NodeFileSystem(join(tmp, 'long-root'));
+      await expect(fs.readFile('.archcanvas/main.yaml')).rejects.toMatchObject({ code: 'ENAMETOOLONG' });
+      expect(await fs.exists('.archcanvas/main.yaml')).toBe(false);
+    } finally {
+      spawnSync('rm', ['-rf', 'deep'], { cwd: tmp });
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)('leaves a folder without search permission to the file operation', async () => {
+    const locked = join(root, 'locked');
+    mkdirSync(locked);
+    writeFileSync(join(locked, 'x.yaml'), 'x');
+    chmodSync(locked, 0o000);
+    try {
+      const fs = new NodeFileSystem(root);
+      await expect(fs.readFile('locked/x.yaml')).rejects.toMatchObject({ code: 'EACCES', syscall: 'open' });
+      expect(await fs.exists('locked/x.yaml')).toBe(false);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
+  it('leaves a file name longer than any file system allows to the file operation', async () => {
+    const fs = new NodeFileSystem(root);
+    const p = `.archcanvas/${'n'.repeat(300)}.yaml`;
+    await expect(fs.readFile(p)).rejects.toMatchObject({ code: 'ENAMETOOLONG', syscall: 'open' });
+    expect(await fs.exists(p)).toBe(false);
   });
 
   it('gives the same answer whatever exists outside, so nothing about it shows', async () => {
