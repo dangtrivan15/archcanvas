@@ -1,9 +1,9 @@
 import { readFile, writeFile, readdir, stat, mkdir, unlink, realpath, lstat, readlink } from 'node:fs/promises';
-import { resolve, basename, dirname, join, relative, isAbsolute, sep } from 'node:path';
+import { resolve, basename, dirname, join, parse, relative, isAbsolute, sep } from 'node:path';
 import type { FileSystem } from './fileSystem';
 import { normalizeInsideRoot, PathEscapeError } from './pathGuard';
 
-/** How many dangling symlinks one path may pass through, matching the usual OS limit. */
+/** Symlinks one path may pass through: Linux's limit (macOS stops at 32, so the OS gives up first). */
 const MAX_LINK_HOPS = 40;
 
 function isInside(root: string, full: string): boolean {
@@ -16,30 +16,65 @@ function hasCode(err: unknown, code: string): boolean {
 }
 
 /**
- * Where `abs` really is on disk, with every symlink along it resolved. Missing trailing
- * segments are kept as given, and a dangling symlink is followed to where it would lead,
- * so a write through it is checked against the file it would create.
+ * The real location of a root that may not exist yet: the nearest existing folder's real
+ * path plus the missing names. Null when that can't be read; the caller asks again later.
  */
-async function physicalPath(abs: string, hops = 0): Promise<string> {
+async function realRootOf(root: string): Promise<{ path: string; exists: boolean } | null> {
   try {
-    return await realpath(abs);
+    return { path: await realpath(root), exists: true };
   } catch (err) {
-    if (!hasCode(err, 'ENOENT')) throw err;
+    if (!hasCode(err, 'ENOENT')) return null;
   }
-  const parent = dirname(abs);
-  if (parent === abs) return abs;
-  const here = join(await physicalPath(parent, hops), basename(abs));
-  let target: string | null = null;
-  try {
-    if ((await lstat(here)).isSymbolicLink()) target = await readlink(here);
-  } catch (err) {
-    if (!hasCode(err, 'ENOENT')) throw err;
+  const parent = dirname(root);
+  if (parent === root) return null;
+  const above = await realRootOf(parent);
+  return above && { path: join(above.path, basename(root)), exists: false };
+}
+
+/**
+ * Whether `segments`, walked from `realRoot` one at a time the way the OS resolves a path,
+ * stay inside it. A symlink's target is walked in its place, and `..` steps to the parent of
+ * where the walk really is, never back up the link's own name. Nothing outside the root is
+ * read: a step that is neither inside it nor on the way to it is refused before it is taken,
+ * so the answer doesn't depend on what exists out there. A segment that can't be read
+ * (missing, not a folder, no permission) ends the walk, and the file operation after it
+ * creates that one missing entry inside the root or fails with its own error.
+ */
+async function walkStaysInside(realRoot: string, segments: string[], path: string): Promise<boolean> {
+  let current = realRoot;
+  const pending = [...segments];
+  let hops = 0;
+  while (pending.length > 0) {
+    const segment = pending.shift()!;
+    if (segment === '' || segment === '.') continue;
+    const next = segment === '..' ? dirname(current) : join(current, segment);
+    if (!isInside(realRoot, next)) {
+      if (!isInside(next, realRoot)) return false;
+      // An ancestor of the real root is a real folder: nothing there to resolve.
+      current = next;
+      continue;
+    }
+    if (segment === '..') {
+      current = next;
+      continue;
+    }
+    let target: string;
+    try {
+      if (!(await lstat(next)).isSymbolicLink()) {
+        current = next;
+        continue;
+      }
+      target = await readlink(next);
+    } catch {
+      return true;
+    }
+    if (++hops > MAX_LINK_HOPS) {
+      throw Object.assign(new Error(`ELOOP: too many symbolic links: ${path}`), { code: 'ELOOP' });
+    }
+    if (isAbsolute(target)) current = parse(target).root;
+    pending.unshift(...target.split(sep));
   }
-  if (target === null) return here;
-  if (hops >= MAX_LINK_HOPS) {
-    throw Object.assign(new Error(`Too many symlinks: ${abs}`), { code: 'ELOOP' });
-  }
-  return physicalPath(resolve(dirname(here), target), hops + 1);
+  return true;
 }
 
 export class NodeFileSystem implements FileSystem {
@@ -58,17 +93,34 @@ export class NodeFileSystem implements FileSystem {
     return this.rootPath;
   }
 
+  /** The root's real location, cached once the root exists so a root created later as a symlink is seen. */
+  private async realRootPath(): Promise<string> {
+    if (this.realRoot) return this.realRoot;
+    const found = await realRootOf(this.rootPath);
+    if (!found) return this.rootPath;
+    if (found.exists) this.realRoot = found.path;
+    return found.path;
+  }
+
   /**
    * The absolute path for `path`, refused when it leaves the root by name or when its real
    * location (symlinks resolved) is outside the root's. Callers do I/O on the returned path,
    * not the real one, so deleting a symlink removes the link and never its target.
    */
   private async resolvePath(path: string): Promise<string> {
-    const full = resolve(this.rootPath, normalizeInsideRoot(path));
+    const clean = normalizeInsideRoot(path);
+    const full = resolve(this.rootPath, clean);
     // Second line of defence, e.g. against a path the guard would let through.
     if (!isInside(this.rootPath, full)) throw new PathEscapeError(path);
-    this.realRoot ??= await physicalPath(this.rootPath);
-    if (!isInside(this.realRoot, await physicalPath(full))) throw new PathEscapeError(path, 'symlink');
+    const realRoot = await this.realRootPath();
+    let inside: boolean;
+    try {
+      // `full` never contains `..`: bun's realpath resolves `..` by name, not on disk.
+      inside = isInside(realRoot, await realpath(full));
+    } catch {
+      inside = await walkStaysInside(realRoot, clean.split('/'), path);
+    }
+    if (!inside) throw new PathEscapeError(path, 'symlink');
     return full;
   }
 

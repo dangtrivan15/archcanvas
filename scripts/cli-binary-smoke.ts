@@ -1,12 +1,13 @@
 // Run with bun: compiled-binary smoke test for the CLI.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const bin = resolve(import.meta.dir, '..', 'dist-cli', 'archcanvas');
 const project = mkdtempSync(join(tmpdir(), 'archcanvas-smoke-'));
+const linked = mkdtempSync(join(tmpdir(), 'archcanvas-smoke-links-'));
 
 function exec(args: string[]) {
   const r = spawnSync(bin, args, { encoding: 'utf-8' });
@@ -38,10 +39,35 @@ try {
   assert.equal(crossings.code, 0);
   assert.equal(crossings.doc.result.crossings.length, 2);
 
+  // Symlinks, checked in the shipped runtime: one leading outside the project is refused and
+  // nothing from it is printed; one that stays inside still works.
+  mkdirSync(join(linked, 'project', '.archcanvas'), { recursive: true });
+  mkdirSync(join(linked, 'outside'));
+  writeFileSync(join(linked, 'outside', 'secret.yaml'), 'smoke_secret: must-not-print\n');
+  const canvases = join(linked, 'project', '.archcanvas');
+  writeFileSync(
+    join(canvases, 'main.yaml'),
+    'project:\n  name: Links\nnodes:\n  - id: away\n    ref: away.yaml\n  - id: near\n    ref: near.yaml\n',
+  );
+  symlinkSync('../../outside/secret.yaml', join(canvases, 'away.yaml'));
+  writeFileSync(join(canvases, 'real-near.yaml'), 'nodes:\n  - id: db\n    type: data/database\n');
+  symlinkSync('real-near.yaml', join(canvases, 'near.yaml'));
+  const root = join(linked, 'project');
+  const linkFindings = exec(['validate', '--json', '--root', root]).doc.result.findings as { id: string; message: string }[];
+  const refused = linkFindings.filter((f) => f.id === 'ref-load-failed');
+  assert.equal(refused.length, 1);
+  assert.match(refused[0].message, /through a symlink: \.archcanvas\/away\.yaml/);
+  const away = spawnSync(bin, ['resolve', '--canvas', 'away', '--root', root], { encoding: 'utf-8' });
+  assert.ok(!`${away.stdout}${away.stderr}`.includes('must-not-print'));
+  const near = spawnSync(bin, ['resolve', '--canvas', 'near', '--root', root], { encoding: 'utf-8' });
+  assert.equal(near.status, 0);
+  assert.match(near.stdout, /id: db/);
+
   console.log('cli binary smoke: ok');
 } catch (e) {
   console.error(e);
   process.exitCode = 1;
 } finally {
   rmSync(project, { recursive: true, force: true });
+  rmSync(linked, { recursive: true, force: true });
 }

@@ -110,6 +110,50 @@ describe('NodeFileSystem symlinks', () => {
     expect(existsSync(join(outside, 'chained.yaml'))).toBe(false);
   });
 
+  it('resolves `..` in a dangling target from where a symlinked folder really leads', async () => {
+    // The OS follows `out` first and then steps up from there: the write would land in tmp/outside.
+    mkdirSync(join(outside, 'a', 'b'), { recursive: true });
+    symlinkSync('../../outside/a/b', inCanvasDir('out'));
+    symlinkSync('out/../../planted.yaml', inCanvasDir('w.yaml'));
+    // The mirror: `in` stays inside, so its `..` lands inside too, at root/landed.yaml.
+    mkdirSync(join(root, 'x', 'y', 'z'), { recursive: true });
+    symlinkSync('../x/y/z', inCanvasDir('in'));
+    symlinkSync('in/../../landed.yaml', inCanvasDir('v.yaml'));
+    const fs = new NodeFileSystem(root);
+    await expect(fs.writeFile('.archcanvas/w.yaml', 'x')).rejects.toBeInstanceOf(PathEscapeError);
+    expect(existsSync(join(outside, 'planted.yaml'))).toBe(false);
+    await fs.writeFile('.archcanvas/v.yaml', 'y');
+    expect(readFileSync(join(root, 'x', 'landed.yaml'), 'utf-8')).toBe('y');
+  });
+
+  it('gives the same answer whatever exists outside, so nothing about it shows', async () => {
+    writeFileSync(join(outside, 'plain-file'), 'f');
+    symlinkSync('../../outside/plain-file/x.yaml', inCanvasDir('under-a-file.yaml'));
+    symlinkSync('../../outside/nothing-here/x.yaml', inCanvasDir('under-nothing.yaml'));
+    const fs = new NodeFileSystem(root);
+    for (const p of ['.archcanvas/under-a-file.yaml', '.archcanvas/under-nothing.yaml']) {
+      await expect(fs.readFile(p)).rejects.toThrow(`Path escapes the project root through a symlink: ${p}`);
+      await expect(fs.exists(p)).rejects.toBeInstanceOf(PathEscapeError);
+    }
+  });
+
+  it('leaves errors inside the root to the file operation itself', async () => {
+    writeFileSync(join(root, 'README.md'), 'r');
+    const fs = new NodeFileSystem(root);
+    await expect(fs.readFile('README.md/x')).rejects.toMatchObject({ code: 'ENOTDIR', syscall: 'open' });
+    await expect(fs.writeFile('README.md/x', 'x')).rejects.toMatchObject({ code: 'EEXIST', syscall: 'mkdir' });
+    expect(await fs.exists('README.md/x')).toBe(false);
+  });
+
+  it('does not keep a root location from before the root existed', async () => {
+    const later = join(tmp, 'later');
+    const fs = new NodeFileSystem(later);
+    expect(await fs.exists('main.yaml')).toBe(false);
+    writeFileSync(join(root, 'main.yaml'), 'm');
+    symlinkSync('root', later);
+    expect(await fs.readFile('main.yaml')).toBe('m');
+  });
+
   it('follows symlinks that stay inside the root, and deletes a link rather than its target', async () => {
     writeFileSync(inCanvasDir('real.yaml'), 'nodes: []\n');
     symlinkSync('real.yaml', inCanvasDir('alias.yaml'));
