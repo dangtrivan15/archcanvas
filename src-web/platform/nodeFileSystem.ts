@@ -17,28 +17,33 @@ function hasCode(err: unknown, code: string): boolean {
 
 /**
  * The real location of a root that may not exist yet: the nearest existing folder's real
- * path plus the missing names. Null when that can't be read; the caller asks again later.
+ * path plus the missing names. Any other error is thrown, so an unreadable root is never
+ * trusted as given.
  */
-async function realRootOf(root: string): Promise<{ path: string; exists: boolean } | null> {
+async function realRootOf(root: string): Promise<{ path: string; exists: boolean }> {
   try {
     return { path: await realpath(root), exists: true };
   } catch (err) {
-    if (!hasCode(err, 'ENOENT')) return null;
+    if (!hasCode(err, 'ENOENT') || dirname(root) === root) throw err;
   }
-  const parent = dirname(root);
-  if (parent === root) return null;
-  const above = await realRootOf(parent);
-  return above && { path: join(above.path, basename(root)), exists: false };
+  const above = await realRootOf(dirname(root));
+  return { path: join(above.path, basename(root)), exists: false };
 }
+
+/**
+ * Errors where the OS can't get past this segment either, so the file operation after the
+ * walk fails or creates that one entry inside the root. Anything else, such as a real path
+ * longer than PATH_MAX that the OS still follows link by link, is refused.
+ */
+const STOPS_THE_OS_TOO = new Set(['ENOENT', 'ENOTDIR', 'EACCES']);
 
 /**
  * Whether `segments`, walked from `realRoot` one at a time the way the OS resolves a path,
  * stay inside it. A symlink's target is walked in its place, and `..` steps to the parent of
  * where the walk really is, never back up the link's own name. Nothing outside the root is
  * read: a step that is neither inside it nor on the way to it is refused before it is taken,
- * so the answer doesn't depend on what exists out there. A segment that can't be read
- * (missing, not a folder, no permission) ends the walk, and the file operation after it
- * creates that one missing entry inside the root or fails with its own error.
+ * so the answer doesn't depend on what exists out there. A segment the OS can't get past
+ * either (see STOPS_THE_OS_TOO) ends the walk inside; any other error refuses.
  */
 async function walkStaysInside(realRoot: string, segments: string[], path: string): Promise<boolean> {
   let current = realRoot;
@@ -65,8 +70,8 @@ async function walkStaysInside(realRoot: string, segments: string[], path: strin
         continue;
       }
       target = await readlink(next);
-    } catch {
-      return true;
+    } catch (err) {
+      return STOPS_THE_OS_TOO.has((err as NodeJS.ErrnoException).code ?? '');
     }
     if (++hops > MAX_LINK_HOPS) {
       throw Object.assign(new Error(`ELOOP: too many symbolic links: ${path}`), { code: 'ELOOP' });
@@ -97,7 +102,6 @@ export class NodeFileSystem implements FileSystem {
   private async realRootPath(): Promise<string> {
     if (this.realRoot) return this.realRoot;
     const found = await realRootOf(this.rootPath);
-    if (!found) return this.rootPath;
     if (found.exists) this.realRoot = found.path;
     return found.path;
   }

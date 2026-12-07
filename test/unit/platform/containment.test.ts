@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   mkdtempSync, rmSync, realpathSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, existsSync, lstatSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
@@ -124,6 +125,34 @@ describe('NodeFileSystem symlinks', () => {
     expect(existsSync(join(outside, 'planted.yaml'))).toBe(false);
     await fs.writeFile('.archcanvas/v.yaml', 'y');
     expect(readFileSync(join(root, 'x', 'landed.yaml'), 'utf-8')).toBe('y');
+  });
+
+  it('refuses a chain whose real path inside the root is longer than the OS path limit', async () => {
+    // 17 nested 250-character folders go past PATH_MAX on macOS (1024) and Linux (4096). The OS
+    // still follows the chain link by link to the outside, so "path too long" can't mean "inside".
+    // Built with relative `cd` steps, so no long path is ever passed in, and removed with `rm -rf`.
+    const LEVELS = 17;
+    const level = (i: number) => String(i).padStart(2, '0') + 'x'.repeat(248);
+    const lines = ['set -e', `mkdir ${level(0)}`];
+    for (let i = 0; i < LEVELS - 1; i++) {
+      const target = i === LEVELS - 2 ? `${level(LEVELS - 1)}/esc/secret.yaml` : `${level(i + 1)}/k${i + 1}`;
+      lines.push(`cd ${level(i)} && mkdir ${level(i + 1)} && ln -s ${target} k${i}`);
+    }
+    lines.push(`cd ${level(LEVELS - 1)} && ln -s '${outside}' esc`);
+    mkdirSync(join(root, 'deep'));
+    try {
+      const made = spawnSync('/bin/sh', ['-c', lines.join('\n')], { cwd: join(root, 'deep'), encoding: 'utf-8' });
+      expect(made.status, made.stderr).toBe(0);
+      symlinkSync(`../deep/${level(0)}/k0`, inCanvasDir('orders.yaml'));
+      expect(readFileSync(inCanvasDir('orders.yaml'), 'utf-8')).toBe(SECRET);
+      const fs = new NodeFileSystem(root);
+      await expect(fs.readFile('.archcanvas/orders.yaml')).rejects.toBeInstanceOf(PathEscapeError);
+      await expect(fs.exists('.archcanvas/orders.yaml')).rejects.toBeInstanceOf(PathEscapeError);
+      await expect(fs.writeFile('.archcanvas/orders.yaml', 'x')).rejects.toBeInstanceOf(PathEscapeError);
+      expect(readFileSync(join(outside, 'secret.yaml'), 'utf-8')).toBe(SECRET);
+    } finally {
+      spawnSync('rm', ['-rf', 'deep'], { cwd: root });
+    }
   });
 
   it('gives the same answer whatever exists outside, so nothing about it shows', async () => {
