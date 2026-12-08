@@ -1,5 +1,6 @@
 import type { z } from 'zod/v4';
 import type { FileSystem } from '../platform/fileSystem';
+import { isFlatYamlName } from '../core/refName';
 import {
   loadCanvasFile,
   MAIN_CANVAS_FILE,
@@ -42,6 +43,8 @@ const cycleMessage = (ref: string) => `Circular reference detected: ${ref}`;
 
 /** The issue says why the file at `path` could not be read or parsed. */
 export function isAboutFile(issue: LoadIssue, path: string): boolean {
+  // A `ref-invalid` target is the ref as written, not a path.
+  if (issue.code === 'ref-invalid') return issue.target !== undefined && refPath(issue.target) === path;
   return issue.target === path || (PARSE_CODES.has(issue.code) && issue.file === path);
 }
 
@@ -104,6 +107,7 @@ export function unresolvedRefPaths(): Set<string> {
   const out = new Set<string>();
   for (const canvas of project?.canvases.values() ?? []) {
     for (const node of refNodes(canvas)) {
+      if (!isFlatYamlName(node.ref)) continue; // a bad ref names no file to wait for
       const path = refPath(node.ref);
       if (!project!.byFile.has(path)) out.add(path);
     }
@@ -259,6 +263,8 @@ export function settleIssues(): void {
     // Issues of a base project's files are not this module's to settle.
     if (e.project !== undefined) return true;
     if (e.code === 'ref-cycle') return current.has(key(e));
+    // A bad ref has no file to load: it stays only while some loaded canvas still names it.
+    if (e.code === 'ref-invalid') return e.target !== undefined && referenced.has(refPath(e.target));
     const file = e.code === 'ref-load-failed' ? e.target : PARSE_CODES.has(e.code) ? e.file : undefined;
     if (file === undefined || file === MAIN_CANVAS_FILE) return true;
     return referenced.has(file) && !project.byFile.has(file);

@@ -236,7 +236,7 @@ export function removeEdge(
   return { ok: true, data, patches, inversePatches, warnings: [] };
 }
 
-export type EdgeUpdates = Partial<Pick<Edge, 'protocol' | 'label'>> & {
+export type EdgeUpdates = Partial<Pick<Edge, 'protocol' | 'label' | 'callback'>> & {
   entities?: Appendable<string>;
   notes?: Appendable<Note>;
 };

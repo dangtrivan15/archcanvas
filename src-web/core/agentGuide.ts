@@ -21,7 +21,7 @@ The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`ar
   layout/              node positions (planned for a later release)
 ~~~
 
-- Subsystem files are flat: \`.archcanvas/<name>.yaml\`, never nested folders. File names are unique across the project.
+- Subsystem files are flat: \`.archcanvas/<name>.yaml\`, never nested folders. File names are unique across the project. A \`ref\` is that file name, ending in \`.yaml\` (\`ref: orders.yaml\`); a path, a folder or another extension is a \`ref-invalid\` error.
 - In a project that extends another (section 7), every canvas file is a patch over the base, not a full canvas.
 - Do not write node positions, and keep any that are already there. The app places nodes that have no position; once someone arranges a canvas in the app, it saves every node's position.
 - Leave \`nodedefs/\` and \`registry.lock.yaml\` alone unless you are defining a new type.
@@ -59,7 +59,7 @@ entities:
 ~~~
 
 - **Nodes.** An inline node has \`id\` and \`type\`. A ref node has \`id\` and \`ref\`, and stands for a whole subsystem canvas. Model a subsystem by writing the new canvas file and a ref node for it.
-- **Edges.** \`from\` and \`to\` are \`{node, port?}\`. \`protocol\`, \`label\`, \`entities\` and \`notes\` are optional. Ports must exist on the node type, with the right direction.
+- **Edges.** \`from\` and \`to\` are \`{node, port?}\`. \`protocol\`, \`label\`, \`entities\` and \`notes\` are optional. Ports must exist on the node type, with the right direction. Mark an edge \`callback: true\` when it is the reply to a request going the other way (a payment provider's webhook back into the service that called it): the cycle check skips it, and trust-crossing checks still count it. Do not delete or invert a real arrow to clear a \`circular-dependency\` warning.
 - **Entities** are domain objects (\`Order\`, \`Artifact\`) defined once per canvas and referenced by name from edges.
 - **Notes** are \`{author, content, tags?}\`. Use them for decisions and caveats worth keeping.
 - **Zones.** Only \`contains\` or \`trust\` makes a node a zone. \`acceptsFrom\`, \`enforcedBy\` and \`decision\` apply only on a zone; on any other node they give \`zone-field-ignored\` (warning). Zones describe where things run and how far each place is trusted (section 6).
@@ -93,7 +93,7 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - Use the catalog entry's arg names, enum options and port names exactly.
 - A type that is not in the catalog gives \`unknown-node-type\`; a bad arg gives \`invalid-arg\`; a bad port gives \`unknown-port\` (all warnings).
 - The \`source\` field says where the type came from. From highest priority to lowest: \`project\`, \`community\`, \`official\`, \`base\`, \`builtin\`.
-- A project that extends another inherits the base's types (\`source: base\`), stacked from the outermost base inward. Its own \`nodedefs/\` definition of the same type wins.
+- A project that extends another inherits the base's types (\`source: base\`), stacked from the outermost base inward. Its own \`nodedefs/\` definition of the same type wins. An \`official\` copy is used only when it is at least as new as the \`base\` or built-in type of the same name; otherwise the \`base\` or built-in type is used.
 - \`catalog\` resolves the \`extends\` chain like \`validate\` does, so \`main.yaml\` and every base must load.
 - A base whose type definitions have problems gives one \`file-invalid\` finding at info in the extending project, with \`project\` set, because types it defines may be missing, so \`unknown-node-type\` may follow. Run \`validate\` in that base to see the problems themselves.
 - Prefer a project-specific type over a generic one when it matches the domain.
@@ -239,7 +239,7 @@ nodes:
 - A patch entry for a ref node that exists in the base, with \`ref: <file>\`, names this project's patch file for that subsystem. It does not change which subsystem the base uses, and canvas names and addresses stay the base's. A base subsystem with no such entry is inherited unchanged.
 - A ref node that is not in the base, with \`ref: <file>\`, adds a subsystem. Its file is a full canvas, not a patch, because there is no base counterpart. Its name must differ from every base canvas name (\`file-invalid\`, error).
 - One patch per canvas. A base subsystem reached through two parent canvases may be patched through either ref node. Naming two different files gives \`patch-ref-conflict\` (error), and the first in load order is used.
-- Patch files get the same load checks as any canvas: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\` and \`version-unsupported\`.
+- Patch files get the same load checks as any canvas: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` and \`version-unsupported\`.
 
 **Nodes** are matched by \`id\` against the base canvas:
 
@@ -297,7 +297,7 @@ nodes:
 
 **What \`validate\` reports for an extending project.** Findings split by what they describe:
 - **Installation-level findings cover the whole resolved view, inherited content included.** These are the zone, placement, trust and access findings (\`zone-*\`, \`placement-conflict\`, \`node-unplaced\`, \`trust-*\`, \`access-rule-*\`, \`edge-enforcement-unused\`), and the link findings (\`link-*\`). They describe this installation, so an unenforced crossing the base already has also fails this project's CI, because this installation carries the risk. Fix it here, for example by patching \`enforcedBy\` onto the base edge. Links count as installation-level because whether a linked project resolves depends on where this chain is checked out and on \`--project\` overrides, not on who wrote the node.
-- **Content-level findings cover only what this project added, replaced or enriched.** These are integrity checks (\`file-unreferenced\` among them, for this project's own files only; \`codeRefs\`, \`decision\` paths, ids, edge endpoints), type warnings (\`unknown-node-type\`, \`invalid-arg\` and the rest), design rules (\`orphan-node\`, cycles, review hints), and this project's own patch ids (\`patch-target-missing\`, \`patch-edge-missing\`, \`patch-target-exists\`, \`patch-edge-exists\`, \`replace-incompatible\`, \`patch-ref-conflict\`). Untouched base content is the job of the base's own CI. Enriching a node makes its content findings this project's: patching only a node's \`description\` reports the base's existing content warnings on that node (for example \`invalid-arg\`) to this project. Patch a node when you mean to own its content. A content finding that one of this project's removals causes on untouched base content is not reported: remove a node and a base node left with no edges gets no \`orphan-node\`.
+- **Content-level findings cover only what this project added, replaced or enriched.** These are integrity checks (\`file-unreferenced\` among them, for this project's own files only; \`codeRefs\`, \`decision\` paths, ids, edge endpoints), type warnings (\`unknown-node-type\`, \`invalid-arg\` and the rest), design rules (\`orphan-node\`, \`circular-dependency\` (skips edges marked \`callback: true\`), review hints), and this project's own patch ids (\`patch-target-missing\`, \`patch-edge-missing\`, \`patch-target-exists\`, \`patch-edge-exists\`, \`replace-incompatible\`, \`patch-ref-conflict\`). Untouched base content is the job of the base's own CI. Enriching a node makes its content findings this project's: patching only a node's \`description\` reports the base's existing content warnings on that node (for example \`invalid-arg\`) to this project. Patch a node when you mean to own its content. A content finding that one of this project's removals causes on untouched base content is not reported: remove a node and a base node left with no edges gets no \`orphan-node\`.
 - **A base's own load and patch issues are reported at their severity,** because the resolved view is built from them. They keep the base's \`file\`, carry \`project: <name>\`, and their message starts with \`Base project '<name>':\`.
 - Each finding's \`file\` is the file to fix. When this project has a file for the finding's canvas (its \`main.yaml\`, a patch, or a subsystem it added), \`file\` is that file, even for inherited content: you fix an inherited finding by patching it there. Otherwise \`file\` is the nearest base's file for that canvas, and the finding also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it. A finding without \`project\` is about this project's own files.
 
@@ -426,7 +426,7 @@ nodes:
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
 - \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
-- Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-cycle\` (errors).
+- Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` (a \`ref\` that is not a flat \`.yaml\` file name), \`ref-cycle\` (errors).
 
 ## 11. Command reference
 

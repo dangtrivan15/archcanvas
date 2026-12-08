@@ -177,20 +177,20 @@ describe('NodeFileSystem', () => {
 
     it('rejects paths that escape root via ..', async () => {
       await expect(fs.readFile('../../etc/passwd')).rejects.toThrow(
-        /Path traversal detected/,
+        /Path escapes the project root/,
       );
     });
 
     it('rejects absolute paths outside root', async () => {
       await expect(fs.readFile('/etc/passwd')).rejects.toThrow(
-        /Path traversal detected/,
+        /Path escapes the project root/,
       );
     });
 
     it('rejects parent-escaping writeFile', async () => {
       await expect(
         fs.writeFile('../escape.txt', 'bad'),
-      ).rejects.toThrow(/Path traversal detected/);
+      ).rejects.toThrow(/Path escapes the project root/);
     });
   });
 });

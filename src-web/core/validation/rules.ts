@@ -1,7 +1,7 @@
 import { isZoneNode } from '@/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { RuleContext, ValidationFinding, ValidationRule } from './types';
-import { findCycles, isOrphan } from './graph';
+import { buildAdjacency, findCycles, isOrphan } from './graph';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -166,7 +166,10 @@ export const circularDependencyRule: ValidationRule = {
   id: 'circular-dependency',
   description: 'Flags directed cycles among in-scope nodes.',
   evaluate(ctx) {
-    const cycles = findCycles(ctx.adjacency);
+    // Callback edges are replies, so they are left out here only: the shared adjacency still
+    // feeds the orphan, WAF/auth and client-inbound checks.
+    const nodeIds = new Set(ctx.adjacency.keys());
+    const cycles = findCycles(buildAdjacency(ctx.edges.filter((e) => e.callback !== true), nodeIds));
     return cycles.map((cycle) => finding({
       ruleId: 'circular-dependency',
       severity: 'warning',
@@ -174,7 +177,7 @@ export const circularDependencyRule: ValidationRule = {
       message: `Cycle detected: ${cycle.join(' → ')} → ${cycle[0]}`,
       nodeId: cycle[0],
       relatedNodeIds: cycle,
-      suggestion: 'Break the cycle by removing or inverting one of the edges in the path.',
+      suggestion: 'Break the cycle by removing or inverting one of the edges in the path. If one edge is the reply to a request going the other way (a webhook or callback), mark it callback: true instead.',
     }, ctx));
   },
 };

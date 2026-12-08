@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { isFlatYamlName } from '../core/refName';
 import type { FileSystem } from '../platform/fileSystem';
 import { Canvas, PatchCanvas, type ProjectLink } from '../types';
 import { edgeKeyOf } from '../types/edgeKey';
@@ -259,6 +260,12 @@ async function compose(below: Layer, self: ProjectHandle, root: CanvasFile<Patch
 
   /** An added subsystem is a full canvas in this project, like any subsystem loadProject reads. */
   const addSubsystem = async (ref: string, referrer: string, ancestors: Set<string>): Promise<void> => {
+    if (!isFlatYamlName(ref)) {
+      // A bad ref names no file, so it is reported as such before any name comparison.
+      const bad = await loadCanvasFile(fs, ref, referrer, Canvas);
+      if ('issue' in bad) own.push(bad.issue);
+      return;
+    }
     const file = fileOf(ref);
     if (ancestors.has(file)) {
       own.push({ code: 'ref-cycle', severity: 'error', file: referrer, message: `Circular reference detected: ${ref}` });

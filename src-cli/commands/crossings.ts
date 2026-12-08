@@ -56,6 +56,7 @@ export const crossingsCommand: CommandSpec = {
         ...(c.fromPort !== undefined ? { fromPort: c.fromPort } : {}),
         ...(c.toPort !== undefined ? { toPort: c.toPort } : {}),
         ...(c.protocol !== undefined ? { protocol: c.protocol } : {}),
+        ...(c.callback ? { callback: true } : {}),
         ...(c.fromZone !== undefined ? { fromZone: c.fromZone } : {}),
         ...(c.toZone !== undefined ? { toZone: c.toZone } : {}),
         ...(c.fromTrustZone !== undefined ? { fromTrustZone: c.fromTrustZone } : {}),

@@ -432,6 +432,16 @@ describe('diskSyncStore', () => {
     expect(useHistoryStore.getState().undoStack).toHaveLength(0);
   });
 
+  it('deleting the file behind an invalid ref leaves the issue as ref-invalid', async () => {
+    fs.seed({ [M]: mainWith({ id: 'old', ref: 'legacy.yml' }), '.archcanvas/legacy.yml': svcYaml() });
+    await file().openProject(fs);
+    expect(file().project!.errors).toContainEqual(expect.objectContaining({ code: 'ref-invalid', target: 'legacy.yml' }));
+    await sync().applyBatch([gone('.archcanvas/legacy.yml')]);
+    const codes = file().project!.errors.map((e) => e.code);
+    expect(codes).toContain('ref-invalid');
+    expect(codes).not.toContain('ref-load-failed');
+  });
+
   it('deleting a clean subsystem file unloads it', async () => {
     await sync().applyBatch([gone(S)]);
     expect(file().project!.canvases.has('svc-api')).toBe(false);

@@ -179,7 +179,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
 
       // Auto-generate lockfile if none existed (from this project's own types only)
       if (!lockfile && fs) {
-        lockfile = generateLockfile(own.registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), new Set(remoteOfficialNodeDefs.keys()));
+        lockfile = generateLockfile(own.registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), remoteOfficialNodeDefs);
         await saveLockfile(fs, lockfile);
       }
 
@@ -262,7 +262,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         tempRegistry,
         new Set(authored.keys()),
         new Set(remoteInstalled.keys()),  // preserves source:'remote' entries
-        new Set(remoteOfficialNodeDefs.keys()),  // preserves source:'remote-official' entries
+        remoteOfficialNodeDefs,  // preserves source:'remote-official' entries
       );
       await saveLockfile(fs, lockfile);
 

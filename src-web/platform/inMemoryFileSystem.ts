@@ -1,4 +1,5 @@
 import type { FileSystem } from './fileSystem';
+import { normalizeInsideRoot } from './pathGuard';
 
 function enoent(path: string): Error {
   const err = new Error(`ENOENT: no such file or directory, '${path}'`) as Error & { code: string };
@@ -91,8 +92,9 @@ export class InMemoryFileSystem implements FileSystem {
     return false;
   }
 
-  async mkdir(_path: string): Promise<void> {
-    // No-op — directories are implicit in the file map
+  async mkdir(path: string): Promise<void> {
+    // Directories are implicit in the file map; only the path is checked.
+    this.normalize(path);
   }
 
   async listEntries(path: string): Promise<{ name: string; type: 'file' | 'directory' }[]> {
@@ -153,6 +155,6 @@ export class InMemoryFileSystem implements FileSystem {
   }
 
   private normalize(path: string): string {
-    return path.replace(/^\/+/, '').replace(/\/+$/, '');
+    return normalizeInsideRoot(path);
   }
 }

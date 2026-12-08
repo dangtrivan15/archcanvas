@@ -699,6 +699,12 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     }
     try {
       const project = await loadProjectFile(fs);
+      try {
+        // Every file already under `.archcanvas`, loaded or not: a new file must not take one.
+        for (const e of await fs.listEntries('.archcanvas')) noteSessionFile(e.name);
+      } catch {
+        // An unreadable listing only means no names are known to be taken.
+      }
       set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
 
       // The base loads in the background: the project opens even when the base is slow or unreachable.

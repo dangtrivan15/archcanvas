@@ -77,6 +77,14 @@
   opacity: 0.6;
 }
 
+/* Callback edges (reply to a request going the other way): dotted and static.
+   Placed after .edge-async and .edge-inherited with higher specificity, so it
+   wins over both; .edge-diff-removed is declared later and still wins. */
+.react-flow__edge-path.edge-callback {
+  stroke-dasharray: 2, 4;
+  animation: none;
+}
+
 /* ------------------------------------------------------------------ */
 /* Selection & highlight halo — wide semi-transparent ring behind edge */
 /* ------------------------------------------------------------------ */

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { run, type CliIo } from '../../src-cli/run';
@@ -260,5 +260,42 @@ describe('contract polish', () => {
     const { code, doc } = await json(['validate', '--root', root, '--project', 'nope=../nope']);
     expect(code).toBe(0);
     expect(findingsOf(doc).map((f) => [f.id, f.severity])).toContainEqual(['link-override-unused', 'warning']);
+  });
+});
+
+describe('a symlink that leads outside the project', () => {
+  const SECRET = 'db_password: hunter2-SECRET\n';
+  function outsideFile(): string {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-outside-')));
+    dirs.push(dir);
+    writeFileSync(join(dir, 'secret.yaml'), SECRET);
+    return join(dir, 'secret.yaml');
+  }
+
+  it('as a subsystem file: resolve prints nothing from it and validate reports ref-load-failed', async () => {
+    const root = project({ 'main.yaml': 'project: { name: P }\nnodes:\n  - id: orders\n    ref: orders.yaml\n' });
+    symlinkSync(outsideFile(), join(root, '.archcanvas', 'orders.yaml'));
+
+    const resolved = await cli(['resolve', '--canvas', 'orders', '--root', root]);
+    expect(resolved.out + resolved.err).not.toContain('hunter2');
+
+    const { code, doc } = await json(['validate', '--root', root]);
+    expect(code).toBe(1);
+    expect(findingsOf(doc)).toContainEqual(expect.objectContaining({
+      id: 'ref-load-failed',
+      severity: 'error',
+      message: expect.stringContaining('Path escapes the project root through a symlink: .archcanvas/orders.yaml'),
+    }));
+    expect(JSON.stringify(doc)).not.toContain('hunter2');
+  });
+
+  it('as main.yaml: the project is unloadable and nothing from the file is printed', async () => {
+    const root = project({});
+    mkdirSync(join(root, '.archcanvas'));
+    symlinkSync(outsideFile(), join(root, '.archcanvas', 'main.yaml'));
+    const r = await cli(['resolve', '--root', root]);
+    expect(r.code).not.toBe(0);
+    expect(r.out + r.err).toContain('through a symlink');
+    expect(r.out + r.err).not.toContain('hunter2');
   });
 });

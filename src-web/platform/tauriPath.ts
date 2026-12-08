@@ -1,3 +1,5 @@
+import { normalizeInsideRoot } from './pathGuard';
+
 /**
  * Resolve a path against a Tauri project root.
  *
@@ -19,4 +21,12 @@ export function resolveTauriPath(rootPath: string, path: string): string {
   }
   const rel = path.replace(/^\/+/, '');
   return `${root}/${rel}`;
+}
+
+/**
+ * Maps a FileSystem path (relative to the project root, checked by
+ * {@link normalizeInsideRoot}) to the path handed to the Tauri fs plugin.
+ */
+export function resolveTauriFsPath(rootPath: string, path: string): string {
+  return resolveTauriPath(rootPath, normalizeInsideRoot(path));
 }

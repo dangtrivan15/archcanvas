@@ -1,4 +1,5 @@
 import type { NodeDef } from '@/types';
+import { fallbackBeatsOfficial } from './inherited';
 import type { LockfileData, LockfileEntry } from './lockfile';
 import {
   parseSemVer,
@@ -58,8 +59,16 @@ export function createRegistry(
     }
   }
 
+  /** The downloaded official copy, unless the fallback has a strictly higher valid semver. */
+  function officialOrFallback(typeKey: string): NodeDef | undefined {
+    const official = remoteOfficial?.get(typeKey);
+    const fallback = builtins.get(typeKey);
+    if (!official || !fallback) return official ?? fallback;
+    return fallbackBeatsOfficial(official, fallback) ? fallback : official;
+  }
+
   function resolveByKey(typeKey: string): NodeDef | undefined {
-    return authored.get(typeKey) ?? remoteInstalled?.get(typeKey) ?? remoteOfficial?.get(typeKey) ?? builtins.get(typeKey);
+    return authored.get(typeKey) ?? remoteInstalled?.get(typeKey) ?? officialOrFallback(typeKey);
   }
 
   function resolve(type: string): NodeDef | undefined {
@@ -94,7 +103,7 @@ export function createRegistry(
     // Build from lowest-to-highest priority so that last write wins:
     // builtins (lowest) → remoteOfficial → remoteInstalled → authored (highest)
     const merged = new Map(builtins);
-    for (const [key, def] of (remoteOfficial ?? [])) merged.set(key, def);
+    for (const key of (remoteOfficial?.keys() ?? [])) merged.set(key, officialOrFallback(key)!);
     for (const [key, def] of (remoteInstalled ?? [])) merged.set(key, def);
     for (const [key, def] of authored) merged.set(key, def);
     return Array.from(merged.values());

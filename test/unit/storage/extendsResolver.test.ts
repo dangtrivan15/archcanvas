@@ -428,6 +428,17 @@ describe('loadResolvedProject — patch-tree issues', () => {
     expect(canvas(view, 'svc.yaml')).toEqual(baseSvc);
   });
 
+  it.each(['../svc.yaml', 'sub/svc.yaml', 'svc'])('an added subsystem with the bad ref %j is ref-invalid, not a name clash', async (ref) => {
+    const { fs, open } = memProjects({
+      base: baseFiles,
+      ext: { '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc2', ref, add: true }] }) },
+    });
+    const view = await loadResolvedProject(fs('ext'), open, new Map());
+    expect(view.issues).toEqual([
+      expect.objectContaining({ code: 'ref-invalid', file: '.archcanvas/main.yaml', target: ref }),
+    ]);
+  });
+
   it('extends outside the root is file-invalid', async () => {
     const { fs, open } = memProjects({
       base: baseFiles,

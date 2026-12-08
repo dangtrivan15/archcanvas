@@ -175,10 +175,7 @@ describe('downloadAndInstallNodeDef', () => {
     );
 
     // Must not have written any file
-    const exists = await fs.exists(
-      '.archcanvas/nodedefs/community-evil/../../escape.yaml',
-    );
-    expect(exists).toBe(false);
+    expect(fs.getAll()).toEqual({});
   });
 
   it('throws if namespace contains a backslash "\\"', async () => {

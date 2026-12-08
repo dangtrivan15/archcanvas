@@ -54,6 +54,19 @@ function getMainPath(container: HTMLElement) {
 }
 
 describe('EdgeRenderer', () => {
+  describe('callback edges', () => {
+    const classOf = (data: CanvasEdgeData) =>
+      getMainPath(render(React.createElement(EdgeRenderer, { ...defaultProps, data } as never)).container)?.getAttribute('class') ?? '';
+
+    it('adds edge-callback for a callback edge', () => {
+      expect(classOf(makeData({ edge: makeEdge({ callback: true }) }))).toContain('edge-callback');
+    });
+
+    it('does not add edge-callback otherwise', () => {
+      expect(classOf(makeData())).not.toContain('edge-callback');
+    });
+  });
+
   describe('style categories', () => {
     it('renders path with edge-sync class for sync protocol', () => {
       const { container } = render(

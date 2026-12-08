@@ -193,6 +193,20 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
           />
         </div>
 
+        {/* Callback */}
+        <div className="text-xs">
+          <label className="flex items-center gap-1.5 font-medium text-gray-700">
+            <input
+              type="checkbox"
+              checked={edge.callback === true}
+              onChange={(e) =>
+                useGraphStore.getState().updateEdge(canvasId, from, to, { callback: e.target.checked ? true : undefined })
+              }
+            />
+            Callback (reply to a request going the other way)
+          </label>
+        </div>
+
         {/* Entities */}
         <div className="text-xs">
           <label className="block font-medium text-gray-700 mb-1">Entities</label>

@@ -232,4 +232,44 @@ describe('validate', () => {
       expect(doc.error.code).toBe('usage');
     });
   });
+
+  it('a ref that leaves .archcanvas/ is a ref-invalid error and exits 1', async () => {
+    mkdirSync(join(tmp, '.archcanvas'));
+    writeFileSync(
+      join(tmp, '.archcanvas', 'main.yaml'),
+      'apiVersion: v1\nproject:\n  name: P\nnodes:\n  - id: sub\n    ref: ../x.yaml\n',
+    );
+    const { code, doc } = await validateJson(['--root', tmp]);
+    expect(code).toBe(1);
+    expect(ids(doc)).toContain('ref-invalid');
+  });
+
+  it('a backslash in a codeRef or a decision path is a missing-file warning, not a crash', async () => {
+    mkdirSync(join(tmp, '.archcanvas'));
+    writeFileSync(
+      join(tmp, '.archcanvas', 'main.yaml'),
+      [
+        'apiVersion: v1',
+        'project:',
+        '  name: P',
+        'nodes:',
+        '  - id: a',
+        '    type: compute/service',
+        "    codeRefs: ['src\\api.ts']",
+        '  - id: b',
+        '    type: compute/service',
+        'edges:',
+        '  - from: { node: a }',
+        '    to: { node: b }',
+        '    enforcedBy:',
+        "      - kind: network-policy",
+        "        decision: 'docs\\adr-1.md'",
+        '',
+      ].join('\n'),
+    );
+    const { code, doc } = await validateJson(['--root', tmp]);
+    expect(code).toBe(0);
+    expect(ids(doc)).toContain('coderef-missing');
+    expect(ids(doc)).toContain('decision-missing');
+  });
 });

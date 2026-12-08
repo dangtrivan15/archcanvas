@@ -3,6 +3,7 @@ import type { ResolvedView } from '@/storage/extendsResolver';
 import { ownerAt, type PathOwner } from '@/storage/patch';
 import { integrityFinding, type FindingLocation } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
+import { PathEscapeError } from '@/platform/pathGuard';
 import { edgeKeyOf, formatAddress, isUnsafeId } from './address';
 import type { ProjectIndex } from './projectIndex';
 import type { ZoneTree } from './zones';
@@ -78,7 +79,14 @@ export async function checkIntegrity(
     const upto = handles.get(owner ?? touched) ?? view.chain.length - 1;
     const candidates = owner !== undefined ? [view.chain[upto]] : view.chain.slice(0, upto + 1).reverse();
     const f = await pathFinding(path, kind, missingRule, loc, async (n) => {
-      for (const h of candidates) if (await h.fs.exists(n)) return true;
+      for (const h of candidates) {
+        try {
+          if (await h.fs.exists(n)) return true;
+        } catch (err) {
+          // A path the filesystem refuses (e.g. a backslash) names no file.
+          if (!(err instanceof PathEscapeError)) throw err;
+        }
+      }
       return false;
     });
     if (f) findings.push(f);

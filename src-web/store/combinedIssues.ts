@@ -39,6 +39,9 @@ export function issueAction(issue: LoadIssue): string {
   if (issue.code === 'ref-load-failed') {
     return `Fix or restore ${issue.target ?? 'the referenced file'}, then reload.`;
   }
+  if (issue.code === 'ref-invalid') {
+    return 'Rename the ref to a .yaml file directly inside .archcanvas/ (no folders).';
+  }
   if (issue.code === 'patch-target-missing' || issue.code === 'patch-edge-missing') {
     return 'The base no longer has this; update or remove the entry in this project’s file.';
   }

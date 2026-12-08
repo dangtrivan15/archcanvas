@@ -424,4 +424,40 @@ describe('createRegistry', () => {
       )).toBe(true);
     });
   });
+
+  describe('a newer fallback beats an older official copy', () => {
+    const key = 'compute/service';
+    const run = (official: string, builtin: string) => {
+      const ro = new Map([[key, makeNodeDef('compute', 'service', { displayName: 'Official', version: official })]]);
+      const bi = new Map([[key, makeNodeDef('compute', 'service', { displayName: 'Builtin', version: builtin })]]);
+      const { registry } = createRegistry(bi, new Map(), null, ro);
+      const listed = registry.list().filter((d) => `${d.metadata.namespace}/${d.metadata.name}` === key);
+      expect(listed).toHaveLength(1);
+      // list() and resolve() agree on the winner
+      expect(listed[0]).toBe(registry.resolve(key));
+      expect(registry.resolveVersioned({ typeKey: key }).nodeDef).toBe(registry.resolve(key));
+      return registry.resolve(key)?.metadata.displayName;
+    };
+
+    it('built-in 1.1.0 beats official 1.0.0', () => expect(run('1.0.0', '1.1.0')).toBe('Builtin'));
+    it('official 1.2.0 beats built-in 1.1.0', () => expect(run('1.2.0', '1.1.0')).toBe('Official'));
+    it('equal versions keep the official copy', () => expect(run('1.1.0', '1.1.0')).toBe('Official'));
+    it('an unparseable official version keeps the official copy', () => expect(run('next', '1.1.0')).toBe('Official'));
+    it('an unparseable fallback version keeps the official copy', () => expect(run('1.0.0', 'next')).toBe('Official'));
+
+    it('search finds the winner only', () => {
+      const ro = new Map([[key, makeNodeDef('compute', 'service', { description: 'official', version: '1.0.0' })]]);
+      const bi = new Map([[key, makeNodeDef('compute', 'service', { description: 'builtin', version: '1.1.0' })]]);
+      const { registry } = createRegistry(bi, new Map(), null, ro);
+      expect(registry.search('official')).toHaveLength(0);
+      expect(registry.listByNamespace('compute')[0].metadata.description).toBe('builtin');
+    });
+
+    it('remote-installed is not affected by a newer built-in', () => {
+      const ri = new Map([[key, makeNodeDef('compute', 'service', { displayName: 'Installed', version: '1.0.0' })]]);
+      const bi = new Map([[key, makeNodeDef('compute', 'service', { version: '9.0.0' })]]);
+      const { registry } = createRegistry(bi, new Map(), null, undefined, ri);
+      expect(registry.resolve(key)?.metadata.displayName).toBe('Installed');
+    });
+  });
 });

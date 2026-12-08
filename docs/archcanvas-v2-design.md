@@ -127,9 +127,9 @@ project:
 # Software — nodes in this scope
 nodes:
   - id: svc-order-service
-    ref: svc-order-service             # separate file (subsystem canvas)
+    ref: svc-order-service.yaml      # separate file (subsystem canvas)
   - id: svc-user-service
-    ref: svc-user-service              # separate file (subsystem canvas)
+    ref: svc-user-service.yaml       # separate file (subsystem canvas)
   - id: db-postgres                    # inline leaf node
     type: data/database
     displayName: PostgreSQL
@@ -163,6 +163,12 @@ edges:
     protocol: SQL
     label: persist orders
     entities: [Order]
+  # The reply leg of a request going the other way: the cycle check skips it.
+  - from: { node: mq-kafka }
+    to: { node: svc-order-service }
+    protocol: Kafka
+    label: delivery receipts
+    callback: true
 ```
 
 ### Subsystem Canvas File (`svc-order-service.yaml`)

@@ -348,6 +348,28 @@ describe('patch edges', () => {
     expect(out.edges).toEqual([{ from: { node: 'db' }, to: { node: 'api' }, entities: { append: ['Order'] } }]);
   });
 
+  it('callback: set on a base edge writes only that field; clearing restores the base', () => {
+    const set = data(patchUpdateEdge(ctx({}), 'api', 'db', { callback: true }));
+    expect(set.edges).toEqual([{ ...apiDb, callback: true }]);
+    expect(shown(set).edges![0]).toMatchObject({ callback: true });
+  });
+
+  it('callback: clearing on a base edge that has it writes null, or drops the entry', () => {
+    const baseCb = c({ ...base, edges: [{ from: { node: 'api' }, to: { node: 'db' }, callback: true }] });
+    const mk = (patch: Record<string, unknown>): PatchCtx => {
+      const p = c(patch);
+      const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: baseCb, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+      return { patch: p, base: baseCb, combined };
+    };
+    const cleared = data(patchUpdateEdge(mk({}), 'api', 'db', { callback: undefined }));
+    expect(cleared.edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, callback: null }]);
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: baseCb, own: { data: cleared, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    expect(combined.canvas.edges![0].callback).toBeUndefined();
+    // A set then clear on a base edge without the flag leaves no entry.
+    const c1 = ctx({ edges: [{ ...apiDb, callback: true }] });
+    expect(data(patchUpdateEdge(c1, 'api', 'db', { callback: undefined })).edges).toEqual([]);
+  });
+
   it('removeEdge on a base edge writes remove: true', () => {
     const out = data(patchRemoveEdge(ctx({}), 'api', 'db'));
     expect(out.edges).toEqual([{ ...apiDb, remove: true }]);

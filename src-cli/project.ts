@@ -1,3 +1,4 @@
+import { mergeBaseTiers } from '@/core/registry/inherited';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
@@ -96,7 +97,11 @@ async function inheritedTypes(base: FileSystem): Promise<{ defs: Map<string, Nod
   } catch {
     return { defs: new Map(), problems: 1 };
   }
-  const defs = new Map([...local.remoteOfficialNodeDefs, ...local.remoteInstalledNodeDefs, ...local.nodeDefs]);
+  const defs = mergeBaseTiers(loadBuiltins(), {
+    official: local.remoteOfficialNodeDefs,
+    installed: local.remoteInstalledNodeDefs,
+    authored: local.nodeDefs,
+  });
   return { defs, problems: local.errors.length };
 }
 
@@ -153,7 +158,11 @@ export async function openProject(root: string, global: GlobalOptions, cwd: stri
   );
 
   // This project's own tiers, lowest first so higher tiers overwrite.
-  for (const k of local.remoteOfficialNodeDefs.keys()) registrySources.set(k, 'official');
+  for (const [k, official] of local.remoteOfficialNodeDefs) {
+    // A key whose fallback copy won on version still reports where that copy came from.
+    const won = registry.resolve(k);
+    if (won === official) registrySources.set(k, 'official');
+  }
   for (const k of local.remoteInstalledNodeDefs.keys()) registrySources.set(k, 'community');
   for (const k of local.nodeDefs.keys()) registrySources.set(k, 'project');
 

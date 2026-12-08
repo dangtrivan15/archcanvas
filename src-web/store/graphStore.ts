@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { produceWithPatches } from 'immer';
 import type { Node, Edge, Entity, Position } from '@/types';
+import { isFlatYamlName } from '@/core/refName';
 import type { EngineResult } from '@/core/graph/types';
 import type { InlineNodeUpdates, EdgeUpdates, EntityUpdates } from '@/core/graph/engine';
 import {
@@ -28,6 +29,7 @@ import {
   type PatchCtx,
 } from '@/core/graph/patchEdit';
 import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCanvases';
+import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
 import { isSessionFile } from '@/storage/sessionFiles';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
@@ -52,7 +54,7 @@ interface GraphStoreState {
   updateEntity(canvasId: string, entityName: string, updates: EntityUpdates): EngineResult;
   createSubsystem(
     parentCanvasId: string,
-    input: { id: string; type: string; displayName?: string },
+    input: { id: string; type: string; displayName?: string; fileName?: string },
   ): EngineResult;
 }
 
@@ -122,7 +124,7 @@ function baseParentOf(id: string): { parent: string; ref: string } | undefined {
  */
 export function patchFileName(ref: string, id: string, taken: (name: string) => boolean): string {
   const last = ref.split(/[\\/]/).pop() ?? '';
-  const plain = /^[A-Za-z0-9._-]+\.yaml$/.test(last) && !last.startsWith('.');
+  const plain = isFlatYamlName(last);
   const stem0 = (plain ? last.slice(0, -'.yaml'.length) : id.replace(/[^A-Za-z0-9._-]/g, '_')).replace(/^\.+/, '_');
   const stem = stem0 === '' ? 'canvas' : stem0;
   let name = `${stem}.yaml`;
@@ -132,12 +134,17 @@ export function patchFileName(ref: string, id: string, taken: (name: string) => 
 
 /**
  * Whether a file name under `.archcanvas` is taken: by a canvas of the project, by a
- * file some `ref` of the project names (loaded or not), by a file on disk the project
- * does not load, or by a file this session registered or saved. Case-insensitive.
+ * file some `ref` of the project names (loaded or not), by (with `withBase`) a canvas file of the base chain,
+ * by a file the app manages, by a file on disk when the project opened (loaded or not), or by a file this
+ * session registered or saved. Case-insensitive.
  */
-function nameTaken(): (name: string) => boolean {
+function nameTaken(withBase = false): (name: string) => boolean {
   const project = useFileStore.getState().project;
-  const taken = new Set([...useBaseStore.getState().ownFiles].map((n) => n.toLowerCase()));
+  const taken = new Set(
+    [...(withBase ? useBaseStore.getState().baseFiles : []), ...APP_MANAGED_PATHS.filter((p) => !p.endsWith('/'))].map((n) =>
+      n.toLowerCase(),
+    ),
+  );
   for (const [file, canvas] of project?.byFile ?? []) {
     taken.add(file.slice(file.lastIndexOf('/') + 1).toLowerCase());
     for (const node of canvas.data.nodes ?? []) {
@@ -145,6 +152,14 @@ function nameTaken(): (name: string) => boolean {
     }
   }
   return (name) => taken.has(name.toLowerCase()) || isSessionFile(name);
+}
+
+/** Refuses a caller-chosen subsystem file name that is not a flat `.yaml` name or is already taken. */
+function refuseFileName(fileName: string | undefined): EngineResult | null {
+  if (fileName === undefined) return null;
+  if (!isFlatYamlName(fileName)) return { ok: false, error: { code: 'INVALID_FILE_NAME', fileName } };
+  if (nameTaken(true)(fileName)) return { ok: false, error: { code: 'FILE_NAME_TAKEN', fileName } };
+  return null;
 }
 
 /** What an op says about an edit on a canvas: the error that refuses it, or null. */
@@ -390,6 +405,8 @@ export const useGraphStore = create<GraphStoreState>(() => ({
       if (!getRegistry()?.resolve(input.type)) {
         return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
       }
+      const fileRefusal = refuseFileName(input.fileName);
+      if (fileRefusal) return fileRefusal;
       // The bootstrap registers the canvases on the way here: a new subsystem may not take one of their ids.
       if (useFileStore.getState().project?.canvases.has(input.id) || useBaseStore.getState().canvases.has(input.id)) {
         return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
@@ -413,7 +430,10 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     const displayName = input.displayName ?? nodeDef.metadata.displayName;
 
     // 3. Register child canvas in fileStore (check canvas collision first), under a file name no file holds
-    const fileName = patchFileName(`${input.id}.yaml`, input.id, nameTaken());
+    // A bootstrap above may have taken the requested name, so it is checked again.
+    const fileRefusal = refuseFileName(input.fileName);
+    if (fileRefusal) return fileRefusal;
+    const fileName = input.fileName ?? patchFileName(`${input.id}.yaml`, input.id, nameTaken(true));
     const childData = {
       id: input.id,
       type: input.type,
