@@ -14,6 +14,7 @@ import { RightPanel } from "@/components/layout/RightPanel";
 import { StatusBar } from "@/components/layout/StatusBar";
 import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
 import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
+import { DesktopFarewellBar } from "@/components/layout/DesktopFarewellBar";
 import { ProjectGate } from "@/components/layout/ProjectGate";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
@@ -40,6 +41,15 @@ import '@/store/themeStore'; // side-effect: applies theme on import
 enablePatches();
 
 export function App() {
+  return (
+    <>
+      <AppContent />
+      <DesktopFarewellBar />
+    </>
+  );
+}
+
+function AppContent() {
   const leftPanelRef = useRef<PanelImperativeHandle>(null);
   const rightPanelRef = useRef<PanelImperativeHandle>(null);
 
