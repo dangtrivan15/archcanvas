@@ -13,7 +13,7 @@ export function DesktopFarewellBar() {
   if (!isTauriRuntime()) return null;
 
   return (
-    <AnimatedBanner visible={!dismissed} variant="info" className="flex items-center">
+    <AnimatedBanner visible={!dismissed} variant="info" className="flex items-center border-border bg-accent text-accent-foreground">
       <span>
         <strong className="font-semibold">The desktop app is retiring</strong>{' '}
         <span>
@@ -34,7 +34,7 @@ export function DesktopFarewellBar() {
       <button
         type="button"
         aria-label="Dismiss"
-        className="ml-auto cursor-pointer px-1 hover:bg-white/10"
+        className="ml-auto cursor-pointer px-1 hover:bg-foreground/10"
         onClick={() => setDismissed(true)}
       >
         ×
