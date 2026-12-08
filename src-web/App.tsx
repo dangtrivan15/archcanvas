@@ -14,6 +14,8 @@ import { RightPanel } from "@/components/layout/RightPanel";
 import { StatusBar } from "@/components/layout/StatusBar";
 import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
 import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
+import { isTauriRuntime } from "@/platform/filePicker";
+import { DesktopFarewellBar } from "@/components/layout/DesktopFarewellBar";
 import { ProjectGate } from "@/components/layout/ProjectGate";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
@@ -40,6 +42,19 @@ import '@/store/themeStore'; // side-effect: applies theme on import
 enablePatches();
 
 export function App() {
+  // Web renders AppContent alone (no wrapper element); the desktop shell stacks the bar above it.
+  if (!isTauriRuntime()) return <AppContent />;
+  return (
+    <div className="flex h-screen flex-col">
+      <DesktopFarewellBar />
+      <div className="min-h-0 flex-1 [&>*]:h-full">
+        <AppContent />
+      </div>
+    </div>
+  );
+}
+
+function AppContent() {
   const leftPanelRef = useRef<PanelImperativeHandle>(null);
   const rightPanelRef = useRef<PanelImperativeHandle>(null);
 
