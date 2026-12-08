@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 const { isTauriRuntime, open } = vi.hoisted(() => ({
@@ -45,15 +45,21 @@ describe('DesktopFarewellBar', () => {
     expect(open).toHaveBeenCalledWith('https://app.archcanvas.dev');
   });
 
+  let setItem: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    setItem = vi.spyOn(Storage.prototype, 'setItem');
+  });
+  afterEach(() => {
+    setItem.mockRestore();
+  });
+
   it('dismiss hides it for this session', async () => {
     isTauriRuntime.mockReturnValue(true);
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
     render(<DesktopFarewellBar />);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     await vi.waitFor(() =>
       expect(screen.queryByText('The desktop app is retiring')).toBeNull(),
     );
     expect(setItem).not.toHaveBeenCalled();
-    setItem.mockRestore();
   });
 });
