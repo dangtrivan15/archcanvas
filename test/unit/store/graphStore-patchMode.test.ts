@@ -144,10 +144,12 @@ describe('patch canvases never pin entries that enrich a base node', () => {
     expect(nodeOf(ROOT_CANVAS_KEY, 'third').position).toEqual({ x: 9, y: 9 });
   });
 
-  it('an explicit drag of the enrichment still writes its position', async () => {
+  it('an explicit drag of the enrichment is refused: the base owns its position (1A)', async () => {
     await open(EXTENDING);
-    useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 4, y: 4 });
-    expect(nodeOf(ROOT_CANVAS_KEY, 'api').position).toEqual({ x: 4, y: 4 });
+    expect(useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 4, y: 4 })).toEqual({
+      ok: false, error: { code: 'BASE_NODE_POSITION', nodeId: 'api' },
+    });
+    expect(nodeOf(ROOT_CANVAS_KEY, 'api').position).toBeUndefined();
   });
 
   it('duplicating an enrichment entry does not fill its position from the drawn one', async () => {

@@ -3,6 +3,8 @@ import { validateArchitecture } from '@/core/validation';
 import type { ValidationReport } from '@/core/validation';
 import { useFileStore } from './fileStore';
 import { useNavigationStore } from './navigationStore';
+import { useBaseStore } from './baseStore';
+import { viewOf } from './combinedCanvas';
 import { useRegistryStore } from './registryStore';
 
 export type ValidationStatus = 'idle' | 'running' | 'done';
@@ -31,7 +33,8 @@ export const useValidationStore = create<ValidationStoreState>((set) => ({
     set({ status: 'running' });
 
     const resolvedCanvasId = canvasId ?? useNavigationStore.getState().currentCanvasId;
-    const canvas = useFileStore.getState().getCanvas(resolvedCanvasId)?.data;
+    // An extending project is validated as the combined canvas it shows, not as its patch file.
+    const canvas = viewOf(resolvedCanvasId);
     const registry = useRegistryStore.getState().registry;
 
     if (!canvas || !registry) {
@@ -83,6 +86,9 @@ export function subscribeValidationAutoRun(): () => void {
       scheduleRun();
     }
   });
+  const unsubBase = useBaseStore.subscribe((state, prev) => {
+    if (state.version !== prev.version || state.status !== prev.status) scheduleRun();
+  });
   const unsubNav = useNavigationStore.subscribe((state, prev) => {
     if (state.currentCanvasId !== prev.currentCanvasId) {
       scheduleRun();
@@ -97,6 +103,7 @@ export function subscribeValidationAutoRun(): () => void {
       debounceTimer = undefined;
     }
     unsubFile();
+    unsubBase();
     unsubNav();
     activeUnsubscribe = undefined;
   };

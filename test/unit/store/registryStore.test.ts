@@ -708,3 +708,66 @@ spec:
     });
   });
 });
+
+describe('registryStore — inherited types', () => {
+  const def = (name: string, description: string) => `
+kind: NodeDef
+apiVersion: v1
+metadata:
+  name: ${name}
+  namespace: custom
+  version: "1.0.0"
+  displayName: ${name}
+  description: ${description}
+  icon: Box
+  shape: rectangle
+spec:
+  ports:
+    - name: in
+      direction: inbound
+      protocol: [HTTP]
+`;
+  const own = def('shared', 'the project own');
+
+  beforeEach(() => {
+    useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map() });
+  });
+
+  /** Defs as a base's `.archcanvas/nodedefs/` loads them, through the same registry path. */
+  async function inheritedFrom(yaml: Record<string, string>) {
+    const base = new InMemoryFileSystem();
+    base.seed(Object.fromEntries(Object.entries(yaml).map(([f, c]) => [`.archcanvas/nodedefs/${f}`, c])));
+    const { loadProjectLocal } = await import('@/core/registry');
+    return (await loadProjectLocal(base, null)).nodeDefs;
+  }
+
+  it("a base project's local nodedef resolves in the extending project", async () => {
+    await useRegistryStore.getState().initialize(new InMemoryFileSystem());
+    expect(useRegistryStore.getState().resolve('custom/only-in-base')).toBeUndefined();
+    useRegistryStore.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
+    expect(useRegistryStore.getState().resolve('custom/only-in-base')?.metadata.description).toBe('from the base');
+    expect(useRegistryStore.getState().resolve('compute/service')).toBeDefined();
+  });
+
+  it("the project's own nodedef wins over the base's", async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/nodedefs/shared.yaml': own });
+    await useRegistryStore.getState().initialize(fs);
+    useRegistryStore.getState().setInherited(await inheritedFrom({ 'shared.yaml': def('shared', 'from the base') }));
+    expect(useRegistryStore.getState().resolve('custom/shared')?.metadata.description).toBe('the project own');
+  });
+
+  it('inherited types survive initialize and clear with an empty set', async () => {
+    useRegistryStore.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
+    await useRegistryStore.getState().initialize(new InMemoryFileSystem());
+    expect(useRegistryStore.getState().resolve('custom/only-in-base')).toBeDefined();
+    useRegistryStore.getState().setInherited(new Map());
+    expect(useRegistryStore.getState().resolve('custom/only-in-base')).toBeUndefined();
+  });
+
+  it('inherited types never enter the lockfile', async () => {
+    useRegistryStore.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
+    await useRegistryStore.getState().initialize(new InMemoryFileSystem());
+    expect(Object.keys(useRegistryStore.getState().lockfile?.entries ?? {})).not.toContain('custom/only-in-base');
+  });
+});

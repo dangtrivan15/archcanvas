@@ -23,12 +23,14 @@ test('a patch whose lists use { append } opens, and its entries show with the ca
       writeFile: async () => {},
       exists: async (p: string) => p === '.archcanvas' || p === '.archcanvas/main.yaml',
       mkdir: async () => {},
+      // A web project, so the opener asks for the base folder instead of giving up.
+      getRootHandle: () => ({ name: 'x' }),
       listFiles: async () => ['.archcanvas/main.yaml'],
     };
     await store.getState().openProject(fs);
   }, readFileSync(ONPREM, 'utf-8'));
 
-  await expect(page.getByRole('status').filter({ hasText: 'This project extends cloud.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'This project extends cloud' })).toBeVisible();
 
   // Validation runs on open (debounced); it must finish instead of throwing on an append value.
   await expect
@@ -104,12 +106,14 @@ test('a patch that deletes fields with null opens, validates and shows its entri
       writeFile: async () => {},
       exists: async (p: string) => p === '.archcanvas' || p === '.archcanvas/main.yaml',
       mkdir: async () => {},
+      // A web project, so the opener asks for the base folder instead of giving up.
+      getRootHandle: () => ({ name: 'x' }),
       listFiles: async () => ['.archcanvas/main.yaml'],
     };
     await store.getState().openProject(fs);
   }, NULLS);
 
-  await expect(page.getByRole('status').filter({ hasText: 'This project extends app.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'This project extends app' })).toBeVisible();
   await expect
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .poll(() => page.evaluate(() => (window as any).__archcanvas_validationStore__.getState().status))

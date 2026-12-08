@@ -35,9 +35,12 @@ interface Plan {
   anchor: { x: number; y: number };
 }
 
+/** Whether `n` has a place on the canvas. A position with only a size (Auto Layout's input) has none. */
+const isPositioned = (n: Node) => typeof n.position?.x === 'number' && typeof n.position?.y === 'number';
+
 function buildPlan(input: PlacementInput): Plan | null {
   const nodes = input.canvas.nodes ?? [];
-  const unpositioned = nodes.filter((n) => !n.position);
+  const unpositioned = nodes.filter((n) => !isPositioned(n));
   if (unpositioned.length === 0) return null;
 
   if (unpositioned.length === nodes.length) {
@@ -56,7 +59,7 @@ function anchorBelow(nodes: Node[]): { x: number; y: number } {
   let minX = Infinity;
   let maxY = -Infinity;
   for (const n of nodes) {
-    if (!n.position) continue;
+    if (!n.position || !isPositioned(n)) continue;
     minX = Math.min(minX, n.position.x);
     maxY = Math.max(maxY, n.position.y + (n.position.height ?? DEFAULT_NODE_HEIGHT));
   }

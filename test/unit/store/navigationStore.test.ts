@@ -4,6 +4,7 @@ import { useNavigationStore } from '@/store/navigationStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { useBaseStore } from '@/store/baseStore';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -424,6 +425,36 @@ describe('navigationStore', () => {
 
       expect(useNavigationStore.getState().getSavedViewport('canvas-a')).toEqual({ x: 1, y: 2, zoom: 1 });
       expect(useNavigationStore.getState().getSavedViewport('canvas-b')).toEqual({ x: 3, y: 4, zoom: 2 });
+    });
+  });
+
+  describe('an extending project', () => {
+    it('dives into a base subsystem the patch never mentions, and takes its name from the base', () => {
+      const loaded = { filePath: '.archcanvas/main.yaml', data: { nodes: [] }, doc: undefined };
+      useFileStore.setState({
+        project: {
+          root: loaded,
+          canvases: new Map([[ROOT_CANVAS_KEY, loaded]]),
+          byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+          errors: [],
+          extends: 'core',
+        } as never,
+      });
+      useBaseStore.setState({
+        status: 'ready',
+        baseName: 'core',
+        version: 1,
+        canvases: new Map([
+          [ROOT_CANVAS_KEY, { nodes: [{ id: 'svc', ref: 'svc.yaml' }], edges: [{ from: { node: 'svc' }, to: { node: 'x' } }] } as never],
+          ['svc', { displayName: 'Service', nodes: [] } as never],
+        ]),
+      });
+      useNavigationStore.getState().diveIn('svc');
+      const nav = useNavigationStore.getState();
+      expect(nav.currentCanvasId).toBe('svc');
+      expect(nav.breadcrumb[1].displayName).toBe('Service');
+      expect(nav.parentEdges).toHaveLength(1);
+      useBaseStore.getState().reset();
     });
   });
 });

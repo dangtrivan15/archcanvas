@@ -19,6 +19,8 @@ import { useHistoryStore } from '@/store/historyStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { useBaseStore } from '@/store/baseStore';
+import { useDiffStore } from '@/store/diffStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { useCanvasRenderer } from '@/components/canvas/hooks/useCanvasRenderer';
@@ -425,5 +427,238 @@ describe('useCanvasRenderer placement', () => {
       expect(ids.some((i) => i.includes('y'))).toBe(false);
       expect(result.current.nodes.some((n) => n.id === 'a')).toBe(true);
     });
+  });
+});
+
+describe('useCanvasRenderer: a project that extends another', () => {
+  const pos = (x: number) => ({ x, y: x });
+  const baseRoot = {
+    nodes: [
+      { id: 'api', type: 'compute/service', displayName: 'API', position: pos(1) },
+      { id: 'db', type: 'data/database', position: pos(2) },
+      { id: 'q', type: 'messaging/message-queue', position: pos(3) },
+    ],
+    edges: [{ from: { node: 'api' }, to: { node: 'db' } }],
+  };
+
+  function open(patch: Record<string, unknown>, extendsName: string | null = 'core') {
+    const loaded = { filePath: '.archcanvas/main.yaml', data: patch, doc: undefined };
+    useFileStore.setState({
+      project: {
+        root: loaded,
+        canvases: new Map([['__root__', loaded]]),
+        byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+        errors: [],
+        extends: extendsName ?? undefined,
+      } as never,
+    });
+  }
+  const baseReady = () =>
+    useBaseStore.setState({
+      status: 'ready',
+      baseName: 'core',
+      version: 1,
+      canvases: new Map([['__root__', baseRoot as never]]),
+    });
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map() });
+    useNavigationStore.setState({ currentCanvasId: '__root__', breadcrumb: [{ canvasId: '__root__', displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    await useRegistryStore.getState().initialize();
+  });
+
+  it('an extending canvas renders combined nodes with base types', () => {
+    open({ nodes: [{ id: 'api', displayName: 'Gateway' }, { id: 'cache', add: true, type: 'data/cache', position: pos(9) }] });
+    baseReady();
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.map((n) => n.id).sort()).toEqual(['api', 'cache', 'db', 'q']);
+    const api = result.current.nodes.find((n) => n.id === 'api')!;
+    expect(api.data.nodeDef?.metadata.name).toBeTruthy();
+    expect(api.data.node).toMatchObject({ type: 'compute/service', displayName: 'Gateway' });
+    expect(result.current.edges).toHaveLength(1);
+    expect(result.current.nodes.find((n) => n.id === 'cache')!.data.diffStatus).toBe('added');
+  });
+
+  it('an enriched node gets diffStatus modified', () => {
+    open({ nodes: [{ id: 'api', displayName: 'Gateway' }] });
+    baseReady();
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.find((n) => n.id === 'api')!.data.diffStatus).toBe('modified');
+    expect(result.current.nodes.find((n) => n.id === 'db')!.data.diffStatus).toBeUndefined();
+  });
+
+  it('a removed base node renders as a ghost unless its id is present', () => {
+    open({ nodes: [{ id: 'q', remove: true }] });
+    baseReady();
+    const { result } = renderHook(() => useCanvasRenderer());
+    const q = result.current.nodes.filter((n) => n.id === 'q');
+    expect(q).toHaveLength(1);
+    expect(q[0].data.diffStatus).toBe('removed');
+    expect(q[0].selectable).toBe(false);
+  });
+
+  it('never draws a ghost with the id of a node on the combined canvas', () => {
+    // The working copy dropped the patch entry that HEAD had, so the overlay calls `api` removed
+    // while the combined canvas still shows the base's `api`.
+    open({ nodes: [] });
+    baseReady();
+    const head = { nodes: [{ id: 'api', type: 'compute/service', displayName: 'X' }], edges: [{ from: { node: 'api' }, to: { node: 'db' } }] };
+    const diff = {
+      canvasId: '__root__',
+      nodes: new Map([['api', { nodeId: 'api', status: 'removed', properties: [] }]]),
+      edges: new Map([['api:→db:', { edgeKey: 'api:→db:', status: 'removed', properties: [] }]]),
+      summary: {},
+    };
+    useDiffStore.setState({
+      enabled: true,
+      canvasDiffs: new Map([['__root__', diff as never]]),
+      baseCanvases: new Map([['__root__', head as never]]),
+    });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.filter((n) => n.id === 'api')).toHaveLength(1);
+    expect(result.current.edges.filter((e) => e.id.startsWith('diff-removed-'))).toHaveLength(0);
+  });
+
+  it('the git overlay replaces the marks while enabled', () => {
+    open({ nodes: [{ id: 'api', displayName: 'Gateway' }] });
+    baseReady();
+    useDiffStore.setState({ enabled: true, canvasDiffs: new Map(), baseCanvases: new Map() });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.find((n) => n.id === 'api')!.data.diffStatus).toBeUndefined();
+  });
+
+  it('a project without extends renders exactly as before', () => {
+    open({ nodes: [{ id: 'api', type: 'compute/service', position: pos(1) }] }, null);
+    baseReady();
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.map((n) => n.id)).toEqual(['api']);
+    expect(result.current.nodes[0].data.diffStatus).toBeUndefined();
+  });
+
+  it('keeps the node array stable across re-renders', () => {
+    open({ nodes: [{ id: 'api', displayName: 'Gateway' }] });
+    baseReady();
+    const { result, rerender } = renderHook(() => useCanvasRenderer());
+    const first = result.current.nodes;
+    rerender();
+    expect(result.current.nodes).toBe(first);
+  });
+});
+
+describe('useCanvasRenderer: layout of a project that extends another (1A)', () => {
+  const pos = (x: number, y: number) => ({ x, y });
+
+  function open(patch: Record<string, unknown>) {
+    const loaded = { filePath: '.archcanvas/main.yaml', data: patch, doc: undefined };
+    useFileStore.setState({
+      project: {
+        root: loaded,
+        canvases: new Map([['__root__', loaded]]),
+        byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+        errors: [],
+        extends: 'core',
+      } as never,
+    });
+  }
+  const baseReady = (root: Record<string, unknown>) =>
+    useBaseStore.setState({ status: 'ready', baseName: 'core', version: 1, canvases: new Map([['__root__', root as never]]) });
+  // The nodes a run has to place; the rest of its canvas is fixed.
+  const idsOf = (run: { input: { canvas: { nodes?: Array<{ id: string; position?: unknown }> } } }) =>
+    (run.input.canvas.nodes ?? []).filter((n) => !n.position).map((n) => n.id).sort();
+  const settle = async () => { await act(async () => { await Promise.resolve(); }); };
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map() });
+    useNavigationStore.setState({ currentCanvasId: '__root__', breadcrumb: [{ canvasId: '__root__', displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    await useRegistryStore.getState().initialize();
+  });
+
+  it('a base node is not draggable; an added node is', () => {
+    open({ nodes: [{ id: 'mine', add: true, type: 'data/cache', position: pos(9, 9) }] });
+    baseReady({ nodes: [{ id: 'api', type: 'compute/service', position: pos(1, 1) }] });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.find((n) => n.id === 'api')!.draggable).toBe(false);
+    expect(result.current.nodes.find((n) => n.id === 'mine')!.draggable).toBeUndefined();
+  });
+
+  it('before the base is ready, an entry without add: true is not draggable; an add: true entry is', () => {
+    open({ nodes: [{ id: 'api', description: 'mine', position: pos(1, 1) }, { id: 'mine', add: true, type: 'data/cache', position: pos(9, 9) }] });
+    useBaseStore.setState({ status: 'needs-folder', baseName: 'core', canvases: new Map() });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes.find((n) => n.id === 'api')!.draggable).toBe(false);
+    expect(result.current.nodes.find((n) => n.id === 'mine')!.draggable).toBeUndefined();
+  });
+
+  it('a base node with a patch position is drawn there', () => {
+    open({ nodes: [{ id: 'api', position: pos(70, 80) }] });
+    baseReady({ nodes: [{ id: 'api', type: 'compute/service' }] });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(pendingRuns).toHaveLength(0); // nothing to place: the patch gives the base node its position
+    const api = result.current.nodes.find((n) => n.id === 'api');
+    expect(api?.position).toEqual(pos(70, 80));
+  });
+
+  it('positionless base nodes take the placement of the base canvas alone', async () => {
+    open({ nodes: [{ id: 'mine', add: true, type: 'data/cache' }] });
+    baseReady({ nodes: [{ id: 'b1', type: 'compute/service' }, { id: 'b2', type: 'compute/service' }] });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes).toEqual([]); // nothing drawn before the first placement
+    expect(pendingRuns).toHaveLength(1);
+    expect(idsOf(pendingRuns[0])).toEqual(['b1', 'b2']); // the base canvas alone, not the added node
+    expect((pendingRuns[0].input.canvas.nodes ?? []).map((n) => n.id).sort()).toEqual(['b1', 'b2']);
+
+    await act(async () => { pendingRuns[0].resolve(new Map([['b1', pos(10, 10)], ['b2', pos(10, 300)]])); });
+    await settle();
+    await act(async () => { pendingRuns[1].resolve(new Map([['mine', pos(10, 600)]])); });
+    await settle();
+    expect(result.current.nodes.find((n) => n.id === 'b1')!.position).toEqual(pos(10, 10));
+    expect(result.current.nodes.find((n) => n.id === 'mine')!.position).toEqual(pos(10, 600));
+  });
+
+  it('a positionless added node is placed below all base nodes', async () => {
+    open({ nodes: [{ id: 'mine', add: true, type: 'data/cache' }] });
+    baseReady({ nodes: [{ id: 'b1', type: 'compute/service' }, { id: 'b2', type: 'compute/service', position: pos(0, 500) }] });
+    renderHook(() => useCanvasRenderer());
+    expect(idsOf(pendingRuns[0])).toEqual(['b1']);
+    await act(async () => { pendingRuns[0].resolve(new Map([['b1', pos(0, 0)]])); });
+    await settle();
+    // Stage 2: the added node alone, laid out against every base node.
+    const stage2 = pendingRuns[1];
+    expect(stage2).toBeDefined();
+    expect(idsOf(stage2 as never)).toEqual(['mine']);
+    const nodes = (stage2.input.canvas.nodes ?? []) as Array<{ id: string; position?: { x: number; y: number } }>;
+    expect(nodes.find((n) => n.id === 'b1')!.position).toMatchObject(pos(0, 0));
+    expect(nodes.find((n) => n.id === 'b2')!.position).toMatchObject(pos(0, 500));
+    expect(nodes.find((n) => n.id === 'mine')!.position).toBeUndefined();
+  });
+
+  it('draws nothing, ghosts included, while the canvas awaits its first placement', () => {
+    open({ nodes: [{ id: 'q', remove: true }] });
+    baseReady({
+      nodes: [{ id: 'q', type: 'compute/service' }, { id: 'api', type: 'compute/service', position: pos(1, 1) }, { id: 'z', type: 'compute/service' }],
+      edges: [{ from: { node: 'q' }, to: { node: 'z' } }],
+    });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.placementPending).toBe(true);
+    expect(result.current.nodes).toEqual([]);
+    expect(result.current.edges).toEqual([]);
+  });
+
+  it('a ghost of a positionless base node takes its base-alone placement', async () => {
+    open({ nodes: [{ id: 'q', remove: true }] });
+    baseReady({ nodes: [{ id: 'q', type: 'compute/service' }, { id: 'api', type: 'compute/service', position: pos(1, 1) }] });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(idsOf(pendingRuns[0])).toEqual(['q']);
+    await act(async () => { pendingRuns[0].resolve(new Map([['q', pos(333, 444)]])); });
+    await settle();
+    const q = result.current.nodes.find((n) => n.id === 'q')!;
+    expect(q.data.diffStatus).toBe('removed');
+    expect(q.position).toEqual(pos(333, 444));
   });
 });

@@ -1,3 +1,5 @@
+import { isReferenced } from '../storage/patchCanvases';
+import { noteSessionFile, resetSessionFiles } from '../storage/sessionFiles';
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
@@ -18,6 +20,7 @@ import { useDiskSyncStore } from './diskSyncStore';
 import { contentHash } from '../storage/contentHash';
 import { persistLastActiveProject } from '../core/lastActiveProject';
 import { usePlacementStore } from './placementStore';
+import { useBaseStore, declaredBasePath } from './baseStore';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -203,6 +206,57 @@ async function readDiskVersion(fs: FileSystem, path: string): Promise<string | u
   }
 }
 
+/**
+ * Canvases never written to disk that a `ref` names. They are saved even when clean (an
+ * empty patch left by an undone first edit), so the ref never points at a missing file.
+ */
+export function neverWrittenReferenced(project: ResolvedProject | null | undefined): string[] {
+  const out: string[] = [];
+  if (!project) return out;
+  for (const [canvasId, canvas] of project.canvases) {
+    if (canvas.diskHash === undefined && canvas.filePath !== '' && isReferenced(project, canvas.filePath)) out.push(canvasId);
+  }
+  return out;
+}
+
+/**
+ * The never-written canvases that `canvasId` reaches through refs, directly or through other
+ * never-written canvases: what must be written with it so none of its refs dangles. A canvas
+ * only an unsaved canvas references is not reached.
+ */
+export function neverWrittenReachableFrom(project: ResolvedProject | null | undefined, canvasId: string): string[] {
+  const out: string[] = [];
+  const start = project?.canvases.get(canvasId);
+  if (!project || !start) return out;
+  const byFile = new Map([...project.canvases].map(([id, c]) => [c.filePath, id] as const));
+  const seen = new Set<string>([canvasId]);
+  const queue = [start];
+  while (queue.length > 0) {
+    const canvas = queue.shift()!;
+    for (const node of canvas.data.nodes ?? []) {
+      if (!('ref' in node) || typeof node.ref !== 'string') continue;
+      const id = byFile.get(`.archcanvas/${node.ref}`);
+      if (id === undefined || seen.has(id)) continue;
+      seen.add(id);
+      const child = project.canvases.get(id)!;
+      if (child.diskHash === undefined && child.filePath !== '') {
+        out.push(id);
+        queue.push(child);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The git overlay and a conflict's Compare belong to the project they were computed for:
+ * another project turns them off, or a recompute would diff it against the old one's files.
+ */
+async function endDiffViews(): Promise<void> {
+  const { useDiffStore } = await import('./diffStore');
+  useDiffStore.getState().clear();
+}
+
 export const useFileStore = create<FileStoreState>((set, get) => ({
   project: null,
   dirtyCanvases: new Set(),
@@ -229,8 +283,10 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
 
   openProject: async (fs) => {
     usePlacementStore.getState().reset();
+    useBaseStore.getState().reset();
     set({ status: 'loading', error: null });
     try {
+      await endDiffViews();
       // Auto-set projectPath from fs if available (Node/Tauri).
       // If null (Web/InMemory), do NOT overwrite — preserve any manually-set path.
       const fsPath = fs.getPath();
@@ -310,6 +366,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     }
 
     const written = await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
+    noteSessionFile(canvas.filePath);
     get().setDiskHash(canvasId, written);
     const next = new Set(dirtyCanvases);
     next.delete(canvasId);
@@ -321,10 +378,13 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   },
 
   saveAll: async (fs) => {
-    const { dirtyCanvases } = get();
+    const { dirtyCanvases, project } = get();
     const errors: Array<{ canvasId: string; error: string }> = [];
 
-    for (const canvasId of dirtyCanvases) {
+    const toSave = new Set(dirtyCanvases);
+    for (const canvasId of neverWrittenReferenced(project)) toSave.add(canvasId);
+
+    for (const canvasId of toSave) {
       try {
         await get().saveCanvas(fs, canvasId);
       } catch (err) {
@@ -443,6 +503,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId } };
     }
 
+    noteSessionFile(filePath);
     const entry = { filePath, data, doc: undefined };
     const nextCanvases = new Map(project.canvases);
     nextCanvases.set(canvasId, entry);
@@ -594,9 +655,9 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // Recompute a git diff overlay against the same ref: the saved data may differ from it.
     // A disk compare belongs to a conflict, and ends with it, so it is never recomputed here.
     const { useDiffStore } = await import('./diffStore');
-    const { enabled, baseCanvases, baseRef } = useDiffStore.getState();
-    if (enabled && baseRef !== 'disk' && baseCanvases.size > 0) {
-      useDiffStore.getState().computeFromCanvases(baseCanvases, baseRef);
+    const { enabled, baselineOwn, baseRef } = useDiffStore.getState();
+    if (enabled && baseRef !== 'disk' && baselineOwn.size > 0) {
+      useDiffStore.getState().computeFromCanvases(baselineOwn, baseRef);
     }
   },
 
@@ -626,10 +687,35 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
 
   loadProject: async (fs) => {
     // A reload of the project already open (disk sync) keeps its placements; any other project starts clean.
-    if (get().fs !== fs) usePlacementStore.getState().reset();
+    const sameProject = get().fs === fs;
+    if (!sameProject) resetSessionFiles();
+    const extendedBefore = get().extendsBase;
+    const before = get().project;
+    const pathBefore = before ? declaredBasePath(before) : undefined;
+    if (!sameProject) {
+      usePlacementStore.getState().reset();
+      useBaseStore.getState().reset();
+      await endDiffViews();
+    }
     try {
       const project = await loadProjectFile(fs);
       set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
+
+      // The base loads in the background: the project opens even when the base is slow or unreachable.
+      // A reload of the same project keeps a ready base unless `extends` or the base's declared path
+      // changed, and tries again, quietly, a base that isn't ready.
+      const base = useBaseStore.getState();
+      if (!project.extends) {
+        if (extendedBefore) base.reset();
+      } else if (
+        base.status === 'idle'
+        || extendedBefore !== project.extends
+        || pathBefore !== declaredBasePath(project)
+      ) {
+        void base.load();
+      } else if (base.status !== 'ready') {
+        void base.reload();
+      }
 
       // Persist last active project for Tauri startup restore
       persistLastActiveProject(get().projectPath);

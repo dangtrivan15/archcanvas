@@ -2,27 +2,56 @@ import { create } from 'zustand';
 import type { EdgeEndpoint } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
 import { serializeSelection, deserializeForPaste } from '@/core/graph/clipboard';
-import { useGraphStore } from './graphStore';
+import { useGraphStore, ensureOwnPatch } from './graphStore';
 import { useHistoryStore } from './historyStore';
 import { useFileStore } from './fileStore';
 import { useClipboardStore } from './clipboardStore';
 import { usePlacementStore } from './placementStore';
 import type { Canvas } from '@/types';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
+import { getCombined } from './combinedCanvas';
+import { patchCheckNewId, patchRemoveEdge, patchRemoveNode } from '@/core/graph/patchEdit';
+import { nodeOrigin } from '@/core/graph/combined';
+
+/**
+ * The canvas a copy is taken from, with each drawn position filled in: the combined
+ * canvas when the canvas has one (so a base node can be copied), else the file's data.
+ */
+function copyable(canvasId: string, ids: Set<string>): Set<string> {
+  const combined = getCombined(canvasId);
+  if (!combined) return ids;
+  const out = new Set<string>();
+  for (const id of ids) {
+    const node = (combined.canvas.nodes ?? []).find((n) => n.id === id);
+    // The base's subsystems stay where they are: a copy would carry the base's file name as its ref.
+    if (node && 'ref' in node && nodeOrigin(combined, id) !== 'added') continue;
+    out.add(id);
+  }
+  return out;
+}
+
+function copySource(canvasId: string): Canvas | undefined {
+  const combined = getCombined(canvasId);
+  if (combined) return withDrawnPositions(combined.canvas, canvasId, true);
+  const own = useFileStore.getState().getCanvas(canvasId);
+  return own && withDrawnPositions(own.data, canvasId);
+}
 
 /**
  * The canvas with each positionless node given the spot it is drawn at, so a
  * copy of an auto-placed node lands next to it (and gets pinned) instead of
  * carrying no position.
  */
-function withDrawnPositions(canvas: Canvas, canvasId: string): Canvas {
+function withDrawnPositions(canvas: Canvas, canvasId: string, fromCombined = false): Canvas {
   const shown = usePlacementStore.getState().displayed.get(canvasId);
   if (!shown || shown.size === 0) return canvas;
   const project = useFileStore.getState().project;
+  const combined = getCombined(canvasId);
   return {
     ...canvas,
     nodes: (canvas.nodes ?? []).map((n) => {
-      const baseOwned = project !== null && isBaseOwnedEntry(project, canvasId, n);
+      // A copy of a combined node is an added node: it may carry the spot its original is drawn at.
+      const baseOwned = !fromCombined && project !== null && isBaseOwnedEntry(project, canvasId, n, combined);
       const p = n.position || baseOwned ? undefined : shown.get(n.id);
       return p ? { ...n, position: { ...p } } : n;
     }),
@@ -106,6 +135,22 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const hs = useHistoryStore.getState();
     let firstFailure: EngineResult | null = null;
 
+    // A first edit in a base subsystem creates its patch file before the batch, never inside it.
+    const refused =
+      selectedNodeIds.size + selectedEdgeKeys.size === 0
+        ? null
+        : ensureOwnPatch(canvasId, (ctx) => {
+            const results = [
+              ...[...selectedNodeIds].map((id) => patchRemoveNode(ctx, id)),
+              ...[...selectedEdgeKeys].map((key) => {
+                const [from, to] = key.split('→');
+                return patchRemoveEdge(ctx, from, to);
+              }),
+            ];
+            return results.some((r) => r.ok) ? null : results[0];
+          });
+    if (refused) return refused;
+
     // Batch all deletions so they produce a single undo entry
     hs.beginBatch();
     try {
@@ -135,21 +180,26 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const { selectedNodeIds } = get();
     if (selectedNodeIds.size === 0) return;
 
-    const canvas = useFileStore.getState().getCanvas(canvasId);
-    if (!canvas) return;
+    const source = copySource(canvasId);
+    if (!source) return;
 
-    const payload = serializeSelection(withDrawnPositions(canvas.data, canvasId), selectedNodeIds, canvasId);
-    if (payload) {
-      useClipboardStore.getState().setPayload(payload);
-    }
+    const payload = serializeSelection(source, copyable(canvasId, selectedNodeIds), canvasId);
+    // With nothing copyable the clipboard is emptied, so a later paste never inserts an older copy.
+    if (payload) useClipboardStore.getState().setPayload(payload);
+    else useClipboardStore.getState().clear();
   },
 
   cutSelection(canvasId) {
     const { selectedNodeIds } = get();
     if (selectedNodeIds.size === 0) return;
 
-    // Copy first, then delete
+    // Copy first, then delete only what was copied.
     get().copySelection(canvasId);
+    const copied = useClipboardStore.getState().payload?.nodes.length
+      ? copyable(canvasId, selectedNodeIds)
+      : new Set<string>();
+    if (copied.size === 0) return;
+    set({ selectedNodeIds: copied });
     get().deleteSelection(canvasId);
   },
 
@@ -161,6 +211,14 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const gs = useGraphStore.getState();
     const hs = useHistoryStore.getState();
     let firstFailure: EngineResult | null = null;
+
+    // Only when at least one copy can be added; a refused or empty paste creates nothing.
+    const refused = ensureOwnPatch(canvasId, (ctx) => {
+      if (nodes.length === 0) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: '' } };
+      const clashes = nodes.map((n) => patchCheckNewId(ctx, n.id));
+      return clashes.some((r) => r === null) ? null : clashes[0];
+    });
+    if (refused) return refused;
 
     hs.beginBatch();
     try {
@@ -194,16 +252,24 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const { selectedNodeIds } = get();
     if (selectedNodeIds.size === 0) return null;
 
-    const canvas = useFileStore.getState().getCanvas(canvasId);
-    if (!canvas) return null;
+    const source = copySource(canvasId);
+    if (!source) return null;
 
-    const payload = serializeSelection(withDrawnPositions(canvas.data, canvasId), selectedNodeIds, canvasId);
+    const payload = serializeSelection(source, copyable(canvasId, selectedNodeIds), canvasId);
     if (!payload) return null;
 
     const { nodes, edges } = deserializeForPaste(payload);
     const gs = useGraphStore.getState();
     const hs = useHistoryStore.getState();
     let firstFailure: EngineResult | null = null;
+
+    // Only when at least one copy can be added; a refused or empty paste creates nothing.
+    const refused = ensureOwnPatch(canvasId, (ctx) => {
+      if (nodes.length === 0) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: '' } };
+      const clashes = nodes.map((n) => patchCheckNewId(ctx, n.id));
+      return clashes.some((r) => r === null) ? null : clashes[0];
+    });
+    if (refused) return refused;
 
     hs.beginBatch();
     try {

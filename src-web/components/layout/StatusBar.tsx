@@ -15,6 +15,7 @@ import { isKeycloakConfigured } from '@/core/auth/config';
 import { useThemeStore, type StatusBarDensity } from "@/store/themeStore";
 import { downloadAndInstall, relaunch } from "@/core/updater";
 import { SlidingNumber } from "@/components/ui/sliding-number";
+import { ExtendsIndicator } from "@/components/layout/ExtendsIndicator";
 import { Layers, AlertTriangle, ArrowLeftRight } from "lucide-react";
 import { duration, ease } from "@/lib/motion";
 
@@ -36,6 +37,7 @@ export function StatusBar() {
   const dirtyCanvases = useFileStore((s) => s.dirtyCanvases);
   const getCanvas = useFileStore((s) => s.getCanvas);
   const projectFilePath = useFileStore((s) => s.project?.root.filePath ?? null);
+  const extendsBase = useFileStore((s) => s.extendsBase);
   const fileName = projectFilePath ? projectFilePath.split('/').pop() : null;
   const prefersReduced = useReducedMotion();
   const density = useThemeStore((s) => s.statusBarDensity);
@@ -153,6 +155,7 @@ export function StatusBar() {
             </motion.button>
           )}
         </AnimatePresence>
+        {extendsBase && <ExtendsIndicator />}
         {otherDiskIds.length > 0 && (
           <button
             data-testid="disk-changes-indicator"

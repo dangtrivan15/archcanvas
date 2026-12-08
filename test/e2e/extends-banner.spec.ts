@@ -22,6 +22,8 @@ test('an extending project opens with a banner and saves intact', async ({ page 
       writeFile: async (p: string, c: string) => { files.set(p, c); },
       exists: async (p: string) => p === '.archcanvas' || files.has(p),
       mkdir: async () => {},
+      // A web project, so the opener asks for the base folder instead of giving up.
+      getRootHandle: () => ({ name: 'x' }),
       listFiles: async () => [...files.keys()],
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,8 +32,8 @@ test('an extending project opens with a banner and saves intact', async ({ page 
   }, original);
 
   const banner = page.getByRole('status').filter({ hasText: 'This project extends' });
-  await expect(banner).toContainText('This project extends app.');
-  await expect(banner).toContainText('The combined view arrives in a later release.');
+  await expect(banner).toContainText('This project extends app');
+  await expect(banner).toContainText('Choose that folder to see the combined view.');
 
   // Mark dirty and save; patch-only fields must survive.
   const saved = await page.evaluate(async () => {
@@ -59,11 +61,13 @@ test('an extending project opens with a banner and saves intact', async ({ page 
       writeFile: async () => {},
       exists: async () => true,
       mkdir: async () => {},
+      // A web project, so the opener asks for the base folder instead of giving up.
+      getRootHandle: () => ({ name: 'x' }),
       listFiles: async () => [],
     };
     await store.getState().openProject(fs);
   }, saved);
-  await expect(page.getByRole('status').filter({ hasText: 'This project extends app.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'This project extends app' })).toBeVisible();
 });
 
 const REMOTE_WORKER = resolve(import.meta.dirname, '../fixtures/format-v1/extends/remote-worker/.archcanvas/main.yaml');
@@ -86,12 +90,14 @@ test('a typeless patch entry validates and opens in the detail panel', async ({ 
       writeFile: async () => {},
       exists: async (p: string) => p === '.archcanvas' || p === '.archcanvas/main.yaml',
       mkdir: async () => {},
+      // A web project, so the opener asks for the base folder instead of giving up.
+      getRootHandle: () => ({ name: 'x' }),
       listFiles: async () => ['.archcanvas/main.yaml'],
     };
     await store.getState().openProject(fs);
   }, readFileSync(REMOTE_WORKER, 'utf-8'));
 
-  await expect(page.getByRole('status').filter({ hasText: 'This project extends app.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'This project extends app' })).toBeVisible();
 
   // Validation runs on open (debounced); it must finish instead of throwing.
   await expect

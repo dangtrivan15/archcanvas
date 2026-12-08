@@ -7,6 +7,7 @@ import { useValidationStore, subscribeValidationAutoRun } from '@/store/validati
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { useBaseStore } from '@/store/baseStore';
 
 enablePatches();
 
@@ -122,5 +123,39 @@ describe('subscribeValidationAutoRun', () => {
     } finally {
       unsub1();
     }
+  });
+});
+
+describe('validationStore.runValidation on an extending project', () => {
+  beforeEach(async () => {
+    await setupStores();
+  });
+  afterEach(() => useBaseStore.getState().reset());
+
+  function extend() {
+    const patch = { edges: [{ from: { node: 'a' }, to: { node: 'b' }, add: true }] };
+    const loaded = { filePath: '.archcanvas/main.yaml', data: patch, doc: undefined };
+    useFileStore.setState({
+      project: {
+        root: loaded,
+        canvases: new Map([[ROOT_CANVAS_KEY, loaded]]),
+        byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+        errors: [],
+        extends: 'core',
+      } as never,
+    });
+  }
+  const baseCanvas = {
+    nodes: [{ id: 'a', type: 'compute/service' }, { id: 'b', type: 'data/database' }],
+  };
+
+  it('validates the combined canvas once the base is ready', () => {
+    extend();
+    useBaseStore.getState().reset();
+    const alone = useValidationStore.getState().runValidation();
+    useBaseStore.setState({ status: 'ready', baseName: 'core', version: 1, canvases: new Map([[ROOT_CANVAS_KEY, baseCanvas as never]]) });
+    const combined = useValidationStore.getState().runValidation();
+    expect(JSON.stringify(alone.findings)).not.toContain('"a"');
+    expect(JSON.stringify(combined.findings)).toMatch(/\ba\b/);
   });
 });
