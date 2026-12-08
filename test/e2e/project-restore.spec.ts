@@ -16,7 +16,7 @@ test.describe("project restore via localStorage", () => {
   }) => {
     await page.goto("/");
 
-    // Persist a restore entry (simulating what updater.relaunch() does)
+    // Persist a restore entry (as a restore handoff would)
     await page.evaluate((key) => {
       const entry = { path: "/home/user/test-project.yaml", timestamp: Date.now() };
       localStorage.setItem(key, JSON.stringify(entry));

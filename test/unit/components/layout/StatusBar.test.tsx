@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { StatusBar } from '@/components/layout/StatusBar';
-import { useUpdaterStore } from '@/store/updaterStore';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useThemeStore } from '@/store/themeStore';
@@ -19,12 +18,6 @@ vi.mock('motion/react', () => ({
 
 vi.mock('@/components/ui/sliding-number', () => ({
   SlidingNumber: ({ number }: { number: number }) => <span>{number}</span>,
-}));
-
-// Mock the updater module
-vi.mock('@/core/updater', () => ({
-  downloadAndInstall: vi.fn(),
-  relaunch: vi.fn(),
 }));
 
 vi.mock('@/store/themeStore', () => ({
@@ -90,7 +83,6 @@ vi.mock('@/store/navigationStore', () => ({
 
 describe('StatusBar selection count', () => {
   beforeEach(() => {
-    useUpdaterStore.getState().reset();
     useCanvasStore.setState({
       selectedNodeIds: new Set(),
       selectedEdgeKeys: new Set(),
@@ -124,63 +116,10 @@ describe('StatusBar selection count', () => {
   });
 });
 
-describe('StatusBar update indicator', () => {
-  beforeEach(() => {
-    useUpdaterStore.getState().reset();
-    useCanvasStore.setState({
-      selectedNodeIds: new Set(),
-      selectedEdgeKeys: new Set(),
-    });
-  });
-
-  it('shows nothing when idle', () => {
-    render(<StatusBar />);
-    expect(screen.queryByTestId('update-indicator')).toBeNull();
-  });
-
-  it('shows version available when update-available', () => {
-    useUpdaterStore.getState().setUpdateAvailable('1.2.0');
-    render(<StatusBar />);
-    const indicator = screen.getByTestId('update-indicator');
-    expect(indicator.textContent).toContain('v1.2.0 available');
-  });
-
-  it('calls downloadAndInstall when update-available indicator is clicked', async () => {
-    const { downloadAndInstall } = await import('@/core/updater');
-    useUpdaterStore.getState().setUpdateAvailable('1.2.0');
-    render(<StatusBar />);
-    fireEvent.click(screen.getByTestId('update-indicator'));
-    expect(downloadAndInstall).toHaveBeenCalled();
-  });
-
-  it('shows downloading state', () => {
-    useUpdaterStore.getState().setStatus('downloading');
-    render(<StatusBar />);
-    const indicator = screen.getByTestId('update-indicator');
-    expect(indicator.textContent).toContain('Downloading');
-  });
-
-  it('shows restart prompt when ready-to-restart', () => {
-    useUpdaterStore.getState().setStatus('ready-to-restart');
-    render(<StatusBar />);
-    const indicator = screen.getByTestId('update-indicator');
-    expect(indicator.textContent).toContain('Restart to update');
-  });
-
-  it('calls relaunch when restart indicator is clicked', async () => {
-    const { relaunch } = await import('@/core/updater');
-    useUpdaterStore.getState().setStatus('ready-to-restart');
-    render(<StatusBar />);
-    fireEvent.click(screen.getByTestId('update-indicator'));
-    expect(relaunch).toHaveBeenCalled();
-  });
-});
-
 describe('StatusBar density', () => {
   const mockedUseThemeStore = vi.mocked(useThemeStore);
 
   beforeEach(() => {
-    useUpdaterStore.getState().reset();
     useCanvasStore.setState({
       selectedNodeIds: new Set(),
       selectedEdgeKeys: new Set(),
@@ -236,7 +175,6 @@ describe('StatusBar registry indicator', () => {
   const mockedUseRegistryStore = vi.mocked(useRegistryStore);
 
   beforeEach(() => {
-    useUpdaterStore.getState().reset();
     useCanvasStore.setState({
       selectedNodeIds: new Set(),
       selectedEdgeKeys: new Set(),
@@ -293,7 +231,6 @@ describe('StatusBar nodedef updates badge', () => {
   const mockedUseRegistryStore = vi.mocked(useRegistryStore);
 
   beforeEach(() => {
-    useUpdaterStore.getState().reset();
     useCanvasStore.setState({
       selectedNodeIds: new Set(),
       selectedEdgeKeys: new Set(),
@@ -394,7 +331,6 @@ describe('StatusBar nodedef updates badge', () => {
 
 describe('StatusBar validation indicator', () => {
   beforeEach(() => {
-    useUpdaterStore.getState().reset();
     useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
     useValidationStore.setState({ report: null, status: 'idle' });
     mockOpenValidationPanel.mockClear();
@@ -446,7 +382,6 @@ describe('StatusBar registry remote status dot', () => {
   const mockedUseRegistryStore = vi.mocked(useRegistryStore);
 
   beforeEach(() => {
-    useUpdaterStore.getState().reset();
     useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
   });
 

@@ -5,7 +5,7 @@ import { useNavigationStore } from '@/store/navigationStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { asSentence } from '@/storage/errorText';
 
-export const BUTTON =
+const BUTTON =
   'ml-2 rounded border border-current px-1.5 py-0.5 font-medium hover:bg-white/10 cursor-pointer';
 
 /** Shown when the open canvas's file changed on disk and the app did not take it silently. */

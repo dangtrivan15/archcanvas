@@ -3,7 +3,6 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useFileStore } from "@/store/fileStore";
 import { useNavigationStore } from "@/store/navigationStore";
 import { useCanvasStore } from "@/store/canvasStore";
-import { useUpdaterStore } from "@/store/updaterStore";
 import { useDiskSyncStore } from "@/store/diskSyncStore";
 import { unloadableRefs } from "@/store/diskSyncRefs";
 import { useDiffStore } from "@/store/diffStore";
@@ -13,7 +12,6 @@ import { useValidationStore } from "@/store/validationStore";
 import { useAuthStore } from '@/store/authStore';
 import { isKeycloakConfigured } from '@/core/auth/config';
 import { useThemeStore, type StatusBarDensity } from "@/store/themeStore";
-import { downloadAndInstall, relaunch } from "@/core/updater";
 import { SlidingNumber } from "@/components/ui/sliding-number";
 import { ExtendsIndicator } from "@/components/layout/ExtendsIndicator";
 import { Layers, AlertTriangle, ArrowLeftRight } from "lucide-react";
@@ -47,9 +45,6 @@ export function StatusBar() {
   const selectedEdgeCount = useCanvasStore((s) => s.selectedEdgeKeys.size);
   const selectionCount = selectedNodeCount + selectedEdgeCount;
   const layoutError = useCanvasStore((s) => s.layoutError);
-
-  const updateStatus = useUpdaterStore((s) => s.status);
-  const updateVersion = useUpdaterStore((s) => s.version);
 
   // Registry metadata
   const builtinCount = useRegistryStore((s) => s.builtinCount);
@@ -95,19 +90,6 @@ export function StatusBar() {
   const scopeName = breadcrumb[breadcrumb.length - 1]?.displayName ?? 'Root';
   const isDirty = dirtyCanvases.size > 0;
 
-  function handleUpdateClick() {
-    if (updateStatus === 'update-available') {
-      downloadAndInstall();
-    } else if (updateStatus === 'ready-to-restart') {
-      relaunch();
-    }
-  }
-
-  const showUpdateIndicator =
-    updateStatus === 'update-available' ||
-    updateStatus === 'downloading' ||
-    updateStatus === 'ready-to-restart';
-
   return (
     <div
       data-testid="status-bar"
@@ -133,28 +115,6 @@ export function StatusBar() {
         </AnimatePresence>
       </div>
       <div className={`flex items-center ${dc.gap}`}>
-        <AnimatePresence>
-          {showUpdateIndicator && (
-            <motion.button
-              data-testid="update-indicator"
-              initial={prefersReduced ? false : { opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={prefersReduced ? undefined : { opacity: 0, x: 10 }}
-              transition={{ duration: duration.moderate, ease: ease.out }}
-              onClick={handleUpdateClick}
-              disabled={updateStatus === 'downloading'}
-              className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
-                updateStatus === 'downloading'
-                  ? 'text-muted-foreground cursor-default'
-                  : 'text-sky-500 hover:bg-sky-500/15 cursor-pointer'
-              }`}
-            >
-              {updateStatus === 'update-available' && `v${updateVersion} available`}
-              {updateStatus === 'downloading' && 'Downloading update\u2026'}
-              {updateStatus === 'ready-to-restart' && 'Restart to update'}
-            </motion.button>
-          )}
-        </AnimatePresence>
         {extendsBase && <ExtendsIndicator />}
         {otherDiskIds.length > 0 && (
           <button
