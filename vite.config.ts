@@ -4,13 +4,12 @@ import tailwindcss from "@tailwindcss/vite";
 import { themeFlashPlugin } from "./src-web/core/theme/viteFlashPlugin";
 import path from "path";
 import fs from "fs";
-const host = process.env.TAURI_DEV_HOST;
 
 /**
  * Prevents duplicate dev server instances.
  * Writes a PID file on startup, checks for existing instances,
  * and cleans up on exit. Works regardless of how Vite is started
- * (npm run dev, npx vite, Tauri beforeDevCommand, etc.).
+ * (npm run dev, npx vite, etc.).
  */
 function serverGuard(): Plugin {
   const lockDir = path.join(__dirname, "tmp");
@@ -81,17 +80,11 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src-web"),
     },
   },
-  clearScreen: false,
   server: {
     port: 5173,
-    // strictPort: true is required — the desktop shell's devUrl hardcodes
-    // port 5173. If Vite falls back to another port, the shell loads nothing.
     strictPort: true,
-    host: host || false,
-    hmr: host ? { protocol: "ws", host, port: 5174 } : undefined,
     watch: {
       ignored: [
-        "**/src-tauri/**",
         "**/test/**",
         "**/docs/**",
         "**/bak/**",

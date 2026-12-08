@@ -39,9 +39,10 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 
 | Platform | Technology | Timeline |
 |----------|-----------|----------|
-| **Mac desktop app** | Tauri 2.0 | v1 |
-| **Web app** | Same React codebase, served in browser | v1 |
-| **iPad app** | Tauri 2.0 mobile | v2 |
+| **Web app** | React, served in Chromium browsers (Chrome, Edge, Brave); installable from Chrome | v1 |
+| **`archcanvas` CLI** | Headless, shares core code with the app | v1 |
+
+The Mac desktop app (Tauri) shipped until v0.24.0 and was retired on 2026-12-09: one implementation per feature, so the web app and the CLI remain.
 
 ### What ArchCanvas IS
 
@@ -539,12 +540,11 @@ The matrix is a simple lookup table shipped with the app and updatable in future
 | Layer | Technology | Rationale |
 |-------|-----------|-----------|
 | **UI framework** | React 19 | Proven, large ecosystem, current team knowledge |
-| **Build** | Vite 6 | Fast HMR, good Tauri integration |
+| **Build** | Vite 6 | Fast HMR |
 | **Canvas** | @xyflow/react v12 | Best React graph library, handles pan/zoom/edges |
 | **Layout engine** | elkjs | Automatic graph layout (ELK compiled to JS) |
 | **Styling** | Tailwind CSS 4 + shadcn/ui | Utility-first, consistent component library |
 | **State** | Zustand | Lightweight, focused stores, no boilerplate |
-| **Desktop + iPad** | Tauri 2.0 | Mac + iPad + Web from one codebase |
 | **Agent integration** | YAML files + headless CLI | Works with any agent, in CI, and under code review |
 | **Serialization** | YAML (yaml package) | Human-readable source of truth |
 | **Validation** | Zod | Schema validation at all boundaries |
@@ -572,11 +572,11 @@ Strict layering. Each layer only depends on the one below it.
 │  YAML read/write, file resolution, cache    │
 ├─────────────────────────────────────────────┤
 │             Platform Layer                  │
-│  Tauri APIs, Web APIs, file system adapter  │
+│  Web APIs, file system adapter              │
 └─────────────────────────────────────────────┘
 ```
 
-**Critical rule**: The Core Layer has **zero** dependency on React, DOM, Tauri, or any platform API. It is pure TypeScript functions. This is the most important architectural constraint.
+**Critical rule**: The Core Layer has **zero** dependency on React, DOM, or any platform API. It is pure TypeScript functions. This is the most important architectural constraint.
 
 ### Core Layer
 
@@ -645,8 +645,7 @@ components/
 ```
 platform/
   fileSystem.ts     ← interface for read/write/watch files
-  tauri.ts          ← Tauri implementation (Mac, iPad)
-  web.ts            ← Web implementation (File System Access API + fallback)
+  web.ts            ← Web implementation (File System Access API)
   clipboard.ts
 ```
 
@@ -666,7 +665,7 @@ Some modules from the current v1 codebase may be stable enough to reuse in the r
 
 ### M5: The Combined View in the App
 
-When a project has `extends`, the app loads the base chain through a platform `ProjectOpener` (a path on desktop; a folder inside the opened one, or a folder the user chooses, on the web) and shows the resolved canvases instead of the raw patch files. Base nodes keep their types and cannot be dragged; what this project added or changed is marked with the visual-diff styling, and removed base nodes appear as faded ghosts. Combined data is derived, never stored: `fileStore` keeps exactly what each file holds, so saving writes only this project's patch entries (targeted edits, `remove: true` for deleted base nodes) and the base is never written. A poll-and-hash watcher reloads the combined canvas when a base file changes, without raising a conflict. While the base is not ready (no folder chosen, permission lapsed, load failed), the app shows only this project's files and a banner explains why.
+When a project has `extends`, the app loads the base chain through a platform `ProjectOpener` (a folder inside the opened one, or a folder the user chooses, on the web) and shows the resolved canvases instead of the raw patch files. Base nodes keep their types and cannot be dragged; what this project added or changed is marked with the visual-diff styling, and removed base nodes appear as faded ghosts. Combined data is derived, never stored: `fileStore` keeps exactly what each file holds, so saving writes only this project's patch entries (targeted edits, `remove: true` for deleted base nodes) and the base is never written. A poll-and-hash watcher reloads the combined canvas when a base file changes, without raising a conflict. While the base is not ready (no folder chosen, permission lapsed, load failed), the app shows only this project's files and a banner explains why.
 
 ## 7. AI Integration
 
@@ -780,7 +779,6 @@ New categories are added by registering new providers, not by modifying the pale
 | In-app undo/redo | Action-level, patch-based |
 | Entities | Logical domain objects on edges, scoped per canvas |
 | Protocol compatibility | Global matrix for edge validation |
-| Tauri Mac app | Desktop distribution |
 | Web app | Browser-based, same codebase |
 
 ### v2 — Near-Term Roadmap
@@ -790,9 +788,8 @@ New categories are added by registering new providers, not by modifying the pale
 | **Export** | Markdown, PNG, SVG, PDF. |
 | **Visual git diff** | Parse YAML diffs → highlight added/removed/modified nodes on canvas. Killer feature for PR reviews. |
 | **Remote NodeDef registry** | HTTP API for community-shared NodeDefs. Search, install, publish. |
-| **iPad app** | Tauri 2.0 mobile build. Same codebase. |
 | **Templates** | Starter architectures for onboarding Option C. |
-| **Resolved view in the app (extending projects)** | Show an extending project as its resolved view: base nodes drawn inside their zones; what the project added or changed marked with the visual-diff engine, compared against the base; and editing the patches. It needs read access to the base project. The desktop app has that; the web app has it only when the base sits inside the folder you opened. See [Extending Projects](#extending-projects-patches-and-zones). |
+| **Resolved view in the app (extending projects)** | Show an extending project as its resolved view: base nodes drawn inside their zones; what the project added or changed marked with the visual-diff engine, compared against the base; and editing the patches. It needs read access to the base project: on the web, the base must sit inside the folder you opened or be a folder you choose. See [Extending Projects](#extending-projects-patches-and-zones). |
 
 ### v3+ — Long-Term Roadmap
 

@@ -8,23 +8,12 @@ nodes:
     position:
       x: 193.61426978818292
       y: -415.00111482720183
-  - id: tauri-shell
-    ref: tauri-shell.yaml
-    position:
-      x: -101.93704710144931
-      y: 379.2274247491639
   - id: yaml-files
     type: data/object-storage
     displayName: .archcanvas/ YAML Files
     position:
       x: 1004.4370122630993
       y: -261.8907469342252
-  - id: github-releases
-    type: integration/third-party-api
-    displayName: GitHub Releases (Auto-Update)
-    position:
-      x: 392
-      y: 30
   - id: vite-dev-server
     type: compute/service
     displayName: Vite Dev Server
@@ -51,17 +40,6 @@ edges:
       node: yaml-files
     protocol: FileSystem
     label: Open/Save projects via Platform FileSystem
-  - from:
-      node: tauri-shell
-    to:
-      node: react-spa
-    label: Hosts webview, exposes Tauri IPC commands
-  - from:
-      node: tauri-shell
-    to:
-      node: github-releases
-    protocol: HTTPS
-    label: Auto-update check (tauri-plugin-updater)
   - from:
       node: vite-dev-server
     to:

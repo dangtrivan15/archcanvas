@@ -21,6 +21,5 @@
       "@/*": ["./src-web/*"]
     }
   },
-  "include": ["src-web", "src-cli", "vite.config.ts", "vitest.config.ts"],
-  "exclude": ["src-tauri"]
+  "include": ["src-web", "src-cli", "vite.config.ts", "vitest.config.ts"]
 }

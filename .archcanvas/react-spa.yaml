@@ -46,7 +46,7 @@ nodes:
       y: 552
   - id: platform-fs
     type: compute/function
-    displayName: Platform FileSystem (Web/Tauri/Node/InMemory)
+    displayName: Platform FileSystem (Web/Node/InMemory)
     position:
       x: 1912
       y: 552
