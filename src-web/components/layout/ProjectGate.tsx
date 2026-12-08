@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFileStore } from '@/store/fileStore';
 import { consumeRestoreEntry } from '@/core/restoreProject';
-import { getLastActiveProject } from '@/core/lastActiveProject';
 import { Shine } from '@/components/ui/shine';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { isDirectoryPickerSupported } from '@/platform/filePicker';
@@ -17,7 +16,6 @@ import { duration, ease } from '@/lib/motion';
  * Shows error state if the last open attempt failed.
  *
  * Handles URL params for multi-tab/window flow:
- * - ?openPath=<path> — loads project from filesystem path (Tauri Open Recent)
  * - ?action=open — auto-fires open() on mount (shows directory picker)
  * - ?recent=<key> — loads project from IndexedDB handle (web Open Recent)
  */
@@ -50,65 +48,25 @@ export function ProjectGate() {
         return;
       }
 
-      // If URL params indicate an explicit action, skip last-active-project
-      // restore so the intended action (open picker, load specific path, etc.)
-      // can proceed.
       const params = new URLSearchParams(window.location.search);
-      const hasExplicitAction = params.has('action') || params.has('openPath') ||
-                                params.has('recent') || params.has('template');
 
-      // Priority 2: Re-open last active project on Tauri startup
-      // Awaits directory validation before committing — falls through to
-      // URL params if the saved directory no longer exists.
-      // Skip when URL params specify an explicit action (e.g., secondary window).
-      const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-      const lastActivePath = (isTauri && !hasExplicitAction) ? getLastActiveProject() : null;
-      if (lastActivePath) {
-        try {
-          const { exists } = await import('@tauri-apps/plugin-fs');
-          const dirExists = await exists(lastActivePath);
-          if (dirExists) {
-            actionFired.current = true;
-            const { TauriFileSystem } = await import('../../platform/tauriFileSystem');
-            const fs = new TauriFileSystem(lastActivePath);
-            await useFileStore.getState().openProject(fs);
-            return;
-          }
-        } catch {
-          // Silent failure — fall through to URL params
-        }
-      }
-
-      // Priority 3: URL params (reuse already-parsed `params`)
+      // Priority 2: URL params
       const action = params.get('action');
       const recentKey = params.get('recent');
-      const openPath = params.get('openPath');
       const templateId = params.get('template');
-      if (!action && !recentKey && !openPath && !templateId) return;
+      if (!action && !recentKey && !templateId) return;
 
       actionFired.current = true;
 
       // Clear the params from the URL so they don't re-trigger on navigation
       params.delete('action');
       params.delete('recent');
-      params.delete('openPath');
       params.delete('template');
       const nextSearch = params.toString();
       const nextUrl = window.location.pathname + (nextSearch ? `?${nextSearch}` : '');
       window.history.replaceState({}, '', nextUrl);
 
-      if (openPath) {
-        try {
-          const { TauriFileSystem } = await import('../../platform/tauriFileSystem');
-          const fs = new TauriFileSystem(openPath);
-          await useFileStore.getState().openProject(fs);
-        } catch (err) {
-          useFileStore.setState({
-            status: 'error',
-            error: `Failed to open project: ${err instanceof Error ? err.message : String(err)}`,
-          });
-        }
-      } else if (action === 'open') {
+      if (action === 'open') {
         useFileStore.getState().open();
       } else if (templateId) {
         useFileStore.getState().openNewWithTemplate(templateId);
@@ -144,9 +102,7 @@ export function ProjectGate() {
     })();
   }, []);
 
-  // Tauri always supports its own native picker, so only gate the web case.
-  const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-  const pickerUnsupported = !isTauri && !isDirectoryPickerSupported();
+  const pickerUnsupported = !isDirectoryPickerSupported();
 
   const fadeUp = (delay: number) =>
     prefersReduced
@@ -216,17 +172,8 @@ export function ProjectGate() {
           >
             <p className="font-medium">This browser isn&apos;t supported</p>
             <p className="mt-1 text-muted-foreground">
-              ArchCanvas web needs a Chromium-based browser (Chrome, Edge, or Brave).
-              Or download the desktop app.
+              ArchCanvas needs a Chromium-based browser (Chrome, Edge, or Brave).
             </p>
-            <a
-              href="https://github.com/dangtrivan15/archcanvas/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-3 inline-block rounded-md bg-accent px-4 py-2 text-xs font-medium text-accent-foreground hover:bg-accent/80"
-            >
-              Download desktop app
-            </a>
           </motion.div>
         ) : (
           <>

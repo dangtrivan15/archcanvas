@@ -1,0 +1,62 @@
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { renderHook, cleanup } from '@testing-library/react';
+import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
+import { useFileStore } from '@/store/fileStore';
+import { useThemeStore } from '@/store/themeStore';
+
+function press(key: string, opts: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean } = {}) {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    metaKey: opts.metaKey ?? false,
+    ctrlKey: opts.ctrlKey ?? false,
+    shiftKey: opts.shiftKey ?? false,
+    bubbles: true,
+    cancelable: true,
+  });
+  window.dispatchEvent(event);
+  return event;
+}
+
+describe('useAppKeyboard — persistence shortcuts and browser zoom', () => {
+  const original = { save: useFileStore.getState().save, open: useFileStore.getState().open };
+
+  afterEach(() => {
+    cleanup();
+    useFileStore.setState(original);
+    vi.restoreAllMocks();
+  });
+
+  it('Cmd+S calls save()', () => {
+    const save = vi.fn();
+    useFileStore.setState({ save } as any);
+    renderHook(() => useAppKeyboard());
+
+    const event = press('s', { metaKey: true });
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('Ctrl+O calls open()', () => {
+    const open = vi.fn();
+    useFileStore.setState({ open } as any);
+    renderHook(() => useAppKeyboard());
+
+    const event = press('o', { ctrlKey: true });
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('leaves Cmd+=, Cmd+- and Cmd+0 to the browser zoom', () => {
+    const setUiScale = vi.fn();
+    useThemeStore.setState({ setUiScale } as any);
+    renderHook(() => useAppKeyboard());
+
+    for (const key of ['=', '+', '-', '0']) {
+      const event = press(key, { metaKey: true });
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(setUiScale).not.toHaveBeenCalled();
+  });
+});

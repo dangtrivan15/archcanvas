@@ -1,7 +1,7 @@
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
 import { baseHandleKey, openBaseKey, declaredPathStaysInside } from '@/platform/baseOpener';
-import { isDirectoryPickerSupported, isTauriRuntime } from '@/platform/filePicker';
+import { isDirectoryPickerSupported } from '@/platform/filePicker';
 
 /** The base this project extends directly: the last of the chain. Undefined until its filesystem is known. */
 export function immediateBase() {
@@ -14,7 +14,7 @@ export async function openBaseProject(): Promise<void> {
   const base = immediateBase();
   if (!base) return;
   let key = base.fs.getPath() ?? base.fs.getName();
-  if (!isTauriRuntime() && 'getRootHandle' in base.fs) {
+  if ('getRootHandle' in base.fs) {
     // A web folder is found by the handle stored under its key. That key never lives in
     // Recent projects' key space: a Recent entry with the same folder name must keep its own handle.
     const openedFs = useFileStore.getState().fs;
@@ -45,7 +45,7 @@ export function canChangeBaseFolder(): boolean {
   const { baseName, declaredPath } = useBaseStore.getState();
   // A path inside the opened folder is resolved before any stored handle, so choosing a folder would change nothing.
   if (declaredPath !== undefined && declaredPathStaysInside(declaredPath)) return false;
-  return !!baseName && !isTauriRuntime() && isDirectoryPickerSupported();
+  return !!baseName && isDirectoryPickerSupported();
 }
 
 export async function changeBaseFolder(): Promise<void> {

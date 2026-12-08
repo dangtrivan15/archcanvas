@@ -3,7 +3,6 @@ import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore'
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { getLastActiveProject, clearLastActiveProject } from '@/core/lastActiveProject';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -212,13 +211,11 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
     });
     setFilePicker(null);
     setLocalStorage(null);
-    delete (window as any).__TAURI_INTERNALS__;
   });
 
   afterEach(() => {
     setFilePicker(null);
     setLocalStorage(null);
-    delete (window as any).__TAURI_INTERNALS__;
     if (originalPickerDescriptor) {
       Object.defineProperty(window, 'showDirectoryPicker', originalPickerDescriptor);
     } else {
@@ -226,7 +223,7 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
     }
   });
 
-  it('is a safe no-op when showDirectoryPicker is unsupported and not Tauri', async () => {
+  it('is a safe no-op when showDirectoryPicker is unsupported', async () => {
     delete (window as any).showDirectoryPicker;
 
     const pickDirectory = vi.fn().mockResolvedValue(createSeededFs('Should Not Load'));
@@ -269,14 +266,11 @@ describe('fileStore.openRecent()', () => {
     });
     setFilePicker(null);
     setLocalStorage(null);
-    // Ensure web path (no Tauri)
-    delete (window as any).__TAURI_INTERNALS__;
   });
 
   afterEach(() => {
     setFilePicker(null);
     setLocalStorage(null);
-    delete (window as any).__TAURI_INTERNALS__;
   });
 
   it('loads project in-place when no project is loaded (web path)', async () => {
@@ -327,76 +321,5 @@ describe('fileStore.openRecent()', () => {
       Object.defineProperty(globalThis.window, 'location', origLocationDescriptor);
     }
     vi.doUnmock('@/platform/handleStore');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// lastActiveProject persistence via loadProject
-// ---------------------------------------------------------------------------
-
-describe('lastActiveProject persistence', () => {
-  beforeEach(() => {
-    useFileStore.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      fs: null,
-      recentProjects: [],
-      projectPath: null,
-    });
-    setFilePicker(null);
-    setLocalStorage(null);
-    clearLastActiveProject();
-  });
-
-  afterEach(() => {
-    setFilePicker(null);
-    setLocalStorage(null);
-    clearLastActiveProject();
-  });
-
-  it('persists project path to localStorage after successful openProject', async () => {
-    const existingFs = createSeededFs('MyProject');
-    // InMemoryFileSystem.getPath() returns null, so manually set projectPath
-    useFileStore.setState({ projectPath: '/home/user/my-project' });
-
-    await useFileStore.getState().openProject(existingFs);
-
-    expect(useFileStore.getState().status).toBe('loaded');
-    expect(getLastActiveProject()).toBe('/home/user/my-project');
-  });
-
-  it('does not persist when openProject leads to needs_onboarding', async () => {
-    const emptyFs = new InMemoryFileSystem('Empty');
-    useFileStore.setState({ projectPath: '/home/user/empty' });
-
-    await useFileStore.getState().openProject(emptyFs);
-
-    expect(useFileStore.getState().status).toBe('needs_onboarding');
-    expect(getLastActiveProject()).toBeNull();
-  });
-
-  it('does not persist when projectPath is null', async () => {
-    const existingFs = createSeededFs('NoPath');
-    // projectPath stays null (InMemoryFileSystem.getPath() returns null)
-
-    await useFileStore.getState().openProject(existingFs);
-
-    expect(useFileStore.getState().status).toBe('loaded');
-    expect(getLastActiveProject()).toBeNull();
-  });
-
-  it('persists updated path when opening a different project', async () => {
-    const fs1 = createSeededFs('First');
-    useFileStore.setState({ projectPath: '/first' });
-    await useFileStore.getState().openProject(fs1);
-    expect(getLastActiveProject()).toBe('/first');
-
-    // Reset and open a different project
-    useFileStore.setState({ project: null, fs: null, status: 'idle', projectPath: '/second' });
-    const fs2 = createSeededFs('Second');
-    await useFileStore.getState().openProject(fs2);
-    expect(getLastActiveProject()).toBe('/second');
   });
 });

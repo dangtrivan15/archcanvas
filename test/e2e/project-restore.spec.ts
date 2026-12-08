@@ -4,8 +4,8 @@ import { test, expect } from "@playwright/test";
 // Project restore via localStorage: tests the persist/consume round-trip
 // that powers seamless project restoration after an app update relaunch.
 //
-// These tests exercise the browser-level localStorage APIs directly (no Tauri
-// needed) to verify the restoreProject module's behavior end-to-end.
+// These tests exercise the browser-level localStorage APIs directly to verify
+// the restoreProject module's behavior end-to-end.
 // ---------------------------------------------------------------------------
 
 const STORAGE_KEY = "archcanvas:restoreProject";

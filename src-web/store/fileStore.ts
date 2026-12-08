@@ -3,7 +3,7 @@ import { noteSessionFile, resetSessionFiles } from '../storage/sessionFiles';
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
-import { createFilePicker, isDirectoryPickerSupported, isTauriRuntime } from '../platform/filePicker';
+import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
 import type { Document } from 'yaml';
 import { PatchCanvas, type Canvas } from '../types';
 import {
@@ -18,7 +18,6 @@ import { parseCanvas, serializeCanvas } from '../storage/yamlCodec';
 import { useHistoryStore } from './historyStore';
 import { useDiskSyncStore } from './diskSyncStore';
 import { contentHash } from '../storage/contentHash';
-import { persistLastActiveProject } from '../core/lastActiveProject';
 import { usePlacementStore } from './placementStore';
 import { useBaseStore, declaredBasePath } from './baseStore';
 
@@ -28,7 +27,7 @@ import { useBaseStore, declaredBasePath } from './baseStore';
 
 export interface RecentProject {
   name: string;
-  path: string;       // fs path (Tauri/Node) or handle name (Web, informational only)
+  path: string;       // fs path (Node) or handle name (Web, informational only)
   lastOpened: string;  // ISO timestamp
 }
 
@@ -287,7 +286,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     set({ status: 'loading', error: null });
     try {
       await endDiffViews();
-      // Auto-set projectPath from fs if available (Node/Tauri).
+      // Auto-set projectPath from fs if available (Node).
       // If null (Web/InMemory), do NOT overwrite — preserve any manually-set path.
       const fsPath = fs.getPath();
       if (fsPath) {
@@ -530,26 +529,12 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // directory picker (non-Chromium web). Without this guard, other entry
     // points into open() — the Cmd/Ctrl+O shortcut, the ?action=open deep
     // link — would still reach the picker, throw, and silently no-op. Make
-    // that a deliberate no-op instead of an exception-swallow. Tauri always
-    // has its own native picker, so it's exempt from this gate.
-    if (!isDirectoryPickerSupported() && !isTauriRuntime()) return;
+    // that a deliberate no-op instead of an exception-swallow.
+    if (!isDirectoryPickerSupported()) return;
 
     // One project per tab/window: if a project is already loaded, open a new tab/window
     if (get().fs !== null && typeof window !== 'undefined') {
-      if ('__TAURI_INTERNALS__' in window) {
-        // Desktop: create a new Tauri window
-        try {
-          const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-          new WebviewWindow(`project-${Date.now()}`, {
-            url: '/?action=open',
-            title: 'ArchCanvas',
-            width: 1280,
-            height: 800,
-          });
-        } catch (err) {
-          console.error('[fileStore] Failed to create Tauri window:', err);
-        }
-      } else if (typeof window.open === 'function') {
+      if (typeof window.open === 'function') {
         // Web: open a new browser tab
         window.open(`${window.location.origin}${window.location.pathname}?action=open`, '_blank');
       }
@@ -582,38 +567,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   },
 
   openRecent: async (path: string) => {
-    const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
     const hasProject = get().fs !== null;
 
-    // --- Tauri path ---
-    if (isTauri) {
-      if (hasProject) {
-        // Project loaded — open in new window
-        try {
-          const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-          new WebviewWindow(`project-${Date.now()}`, {
-            url: `/?openPath=${encodeURIComponent(path)}`,
-            title: 'ArchCanvas',
-            width: 1280,
-            height: 800,
-          });
-        } catch (err) {
-          console.error('[fileStore] Failed to create Tauri window:', err);
-        }
-      } else {
-        // No project — load in-place
-        try {
-          const { TauriFileSystem } = await import('../platform/tauriFileSystem');
-          const fs = new TauriFileSystem(path);
-          await get().openProject(fs);
-        } catch (err) {
-          set({ error: `Failed to open project: ${err instanceof Error ? err.message : String(err)}` });
-        }
-      }
-      return;
-    }
-
-    // --- Web path ---
     try {
       const { getHandle, requestHandlePermission } = await import('../platform/handleStore');
       const handle = await getHandle(path);
@@ -722,9 +677,6 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       } else if (base.status !== 'ready') {
         void base.reload();
       }
-
-      // Persist last active project for Tauri startup restore
-      persistLastActiveProject(get().projectPath);
     } catch (err) {
       set({
         status: 'error',
