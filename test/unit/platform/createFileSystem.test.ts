@@ -3,10 +3,6 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 // We test createFileSystem's environment detection branches.
 // Since tests run in jsdom (window is defined), we manipulate the window
 // global to test each branch.
-//
-// Note: The Tauri branch cannot be fully tested because @tauri-apps/plugin-fs
-// is not installed as an npm dependency (it only exists inside Tauri builds).
-// We verify the branch is correctly entered by checking the error message.
 
 /** Asserts an object has all 5 FileSystem methods */
 function expectFileSystemShape(fs: { [key: string]: unknown }) {
@@ -28,8 +24,6 @@ describe('createFileSystem', () => {
       // @ts-expect-error — removing window to simulate Node.js environment
       delete globalThis.window;
     }
-    // @ts-expect-error — clean up Tauri marker if set
-    delete globalThis.window?.__TAURI_INTERNALS__;
     vi.restoreAllMocks();
     vi.resetModules();
   });
@@ -61,24 +55,9 @@ describe('createFileSystem', () => {
     });
   });
 
-  describe('Branch 3: TauriFileSystem (window.__TAURI_INTERNALS__)', () => {
-    it('creates TauriFileSystem when Tauri internals are present', async () => {
-      // Add __TAURI_INTERNALS__ to window to trigger the Tauri branch
-      // @ts-expect-error — adding Tauri marker for detection
-      globalThis.window.__TAURI_INTERNALS__ = {};
-
-      const { createFileSystem } = await import('@/platform/createFileSystem');
-
-      // @tauri-apps/plugin-fs is installed, so the import succeeds
-      // and returns a TauriFileSystem instance.
-      const fs = await createFileSystem('/tauri/root');
-      expect(fs.getPath()).toBe('/tauri/root');
-    });
-  });
-
-  describe('Branch 4: Unknown environment (error)', () => {
-    it('throws when window exists but no Tauri internals', async () => {
-      // In jsdom, window is defined. Ensure __TAURI_INTERNALS__ is absent.
+  describe('Branch 3: Unknown environment (error)', () => {
+    it('throws when window exists and the root is a string path', async () => {
+      // In jsdom, window is defined, so a string path has no filesystem to bind to.
       const { createFileSystem } = await import('@/platform/createFileSystem');
       await expect(createFileSystem('/some/path')).rejects.toThrow(
         /unable to detect platform/i,

@@ -1,7 +1,5 @@
 import type { FileSystem } from './fileSystem';
 import type { ProjectOpener } from '../storage/extendsResolver';
-import { isTauriRuntime } from './filePicker';
-import { resolveTauriPath } from './tauriPath';
 import { WebFileSystem } from './webFileSystem';
 
 /** Whether a base project could be opened, and when not, what the user can do about it. */
@@ -45,20 +43,6 @@ function normalizeSegments(path: string, absolute: boolean): string[] | null {
 
 const isAbsolute = (p: string) => p.startsWith('/') || /^[A-Za-z]:\//.test(p);
 
-/** The folder `declaredPath` names from `fromPath`, as an absolute path with `..` collapsed. */
-function resolveDeclared(fromPath: string, declaredPath: string): string {
-  const declared = declaredPath.replace(/\\/g, '/');
-  const joined = isAbsolute(declared) ? declared : resolveTauriPath(fromPath.replace(/\\/g, '/'), declared);
-  const drive = /^[A-Za-z]:/.exec(joined)?.[0] ?? '';
-  const parts = normalizeSegments(joined.slice(drive.length), true) ?? [];
-  return `${drive}/${parts.join('/')}`;
-}
-
-function isInside(path: string, dir: string): boolean {
-  const d = dir.replace(/\\/g, '/').replace(/\/+$/, '');
-  return path === d || path.startsWith(`${d}/`);
-}
-
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type PermissionHandle = FileSystemDirectoryHandle & {
@@ -76,28 +60,6 @@ export function createBaseOpener(ctx: {
   record: (baseName: string, declaredPath: string, access: BaseAccess) => void;
 }): ProjectOpener {
   const { openedFs, openedKey, record } = ctx;
-
-  const tauri: ProjectOpener = async ({ name, declaredPath, override, from }) => {
-    const declared = override ?? declaredPath;
-    const fail = (reason: string) => {
-      record(name, declared, { status: 'unreachable', reason });
-      return null;
-    };
-    const fromPath = from.getPath();
-    if (fromPath === null) return fail('the project that declares it has no folder path');
-    const dir = resolveDeclared(fromPath, declared);
-    try {
-      const { homeDir } = await import('@tauri-apps/api/path');
-      if (!isInside(dir, await homeDir())) return fail('the folder is outside your home folder');
-      const { TauriFileSystem } = await import('./tauriFileSystem');
-      const fs = new TauriFileSystem(dir);
-      if (!(await fs.exists(MAIN_FILE))) return fail(`no project found at ${dir}`);
-      record(name, declared, { status: 'ok' });
-      return fs;
-    } catch (err) {
-      return fail(reasonOf(err));
-    }
-  };
 
   /** Walks `segments` down from `root`; null when a folder is missing. */
   const descend = async (root: FileSystemDirectoryHandle, segments: string[]) => {
@@ -183,7 +145,6 @@ export function createBaseOpener(ctx: {
   };
 
   return async (p) => {
-    if (isTauriRuntime()) return tauri(p);
     if ('getRootHandle' in openedFs) return web(p);
     record(p.name, p.override ?? p.declaredPath, {
       status: 'unreachable',

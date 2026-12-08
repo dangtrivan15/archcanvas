@@ -19,7 +19,6 @@ vi.mock('motion/react', () => ({
 vi.mock('@/components/ui/sliding-number', () => ({
   SlidingNumber: ({ number }: { number: number }) => <span>{number}</span>,
 }));
-vi.mock('@/core/updater', () => ({ downloadAndInstall: vi.fn(), relaunch: vi.fn() }));
 vi.mock('@/store/themeStore', () => ({
   useThemeStore: vi.fn((selector) => selector({ statusBarDensity: 'comfortable' })),
 }));

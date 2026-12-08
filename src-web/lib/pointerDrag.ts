@@ -123,7 +123,7 @@ export function startDrag(
 
   active = { typeKey, ghost, startX, startY, moved: false, onMove, onUp, onKeyDown };
 
-  // Prevent native text selection during drag (fixes WKWebView/Tauri blue highlight)
+  // Prevent native text selection during drag (fixes WebKit blue highlight)
   document.body.classList.add('dragging');
 
   document.addEventListener('pointermove', onMove);

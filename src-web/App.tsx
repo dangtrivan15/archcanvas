@@ -14,8 +14,6 @@ import { RightPanel } from "@/components/layout/RightPanel";
 import { StatusBar } from "@/components/layout/StatusBar";
 import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
 import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
-import { isTauriRuntime } from "@/platform/filePicker";
-import { DesktopFarewellBar } from "@/components/layout/DesktopFarewellBar";
 import { ProjectGate } from "@/components/layout/ProjectGate";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
@@ -34,27 +32,12 @@ import { RegistryStatusDialog } from '@/components/RegistryStatusDialog';
 import { InstallNodeDefDialog } from '@/components/InstallNodeDefDialog';
 import { PublishNodeDefDialog } from '@/components/PublishNodeDefDialog';
 import { useAuthStore } from '@/store/authStore';
-import { checkForUpdate } from '@/core/updater';
-import { focusCurrentWindow } from '@/core/focusWindow';
 import { forgetAiKeys } from '@/core/forgetAiKeys';
 import '@/store/themeStore'; // side-effect: applies theme on import
 
 enablePatches();
 
 export function App() {
-  // Web renders AppContent alone (no wrapper element); the desktop shell stacks the bar above it.
-  if (!isTauriRuntime()) return <AppContent />;
-  return (
-    <div className="flex h-screen flex-col">
-      <DesktopFarewellBar />
-      <div className="min-h-0 flex-1 [&>*]:h-full">
-        <AppContent />
-      </div>
-    </div>
-  );
-}
-
-function AppContent() {
   const leftPanelRef = useRef<PanelImperativeHandle>(null);
   const rightPanelRef = useRef<PanelImperativeHandle>(null);
 
@@ -134,16 +117,7 @@ function AppContent() {
     forgetAiKeys();
   }, []);
 
-  useEffect(() => {
-    checkForUpdate();
-  }, []);
-
   useEffect(() => subscribeValidationAutoRun(), []);
-
-  // Safety-net: bring window to foreground on cold start (best-effort, fire-and-forget)
-  useEffect(() => {
-    focusCurrentWindow();
-  }, []);
 
   // Hydrate auth state from localStorage on app start
   useEffect(() => {

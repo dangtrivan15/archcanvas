@@ -117,7 +117,7 @@ body {
   width: 100vw;
 }
 
-/* Prevent native text selection during pointer drag (WKWebView/Tauri) */
+/* Prevent native text selection during pointer drag (WebKit) */
 body.dragging,
 body.dragging * {
   -webkit-user-select: none !important;

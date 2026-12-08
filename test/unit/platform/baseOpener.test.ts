@@ -2,30 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { BaseAccess } from '@/platform/baseOpener';
 
-const tauriExists = vi.hoisted(() => vi.fn());
-const tauriRoots = vi.hoisted(() => [] as string[]);
 const handleStoreMock = vi.hoisted(() => ({
   getHandle: vi.fn(),
   requestHandlePermission: vi.fn(),
 }));
 
-vi.mock('@tauri-apps/api/path', () => ({ homeDir: async () => '/Users/me' }));
-vi.mock('@/platform/tauriFileSystem', () => ({
-  TauriFileSystem: class {
-    constructor(private root: string) {
-      tauriRoots.push(root);
-    }
-    getPath() {
-      return this.root;
-    }
-    getName() {
-      return this.root.split('/').pop();
-    }
-    exists(p: string) {
-      return tauriExists(this.root, p);
-    }
-  },
-}));
 vi.mock('@/platform/handleStore', () => handleStoreMock);
 
 import { baseHandleKey, createBaseOpener } from '@/platform/baseOpener';
@@ -62,62 +43,15 @@ describe('baseOpener', () => {
 
   beforeEach(() => {
     recorded.length = 0;
-    tauriRoots.length = 0;
-    tauriExists.mockReset();
     handleStoreMock.getHandle.mockReset();
     handleStoreMock.requestHandlePermission.mockReset();
   });
   afterEach(() => {
-    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     vi.unstubAllGlobals();
   });
 
   it('baseHandleKey is base:<opened>:<name>', () => {
     expect(baseHandleKey('/p/app', 'core')).toBe('base:/p/app:core');
-  });
-
-  describe('tauri', () => {
-    const tauriFrom = () => {
-      (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
-      const from = new InMemoryFileSystem('app');
-      from.getPath = () => '/Users/me/work/app';
-      return from;
-    };
-
-    it('resolves ../core against the opened path and returns a filesystem when main.yaml exists', async () => {
-      const from = tauriFrom();
-      tauriExists.mockResolvedValue(true);
-      const open = createBaseOpener({ openedFs: from, openedKey: '/Users/me/work/app', record });
-      const fs = await open({ name: 'core', declaredPath: '../core', from });
-      expect(fs?.getPath()).toBe('/Users/me/work/core');
-      expect(tauriExists).toHaveBeenCalledWith('/Users/me/work/core', '.archcanvas/main.yaml');
-      expect(recorded).toEqual([['core', '../core', { status: 'ok' }]]);
-    });
-
-    it('returns null and records unreachable outside $HOME', async () => {
-      const from = tauriFrom();
-      tauriExists.mockResolvedValue(true);
-      const open = createBaseOpener({ openedFs: from, openedKey: 'k', record });
-      expect(await open({ name: 'core', declaredPath: '../../../../etc/core', from })).toBeNull();
-      expect(recorded[0][2].status).toBe('unreachable');
-      expect(tauriRoots).toEqual([]);
-    });
-
-    it('returns null and records unreachable when main.yaml is missing', async () => {
-      const from = tauriFrom();
-      tauriExists.mockResolvedValue(false);
-      const open = createBaseOpener({ openedFs: from, openedKey: 'k', record });
-      expect(await open({ name: 'core', declaredPath: '../core', from })).toBeNull();
-      expect(recorded[0][2].status).toBe('unreachable');
-    });
-
-    it('lets an override replace the declared path', async () => {
-      const from = tauriFrom();
-      tauriExists.mockResolvedValue(true);
-      const open = createBaseOpener({ openedFs: from, openedKey: 'k', record });
-      const fs = await open({ name: 'core', declaredPath: '../core', override: '/Users/me/other', from });
-      expect(fs?.getPath()).toBe('/Users/me/other');
-    });
   });
 
   describe('web', () => {

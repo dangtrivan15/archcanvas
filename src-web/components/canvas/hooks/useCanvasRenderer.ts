@@ -39,7 +39,7 @@ export function useCanvasRenderer(): {
   // changes — otherwise the entire array gets fresh object references on
   // every click, ReactFlow loses internal `measured` state during the
   // re-sync, and a fast click→drag races into ReactFlow error #015 (the
-  // disappearing-node bug, particularly on WebKit/Tauri).
+  // disappearing-node bug, particularly on WebKit).
   const selectedEdgeKeys = useCanvasStore((s) => s.selectedEdgeKeys);
   const breadcrumb = useNavigationStore((s) => s.breadcrumb);
   const parentEdges = useNavigationStore((s) => s.parentEdges);

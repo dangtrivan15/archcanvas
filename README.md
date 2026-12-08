@@ -61,31 +61,18 @@ Most architecture tools weren't built for this world. They produce static diagra
 
 ### Built for Architects and Senior Engineers
 
-ArchCanvas is purpose-built for the people who design systems — not another general-purpose diagramming tool. Available as a **web app** (any modern browser) and a **Mac desktop app** (Tauri 2.0, same codebase).
+ArchCanvas is purpose-built for the people who design systems — not another general-purpose diagramming tool. It is a **web app** at [app.archcanvas.dev](https://app.archcanvas.dev) for Chromium browsers (Chrome, Edge, Brave) and the **`archcanvas` CLI** for agents and CI. In Chrome you can install the web app into its own window from the address bar ("Install app").
 
 ## Getting Started
 
-> **End users**: The desktop app ships as a self-contained `.dmg` — no dependencies required, just install and run. The prerequisites below are for **developers building from source**.
+> **End users**: open [app.archcanvas.dev](https://app.archcanvas.dev) in Chrome, Edge or Brave and open a project folder; nothing to install. The prerequisites below are for **developers building from source**.
 
-### Prerequisites (Web Dev)
+### Prerequisites
 
 | Requirement | Version |
 |-------------|---------|
 | **Node.js** | 20+ |
 | **npm** | 10+ (ships with Node 20) |
-
-### Prerequisites (Desktop Dev)
-
-Everything above, plus:
-
-| Requirement | Version | Notes |
-|-------------|---------|-------|
-| **Rust** | stable (latest) | Install via [rustup](https://rustup.rs) |
-| **Tauri CLI** | 2.x | Installed as a dev dependency (`@tauri-apps/cli`) |
-| **Xcode** | 15+ | macOS only — needed for native compilation |
-| **Xcode Command Line Tools** | Latest | `xcode-select --install` |
-
-> See the [Tauri prerequisites guide](https://v2.tauri.app/start/prerequisites/) for platform-specific system dependencies.
 
 ### Setup
 
@@ -106,23 +93,11 @@ npm run dev
 
 Opens at [http://localhost:5173](http://localhost:5173).
 
-### Running the Desktop App
-
-```bash
-# First run — Rust compilation takes a few minutes
-npm run tauri dev
-```
-
-This starts the Vite dev server, compiles the Rust backend, and opens the native Tauri window.
-
 ### Building for Production
 
 ```bash
-# Web — outputs to dist/
+# Outputs to dist/
 npm run build
-
-# Desktop — outputs .dmg/.app to src-tauri/target/release/bundle/
-npm run tauri build
 ```
 
 ### Command-line Tool
@@ -140,7 +115,7 @@ npm run build:cli:all
 **Install.** Each release publishes standalone binaries (no runtime needed):
 
 ```bash
-# macOS (Homebrew)
+# macOS (Homebrew). On Homebrew 7 or later, first run `brew trust --formula dangtrivan15/tap/archcanvas-cli`.
 brew install dangtrivan15/tap/archcanvas-cli
 
 # Any platform: download, then make it executable
@@ -218,9 +193,8 @@ archcanvas/
     store/            # Zustand stores — graph, file, canvas, navigation, history, UI
     core/             # Pure TypeScript — graph engine, registry, layout, validation
     storage/          # YAML codec, file resolver, multi-file project loading
-    platform/         # FileSystem abstraction — Web, Tauri, Node.js, InMemory impls
+    platform/         # FileSystem abstraction — Web, Node.js, InMemory impls
     types/            # Zod schemas and TypeScript types
-  src-tauri/          # Tauri 2.0 Rust backend
   test/               # Unit tests (Vitest) + E2E tests (Playwright)
   docs/
     archcanvas-v2-design.md   # Product & architecture design spec
@@ -237,9 +211,9 @@ The codebase follows strict layering — each layer only depends on the one belo
 |-------|---------|---------------|
 | **Presentation** | React components, hooks, Tailwind styles | Depends on State layer only |
 | **State** | Zustand stores (thin, delegate to Core) | No business logic — orchestration only |
-| **Core** | Graph engine, registry, layout, history | **Zero** React/DOM/Tauri/platform dependencies |
+| **Core** | Graph engine, registry, layout, history | **Zero** React/DOM/platform dependencies |
 | **Storage** | YAML read/write, file resolution | Pure I/O transformation |
-| **Platform** | Tauri APIs, Web APIs, file system adapters | Abstraction boundary for OS features |
+| **Platform** | Web APIs, file system adapters | Abstraction boundary for OS features |
 
 > For the full design rationale, see [docs/archcanvas-v2-design.md](docs/archcanvas-v2-design.md).
 
@@ -257,8 +231,7 @@ The codebase follows strict layering — each layer only depends on the one belo
 - [x] Undo/redo (patch-based)
 - [x] Entity system with cross-scope resolution
 - [x] Protocol compatibility validation
-- [x] Tauri Mac desktop app
-- [x] Web app (same codebase)
+- [x] Web app (Chromium; installable from Chrome)
 - [ ] Release testing and E2E validation
 
 ### v2 — Near-term
@@ -266,7 +239,6 @@ The codebase follows strict layering — each layer only depends on the one belo
 - [ ] Export (Markdown, PNG, SVG, PDF)
 - [ ] Visual git diff — highlight added/removed/modified nodes on canvas from YAML diffs
 - [ ] Remote NodeDef registry — community-shared node types via HTTP API
-- [ ] iPad app (Tauri 2.0 mobile)
 - [ ] Starter architecture templates
 
 ### v3+ — Long-term
@@ -286,7 +258,6 @@ The codebase follows strict layering — each layer only depends on the one belo
 | State | Zustand 5, Immer |
 | Validation | Zod 4 |
 | Serialization | yaml (YAML 1.2) |
-| Desktop | Tauri 2.0 |
 | Build | Vite 7, TypeScript 5.9 |
 | Testing | Vitest 4, Playwright |
 | Animation | Motion (Framer Motion) |

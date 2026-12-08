@@ -13,8 +13,7 @@ describe('createFileSaver', () => {
     expect(saver).toBe(mock);
   });
 
-  it('returns a WebFileSaver in non-Tauri environments', () => {
-    // happy-dom doesn't define __TAURI_INTERNALS__
+  it('returns a WebFileSaver in the browser', () => {
     const saver = createFileSaver();
     expect(saver).toBeDefined();
     expect(typeof saver.saveBlob).toBe('function');
