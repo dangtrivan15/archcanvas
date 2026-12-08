@@ -1,6 +1,6 @@
 /**
  * PKCE (Proof Key for Code Exchange) utilities — RFC 7636.
- * Uses Web Crypto API, available in all modern browsers and Tauri WebView.
+ * Uses Web Crypto API, available in all modern browsers.
  */
 
 /** Generate a cryptographically random code_verifier (43 chars, 32 random bytes base64url-encoded). */

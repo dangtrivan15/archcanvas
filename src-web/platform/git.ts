@@ -18,8 +18,7 @@ function norm(path: string): string {
 
 /**
  * isomorphic-git's `FileSystem.read` wraps every binary read in `Buffer.from()`
- * and swallows any throw into `return null`. Browser bundles (web + the Tauri
- * webview) have no `Buffer` global, so every git *object* read silently becomes
+ * and swallows any throw into `return null`. Browser bundles have no `Buffer` global, so every git *object* read silently becomes
  * null — the loose-object lookup fails, the packfile fallback runs, and
  * `GitPackIndex.fromIdx(null)` throws "Cannot read properties of null (reading
  * 'slice')". Ref reads are strings and skip `Buffer.from`, which is why

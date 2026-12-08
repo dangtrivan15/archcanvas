@@ -7,8 +7,8 @@ export type { FilePicker } from './filePicker';
 export { createFilePicker } from './filePicker';
 export type { FileSaver, FileSaveOptions } from './fileSaver';
 export { createFileSaver } from './fileSaver';
-// TauriFileSystem and NodeFileSystem are not statically exported, and
-// createFileSystem() (which dynamically imports them) is intentionally NOT
+// NodeFileSystem is not statically exported, and
+// createFileSystem() (which dynamically imports it) is intentionally NOT
 // re-exported from this barrel either — see ./createFileSystem.ts. Any
 // static import from THIS file pulls the whole module into Rollup's graph;
 // createFileSystem()'s dynamic import() of nodeFileSystem.ts (which touches

@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
-import { resolveTauriFsPath } from '@/platform/tauriPath';
 import { webPathParts } from '@/platform/webFileSystem';
 import { PathEscapeError } from '@/platform/pathGuard';
 
@@ -271,23 +270,6 @@ describe('NodeFileSystem symlinks', () => {
     expect(await fs.exists('.archcanvas/main.yaml')).toBe(false);
     await fs.writeFile('.archcanvas/main.yaml', 'x');
     expect(readFileSync(join(tmp, 'fresh', 'project', '.archcanvas', 'main.yaml'), 'utf-8')).toBe('x');
-  });
-});
-
-describe('TauriFileSystem path mapping', () => {
-  const root = '/Users/me/proj';
-  it.each(REFUSED)('refuses %j', (p) => {
-    expect(() => resolveTauriFsPath(root, p)).toThrow(PathEscapeError);
-  });
-  it('refuses an absolute path even inside the root', () => {
-    expect(() => resolveTauriFsPath(root, `${root}/main.yaml`)).toThrow(PathEscapeError);
-  });
-  it.each([
-    ['main.yaml', `${root}/main.yaml`],
-    ['.archcanvas/x.yaml', `${root}/.archcanvas/x.yaml`],
-    ['a/./b.yaml', `${root}/a/b.yaml`],
-  ])('maps %j', (p, expected) => {
-    expect(resolveTauriFsPath(root, p)).toBe(expected);
   });
 });
 

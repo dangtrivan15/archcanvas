@@ -2,13 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useFileStore, setFilePicker } from '@/store/fileStore';
 import { ProjectGate } from '@/components/layout/ProjectGate';
-import { consumeRestoreEntry } from '@/core/restoreProject';
 import { getHandle, requestHandlePermission } from '@/platform/handleStore';
-
-// Mock restoreProject — consume-on-read for update-triggered restores
-vi.mock('@/core/restoreProject', () => ({
-  consumeRestoreEntry: vi.fn(() => null),
-}));
 
 // Mock the stored-folder-handle store (web Open Recent)
 vi.mock('@/platform/handleStore', () => ({
@@ -24,7 +18,6 @@ vi.mock('@/platform/webFileSystem', () => ({
   },
 }));
 
-const mockConsumeRestoreEntry = vi.mocked(consumeRestoreEntry);
 const mockGetHandle = vi.mocked(getHandle);
 const mockRequestPermission = vi.mocked(requestHandlePermission);
 
@@ -52,7 +45,6 @@ beforeEach(() => {
   // Open button + Recent list — the assumption every test below relies on.
   (window as any).showDirectoryPicker = () => Promise.resolve();
   // Reset mocks
-  mockConsumeRestoreEntry.mockReturnValue(null);
   mockGetHandle.mockReset();
   mockRequestPermission.mockReset();
 });

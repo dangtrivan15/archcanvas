@@ -54,7 +54,7 @@ export function NodeTypeOverlay({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent, typeKey: string, displayName: string) => {
       if (e.button !== 0) return; // left click only
-      e.preventDefault(); // prevent native text selection (WKWebView/Tauri)
+      e.preventDefault(); // prevent native text selection (WebKit)
       onPin(true);
       startDrag(typeKey, displayName, e.nativeEvent);
     },

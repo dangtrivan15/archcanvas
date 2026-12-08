@@ -1,7 +1,7 @@
 /**
  * Abstraction for file save dialogs.
- * Mirrors the FilePicker pattern — detects environment and provides
- * the appropriate implementation (Web File System Access API / `<a>` fallback / Tauri).
+ * Mirrors the FilePicker pattern — the web implementation uses the File System
+ * Access API with an `<a>` fallback.
  */
 
 export interface FileSaveOptions {
@@ -81,50 +81,11 @@ class WebFileSaver implements FileSaver {
 }
 
 /**
- * Tauri implementation — uses Tauri dialog + fs APIs.
- */
-class TauriFileSaver implements FileSaver {
-  async saveBlob(blob: Blob, options: FileSaveOptions): Promise<boolean> {
-    const { save } = await import('@tauri-apps/plugin-dialog');
-    const path = await save({
-      defaultPath: options.defaultName,
-      filters: options.filters,
-    });
-    if (!path) return false; // User cancelled
-
-    const { writeFile } = await import('@tauri-apps/plugin-fs');
-    const buffer = new Uint8Array(await blob.arrayBuffer());
-    await writeFile(path, buffer);
-    return true;
-  }
-
-  async saveText(text: string, options: FileSaveOptions): Promise<boolean> {
-    const { save } = await import('@tauri-apps/plugin-dialog');
-    const path = await save({
-      defaultPath: options.defaultName,
-      filters: options.filters,
-    });
-    if (!path) return false; // User cancelled
-
-    const { writeTextFile } = await import('@tauri-apps/plugin-fs');
-    await writeTextFile(path, text);
-    return true;
-  }
-}
-
-/**
- * Detect environment and return the appropriate FileSaver implementation.
+ * Return the FileSaver implementation.
  * Accepts an override for testability (dependency injection).
  */
 export function createFileSaver(override?: FileSaver): FileSaver {
   if (override) return override;
-
-  if (
-    typeof window !== 'undefined' &&
-    '__TAURI_INTERNALS__' in window
-  ) {
-    return new TauriFileSaver();
-  }
 
   return new WebFileSaver();
 }

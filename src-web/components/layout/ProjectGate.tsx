@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFileStore } from '@/store/fileStore';
-import { consumeRestoreEntry } from '@/core/restoreProject';
 import { Shine } from '@/components/ui/shine';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { isDirectoryPickerSupported } from '@/platform/filePicker';
@@ -31,26 +30,9 @@ export function ProjectGate() {
     (async () => {
       if (actionFired.current) return;
 
-      // Priority 1: Restore project after an update-triggered relaunch (consume-on-read)
-      const restorePath = consumeRestoreEntry();
-      if (restorePath) {
-        actionFired.current = true;
-        try {
-          const { TauriFileSystem } = await import('../../platform/tauriFileSystem');
-          const fs = new TauriFileSystem(restorePath);
-          await useFileStore.getState().openProject(fs);
-        } catch (err) {
-          useFileStore.setState({
-            status: 'error',
-            error: `Failed to restore project: ${err instanceof Error ? err.message : String(err)}`,
-          });
-        }
-        return;
-      }
-
       const params = new URLSearchParams(window.location.search);
 
-      // Priority 2: URL params
+      // URL params
       const action = params.get('action');
       const recentKey = params.get('recent');
       const templateId = params.get('template');

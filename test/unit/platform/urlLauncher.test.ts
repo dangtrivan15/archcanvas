@@ -12,8 +12,6 @@ describe('createUrlLauncher', () => {
     let windowOpenSpy: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
-      // Ensure __TAURI_INTERNALS__ is NOT set
-      delete (window as any).__TAURI_INTERNALS__;
       windowOpenSpy = vi.spyOn(window, 'open').mockReturnValue(window);
     });
 
@@ -62,27 +60,6 @@ describe('createUrlLauncher', () => {
         await launcher.open('https://example.com');
         expect(assignedHref).toBe('https://example.com');
       });
-    });
-  });
-
-  describe('TauriUrlLauncher', () => {
-    beforeEach(() => {
-      (window as any).__TAURI_INTERNALS__ = {};
-    });
-
-    afterEach(() => {
-      delete (window as any).__TAURI_INTERNALS__;
-      vi.restoreAllMocks();
-    });
-
-    it('selects TauriUrlLauncher when __TAURI_INTERNALS__ is present', async () => {
-      const windowOpenSpy = vi.spyOn(window, 'open').mockReturnValue(null);
-      // TauriUrlLauncher uses dynamic import('@tauri-apps/plugin-shell') which will
-      // reject in test environment — that's fine, we just need to verify window.open
-      // was NOT called (we catch the import rejection below)
-      const launcher = createUrlLauncher();
-      try { await launcher.open('https://example.com'); } catch { /* tauri import fails in test — expected */ }
-      expect(windowOpenSpy).not.toHaveBeenCalled();
     });
   });
 });

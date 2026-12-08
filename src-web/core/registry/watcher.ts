@@ -37,8 +37,7 @@ function simpleHash(str: string): number {
 
 /**
  * Watch .archcanvas/nodedefs/ for changes and trigger registry reload.
- * Content-aware polling on every platform: the native Tauri watcher needs a
- * plugin feature the desktop build doesn't enable.
+ * Content-aware polling: the browser has no native file watcher.
  */
 export function createNodeDefWatcher(
   fs: FileSystem,

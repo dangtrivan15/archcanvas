@@ -6,8 +6,7 @@ import type { FileSystem } from './fileSystem';
  * Detection order:
  * 1. Explicit FileSystemDirectoryHandle → WebFileSystem
  * 2. No `window` global (Node.js / CLI) → NodeFileSystem (dynamic import)
- * 3. Tauri runtime detected → TauriFileSystem (dynamic import)
- * 4. Otherwise → error (unknown environment)
+ * 3. Otherwise → error (unknown environment)
  *
  * Deliberately its own module, NOT re-exported from './index' — see the
  * comment there. This function's `await import('./nodeFileSystem')` branch
@@ -37,19 +36,9 @@ export async function createFileSystem(
     return new NodeFileSystem(root);
   }
 
-  // Branch 3: Tauri runtime
-  if (
-    typeof window !== 'undefined' &&
-    '__TAURI_INTERNALS__' in window
-  ) {
-    const { TauriFileSystem } = await import('./tauriFileSystem');
-    return new TauriFileSystem(root);
-  }
-
-  // Branch 4: Unknown environment
+  // Branch 3: Unknown environment
   throw new Error(
     'createFileSystem: unable to detect platform. ' +
-      'Expected Node.js (no window), Tauri (window.__TAURI_INTERNALS__), ' +
-      'or Web (FileSystemDirectoryHandle).',
+      'Expected Node.js (no window) or Web (FileSystemDirectoryHandle).',
   );
 }

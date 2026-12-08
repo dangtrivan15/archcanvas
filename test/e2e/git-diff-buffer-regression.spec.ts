@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
  *
  * isomorphic-git's internal `FileSystem.read` wraps every *binary* read in
  * `Buffer.from()` and swallows any throw into `return null`. The Vite browser
- * build (web + the Tauri webview) has no global `Buffer`, so every git object /
+ * build has no global `Buffer`, so every git object /
  * packfile read silently became null: the loose-object lookup failed, the
  * packfile fallback ran, and `GitPackIndex.fromIdx(null)` threw "Cannot read
  * properties of null (reading 'slice')". Ref reads are strings and skip
