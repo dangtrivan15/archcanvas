@@ -6,7 +6,7 @@ export const serviceDef: NodeDef = {
   metadata: {
     name: 'service',
     namespace: 'compute',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Service',
     description:
       'A long-running backend service or microservice that exposes HTTP or gRPC endpoints.',
@@ -19,7 +19,7 @@ export const serviceDef: NodeDef = {
       {
         name: 'language',
         type: 'enum',
-        required: true,
+        required: false,
         options: ['TypeScript', 'Python', 'Go', 'Java', 'Rust', 'C#'],
         description: 'Primary programming language for the service.',
       },

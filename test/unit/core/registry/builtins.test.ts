@@ -92,13 +92,13 @@ describe('built-in NodeDefs', () => {
     }
   });
 
-  it('container no longer mentions a deployment boundary, at 1.0.1', () => {
+  it('container no longer mentions a deployment boundary, and is at 1.1.0', () => {
     const def = builtinNodeDefs.find(
       (d) => d.metadata.namespace === 'compute' && d.metadata.name === 'container',
     );
     expect(def).toBeDefined();
     expect(def!.metadata.description).not.toMatch(/deployment boundary/i);
-    expect(def!.metadata.version).toBe('1.0.1');
+    expect(def!.metadata.version).toBe('1.1.0');
   });
 
   describe('zone/* types', () => {

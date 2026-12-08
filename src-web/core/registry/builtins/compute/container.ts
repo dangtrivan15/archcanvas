@@ -6,7 +6,7 @@ export const containerDef: NodeDef = {
   metadata: {
     name: 'container',
     namespace: 'compute',
-    version: '1.0.1',
+    version: '1.1.0',
     displayName: 'Container',
     description:
       'A container runtime that groups and orchestrates services and functions.',
@@ -19,7 +19,7 @@ export const containerDef: NodeDef = {
       {
         name: 'image',
         type: 'string',
-        required: true,
+        required: false,
         description:
           'Container image reference (e.g., myregistry/myapp:latest).',
       },

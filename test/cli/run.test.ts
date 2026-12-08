@@ -11,7 +11,7 @@ beforeEach(() => {
   mkdirSync(join(tmp, '.archcanvas'));
   writeFileSync(
     join(tmp, '.archcanvas', 'main.yaml'),
-    'project:\n  name: T\nnodes:\n  - id: svc\n    type: compute/service\n',
+    'project:\n  name: T\nnodes:\n  - id: svc\n    type: compute/function\n',
   );
 });
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));

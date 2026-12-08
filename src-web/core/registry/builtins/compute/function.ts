@@ -6,7 +6,7 @@ export const functionDef: NodeDef = {
   metadata: {
     name: 'function',
     namespace: 'compute',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Function',
     description:
       'A serverless function that runs on-demand in response to HTTP requests or events.',
@@ -20,7 +20,7 @@ export const functionDef: NodeDef = {
         name: 'runtime',
         type: 'enum',
         required: true,
-        options: ['Node.js', 'Python', 'Go', 'Java', 'Rust'],
+        options: ['Node.js', 'Python', 'Go', 'Java', 'Rust', 'Browser', 'Shell'],
         description: 'Execution runtime for the function.',
       },
       {

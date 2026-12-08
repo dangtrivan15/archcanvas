@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "build:cli": "bun build --compile src-cli/index.ts --outfile dist-cli/archcanvas",
     "build:cli:all": "bun build --compile --target=bun-linux-x64 src-cli/index.ts --outfile dist-cli/archcanvas-bun-linux-x64 && bun build --compile --target=bun-linux-arm64 src-cli/index.ts --outfile dist-cli/archcanvas-bun-linux-arm64 && bun build --compile --target=bun-darwin-arm64 src-cli/index.ts --outfile dist-cli/archcanvas-bun-darwin-arm64",
+    "export:official": "bun scripts/export-official-nodedefs.ts",
     "test:cli-binary": "npm run build:cli && bun scripts/cli-binary-smoke.ts",
     "preview": "vite preview",
     "tauri": "tauri",
