@@ -133,9 +133,30 @@ npm run tauri build
 # Requires Bun. Builds dist-cli/archcanvas for this machine
 npm run build:cli
 
-# Linux x64, Linux arm64 and macOS arm64 binaries
+# macOS and Linux binaries (arm64 and x64) as dist-cli/archcanvas-<os>-<arch>
 npm run build:cli:all
 ```
+
+**Install.** Each release publishes standalone binaries (no runtime needed):
+
+```bash
+# macOS (Homebrew)
+brew install dangtrivan15/tap/archcanvas-cli
+
+# Any platform: download, then make it executable
+curl -fsSL -o archcanvas https://github.com/dangtrivan15/archcanvas/releases/latest/download/archcanvas-linux-x64
+chmod +x archcanvas
+
+# Optional: verify against the release's checksums. If the file is still named
+# archcanvas, compare its hash with the matching line of SHA256SUMS. Or keep the
+# release name and check just that file (sha256sum on Linux, shasum -a 256 on macOS):
+curl -fsSL -O https://github.com/dangtrivan15/archcanvas/releases/latest/download/SHA256SUMS
+curl -fsSL -O https://github.com/dangtrivan15/archcanvas/releases/latest/download/archcanvas-linux-x64
+sha256sum --ignore-missing -c SHA256SUMS      # Linux
+shasum -a 256 --ignore-missing -c SHA256SUMS  # macOS
+```
+
+`linux-x64` above is one of four names: `archcanvas-darwin-arm64`, `archcanvas-darwin-x64`, `archcanvas-linux-x64` and `archcanvas-linux-arm64`. On macOS, a binary downloaded in a browser is quarantined; `xattr -d com.apple.quarantine archcanvas` clears it. Homebrew and curl downloads aren't quarantined.
 
 A project can extend another project: its canvas files are then patches over the base's, and the commands that read a project work on the resolved view, with every patch applied down the `extends` chain. Zones (any node with `contains` or `trust`) say where things run and how trusted each place is, and the CLI derives the trust crossings from them. The guide covers both.
 
