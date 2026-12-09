@@ -1,4 +1,4 @@
 apiVersion: v1
 extends: base
 projects:
-  base: { path: ../base-broken }
+  base: { git: https://github.com/fixtures/extends-chain, rev: 0123456789abcdef0123456789abcdef01234567, path: base-broken }

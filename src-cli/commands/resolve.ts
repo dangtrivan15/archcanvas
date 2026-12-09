@@ -79,7 +79,7 @@ export const resolveCommand: CommandSpec = {
     const asked = ctx.args.flags.canvas;
     const name = typeof asked === 'string' ? asked.replace(/\.yaml$/, '') : 'main';
 
-    const project = await openProject(ctx.root(), ctx.args.global, ctx.io.cwd);
+    const project = await openProject(ctx.root(), ctx.args.global, ctx.io);
     const model = project.loadModel();
     const entry = model.index.canvases.get(name);
     if (!entry) {

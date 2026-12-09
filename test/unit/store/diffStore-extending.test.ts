@@ -25,7 +25,7 @@ describe('the git overlay on an extending project', () => {
   let core: InMemoryFileSystem;
   let app: InMemoryFileSystem;
 
-  async function open(ownNodes: unknown[], opener?: () => Promise<InMemoryFileSystem | null>) {
+  async function open(ownNodes: unknown[], opener?: () => Promise<InMemoryFileSystem>) {
     core = new InMemoryFileSystem('core');
     core.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [api, db] }) });
     app = new InMemoryFileSystem('app');
@@ -72,7 +72,10 @@ describe('the git overlay on an extending project', () => {
 
   it('recomputes when the base becomes ready, leaving no ghost beside the real node', async () => {
     let reachable = false;
-    await open([], async () => (reachable ? core : null));
+    await open([], async () => {
+      if (!reachable) throw new Error('no project found there');
+      return core;
+    });
     await vi.waitFor(() => expect(useBaseStore.getState().status).not.toBe('loading'));
     expect(useBaseStore.getState().status).not.toBe('ready');
     // HEAD had an entry on db that has since been dropped; without the base it reads as a removed node.

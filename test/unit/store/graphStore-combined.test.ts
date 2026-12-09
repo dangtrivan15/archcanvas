@@ -82,7 +82,7 @@ describe('graphStore on a combined canvas', () => {
 });
 
 describe('positions in the view shown before the base is ready (1A)', () => {
-  const fallback = (status: 'needs-folder' | 'loading' | 'failed') =>
+  const fallback = (status: 'loading' | 'failed') =>
     useBaseStore.setState({ status, baseName: 'core', canvases: new Map(), version: 1 });
 
   beforeEach(() => {
@@ -91,7 +91,7 @@ describe('positions in the view shown before the base is ready (1A)', () => {
   });
 
   it('a drag of an entry without add: true is refused and writes nothing', () => {
-    for (const status of ['needs-folder', 'loading', 'failed'] as const) {
+    for (const status of ['loading', 'failed'] as const) {
       open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'svc', ref: 'svc.yaml' }] }));
       fallback(status);
       const before = patchData();
@@ -107,7 +107,7 @@ describe('positions in the view shown before the base is ready (1A)', () => {
 
   it('once the base is ready, the base node is drawn where the base puts it', () => {
     open(c({ nodes: [{ id: 'api', description: 'mine' }] }));
-    fallback('needs-folder');
+    fallback('failed');
     useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 500, y: 500 });
     useBaseStore.setState({ status: 'ready', canvases: new Map([[ROOT_CANVAS_KEY, baseRoot]]), version: 2 });
     const api = getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api')!;
@@ -116,7 +116,7 @@ describe('positions in the view shown before the base is ready (1A)', () => {
 
   it('an entry this project adds still moves, and pins no base entry', () => {
     open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'a1', add: true, type: 'compute/service' }, { id: 'a2', add: true, type: 'compute/service' }] }));
-    fallback('needs-folder');
+    fallback('failed');
     usePlacementStore.setState({
       displayed: new Map([[ROOT_CANVAS_KEY, new Map([['api', { x: 1, y: 1 }], ['a1', { x: 2, y: 2 }], ['a2', { x: 3, y: 3 }]])]]),
     });
@@ -128,7 +128,7 @@ describe('positions in the view shown before the base is ready (1A)', () => {
 
   it('Auto Layout writes no position for a base entry', () => {
     open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'a1', add: true, type: 'compute/service' }] }));
-    fallback('needs-folder');
+    fallback('failed');
     applyLayout(ROOT_CANVAS_KEY, new Map([['api', { x: 7, y: 7 }], ['a1', { x: 1, y: 2 }]]));
     expect(entry('api').position).toBeUndefined();
     expect(entry('a1').position).toMatchObject({ x: 1, y: 2 });

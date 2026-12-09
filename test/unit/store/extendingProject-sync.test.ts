@@ -1,20 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { FileSystem } from '@/platform/fileSystem';
-import type { DiskWatcherOptions } from '@/storage/diskWatcher';
-
-const created: { fs: FileSystem; opts: DiskWatcherOptions; stop: ReturnType<typeof vi.fn> }[] = [];
-vi.mock('@/storage/diskWatcher', () => ({
-  createDiskWatcher: (fs: FileSystem, opts: DiskWatcherOptions) => {
-    const stop = vi.fn();
-    created.push({ fs, opts, stop });
-    return { stop, pollNow: async () => {} };
-  },
-}));
 
 const { stringify } = await import('yaml');
 const { InMemoryFileSystem } = await import('@/platform/inMemoryFileSystem');
 const { ROOT_CANVAS_KEY } = await import('@/storage/fileResolver');
-const { contentHash } = await import('@/storage/contentHash');
 const { useBaseStore } = await import('@/store/baseStore');
 const { useFileStore } = await import('@/store/fileStore');
 const { useGraphStore } = await import('@/store/graphStore');
@@ -22,7 +10,6 @@ const { useHistoryStore } = await import('@/store/historyStore');
 const { useDiffStore } = await import('@/store/diffStore');
 const { useDiskSyncStore } = await import('@/store/diskSyncStore');
 const { getCombined, toCombined } = await import('@/store/combinedCanvas');
-const { watchBaseFiles } = await import('@/store/baseWatch');
 type Canvas = import('@/types').Canvas;
 
 const M = '.archcanvas/main.yaml';
@@ -39,10 +26,9 @@ const baseYaml = (...nodes: unknown[]) => y({ apiVersion: 'v1', project: { name:
 const ownYaml = (...nodes: unknown[]) =>
   y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes });
 
-describe('watchBaseFiles', () => {
+describe('an extending project: disk sync, diff and combined view', () => {
   let core: InstanceType<typeof InMemoryFileSystem>;
   let app: InstanceType<typeof InMemoryFileSystem>;
-  let unwatch: () => void;
   const file = () => useFileStore.getState();
   const base = () => useBaseStore.getState();
   const sync = () => useDiskSyncStore.getState();
@@ -50,58 +36,38 @@ describe('watchBaseFiles', () => {
   async function openApp(ownNodes: unknown[]) {
     core = mem('core', { [M]: baseYaml(api, db) });
     app = mem('app', { [M]: ownYaml(...ownNodes) });
-    base().setOpenerOverride(async ({ declaredPath }) => (declaredPath === 'core' ? core : null));
+    base().setOpenerOverride(async ({ entry }) => {
+      if ((entry as { path?: string }).path !== 'core') throw new Error('no project found there');
+      return core;
+    });
     await file().openProject(app);
     await vi.waitFor(() => expect(base().status).toBe('ready'));
-    await vi.waitFor(() => expect(created.length).toBeGreaterThan(0));
   }
 
   beforeEach(() => {
-    created.length = 0;
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
     useHistoryStore.getState().clear();
     useDiffStore.getState().clear();
     sync().reset();
     base().reset();
-    unwatch = watchBaseFiles();
   });
 
   afterEach(() => {
-    unwatch();
     sync().reset();
     base().setOpenerOverride(null);
     base().reset();
     vi.restoreAllMocks();
   });
 
-  it('watches the base filesystem with the hashes of its loaded files', async () => {
-    await openApp([]);
-    expect(created).toHaveLength(1);
-    expect(created[0].fs).toBe(core);
-    expect(created[0].opts.watched().get(M)).toBe(contentHash(await core.readFile(M)));
-  });
-
-  it('a base file change reloads the base and bumps version', async () => {
-    await openApp([]);
-    const before = base().version;
-    core.seed({ [M]: baseYaml(api, db, { id: 'cache', type: 'data/cache' }) });
-    await created[0].opts.onBatch([{ path: M, content: await core.readFile(M) }]);
-    await vi.waitFor(() => expect(base().version).toBe(before + 1));
-    expect(base().canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toContain('cache');
-    // The watchers restart on the new file list.
-    await vi.waitFor(() => expect(created).toHaveLength(2));
-    expect(created[0].stop).toHaveBeenCalled();
-  });
-
-  it("a base change while this project's canvas is dirty keeps the edits, raises no conflict, and lists a now-missing entry as an issue", async () => {
+  it("a base reload while this project's canvas is dirty keeps the edits, raises no conflict, and lists a now-missing entry as an issue", async () => {
     await openApp([{ id: 'db', displayName: 'Mine' }]);
     useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'extra', add: true, type: 'data/cache' } as never);
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
     const before = base().version;
 
     core.seed({ [M]: baseYaml(api) });
-    await created[0].opts.onBatch([{ path: M, content: await core.readFile(M) }]);
-    await vi.waitFor(() => expect(base().version).toBe(before + 1));
+    await base().reload();
+    expect(base().version).toBe(before + 1);
 
     expect(sync().conflicts.size).toBe(0);
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
@@ -181,48 +147,6 @@ describe('watchBaseFiles', () => {
     expect(await app.exists('.archcanvas/fresh.yaml')).toBe(true);
   });
 
-  it('the first hashes are what the load read: a change made right after that read is not adopted', async () => {
-    const readsOfMain = async (mutateAt: number) => {
-      core = mem('core', { [M]: baseYaml(api, db) });
-      app = mem('app', { [M]: ownYaml() });
-      const realRead = core.readFile.bind(core);
-      let reads = 0;
-      vi.spyOn(core, 'readFile').mockImplementation(async (p: string) => {
-        const text = await realRead(p);
-        if (p === M && ++reads === mutateAt) core.seed({ [M]: baseYaml(api, db, { id: 'late', type: 'data/cache' }) });
-        return text;
-      });
-      created.length = 0;
-      base().reset();
-      base().setOpenerOverride(async () => core);
-      await file().openProject(app);
-      await vi.waitFor(() => expect(base().status).toBe('ready'));
-      return { reads, original: contentHash(baseYaml(api, db)), now: contentHash(await realRead(M)) };
-    };
-    // Count how often the loader reads main.yaml, then change it right after the last read.
-    const { reads } = await readsOfMain(0);
-    vi.restoreAllMocks();
-    const { original, now } = await readsOfMain(reads);
-    const known = created[created.length - 1].opts.watched().get(M);
-    expect(known).toBe(original);
-    expect(known).not.toBe(now);
-  });
-
-  it('the base watch survives a failed reload and the next change brings the base back', async () => {
-    await openApp([]);
-    core.seed({ [M]: 'nodes: [unclosed' });
-    await created[0].opts.onBatch([{ path: M, content: await core.readFile(M) }]);
-    await vi.waitFor(() => expect(base().status).toBe('failed'));
-    await vi.waitFor(() => expect(created).toHaveLength(2));
-    expect(created[1].stop).not.toHaveBeenCalled();
-    expect(created[1].opts.watched().get(M)).toBe(contentHash(await core.readFile(M)));
-
-    core.seed({ [M]: baseYaml(api, db, { id: 'cache', type: 'data/cache' }) });
-    await created[1].opts.onBatch([{ path: M, content: await core.readFile(M) }]);
-    await vi.waitFor(() => expect(base().status).toBe('ready'));
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toContain('cache');
-  });
-
   describe('Overwrite writes only the never-written canvases the written canvas reaches', () => {
     const fresh = { nodes: [], edges: [], entities: [] } as never;
     async function conflictOnRoot() {
@@ -256,11 +180,5 @@ describe('watchBaseFiles', () => {
       expect(await app.exists('.archcanvas/api.yaml')).toBe(true);
       expect(await app.exists('.archcanvas/db2.yaml')).toBe(true);
     });
-  });
-
-  it('the base watch stops on reset', async () => {
-    await openApp([]);
-    base().reset();
-    expect(created[0].stop).toHaveBeenCalled();
   });
 });

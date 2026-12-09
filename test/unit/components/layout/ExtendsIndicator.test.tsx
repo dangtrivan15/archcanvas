@@ -1,11 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-
-const cmds = vi.hoisted(() => ({
-  canChangeBaseFolder: vi.fn(() => true),
-  changeBaseFolder: vi.fn(),
-}));
-vi.mock('@/lib/baseCommands', () => cmds);
+import * as commands from '@/lib/baseCommands';
 
 import { ExtendsIndicator } from '@/components/layout/ExtendsIndicator';
 import { useFileStore } from '@/store/fileStore';
@@ -13,7 +8,7 @@ import { useBaseStore } from '@/store/baseStore';
 import { useUiStore } from '@/store/uiStore';
 import { ROOT_CANVAS_KEY, MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 
-function setup(status: 'ready' | 'needs-folder', errors: unknown[] = []) {
+function setup(status: 'ready' | 'failed', errors: unknown[] = []) {
   const root = { data: { apiVersion: 'v1', extends: 'core', project: { name: 'Cloud' } }, filePath: MAIN_CANVAS_FILE, doc: undefined, diskHash: 'h' };
   useFileStore.setState({
     extendsBase: 'core',
@@ -23,11 +18,6 @@ function setup(status: 'ready' | 'needs-folder', errors: unknown[] = []) {
 }
 
 describe('ExtendsIndicator (status bar)', () => {
-  beforeEach(() => {
-    cmds.changeBaseFolder.mockReset();
-    cmds.canChangeBaseFolder.mockReturnValue(true);
-  });
-
   it('shows "extends core" with no count when there are no issues', () => {
     setup('ready');
     render(<ExtendsIndicator />);
@@ -76,17 +66,56 @@ describe('ExtendsIndicator (status bar)', () => {
     expect(screen.getByTestId('extends-indicator').textContent).toBe('extends core');
   });
 
-  it('on the web, clicking "extends core" changes the base folder', () => {
-    setup('needs-folder');
-    render(<ExtendsIndicator />);
-    fireEvent.click(screen.getByTestId('extends-indicator'));
-    expect(cmds.changeBaseFolder).toHaveBeenCalled();
+  describe('a git pin', () => {
+    const REV = '3f2a9c1' + 'd'.repeat(33);
+    const pinned = (entry: Record<string, unknown>) => {
+      setup('ready');
+      const root = { data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } }, filePath: MAIN_CANVAS_FILE, doc: undefined, diskHash: 'h' };
+      useFileStore.setState({
+        project: { root, canvases: new Map([[ROOT_CANVAS_KEY, root]]), byFile: new Map(), errors: [], extends: 'core' },
+      } as never);
+    };
+    const openMenu = () => {
+      const trigger = screen.getByTestId('extends-indicator');
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    };
+
+    it('shows the short commit next to the base', () => {
+      pinned({ git: 'https://github.com/acme/core', rev: REV });
+      render(<ExtendsIndicator />);
+      expect(screen.getByTestId('extends-indicator').textContent).toBe('extends core @3f2a9c1');
+    });
+
+    it('its menu updates the pin and views the base on GitHub', async () => {
+      pinned({ git: 'https://github.com/acme/core', rev: REV });
+      const update = vi.spyOn(commands, 'updatePinnedProject').mockResolvedValue();
+      const view = vi.spyOn(commands, 'viewBaseOnGitHub').mockReturnValue();
+      render(<ExtendsIndicator />);
+      openMenu();
+      fireEvent.click(await screen.findByText('Update to latest'));
+      expect(update).toHaveBeenCalledWith('core');
+      openMenu();
+      fireEvent.click(await screen.findByText('View on GitHub'));
+      expect(view).toHaveBeenCalled();
+      update.mockRestore();
+      view.mockRestore();
+    });
+
+    it('a pin without a rev shows no commit but still has the menu', () => {
+      pinned({ git: 'https://github.com/acme/core' });
+      render(<ExtendsIndicator />);
+      const item = screen.getByTestId('extends-indicator');
+      expect(item.textContent).toBe('extends core');
+      expect(item.tagName).toBe('BUTTON');
+    });
   });
 
-  it('where the folder cannot be changed, the item is plain text', () => {
-    cmds.canChangeBaseFolder.mockReturnValue(false);
-    setup('ready');
-    render(<ExtendsIndicator />);
-    expect(screen.getByTestId('extends-indicator').tagName).toBe('SPAN');
+  it('the item is plain text, whatever state the base is in', () => {
+    for (const status of ['ready', 'failed'] as const) {
+      setup(status);
+      const { unmount } = render(<ExtendsIndicator />);
+      expect(screen.getByTestId('extends-indicator').tagName).toBe('SPAN');
+      unmount();
+    }
   });
 });

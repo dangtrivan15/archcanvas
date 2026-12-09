@@ -1,28 +1,43 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { run, type CliIo } from '../../src-cli/run';
 import { parseCanvas } from '@/storage/yamlCodec';
+import type { FakeGitHub } from '../helpers/fakeGitHub';
+import { cliIo, copyFixtureGroup, fixtureGitHub, folderGitHub, pinYaml } from '../helpers/fixturePins';
 
-const EXT = resolve(__dirname, '../fixtures/format-v1/extends');
-const APPEND = resolve(__dirname, '../fixtures/format-v1/extends-append');
-const fixture = (name: string) => resolve(EXT, name);
+// Temp copies of the fixture groups: the CLI writes downloaded copies into the project it opens.
+let EXT: string;
+let APPEND: string;
+beforeAll(() => {
+  EXT = copyFixtureGroup('extends');
+  APPEND = copyFixtureGroup('extends-append');
+});
+afterAll(() => {
+  rmSync(EXT, { recursive: true, force: true });
+  rmSync(APPEND, { recursive: true, force: true });
+});
+const fixture = (name: string) => join(EXT, name);
 
-async function cli(argv: string[]) {
-  const out: string[] = [];
-  const err: string[] = [];
-  const io: CliIo = { stdout: (s) => out.push(s), stderr: (s) => err.push(s), cwd: EXT };
+/** GitHub as the fake serves it: the fixture repositories, or a tempProjects folder as `fixtures/temp`. */
+async function cli(argv: string[], github: FakeGitHub = fixtureGitHub()) {
+  const io = cliIo(EXT, github);
   const code = await run(argv, io);
-  return { code, out: out.join(''), err: err.join('') };
+  return { code, out: io.out.join(''), err: io.err.join('') };
 }
 
-/** Runs with `--json`; the project root is replaced so snapshots do not depend on the checkout path. */
-async function json(argv: string[]) {
-  const r = await cli([...argv, '--json']);
+/** Runs with `--json`; the project root is replaced so snapshots do not depend on the temp folder. */
+async function json(argv: string[], github?: FakeGitHub) {
+  const r = await cli([...argv, '--json'], github);
   const text = r.out.split(EXT).join('<fixtures>');
   return { code: r.code, doc: JSON.parse(text) };
 }
+
+/** Serves a tempProjects folder as the repository `fixtures/temp`; read when called, so call it after writing. */
+const tempGitHub = (dir: string) => folderGitHub({ temp: dir });
+/** `extends: app`, pinned to the folder `base` of a tempProjects folder. */
+const EXTENDS_BASE = `apiVersion: v1\nextends: app\nprojects: { app: ${pinYaml('temp', 'base')} }\n`;
 
 describe('zones', () => {
   it('cluster: chain, trust levels and the zone tree', async () => {
@@ -119,13 +134,13 @@ describe('crossings: enforcement written by a base', () => {
           '  - { from: { node: a }, to: { node: b }, enforcedBy: [{ kind: mtls }] }',
           '',
         ].join('\n'),
-        'ext/.archcanvas/main.yaml': 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\n',
+        'ext/.archcanvas/main.yaml': EXTENDS_BASE,
       })) {
         const p = join(dir, rel);
         mkdirSync(join(p, '..'), { recursive: true });
         writeFileSync(p, text);
       }
-      const { code, doc } = await json(['crossings', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['crossings', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(0);
       expect(doc.result.crossings).toHaveLength(1);
       expect(doc.result.crossings[0].enforcedBy).toEqual([
@@ -218,7 +233,7 @@ describe('resolve', () => {
     const r = await cli(['resolve', '--root', fixture('remote-worker')]);
     expect(r.code).toBe(0);
     expect(r.out).toContain('id: edge-waf');
-    expect(r.out).not.toContain('extends');
+    expect(r.out).not.toMatch(/^extends:/m);
     expect(r.out).not.toContain('remove:');
   });
 
@@ -261,7 +276,6 @@ const NESTED_BASE = {
   ].join('\n'),
   'base/.archcanvas/svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\nnodes:\n  - { id: api, type: compute/service }\n',
 };
-const EXTENDS_BASE = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\n';
 
 describe('a patch cannot change what kind of node a base node is', () => {
   it('type on a base ref node is file-invalid on the patch', async () => {
@@ -270,12 +284,12 @@ describe('a patch cannot change what kind of node a base node is', () => {
       'ext/.archcanvas/main.yaml': `${EXTENDS_BASE}nodes:\n  - { id: svc, type: compute/worker }\n`,
     });
     try {
-      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(1);
       const hits = doc.result.findings.filter((f: any) => f.id === 'file-invalid');
       expect(hits).toEqual([expect.objectContaining({ file: '.archcanvas/main.yaml' })]);
       expect(hits[0].message).toContain("'svc'");
-      const resolved = await json(['resolve', '--root', join(dir, 'ext')]);
+      const resolved = await json(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(resolved.doc.result.content.nodes.find((n: any) => n.id === 'svc')).toEqual({ id: 'svc', ref: 'svc.yaml' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -289,12 +303,12 @@ describe('a patch cannot change what kind of node a base node is', () => {
       'ext/.archcanvas/gw.yaml': 'apiVersion: v1\nnodes:\n  - { id: inner, type: compute/service }\n',
     });
     try {
-      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(1);
       const hits = doc.result.findings.filter((f: any) => f.id === 'file-invalid');
       expect(hits).toEqual([expect.objectContaining({ file: '.archcanvas/main.yaml' })]);
       expect(hits[0].message).toContain("'gateway'");
-      const resolved = await json(['resolve', '--root', join(dir, 'ext')]);
+      const resolved = await json(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(resolved.doc.result.content.nodes.find((n: any) => n.id === 'gateway')).toEqual({ id: 'gateway', type: 'network/api-gateway' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -316,13 +330,13 @@ describe('a subsystem that fails to load is reported, not silently skipped', () 
       ].join('\n'),
     });
     try {
-      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(1);
       const ids = doc.result.findings.map((f: any) => f.id);
       expect(ids).toContain('ref-load-failed');
       expect(doc.result.findings.find((f: any) => f.id === 'ref-load-failed').message).toContain('svc.yaml');
       expect(ids.filter((i: string) => /^(trust-|node-unplaced|access-rule)/.test(i))).toEqual([]);
-      const crossings = await json(['crossings', '--root', join(dir, 'ext')]);
+      const crossings = await json(['crossings', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(crossings.doc.result.crossings).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -366,7 +380,7 @@ describe('resolve: paths a base wrote (rule 7)', () => {
   it('--json lists each path value a base wrote in pathOrigins, sorted', async () => {
     const dir = tempProjects(files);
     try {
-      const { code, doc } = await json(['resolve', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(0);
       expect(doc.result.pathOrigins).toEqual(expected);
       // Values are printed as written.
@@ -379,7 +393,7 @@ describe('resolve: paths a base wrote (rule 7)', () => {
   it('text output lists them in a leading comment, and the canvas still parses', async () => {
     const dir = tempProjects(files);
     try {
-      const r = await cli(['resolve', '--root', join(dir, 'ext')]);
+      const r = await cli(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(r.code).toBe(0);
       expect(r.out.split('\n').slice(0, 4)).toEqual([
         "# main codeRefs[0]: from project 'app'",
@@ -387,7 +401,7 @@ describe('resolve: paths a base wrote (rule 7)', () => {
         "# main:a→main:b enforcedBy[0]: from project 'app'",
         "# main:z decision: from project 'app'",
       ]);
-      const { doc } = await json(['resolve', '--root', join(dir, 'ext')]);
+      const { doc } = await json(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(parseCanvas(r.out).data).toEqual(doc.result.content);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -409,10 +423,10 @@ describe('validate: a finding about a base file carries project', () => {
       'ext/.archcanvas/main.yaml': EXTENDS_BASE,
     });
     try {
-      const { doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      const { doc } = await json(['validate', '--root', join(dir, 'ext')], tempGitHub(dir));
       const f = doc.result.findings.find((x: any) => x.id === 'ref-load-failed');
       expect(f).toMatchObject({ file: '.archcanvas/main.yaml', project: 'app' });
-      const r = await cli(['validate', '--root', join(dir, 'ext')]);
+      const r = await cli(['validate', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(r.out).toContain("ref-load-failed [project app: .archcanvas/main.yaml]");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -428,12 +442,12 @@ describe('a __proto__ key in a patch', () => {
       'ext/.archcanvas/svc-patch.yaml': 'apiVersion: v1\nnodes:\n  - id: api\n    __proto__: { remove: true }\n',
     });
     try {
-      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(1);
       const hits = doc.result.findings.filter((f: any) => f.id === 'file-invalid');
       expect(hits).toEqual([expect.objectContaining({ file: '.archcanvas/svc-patch.yaml' })]);
       expect(hits[0].message).toContain('__proto__');
-      const svc = await json(['resolve', '--canvas', 'svc', '--root', join(dir, 'ext')]);
+      const svc = await json(['resolve', '--canvas', 'svc', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(svc.doc.result.content.nodes.map((n: any) => n.id)).toEqual(['api']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -446,7 +460,7 @@ describe('a __proto__ key in a patch', () => {
       'ext/.archcanvas/main.yaml': `${EXTENDS_BASE}nodes:\n  - id: gateway\n    __proto__: { remove: true }\n`,
     });
     try {
-      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(2);
       expect(doc.error.code).toBe('project-unloadable');
       expect(doc.error.message).toContain('__proto__');
@@ -552,7 +566,7 @@ describe('null in a patch deletes the field', () => {
   it('on node, ref node, edge, entity and canvas fields, parsed from the patch file', async () => {
     const dir = tempProjects(files);
     try {
-      const { code, doc } = await json(['resolve', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(0);
       const content = doc.result.content;
       expect(content.description).toBeUndefined();
@@ -571,7 +585,7 @@ describe('null in a patch deletes the field', () => {
   it('validate loads the project instead of rejecting the patch', async () => {
     const dir = tempProjects(files);
     try {
-      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['validate', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).not.toBe(2);
       expect(doc.result.findings.filter((f: any) => f.id === 'file-invalid')).toEqual([]);
     } finally {
@@ -586,7 +600,7 @@ describe('null in a patch deletes the field', () => {
       'ext/.archcanvas/svc-patch.yaml': 'apiVersion: v1\ndescription: null\n',
     });
     try {
-      const { code, doc } = await json(['resolve', '--canvas', 'svc', '--root', join(dir, 'ext')]);
+      const { code, doc } = await json(['resolve', '--canvas', 'svc', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(0);
       expect(doc.result.content.description).toBeUndefined();
       expect(doc.result.content.type).toBe('compute/service');
@@ -659,7 +673,7 @@ function writeTree(dir: string, files: Record<string, string>) {
 }
 
 describe('official copies in an extending project follow the newer-version rule', () => {
-  const extMain = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\n';
+  const extMain = EXTENDS_BASE;
 
   it('a stale official auth-provider in the base does not replace the newer built-in', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-extends-')));
@@ -683,10 +697,10 @@ describe('official copies in an extending project follow the newer-version rule'
         'ext/.archcanvas/main.yaml': extMain,
       });
       const root = join(dir, 'ext');
-      const c = await json(['crossings', '--root', root]);
+      const c = await json(['crossings', '--root', root], tempGitHub(dir));
       expect(c.doc.result.crossings).toHaveLength(1);
       expect(c.doc.result.crossings[0]).toMatchObject({ enforced: true });
-      const cat = await json(['catalog', '--root', root]);
+      const cat = await json(['catalog', '--root', root], tempGitHub(dir));
       const entry = cat.doc.result.types.find((t: any) => t.key === 'security/auth-provider');
       expect(entry.version).toBe('1.1.0');
       expect(entry.source).toBe('builtin');
@@ -709,7 +723,7 @@ describe('official copies in an extending project follow the newer-version rule'
         'ext/.archcanvas/nodedefs/widget.yaml': nodeDefYaml('custom', 'widget', ownVersion),
         'ext/.archcanvas/registry.lock.yaml': lockOfficial('custom/widget', ownVersion),
       });
-      const cat = await json(['catalog', '--root', join(dir, 'ext')]);
+      const cat = await json(['catalog', '--root', join(dir, 'ext')], tempGitHub(dir));
       const entry = cat.doc.result.types.find((t: any) => t.key === 'custom/widget');
       expect(entry).toMatchObject({ version: wantVersion, source });
     } finally {

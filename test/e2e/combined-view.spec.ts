@@ -1,4 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { fakeGitHub } from '../helpers/fakeGitHub';
+import { REV, test } from './helpers/githubRoute';
 
 // The base and the extending project mirror test/fixtures/format-v1/extends/{base,local}.
 const BASE = `apiVersion: v1
@@ -29,7 +31,7 @@ edges:
 
 const LOCAL = `apiVersion: v1
 extends: app
-projects: { app: { path: ../base } }
+projects: { app: { git: https://github.com/fixtures/extends, rev: ${REV}, path: base } }
 nodes:
   - id: api
     args: { language: Rust }
@@ -45,12 +47,10 @@ const baseUntouched = (page: Page) =>
     () => [...((window as any).__baseFiles__ as Map<string, string>).entries()],
   );
 
-const WATCH_BANNER = 'This file changed on disk, and you have unsaved changes.';
-
 /**
  * Opens LOCAL on an in-memory filesystem. With `withBase`, a second in-memory
  * filesystem (window.__baseFiles__) is injected as the base through the opener
- * override; without it, the real opener runs and cannot reach ../base.
+ * override; without it, the real pin opener runs against whatever GitHub is routed.
  */
 async function open(page: Page, withBase: boolean) {
   const errors: string[] = [];
@@ -198,37 +198,13 @@ test('a node added in this project can be dragged; a base node cannot', async ({
   expect(await transform('object-store')).toBe(baseBefore);
 });
 
-test('an agent edit to the base file updates the combined canvas without a conflict', async ({ page }) => {
-  await open(page, true);
-  await expect(node(page, 'object-store')).toBeVisible();
-  // Unsaved edit in this project while the base changes underneath.
-  await graph(page, 'updateNode', ['__root__', 'cache', { displayName: 'Hot cache' }]);
-
-  await page.evaluate((base) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ((window as any).__baseFiles__ as Map<string, string>).set('.archcanvas/main.yaml', base);
-  }, BASE.replace('edges:', '  - id: queue\n    type: compute/worker\nedges:'));
-
-  await expect(node(page, 'queue')).toBeVisible({ timeout: 10000 });
-  // No conflict, now or a poll later.
-  for (let i = 0; i < 5; i++) {
-    await expect(page.getByRole('status').filter({ hasText: WATCH_BANNER })).toHaveCount(0);
-    await page.waitForTimeout(500);
-  }
-  // The unsaved edit survived the recompute.
-  expect(
-    await page.evaluate(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      () => (window as any).__archcanvas_fileStore__.getState().getCanvas('__root__').data.nodes.find((n: { id: string }) => n.id === 'cache').displayName,
-    ),
-  ).toBe('Hot cache');
-});
-
-test("with no base folder the banner offers Choose folder and the canvas shows only this project's files", async ({ page }) => {
+test("a base that GitHub does not serve asks for a token, and the canvas shows only this project's files", async ({ page, github }) => {
+  github.serve(fakeGitHub([]));
   await open(page, false);
-  const banner = page.getByRole('status').filter({ hasText: 'This project extends' });
-  await expect(banner).toContainText('This project extends app at ../base. Choose that folder to see the combined view.');
-  await expect(banner.getByRole('button', { name: 'Choose folder' })).toBeVisible();
+  const banner = page.getByRole('status').filter({ hasText: 'fixtures/extends is private or doesn\'t exist' });
+  await expect(banner).toBeVisible();
+  await expect(banner.getByLabel('GitHub token for fixtures')).toBeVisible();
+  await expect(banner.getByRole('button', { name: 'Choose folder' })).toHaveCount(0);
   await expect(node(page, 'cache')).toBeVisible();
   await expect(node(page, 'agent-runtime')).toHaveCount(0);
   await expect(node(page, 'object-store')).toHaveCount(0);

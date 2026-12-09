@@ -87,6 +87,6 @@ export function shouldRefitForCombined(prev: BaseStatus, next: BaseStatus, saved
  * settles without arriving.
  */
 export function mountedWithNodesAfter(mounted: boolean, countedOnlyForBase: boolean, status: BaseStatus): boolean {
-  if (countedOnlyForBase && (status === 'needs-folder' || status === 'needs-permission' || status === 'failed')) return false;
+  if (countedOnlyForBase && (status === 'failed' || status === 'needs-token')) return false;
   return mounted;
 }

@@ -1,7 +1,7 @@
 apiVersion: v1
 extends: cloud
 projects:
-  cloud: { path: ../cloud }
+  cloud: { git: https://github.com/fixtures/extends-chain, rev: 0123456789abcdef0123456789abcdef01234567, path: cloud }
 project:
   name: On-prem
 nodes:

@@ -1,17 +1,22 @@
 import { mergeBaseTiers } from '@/core/registry/inherited';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { NodeDef } from '@/types';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { ProjectLoadError } from '@/storage/fileResolver';
 import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '@/storage/extendsResolver';
+import { PinError } from '@/storage/pins/pin';
+import type { EnsureDeps } from '@/storage/pins/ensurePin';
+import { createPinOpener } from '@/storage/pins/opener';
 import { buildProjectModel, type ProjectModel, type LinkCheckOptions } from '@/core/overlay';
 import { loadBuiltins, loadProjectLocal, type LoadProjectLocalResult } from '@/core/registry/loader';
 import { createRegistry, type NodeDefRegistry } from '@/core/registry/core';
 import { loadLockfile } from '@/core/registry/lockfile';
 import { CliError } from './output';
 import type { GlobalOptions } from './args';
+import type { CliIo } from './run';
+import { cliToken, ghAuthTokenFromCli } from './token';
 
 const PROJECT_DIR = '.archcanvas';
 
@@ -65,24 +70,38 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** A project folder is `<dir>/.archcanvas/main.yaml`; anything else cannot be opened as a base. */
-function hasMainCanvas(dir: string): boolean {
-  try {
-    return statSync(join(dir, PROJECT_DIR, 'main.yaml')).isFile();
-  } catch {
-    return false;
-  }
+/**
+ * What downloading a pin needs from one CLI run: GitHub through `io.fetch`, one token for every
+ * owner, looked up the first time a download needs it, and notices on stderr, one line each.
+ */
+export function pinDeps(io: CliIo): EnsureDeps {
+  let token: Promise<string | undefined> | undefined;
+  return {
+    fetch: io.fetch ?? ((input, init) => fetch(input, init)),
+    tokenFor: () => (token ??= cliToken(io.env ?? process.env, io.ghAuthToken ?? ghAuthTokenFromCli)),
+    onNotice: (notice) => io.stderr(`${notice}\n`),
+  };
 }
 
-/**
- * Resolves `--project` overrides against `cwd` and declared paths against the declaring project's folder.
- * A base is rooted at its real path, so a project reached again through a symlink is the same folder and
- * the resolver sees the cycle.
- */
-function chainOpener(root: string, cwd: string): ProjectOpener {
-  return async ({ declaredPath, override, from }) => {
-    const dir = override !== undefined ? resolve(cwd, override) : resolve(from.getPath() ?? root, declaredPath);
-    return hasMainCanvas(dir) ? new NodeFileSystem(realpathSync(dir)) : null;
+const TOKEN_SOURCES = 'the CLI reads a token from GH_TOKEN, GITHUB_TOKEN or `gh auth token`';
+
+/** A missing token or a rate limit names where the CLI looks for a token; any other error is returned as it is. */
+export function withTokenHint(e: unknown): unknown {
+  if (e instanceof PinError && (e.kind === 'needs-token' || e.kind === 'rate-limited')) {
+    return new PinError(e.kind, `${e.message} (${TOKEN_SOURCES})`, e.owner);
+  }
+  return e;
+}
+
+/** Opens `projects:` pins into the project at `root`, with the token hint on the errors that need one. */
+function cliPinOpener(root: FileSystem, io: CliIo): ProjectOpener {
+  const open = createPinOpener(root, pinDeps(io));
+  return async (p) => {
+    try {
+      return await open(p);
+    } catch (e) {
+      throw withTokenHint(e);
+    }
   };
 }
 
@@ -106,17 +125,19 @@ async function inheritedTypes(base: FileSystem): Promise<{ defs: Map<string, Nod
 }
 
 /**
- * Resolves the project and its `extends` chain once, then builds the registry from that chain (no network, no store).
- * A `main.yaml` that cannot load becomes `project-unloadable`; a base that cannot be reached, loaded, or loops
- * becomes `base-unreachable`, `base-unloadable` or `extends-cycle`.
+ * Resolves the project and its `extends` chain once, then builds the registry from that chain (no store).
+ * Pinned projects are read from their copies under `.archcanvas/vendor/`, downloaded first when a copy
+ * is missing or changed. A `main.yaml` that cannot load becomes `project-unloadable`; a base that cannot
+ * be downloaded, is declared wrongly or cannot load, or loops becomes `base-unreachable`,
+ * `base-unloadable` or `extends-cycle`.
  */
-export async function openProject(root: string, global: GlobalOptions, cwd: string = process.cwd()): Promise<CliProject> {
+export async function openProject(root: string, _global: GlobalOptions, io: CliIo): Promise<CliProject> {
   const fs = new NodeFileSystem(root);
-  const open = chainOpener(root, cwd);
+  const open = cliPinOpener(fs, io);
 
   let view: ResolvedView;
   try {
-    view = await loadResolvedProject(fs, open, global.projects);
+    view = await loadResolvedProject(fs, open);
   } catch (e) {
     if (e instanceof ProjectLoadError) {
       const base = e.reason === 'base-unreachable' || e.reason === 'base-unloadable' || e.reason === 'extends-cycle';
@@ -175,6 +196,6 @@ export async function openProject(root: string, global: GlobalOptions, cwd: stri
     baseNodeDefProblems,
     registrySources,
     loadModel: () => buildProjectModel(view, registry),
-    linkOptions: (requireProjects) => ({ overrides: global.projects, requireProjects, chain: view.chain, openProject: open }),
+    linkOptions: (requireProjects) => ({ requireProjects, chain: view.chain, openProject: open }),
   };
 }

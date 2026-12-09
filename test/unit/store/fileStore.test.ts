@@ -9,6 +9,7 @@ import { Canvas } from '@/types';
 import { usePlacementStore } from '@/store/placementStore';
 import { useBaseStore } from '@/store/baseStore';
 import { stringify } from 'yaml';
+import { fakeGitHub } from '../../helpers/fakeGitHub';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -620,12 +621,33 @@ describe('fileStore — base loading', () => {
     return f;
   };
 
+  const REV_A = 'a'.repeat(40);
+  const REV_B = 'b'.repeat(40);
+  /** acme/core: `api` at REV_A; `api` and `web` at REV_B. */
+  const github = () =>
+    fakeGitHub([
+      {
+        owner: 'acme',
+        repo: 'core',
+        commits: {
+          [REV_A]: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'api', type: 'compute/service' }] }) },
+          [REV_B]: {
+            '.archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'api', type: 'compute/service' }, { id: 'web', type: 'compute/service' }] }),
+          },
+        },
+      },
+    ]);
+  const pinned = (rev: string) =>
+    y({ apiVersion: 'v1', extends: 'core', projects: { core: { git: 'https://github.com/acme/core', rev } } });
+  const baseNodes = () => useBaseStore.getState().canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id);
+
   beforeEach(() => {
     useBaseStore.getState().reset();
     useBaseStore.getState().setOpenerOverride(async () => baseFs());
     useFileStore.setState({ project: null, fs: null, status: 'idle', extendsBase: undefined, dirtyCanvases: new Set() });
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     useBaseStore.getState().setOpenerOverride(null);
     useBaseStore.getState().reset();
   });
@@ -664,22 +686,27 @@ describe('fileStore — base loading', () => {
     expect(useBaseStore.getState().version).toBe(version);
   });
 
-  it('a same-project reload after the declared path is fixed loads the base', async () => {
-    useBaseStore.getState().setOpenerOverride(async ({ declaredPath }) => (declaredPath === 'good' ? baseFs() : null));
+  it('a same-project reload after an old path entry is replaced by a pin loads the base', async () => {
+    useBaseStore.getState().setOpenerOverride(null);
+    vi.stubGlobal('fetch', github().fetch);
     const app = new InMemoryFileSystem('app');
-    app.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'wrong' } } }) });
+    app.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: '../core' } } }) });
     await useFileStore.getState().openProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
-    // The user (or an agent) fixes the path; the disk reload calls loadProject with the same filesystem.
-    await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'good' } } }));
+    expect(useBaseStore.getState().failureKind).toBe('invalid');
+    // The user (or an agent) fixes the entry; the disk reload calls loadProject with the same filesystem.
+    await app.writeFile('.archcanvas/main.yaml', pinned(REV_A));
     await useFileStore.getState().loadProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
-    expect(useBaseStore.getState().declaredPath).toBe('good');
+    expect(baseNodes()).toEqual(['api']);
   });
 
   it('a same-project reload while the base is not ready tries the base again', async () => {
     let reachable = false;
-    useBaseStore.getState().setOpenerOverride(async () => (reachable ? baseFs() : null));
+    useBaseStore.getState().setOpenerOverride(async () => {
+      if (!reachable) throw new Error('no project found there');
+      return baseFs();
+    });
     const app = extending('app');
     await useFileStore.getState().openProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
@@ -688,18 +715,47 @@ describe('fileStore — base loading', () => {
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
   });
 
-  it('a same-project reload that moves the base while it is ready loads the new one', async () => {
-    const other = new InMemoryFileSystem('core2');
-    other.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'web', type: 'compute/service' }] }) });
-    useBaseStore.getState().setOpenerOverride(async ({ declaredPath }) => (declaredPath === 'core2' ? other : baseFs()));
-    const app = extending('app');
+  it('reloads the base when the extends pin changes on disk', async () => {
+    useBaseStore.getState().setOpenerOverride(null);
+    vi.stubGlobal('fetch', github().fetch);
+    const app = new InMemoryFileSystem('app');
+    app.seed({ '.archcanvas/main.yaml': pinned(REV_A) });
     await useFileStore.getState().openProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
-    await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core2' } } }));
+    expect(baseNodes()).toEqual(['api']);
+    const version = useBaseStore.getState().version;
+    await app.writeFile('.archcanvas/main.yaml', pinned(REV_B));
     await useFileStore.getState().loadProject(app);
-    await vi.waitFor(() => expect(useBaseStore.getState().declaredPath).toBe('core2'));
+    await vi.waitFor(() => expect(useBaseStore.getState().version).toBeGreaterThan(version));
+    expect(useBaseStore.getState().status).toBe('ready');
+    expect(baseNodes()).toEqual(['api', 'web']);
+  });
+
+  it('keeps a ready base when an unrelated field of main.yaml changes', async () => {
+    useBaseStore.getState().setOpenerOverride(null);
+    const fake = github();
+    vi.stubGlobal('fetch', fake.fetch);
+    const app = new InMemoryFileSystem('app');
+    app.seed({ '.archcanvas/main.yaml': pinned(REV_A) });
+    await useFileStore.getState().openProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
-    expect(useBaseStore.getState().canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toEqual(['web']);
+    const version = useBaseStore.getState().version;
+    const requests = fake.requests.length;
+    // The same pin, written differently, next to a new node of this project's own.
+    await app.writeFile(
+      '.archcanvas/main.yaml',
+      y({
+        apiVersion: 'v1',
+        extends: 'core',
+        projects: { core: { git: 'https://github.com/Acme/Core.git', rev: REV_A.toUpperCase(), path: '.' } },
+        nodes: [{ id: 'x', add: true, type: 'data/database' }],
+      }),
+    );
+    await useFileStore.getState().loadProject(app);
+    expect(useFileStore.getState().project!.root.data.nodes!.map((n) => n.id)).toEqual(['x']);
+    expect(useBaseStore.getState().status).toBe('ready');
+    expect(useBaseStore.getState().version).toBe(version);
+    expect(fake.requests).toHaveLength(requests);
   });
 
   it('a same-project reload that names another base loads that one', async () => {

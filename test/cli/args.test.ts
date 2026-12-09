@@ -23,15 +23,10 @@ describe('parseArgs', () => {
     }
   });
 
-  it('collects repeatable --project name=path into a Map', () => {
-    const r = parseArgs(['validate', '--project', 'a=../a', '--project', 'b=/b'], COMMANDS);
-    expect(r.global.projects).toEqual(new Map([['a', '../a'], ['b', '/b']]));
-  });
-
-  it('rejects --project without "="', () => {
-    const e = usageError(['validate', '--project', 'nope']);
-    expect(e).toBeInstanceOf(CliError);
-    expect(e.code).toBe('usage');
+  it('--project is a usage error that says why', () => {
+    const message = '--project was removed: projects are pinned to git commits now, and there is no local override yet';
+    expect(() => parseArgs(['validate', '--project', 'core=../x'], COMMANDS)).toThrow(message);
+    expect(usageError(['validate', '--project=core=../x']).code).toBe('usage');
   });
 
   it('rejects an unknown flag', () => {

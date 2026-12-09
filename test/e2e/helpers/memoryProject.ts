@@ -1,0 +1,61 @@
+import type { Page } from '@playwright/test';
+
+/**
+ * Opens a project on an in-memory filesystem holding `files` (project-relative paths). The files
+ * stay readable and writable as `window.__files__`; directories exist while a file is under them.
+ */
+export async function openMemoryProject(page: Page, files: Record<string, string>, name = 'project'): Promise<void> {
+  await page.evaluate(
+    async ([initial, folder]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const w = window as any;
+      const map = new Map<string, string>(Object.entries(initial));
+      w.__files__ = map;
+      const enoent = (p: string) => Object.assign(new Error('ENOENT ' + p), { code: 'ENOENT' });
+      const under = (dir: string) => [...map.keys()].filter((k) => k.startsWith(dir + '/'));
+      const fs = {
+        getName: () => folder,
+        getPath: () => null,
+        readFile: async (p: string) => {
+          if (!map.has(p)) throw enoent(p);
+          return map.get(p)!;
+        },
+        readFileBytes: async (p: string) => {
+          if (!map.has(p)) throw enoent(p);
+          return new TextEncoder().encode(map.get(p));
+        },
+        writeFile: async (p: string, c: string) => { map.set(p, c); },
+        exists: async (p: string) => map.has(p) || under(p).length > 0,
+        mkdir: async () => {},
+        listFiles: async (dir: string) => under(dir).map((k) => k.slice(dir.length + 1)),
+        listFilesRecursive: async (dir: string) => under(dir),
+        listEntries: async (dir: string) => {
+          const seen = new Map<string, 'file' | 'directory'>();
+          for (const k of under(dir)) {
+            const rest = k.slice(dir.length + 1);
+            const slash = rest.indexOf('/');
+            seen.set(slash < 0 ? rest : rest.slice(0, slash), slash < 0 ? 'file' : 'directory');
+          }
+          return [...seen].map(([entryName, type]) => ({ name: entryName, type }));
+        },
+        stat: async (p: string) => {
+          if (map.has(p)) return { type: 'file' as const, size: map.get(p)!.length, mtimeMs: 0 };
+          if (under(p).length > 0) return { type: 'directory' as const, size: 0, mtimeMs: 0 };
+          throw enoent(p);
+        },
+        deleteFile: async (p: string) => {
+          if (!map.delete(p)) throw enoent(p);
+        },
+        // A web project: its folder is the only place copies of pinned projects can be written.
+        getRootHandle: () => ({ name: folder }),
+      };
+      await w.__archcanvas_fileStore__.getState().openProject(fs);
+    },
+    [files, name] as const,
+  );
+}
+
+/** The in-memory project's files as of now. */
+export const memoryFiles = (page: Page): Promise<Record<string, string>> =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  page.evaluate(() => Object.fromEntries((window as any).__files__ as Map<string, string>));

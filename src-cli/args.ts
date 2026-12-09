@@ -11,7 +11,6 @@ export interface FlagSpec {
 export interface GlobalOptions {
   root?: string;
   json: boolean;
-  projects: Map<string, string>;
   help: boolean;
 }
 
@@ -22,10 +21,12 @@ export interface ParsedArgs {
   positionals: string[];
 }
 
+const PROJECT_FLAG_REMOVED =
+  '--project was removed: projects are pinned to git commits now, and there is no local override yet';
+
 const GLOBAL_FLAGS: FlagSpec[] = [
   { name: 'root', takesValue: true },
   { name: 'json', takesValue: false },
-  { name: 'project', takesValue: true, repeatable: true },
   { name: 'help', takesValue: false },
 ];
 
@@ -58,7 +59,7 @@ export function parseArgs(argv: string[], commands: readonly CommandSpec[]): Par
   const specs = new Map<string, FlagSpec>();
   for (const f of [...GLOBAL_FLAGS, ...(spec?.flags ?? [])]) specs.set(f.name, f);
 
-  const global: GlobalOptions = { json: false, projects: new Map(), help: false };
+  const global: GlobalOptions = { json: false, help: false };
   const flags: Record<string, string | string[] | true> = {};
   const positionals: string[] = [];
   let commandSeen = false;
@@ -72,6 +73,7 @@ export function parseArgs(argv: string[], commands: readonly CommandSpec[]): Par
     }
     const eq = tok.indexOf('=');
     const name = eq === -1 ? tok.slice(2) : tok.slice(2, eq);
+    if (name === 'project') usage(PROJECT_FLAG_REMOVED);
     const flag = specs.get(name);
     if (!flag) usage(`Unknown flag: --${name}`);
 
@@ -90,11 +92,7 @@ export function parseArgs(argv: string[], commands: readonly CommandSpec[]): Par
     if (name === 'json') global.json = true;
     else if (name === 'help') global.help = true;
     else if (name === 'root') global.root = value;
-    else if (name === 'project') {
-      const sep = value!.indexOf('=');
-      if (sep <= 0) usage(`--project expects name=path, got '${value}'`);
-      global.projects.set(value!.slice(0, sep), value!.slice(sep + 1));
-    } else if (!flag.takesValue) {
+    else if (!flag.takesValue) {
       flags[name] = true;
     } else if (flag.repeatable) {
       const prev = flags[name];

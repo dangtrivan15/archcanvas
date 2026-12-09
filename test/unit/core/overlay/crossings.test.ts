@@ -8,11 +8,11 @@ import { deriveCrossings } from '@/core/overlay/crossings';
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import path from 'node:path';
-import { existsSync } from 'node:fs';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
 import type { FileSystem } from '@/platform/fileSystem';
 import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
+import { fixtureOpener } from '../../../helpers/fixturePins';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -51,7 +51,7 @@ async function deriveFrom(view: Awaited<ReturnType<typeof loadResolvedProject>>,
 async function runR(files: Record<string, Record<string, unknown>>, reg = registry) {
   const fs = new InMemoryFileSystem();
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
-  return deriveFrom(await loadResolvedProject(fs, null, new Map()), reg);
+  return deriveFrom(await loadResolvedProject(fs, null), reg);
 }
 
 const zn = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'zone/namespace', ...extra });
@@ -341,7 +341,7 @@ describe('deriveCrossings', () => {
       ),
       '.archcanvas/bad.yaml': 'nodes: [unclosed',
     });
-    const r = await deriveFrom(await loadResolvedProject(fs, null, new Map()));
+    const r = await deriveFrom(await loadResolvedProject(fs, null));
     expect(r.crossings).toEqual([]);
   });
 
@@ -372,8 +372,11 @@ function memChain(base: Record<string, unknown>, ext: Record<string, unknown>) {
   baseFs.seed({ '.archcanvas/main.yaml': y(base) });
   const fs = new InMemoryFileSystem('ext');
   fs.seed({ '.archcanvas/main.yaml': y({ extends: 'base', projects: { base: { path: 'base' } }, ...ext }) });
-  const open: ProjectOpener = async ({ declaredPath }) => (declaredPath === 'base' ? (baseFs as FileSystem) : null);
-  return loadResolvedProject(fs as FileSystem, open, new Map());
+  const open: ProjectOpener = async ({ entry }) => {
+    if ((entry as { path?: string }).path !== 'base') throw new Error('no project found there');
+    return baseFs as FileSystem;
+  };
+  return loadResolvedProject(fs as FileSystem, open);
 }
 
 describe('deriveCrossings through extends', () => {
@@ -411,12 +414,8 @@ describe('deriveCrossings through extends', () => {
 // --- the extends fixtures ---------------------------------------------------
 
 const EXT_FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1/extends');
-const fixtureOpener: ProjectOpener = async ({ declaredPath, from }) => {
-  const dir = path.resolve(from.getPath()!, declaredPath);
-  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(dir) : null;
-};
 const fixture = async (name: string) =>
-  deriveFrom(await loadResolvedProject(new NodeFileSystem(path.join(EXT_FIXTURES, name)), fixtureOpener, new Map()));
+  deriveFrom(await loadResolvedProject(new NodeFileSystem(path.join(EXT_FIXTURES, name)), fixtureOpener));
 const shape = (cr: Awaited<ReturnType<typeof fixture>>['crossings']) =>
   cr.map((x) => [x.from, x.to, x.direction, x.enforcedBy.map((e) => (e.source === 'zone' ? `zone:${e.zone}:${e.kind}` : e.source === 'edge' ? `edge:${e.kind}` : e.source))]);
 

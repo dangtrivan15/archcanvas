@@ -1,7 +1,7 @@
 apiVersion: v1
 extends: core
 projects:
-  core: { path: ../core }
+  core: { git: https://github.com/fixtures/extends-append, rev: 0123456789abcdef0123456789abcdef01234567, path: core }
 project:
   name: Cloud
 codeRefs: { append: [src/cloud.go] }

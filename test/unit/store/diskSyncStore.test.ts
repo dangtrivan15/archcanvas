@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import path from 'node:path';
+import { rmSync } from 'node:fs';
 import { useFileStore } from '@/store/fileStore';
 import { useGraphStore } from '@/store/graphStore';
 import { useHistoryStore } from '@/store/historyStore';
@@ -12,6 +13,9 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { contentHash } from '@/storage/contentHash';
 import type { DiskChange } from '@/storage/diskWatcher';
+import { useBaseStore } from '@/store/baseStore';
+import { getCombined } from '@/store/combinedCanvas';
+import { copyFixtureGroup, fixtureGitHub } from '../../helpers/fixturePins';
 
 const M = '.archcanvas/main.yaml';
 const S = '.archcanvas/svc-api.yaml';
@@ -535,16 +539,30 @@ describe('diskSyncStore', () => {
   });
 
   it("an extending project's file is parsed with PatchCanvas", async () => {
-    const dir = path.resolve(__dirname, '../../fixtures/format-v1/extends/cluster');
-    await file().openProject(new NodeFileSystem(dir));
-    expect(file().project?.extends).toBeTruthy();
-    const text = await new NodeFileSystem(dir).readFile(M);
-    // A typeless enrich entry: valid as a patch, rejected by the strict schema.
-    const withEntry = text.replace(/\nedges:/, '\n  - id: api\n    displayName: Enriched\nedges:');
-    expect(withEntry).not.toBe(text);
-    await sync().applyBatch([{ path: M, content: withEntry }]);
-    expect(sync().readOnly.size).toBe(0);
-    expect(file().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => n.id === 'api')).toBe(true);
+    // A copy of the group: opening the project downloads its pinned base into it.
+    const group = copyFixtureGroup('extends');
+    vi.stubGlobal('fetch', fixtureGitHub().fetch);
+    try {
+      const dir = path.join(group, 'cluster');
+      await file().openProject(new NodeFileSystem(dir));
+      expect(file().project?.extends).toBe('app');
+      await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+      const text = await new NodeFileSystem(dir).readFile(M);
+      // A typeless enrich entry: valid as a patch, rejected by the strict schema.
+      const withEntry = text.replace(/\nedges:/, '\n  - id: api\n    displayName: Enriched\nedges:');
+      expect(withEntry).not.toBe(text);
+      await sync().applyBatch([{ path: M, content: withEntry }]);
+      expect(sync().readOnly.size).toBe(0);
+      expect(file().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => n.id === 'api')).toBe(true);
+      // The entry enriches the base's `api` in the combined view.
+      expect(useBaseStore.getState().status).toBe('ready');
+      const api = getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api') as { type?: string; displayName?: string };
+      expect(api).toMatchObject({ type: 'compute/service', displayName: 'Enriched' });
+    } finally {
+      vi.unstubAllGlobals();
+      useBaseStore.getState().reset();
+      rmSync(group, { recursive: true, force: true });
+    }
   });
 
   describe('save-time check', () => {

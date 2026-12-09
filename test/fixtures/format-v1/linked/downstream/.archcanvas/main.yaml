@@ -3,9 +3,13 @@ project:
   name: Downstream
 projects:
   upstream:
-    path: ../upstream
+    git: https://github.com/fixtures/linked
+    rev: 0123456789abcdef0123456789abcdef01234567
+    path: upstream
   gone:
-    path: ../nowhere
+    git: https://github.com/fixtures/linked
+    rev: 0123456789abcdef0123456789abcdef01234567
+    path: nowhere
 nodes:
   - id: up-worker
     type: compute/worker

@@ -38,7 +38,7 @@ async function treeOf() {
       '  - { id: plain, type: zone/namespace, contains: [] }',
     ].join('\n'),
   });
-  const view = await loadResolvedProject(fs, null, new Map());
+  const view = await loadResolvedProject(fs, null);
   return buildZoneTree(buildProjectIndex(view.project), view.project.root.data, view.project.root.filePath).tree;
 }
 

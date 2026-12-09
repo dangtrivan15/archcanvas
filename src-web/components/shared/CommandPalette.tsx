@@ -16,9 +16,10 @@ import { useDiffStore } from '@/store/diffStore';
 import { useValidationStore } from '@/store/validationStore';
 import { toggleDiffOverlay } from '@/core/diff/orchestrator';
 import { resolveIcon } from '@/components/nodes/iconMap';
-import { immediateBase, openBaseProject, canChangeBaseFolder, changeBaseFolder } from '@/lib/baseCommands';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
+import { forgetGitHubToken, ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
+import { tokenOwners } from '@/platform/githubTokens';
 
 // ---------------------------------------------------------------------------
 // Provider interfaces
@@ -194,24 +195,37 @@ const toolActions: ActionDef[] = [
   { id: 'action:tool-pan', title: 'Pan Mode', subtitle: 'Drag to pan the canvas', icon: '✋', category: 'Tool', execute: () => useToolStore.getState().setMode('pan') },
 ];
 
-/** Which of these exist depends on the base the project extends, so the list is built per search. */
-function baseActions(): ActionDef[] {
-  const actions: ActionDef[] = [];
-  const base = immediateBase();
-  if (base) {
-    actions.push({ id: 'action:open-base', title: `Open base project (${base.name})`, icon: '📂', category: 'Base project', execute: () => void openBaseProject() });
-  }
-  if (canChangeBaseFolder()) {
-    actions.push({ id: 'action:change-base-folder', title: 'Change base folder\u2026', subtitle: 'Pick a different folder for the base project', icon: '📁', category: 'Base project', execute: () => void changeBaseFolder() });
-  }
-  return actions;
+/** Actions on the git pins of the opened project and on the GitHub tokens stored in this browser. */
+function pinActions(owners: string[]): ActionDef[] {
+  const project = useFileStore.getState().project;
+  const category = 'Base project';
+  return [
+    ...ownPins().map(({ name }): ActionDef => ({
+      id: `action:update-pin:${name}`,
+      title: `Update pinned project (${name})`,
+      subtitle: 'Move the pin to the latest commit',
+      icon: '⟳',
+      category,
+      execute: () => void updatePinnedProject(name),
+    })),
+    ...(project?.extends
+      ? [{
+          id: 'action:view-base-on-github',
+          title: `View base project on GitHub (${project.extends})`,
+          icon: '↗',
+          category,
+          execute: () => viewBaseOnGitHub(),
+        } satisfies ActionDef]
+      : []),
+    ...owners.map((owner): ActionDef => ({
+      id: `action:forget-token:${owner}`,
+      title: `Forget GitHub token (${owner})`,
+      icon: '🗑',
+      category,
+      execute: () => void forgetGitHubToken(owner),
+    })),
+  ];
 }
-
-const BaseActionProvider: PaletteProvider = {
-  category: 'Base project',
-  search: (query) => filterActions(baseActions(), query),
-  onSelect: (result) => baseActions().find((a) => a.id === result.id)?.execute(),
-};
 
 const FileActionProvider = createActionProvider('File', fileActions);
 const EditActionProvider = createActionProvider('Edit', editActions);
@@ -330,11 +344,9 @@ const ACTION_PROVIDERS: PaletteProvider[] = [
   EditActionProvider,
   ViewActionProvider,
   ToolActionProvider,
-  BaseActionProvider,
 ];
 
-const ALL_PROVIDERS: PaletteProvider[] = [
-  ...ACTION_PROVIDERS,
+const CONTENT_PROVIDERS: PaletteProvider[] = [
   NodeSearchProvider,
   NodeTypeProvider,
   EntityProvider,
@@ -345,9 +357,9 @@ const ALL_PROVIDERS: PaletteProvider[] = [
 // Prefix filtering
 // ---------------------------------------------------------------------------
 
-function resolveProviders(raw: string): { providers: PaletteProvider[]; query: string } {
+function resolveProviders(raw: string, pinProvider: PaletteProvider): { providers: PaletteProvider[]; query: string } {
   if (raw.startsWith(PREFIX_ACTIONS)) {
-    return { providers: ACTION_PROVIDERS, query: raw.slice(1).trimStart() };
+    return { providers: [...ACTION_PROVIDERS, pinProvider], query: raw.slice(1).trimStart() };
   }
   if (raw.startsWith(PREFIX_NODES)) {
     return { providers: [NodeSearchProvider], query: raw.slice(1).trimStart() };
@@ -358,7 +370,7 @@ function resolveProviders(raw: string): { providers: PaletteProvider[]; query: s
   if (raw.startsWith(PREFIX_ADD)) {
     return { providers: [NodeTypeProvider], query: raw.slice(1).trimStart() };
   }
-  return { providers: ALL_PROVIDERS, query: raw };
+  return { providers: [...ACTION_PROVIDERS, pinProvider, ...CONTENT_PROVIDERS], query: raw };
 }
 
 // ---------------------------------------------------------------------------
@@ -399,7 +411,22 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose],
   );
 
-  const { providers: resolvedProviders, query } = resolveProviders(inputValue);
+  // Stored token owners come from IndexedDB, so they are read when the palette opens.
+  const [owners, setOwners] = useState<string[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const settle = (list: string[]) => {
+      if (live) setOwners((prev) => (prev.length === 0 && list.length === 0 ? prev : list));
+    };
+    tokenOwners().then(settle, () => settle([]));
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  const pinProvider = createActionProvider('Base project', pinActions(owners));
+
+  const { providers: resolvedProviders, query } = resolveProviders(inputValue, pinProvider);
 
   // In subsystem mode, only show NodeTypeProvider (user picks a type for the subsystem)
   const providers = mode === 'subsystem' ? [NodeTypeProvider] : resolvedProviders;

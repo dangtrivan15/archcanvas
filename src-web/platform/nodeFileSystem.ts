@@ -1,4 +1,5 @@
-import { readFile, writeFile, readdir, stat, mkdir, unlink, realpath, lstat, readlink } from 'node:fs/promises';
+import { readFile, writeFile, readdir, stat, mkdir, unlink, realpath, lstat, readlink, rename } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { resolve, basename, dirname, join, parse, relative, isAbsolute, sep } from 'node:path';
 import type { FileSystem } from './fileSystem';
 import { normalizeInsideRoot, PathEscapeError } from './pathGuard';
@@ -153,7 +154,20 @@ export class NodeFileSystem implements FileSystem {
     const fullPath = await this.resolvePath(path);
     const dir = resolve(fullPath, '..');
     await mkdir(dir, { recursive: true });
-    await writeFile(fullPath, content, 'utf-8');
+    // A rename would replace a symlink rather than write through it, so a link keeps the direct write.
+    if ((await lstat(fullPath).catch(() => null))?.isSymbolicLink()) {
+      await writeFile(fullPath, content, 'utf-8');
+      return;
+    }
+    // Written beside the target and renamed over it, so a reader sees the old or the new content, never a partial file.
+    const temp = `${fullPath}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await writeFile(temp, content, 'utf-8');
+      await rename(temp, fullPath);
+    } catch (err) {
+      await unlink(temp).catch(() => {});
+      throw err;
+    }
   }
 
   async listFiles(path: string): Promise<string[]> {

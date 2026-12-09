@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
@@ -51,6 +51,28 @@ describe('NodeFileSystem', () => {
       await fs.writeFile('output.txt', 'written content');
       const content = await readFile(join(tempDir, 'output.txt'), 'utf-8');
       expect(content).toBe('written content');
+    });
+
+    it('leaves no temp file behind', async () => {
+      await fs.writeFile('a/out.txt', 'one');
+      await fs.writeFile('a/out.txt', 'two');
+      expect(await readdir(join(tempDir, 'a'))).toEqual(['out.txt']);
+    });
+
+    it('a reader only ever sees the old or the new full content', async () => {
+      const oldContent = 'o'.repeat(1024 * 1024);
+      const newContent = 'n'.repeat(1024 * 1024);
+      await fs.writeFile('big.txt', oldContent);
+      let writing = true;
+      const seen = new Set<string>();
+      const reader = (async () => {
+        while (writing) seen.add(await readFile(join(tempDir, 'big.txt'), 'utf-8'));
+      })();
+      await fs.writeFile('big.txt', newContent);
+      writing = false;
+      await reader;
+      for (const content of seen) expect([oldContent, newContent]).toContain(content);
+      expect(await readFile(join(tempDir, 'big.txt'), 'utf-8')).toBe(newContent);
     });
 
     it('creates parent directories automatically', async () => {

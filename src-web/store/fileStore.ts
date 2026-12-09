@@ -19,7 +19,7 @@ import { useHistoryStore } from './historyStore';
 import { useDiskSyncStore } from './diskSyncStore';
 import { contentHash } from '../storage/contentHash';
 import { usePlacementStore } from './placementStore';
-import { useBaseStore, declaredBasePath } from './baseStore';
+import { useBaseStore, declaredBaseEntry, pinIdentity } from './baseStore';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -646,7 +646,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     if (!sameProject) resetSessionFiles();
     const extendedBefore = get().extendsBase;
     const before = get().project;
-    const pathBefore = before ? declaredBasePath(before) : undefined;
+    const pinBefore = before ? pinIdentity(declaredBaseEntry(before)) : undefined;
     if (!sameProject) {
       usePlacementStore.getState().reset();
       useBaseStore.getState().reset();
@@ -663,15 +663,15 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
 
       // The base loads in the background: the project opens even when the base is slow or unreachable.
-      // A reload of the same project keeps a ready base unless `extends` or the base's declared path
-      // changed, and tries again, quietly, a base that isn't ready.
+      // A reload of the same project keeps a ready base unless `extends` or the base's pin changed
+      // (a new `rev` is a new commit to download), and tries again, quietly, a base that isn't ready.
       const base = useBaseStore.getState();
       if (!project.extends) {
         if (extendedBefore) base.reset();
       } else if (
         base.status === 'idle'
         || extendedBefore !== project.extends
-        || pathBefore !== declaredBasePath(project)
+        || pinBefore !== pinIdentity(declaredBaseEntry(project))
       ) {
         void base.load();
       } else if (base.status !== 'ready') {

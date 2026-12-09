@@ -9,6 +9,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildZoneTree } from '@/core/overlay/zones';
 import { checkIntegrity, normalizeRepoPath } from '@/core/overlay/integrity';
+import { fixtureOpener } from '../../../helpers/fixturePins';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -24,7 +25,7 @@ async function run(
     ...Object.fromEntries(Object.entries(opts.extra ?? {}).map(([p, d]) => [`.archcanvas/${p}`, y(d)])),
     ...(opts.files ?? {}),
   });
-  const view = await loadResolvedProject(fs, null, new Map());
+  const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
   const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
   return { fs, findings: await checkIntegrity(view, index, tree) };
@@ -140,7 +141,7 @@ describe('checkIntegrity: canvas content', () => {
     const fs = new InMemoryFileSystem();
     fs.seed({ '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [node('a', { codeRefs: ['../x', '/etc/x', 'a/../../y'] })] }) });
     const spy = vi.spyOn(fs, 'exists');
-    const view = await loadResolvedProject(fs, null, new Map());
+    const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
     const findings = await checkIntegrity(view, index, tree);
@@ -220,7 +221,7 @@ describe('checkIntegrity', () => {
       ...selfFiles,
     });
     const open: ProjectOpener = async () => base;
-    const view = await loadResolvedProject(self, open, new Map());
+    const view = await loadResolvedProject(self, open);
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
     return checkIntegrity(view, index, tree);
@@ -280,6 +281,23 @@ describe('checkIntegrity', () => {
     }
   });
 
+  it('does not report a path a base wrote', async () => {
+    const enr = (baseMain.nodes as { id: string; codeRefs: string[] }[]).find((n) => n.id === 'enr')!;
+    const kept = enr.codeRefs;
+    enr.codeRefs = ['src/missing.ts'];
+    try {
+      const f = await run({ nodes: [{ id: 'enr', displayName: 'Enriched' }] });
+      expect(ids(f, 'coderef-missing')).toEqual([]);
+    } finally {
+      enr.codeRefs = kept;
+    }
+  });
+
+  it('still reports a path this project wrote', async () => {
+    const f = await run({ nodes: [{ id: 'enr', codeRefs: ['src/nope.ts'] }] });
+    expect(ids(f, 'coderef-missing')).toEqual(['main:enr']);
+  });
+
   it('a finding on a patched subsystem names the canvas by its resolved file (validateProject maps it)', async () => {
     const f = await run(
       { nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] },
@@ -298,7 +316,7 @@ describe('checkIntegrity', () => {
 
   it('in a project with no extends everything is reported', async () => {
     const fs = mem('p', { '.archcanvas/main.yaml': ys(baseMain) });
-    const view = await loadResolvedProject(fs, null, new Map());
+    const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
     const f = await checkIntegrity(view, index, tree);
@@ -357,7 +375,7 @@ describe('checkIntegrity: per-entry owners after { append }', () => {
       '.archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'app', projects: { app: { path: 'base' } }, ...selfMain }),
       ...selfFiles,
     });
-    const view = await loadResolvedProject(self, async () => base, new Map());
+    const view = await loadResolvedProject(self, async () => base);
     expect(view.issues).toEqual([]);
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
@@ -399,8 +417,7 @@ describe('checkIntegrity: per-entry owners after { append }', () => {
 
   it('a three-project chain resolves every entry from its own project (fixture extends-append)', async () => {
     const dir = path.resolve(__dirname, '../../../fixtures/format-v1/extends-append');
-    const disk: ProjectOpener = async ({ declaredPath, from }) => new NodeFileSystem(path.resolve(from.getPath()!, declaredPath));
-    const view = await loadResolvedProject(new NodeFileSystem(path.join(dir, 'onprem')), disk, new Map());
+    const view = await loadResolvedProject(new NodeFileSystem(path.join(dir, 'onprem')), fixtureOpener);
     expect(view.issues).toEqual([]);
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');

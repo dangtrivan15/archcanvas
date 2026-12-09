@@ -29,7 +29,7 @@ const sv = (id: string) => ({ id, type: 'compute/service' });
 async function runR(nodes: unknown[], edges: unknown[] = [], extra: Record<string, unknown> = {}) {
   const fs = new InMemoryFileSystem();
   fs.seed({ '.archcanvas/main.yaml': y({ project: { name: 'T' }, nodes, edges, ...extra }) });
-  const view = await loadResolvedProject(fs, null, new Map());
+  const view = await loadResolvedProject(fs, null);
   const idx = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
   const { tree } = buildZoneTree(idx, view.project.root.data, file);

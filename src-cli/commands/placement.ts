@@ -15,7 +15,7 @@ export const placementCommand: CommandSpec = {
     if (!parsed) throw new CliError('address-invalid', `'${raw}' is not a valid address; use <canvas>:<node-id>`);
     let address = formatAddress(parsed);
 
-    const project = await openProject(ctx.root(), ctx.args.global, ctx.io.cwd);
+    const project = await openProject(ctx.root(), ctx.args.global, ctx.io);
     const model = project.loadModel();
 
     if (parsed.node === undefined) {

@@ -1,7 +1,7 @@
 apiVersion: v1
 extends: base
 projects:
-  base: { path: ../base }
+  base: { git: https://github.com/fixtures/extends-chain, rev: 0123456789abcdef0123456789abcdef01234567, path: nested/base }
 trustLevels: [edge, internal]
 nodes:
   - id: outer

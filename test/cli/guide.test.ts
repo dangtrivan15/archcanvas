@@ -74,6 +74,19 @@ describe('guide', () => {
     expect(GUIDE_MARKDOWN).toContain('@<ref-node-id>/<node-id>');
   });
 
+  it('describes projects: entries as git pins', () => {
+    expect(GUIDE_MARKDOWN).toContain('link-project-invalid');
+    expect(GUIDE_MARKDOWN).toContain('archcanvas update');
+    expect(GUIDE_MARKDOWN).toContain('.archcanvas/vendor/');
+    expect(GUIDE_MARKDOWN).toContain('https://github.com/acme/');
+    expect(GUIDE_MARKDOWN).toContain('GH_TOKEN');
+    expect(GUIDE_MARKDOWN).not.toContain('CLI is read-only');
+    expect(GUIDE_MARKDOWN).not.toContain('is checked out, not on who wrote');
+    expect(GUIDE_MARKDOWN).not.toContain('--project');
+    expect(GUIDE_MARKDOWN).not.toContain('path: ../');
+    expect(GUIDE_MARKDOWN).not.toContain("relative to this project's root");
+  });
+
   it('every finding id the guide names is emitted by the source', () => {
     // src-cli emits the CLI error codes; the guide itself is not evidence.
     const all = ['src-web/core', 'src-web/storage', 'src-cli']
@@ -90,7 +103,6 @@ describe('guide', () => {
     expect(named.length).toBeGreaterThan(15);
     expect(named).toEqual(
       expect.arrayContaining([
-        'link-override-unused',
         'project-not-found',
         'patch-target-missing',
         'patch-edge-missing',
@@ -104,6 +116,7 @@ describe('guide', () => {
         'base-unloadable',
         'extends-cycle',
         'canvas-unknown',
+        'link-project-invalid',
       ]),
     );
     const missing = named.filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));

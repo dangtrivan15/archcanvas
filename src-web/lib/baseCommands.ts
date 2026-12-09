@@ -1,55 +1,88 @@
-import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
-import { baseHandleKey, openBaseKey, declaredPathStaysInside } from '@/platform/baseOpener';
-import { isDirectoryPickerSupported } from '@/platform/filePicker';
+import { usePinActionStore } from '@/store/pinActionStore';
+import { useDiskSyncStore } from '@/store/diskSyncStore';
+import { useBaseStore, declaredBaseEntry } from '@/store/baseStore';
+import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
+import { gitHubTreeUrl, parsePin } from '@/storage/pins/pin';
+import { updatePin } from '@/storage/pins/updatePin';
+import type { EnsureDeps } from '@/storage/pins/ensurePin';
+import { forgetToken, getToken } from '@/platform/githubTokens';
+import { reasonOf } from '@/storage/errorText';
 
-/** The base this project extends directly: the last of the chain. Undefined until its filesystem is known. */
-export function immediateBase() {
-  const { chain, status } = useBaseStore.getState();
-  return status === 'ready' ? chain[chain.length - 1] : undefined;
+/** The git pins this project declares itself under `projects:` of its own main.yaml. */
+export function ownPins(): { name: string; entry: unknown }[] {
+  const declared = (useFileStore.getState().project?.root?.data as { projects?: Record<string, unknown> | null } | undefined)
+    ?.projects;
+  if (!declared || typeof declared !== 'object') return [];
+  return Object.entries(declared)
+    .filter(([, entry]) => typeof entry === 'object' && entry !== null && typeof (entry as { git?: unknown }).git === 'string')
+    .map(([name, entry]) => ({ name, entry }));
 }
 
-/** Opens the immediate base as the project, the way Recent projects opens a folder (a new window or tab). */
-export async function openBaseProject(): Promise<void> {
-  const base = immediateBase();
-  if (!base) return;
-  let key = base.fs.getPath() ?? base.fs.getName();
-  if ('getRootHandle' in base.fs) {
-    // A web folder is found by the handle stored under its key. That key never lives in
-    // Recent projects' key space: a Recent entry with the same folder name must keep its own handle.
-    const openedFs = useFileStore.getState().fs;
-    const openedKey = openedFs ? (openedFs.getPath() ?? openedFs.getName()) : '';
-    const { baseName } = useBaseStore.getState();
-    try {
-      const { getHandle, storeHandle } = await import('@/platform/handleStore');
-      const own = baseName ? baseHandleKey(openedKey, baseName) : undefined;
-      if (own && (await getHandle(own))) {
-        key = own;
-      } else {
-        key = openBaseKey(openedKey, base.name);
-        await storeHandle(key, (base.fs as unknown as { getRootHandle(): FileSystemDirectoryHandle }).getRootHandle());
-      }
-    } catch (err) {
-      // IndexedDB unavailable. The bare folder name is a Recent projects key, which may be
-      // another project with the same name, so nothing is opened.
-      console.error('[baseCommands] Failed to open the base project:', err);
-      useFileStore.setState({ error: 'Failed to open the base project.' });
-      return;
-    }
+const UNSAVED = 'Save your changes first: Update writes main.yaml on disk.';
+
+/** Update stopped because the project has unsaved edits. */
+class UnsavedEdits extends Error {}
+
+function reportError(err: unknown): void {
+  const shown = err instanceof UnsavedEdits || (err instanceof Error && err.name === 'PinError');
+  usePinActionStore.getState().setError(shown ? (err as Error).message : reasonOf(err));
+}
+
+/**
+ * Moves the pin `name` to the head of its repository's default branch, then reloads the project
+ * from the rewritten main.yaml, so the base store downloads the new commit and the base follows.
+ * Refused while any canvas has unsaved edits, checked again right before main.yaml is written.
+ */
+export async function updatePinnedProject(name: string): Promise<void> {
+  const { fs } = useFileStore.getState();
+  if (!fs) return;
+  usePinActionStore.getState().dismiss();
+  const unsaved = () => useFileStore.getState().dirtyCanvases.size > 0;
+  if (unsaved()) {
+    usePinActionStore.getState().setError(UNSAVED);
+    return;
   }
-  await useFileStore.getState().openRecent(key);
+  const deps: EnsureDeps = {
+    fetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
+    // A token store that can't be read holds no token: public repositories still update.
+    tokenFor: (owner) => getToken(owner).catch(() => undefined),
+  };
+  try {
+    const result = await updatePin(fs, name, deps, {
+      download: false,
+      beforeWrite() {
+        if (unsaved()) throw new UnsavedEdits(UNSAVED);
+      },
+    });
+    if (result.changed) {
+      const content = await fs.readFile(MAIN_CANVAS_FILE);
+      await useDiskSyncStore.getState().applyBatch([{ path: MAIN_CANVAS_FILE, content }], fs);
+    } else {
+      await useBaseStore.getState().load();
+    }
+  } catch (err) {
+    reportError(err);
+  }
 }
 
-/** The web picker is the only way to choose a different folder for a base. */
-export function canChangeBaseFolder(): boolean {
-  const { baseName, declaredPath } = useBaseStore.getState();
-  // A path inside the opened folder is resolved before any stored handle, so choosing a folder would change nothing.
-  if (declaredPath !== undefined && declaredPathStaysInside(declaredPath)) return false;
-  return !!baseName && isDirectoryPickerSupported();
+/** Opens the base project's folder at its pinned commit on GitHub in a new tab. */
+export function viewBaseOnGitHub(): void {
+  const project = useFileStore.getState().project;
+  if (!project?.extends) return;
+  try {
+    const pin = parsePin(project.extends, declaredBaseEntry(project));
+    window.open(gitHubTreeUrl(pin), '_blank', 'noopener');
+  } catch (err) {
+    reportError(err);
+  }
 }
 
-export async function changeBaseFolder(): Promise<void> {
-  const { baseName } = useBaseStore.getState();
-  if (!baseName) return;
-  await useBaseStore.getState().chooseFolder(baseName);
+/** Deletes the stored GitHub token of `owner`. */
+export async function forgetGitHubToken(owner: string): Promise<void> {
+  try {
+    await forgetToken(owner);
+  } catch (err) {
+    reportError(err);
+  }
 }

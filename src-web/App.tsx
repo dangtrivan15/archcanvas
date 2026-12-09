@@ -22,7 +22,6 @@ import { useRegistryStore } from '@/store/registryStore';
 import { createNodeDefWatcher, type NodeDefWatcher } from '@/core/registry';
 import { useFileStore } from '@/store/fileStore';
 import { watchProjectFiles } from '@/store/diskSyncWatch';
-import { watchBaseFiles } from '@/store/baseWatch';
 import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout } from '@/store/uiStore';
 import { subscribeValidationAutoRun } from '@/store/validationStore';
 import { AppearanceDialog } from '@/components/AppearanceDialog';
@@ -83,7 +82,6 @@ export function App() {
 
     let watcher: NodeDefWatcher | null = null;
     const unwatchProjectFiles = watchProjectFiles();
-    const unwatchBaseFiles = watchBaseFiles();
 
     // When a project loads, re-initialize with project-local defs and start watcher
     const unsub = useFileStore.subscribe((state, prev) => {
@@ -107,7 +105,6 @@ export function App() {
       unsub();
       watcher?.stop();
       unwatchProjectFiles();
-      unwatchBaseFiles();
       useRegistryStore.getState().disposeRemoteStatus();
     };
   }, []);

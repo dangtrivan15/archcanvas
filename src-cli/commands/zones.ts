@@ -7,7 +7,7 @@ export const zonesCommand: CommandSpec = {
   flags: [],
   positionals: { min: 0, max: 0 },
   async run(ctx) {
-    const project = await openProject(ctx.root(), ctx.args.global, ctx.io.cwd);
+    const project = await openProject(ctx.root(), ctx.args.global, ctx.io);
     const { tree } = project.loadModel();
 
     const zones = [...tree.byPath.values()]

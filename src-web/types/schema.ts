@@ -124,8 +124,14 @@ export const NodeLink = z.looseObject({
 });
 export type NodeLink = KnownKeys<z.infer<typeof NodeLink>>;
 
+/**
+ * A `projects:` entry. `git`, `rev` and `path` take any value here and are checked when the
+ * project is opened (`parsePin`), so a bad entry costs only that project, not the declaring one.
+ */
 export const ProjectLink = z.looseObject({
-  path: z.string(),
+  git: z.unknown().optional(),
+  rev: z.unknown().optional(),
+  path: z.unknown().optional(),
   description: z.string().optional(),
 });
 export type ProjectLink = KnownKeys<z.infer<typeof ProjectLink>>;

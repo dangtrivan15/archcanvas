@@ -53,9 +53,10 @@ async function pathFinding(
 /**
  * Content-level integrity over a resolved view. In an extending project only
  * what `self` added, replaced or enriched is reported; with no `extends`
- * everything is `self`'s. A path is checked in the folder of the project that
- * wrote it (spec rule 7), entry by entry for lists a patch appended to.
- * Findings carry the canvas file; `validateProject` maps it to the file to fix.
+ * everything is `self`'s. A path is checked in the opened project's own folder,
+ * and in an extending project only when `self` wrote it, entry by entry for
+ * lists a patch appended to. Findings carry the canvas file; `validateProject`
+ * maps it to the file to fix.
  */
 export async function checkIntegrity(
   view: ResolvedView,
@@ -64,30 +65,30 @@ export async function checkIntegrity(
 ): Promise<ValidationFinding[]> {
   const findings: ValidationFinding[] = [];
   const extending = view.chain.length > 1;
-  const handles = new Map(view.chain.map((h, i) => [h.name, i]));
+  // The chain ends with the opened project.
+  const own = view.chain[view.chain.length - 1];
   const zoneAddresses = new Set([...tree.byPath.values()].map((z) => z.address));
 
-  /** `owner` is the project that wrote the value; undefined = a lower layer, so any project below `touched` may hold the file. */
+  /**
+   * `owner` is the project that wrote the value, if known. In an extending project a path
+   * a base wrote is not checked: a base is read from a copy that holds no code files.
+   */
   async function checkPath(
     path: string,
     kind: string,
     missingRule: MissingRule,
     loc: FindingLocation,
     owner: string | undefined,
-    touched: string,
   ): Promise<void> {
-    const upto = handles.get(owner ?? touched) ?? view.chain.length - 1;
-    const candidates = owner !== undefined ? [view.chain[upto]] : view.chain.slice(0, upto + 1).reverse();
+    if (extending && owner !== view.self) return;
     const f = await pathFinding(path, kind, missingRule, loc, async (n) => {
-      for (const h of candidates) {
-        try {
-          if (await h.fs.exists(n)) return true;
-        } catch (err) {
-          // A path the filesystem refuses (e.g. a backslash) names no file.
-          if (!(err instanceof PathEscapeError)) throw err;
-        }
+      try {
+        return await own.fs.exists(n);
+      } catch (err) {
+        // A path the filesystem refuses (e.g. a backslash) names no file.
+        if (!(err instanceof PathEscapeError)) throw err;
+        return false;
       }
-      return false;
     });
     if (f) findings.push(f);
   }
@@ -97,11 +98,10 @@ export async function checkIntegrity(
     where: string,
     loc: FindingLocation,
     owner: PathOwner | undefined,
-    touched: string,
   ) => {
     for (const [i, eb] of list.entries()) {
       if (eb.decision !== undefined && !URL_RE.test(eb.decision)) {
-        await checkPath(eb.decision, `Decision path (${where})`, 'decision-missing', loc, ownerAt(owner, i), touched);
+        await checkPath(eb.decision, `Decision path (${where})`, 'decision-missing', loc, ownerAt(owner, i));
       }
       if (eb.node !== undefined && !index.nodes.has(eb.node)) {
         findings.push(
@@ -122,7 +122,6 @@ export async function checkIntegrity(
       const duplicate = seen.has(node.id);
       seen.add(node.id);
       if (!selfOwns(touch)) continue;
-      const touched = touch?.project ?? view.self;
       const address = formatAddress({ canvas: entry.name, node: node.id });
       const owners = prov?.pathFields.get(node.id);
       const here: FindingLocation = { file: entry.filePath, canvasId: entry.name, address };
@@ -148,7 +147,7 @@ export async function checkIntegrity(
       if (Array.isArray(node.codeRefs)) {
         const owner = owners?.get('codeRefs');
         for (const [i, ref] of node.codeRefs.entries()) {
-          await checkPath(ref, 'codeRef', 'coderef-missing', here, ownerAt(owner, i), touched);
+          await checkPath(ref, 'codeRef', 'coderef-missing', here, ownerAt(owner, i));
         }
       }
 
@@ -159,16 +158,15 @@ export async function checkIntegrity(
         if (zone.decision !== undefined && !URL_RE.test(zone.decision)) {
           // A scalar has one owner, which every index reads.
           const owner = ownerAt(owners?.get('decision'), 0);
-          await checkPath(zone.decision, `Decision path (${where})`, 'decision-missing', here, owner, touched);
+          await checkPath(zone.decision, `Decision path (${where})`, 'decision-missing', here, owner);
         }
-        await checkEnforcers(zone.enforcedBy, where, here, owners?.get('enforcedBy'), touched);
+        await checkEnforcers(zone.enforcedBy, where, here, owners?.get('enforcedBy'));
       }
     }
 
     for (const e of canvas.entities ?? []) {
       const touch = prov?.entities.get(e.name);
       if (!selfOwns(touch)) continue;
-      const touched = touch?.project ?? view.self;
       const owner = prov?.entityPathFields.get(e.name);
       for (const [i, ref] of (e.codeRefs ?? []).entries()) {
         await checkPath(
@@ -177,7 +175,6 @@ export async function checkIntegrity(
           'coderef-missing',
           { file: entry.filePath, canvasId: entry.name },
           ownerAt(owner, i),
-          touched,
         );
       }
     }
@@ -192,7 +189,6 @@ export async function checkIntegrity(
         'coderef-missing',
         { file: entry.filePath, canvasId: entry.name },
         view.self,
-        view.self,
       );
     }
   }
@@ -204,7 +200,6 @@ export async function checkIntegrity(
     const key = edgeKeyOf(from.node, from.port, to.node, to.port);
     const touch = view.provenance.get(e.canvas)?.edges.get(key);
     if (touch ? touch.project !== view.self : extending) continue;
-    const touched = touch?.project ?? view.self;
     const label = `Edge '${from.node}' -> '${to.node}' in canvas '${e.canvas}'`;
     const survivor = e.from ?? e.to ?? undefined;
     const edgeKey = edgeKeyOf(
@@ -235,7 +230,6 @@ export async function checkIntegrity(
         `edge '${from.node}' -> '${to.node}'`,
         { file: entry.filePath, canvasId: e.canvas, address: survivor, edgeKey },
         owner,
-        touched,
       );
     }
   }
