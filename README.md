@@ -102,7 +102,7 @@ npm run build
 
 ### Command-line Tool
 
-`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml`. Downloaded projects go to `.archcanvas/vendor/`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
+`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml`. Downloaded projects go to `.archcanvas/vendor/`, which it lists in `.archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
 
 ```bash
 # Requires Bun. Builds dist-cli/archcanvas for this machine
@@ -149,7 +149,7 @@ A project can extend another project: its canvas files are then patches over the
 
 Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--help`.
 
-`projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into the project's git-ignored `.archcanvas/vendor/`; set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos.
+`projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into `.archcanvas/vendor/` and adds `vendor/` to `.archcanvas/.gitignore` (creating the file if needed); set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos. Never commit `.archcanvas/vendor/`: a copy present in a checkout is trusted, in CI too.
 
 Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
 
@@ -166,6 +166,8 @@ With `--json`, an exit-`2` failure prints an `error` object instead of `result`.
 | `canvas-unknown` | `resolve --canvas` names no canvas in the resolved project |
 | `address-invalid` | `placement` got a malformed address |
 | `address-unknown` | `placement` got an address that names no node |
+| `pin-invalid` | `update` got a name that `projects:` does not declare, or an entry that is not a valid pin |
+| `pin-unreachable` | `update` could not reach the repository, download the new commit, or write `main.yaml` or the copy |
 | `internal` | An unexpected failure inside the CLI |
 
 ### Running Tests

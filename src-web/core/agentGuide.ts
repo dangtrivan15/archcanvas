@@ -245,6 +245,7 @@ nodes:
 - \`path\` (optional): the folder inside the repo that holds the project's \`.archcanvas/\`, counted from the repo root. Leave it out for the repo root. It has no \`..\` segment, no leading \`/\` and no backslash; a leading \`./\` is fine.
 - An entry with \`path:\` and no \`git:\` is a local folder. Local folders are not supported: add \`git\` and \`rev\`, and make \`path\` the folder inside that repo. Such an entry is a \`base-unloadable\` error for \`extends\` and a \`link-project-invalid\` error for a link.
 - ArchCanvas downloads the commit's \`<path>/.archcanvas/\` into \`.archcanvas/vendor/github.com/<owner>/<repo>/<rev>/<path>\` in the project you opened, and adds \`vendor/\` to \`.archcanvas/.gitignore\`. The copy is read-only: **never edit \`.archcanvas/vendor/\`**. A copy that is incomplete or changed is downloaded again.
+- Never commit \`.archcanvas/vendor/\`: a copy present in a checkout is trusted, in CI too.
 - A finding that carries \`project: <name>\` is about that project's files. Fix it in that project's repo and move the pin to the new commit, or patch it here.
 - \`archcanvas update <name>\` moves the entry to the latest commit of the repo's default branch. It also adds the \`rev\` to an entry that has none. Edit \`rev\` by hand when you want a specific commit.
 - Downloading needs network access to GitHub. A private repo needs a token: the CLI reads \`GH_TOKEN\`, then \`GITHUB_TOKEN\`, then \`gh auth token\`. A missing or unusable token is reported as such.
@@ -492,7 +493,7 @@ Exit codes and output:
   - \`base-unreachable\`, \`base-unloadable\`, \`extends-cycle\`: the base cannot be used (section 7);
   - \`canvas-unknown\`: \`resolve --canvas\` names no canvas in the resolved view;
   - \`address-invalid\`, \`address-unknown\`: \`placement\` got a malformed address, or one that names no node;
-  - \`pin-invalid\`, \`pin-unreachable\`: \`update\` got a name that \`projects:\` does not declare or an entry that is not a valid pin, or could not reach the repository;
+  - \`pin-invalid\`, \`pin-unreachable\`: \`update\` got a name that \`projects:\` does not declare or an entry that is not a valid pin, or could not reach the repository or write \`main.yaml\` or the copy;
   - \`internal\`: an unexpected failure inside the CLI.
 - Findings of severity \`error\` fail \`validate\` (exit \`1\`) under the default \`--fail-on error\`; lower severities fail only if you lower the threshold.
 - \`--min-severity\` (default \`info\`) hides findings below that severity from the \`findings\` list, in JSON and text. It is a display floor only: \`summary\` and the exit code still count every finding. Use \`--min-severity warning\` to hide info-level hints.
