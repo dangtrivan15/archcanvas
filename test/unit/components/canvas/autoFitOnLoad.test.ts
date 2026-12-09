@@ -202,6 +202,7 @@ describe('auto-fit of a project that extends another', () => {
     expect(baseIsPending(true, 'loading')).toBe(true);
     expect(baseIsPending(true, 'ready')).toBe(false);
     expect(baseIsPending(true, 'failed')).toBe(false);
+    expect(baseIsPending(true, 'needs-token')).toBe(false);
     expect(baseIsPending(false, 'loading')).toBe(false);
   });
 
@@ -235,6 +236,7 @@ describe('auto-fit when the base becomes ready after the canvas mounted', () => 
 
   it('a pending base no longer counts as content once it settles without the base', () => {
     expect(mountedWithNodesAfter(true, true, 'failed')).toBe(false);
+    expect(mountedWithNodesAfter(true, true, 'needs-token')).toBe(false);
   });
 
   it('keeps the mount-time answer otherwise', () => {

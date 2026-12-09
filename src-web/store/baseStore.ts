@@ -2,9 +2,13 @@ import { mergeBaseTiers } from '@/core/registry/inherited';
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { Canvas } from '../types';
-import { loadResolvedProject, type ProjectOpener } from '../storage/extendsResolver';
+import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '../storage/extendsResolver';
 import { ProjectLoadError, type LoadIssue, type ResolvedProject } from '../storage/fileResolver';
 import { reasonOf } from '../storage/errorText';
+import { createPinOpener } from '../storage/pins/opener';
+import type { EnsureDeps } from '../storage/pins/ensurePin';
+import { PinError, parsePin, parsePinTarget, type PinErrorKind } from '../storage/pins/pin';
+import { getToken, setToken } from '../platform/githubTokens';
 import type { NodeDef } from '../types/nodeDefSchema';
 import { loadProjectLocal } from '../core/registry';
 import { loadBuiltins } from '../core/registry/loader';
@@ -12,13 +16,23 @@ import { loadLockfile } from '../core/registry/lockfile';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 
-export type BaseStatus = 'idle' | 'loading' | 'ready' | 'failed';
+export type BaseStatus = 'idle' | 'loading' | 'ready' | 'needs-token' | 'failed';
 
 interface BaseStoreState {
   status: BaseStatus;
   baseName?: string;
-  declaredPath?: string;
+  /** `failed` and `needs-token`: why. `ready`: a notice from the load (a downloaded copy that had to be replaced), if any. */
   message?: string;
+  /** `needs-token`: the GitHub owner whose token is missing or was refused. */
+  owner?: string;
+  /** `needs-token`: the repository that could not be read, as `<owner>/<repo>`. */
+  repo?: string;
+  /** `needs-token`: a stored token for `owner` was sent, and GitHub refused it. */
+  tokenRefused: boolean;
+  /** A pinned project is being downloaded for the load in progress. */
+  downloading: boolean;
+  /** The kind of the PinError that ended the last load; undefined when it did not end with one. */
+  failureKind?: PinErrorKind;
   /** Combined canvases of the base, by canvas id (ROOT_CANVAS_KEY for the root). Empty unless `ready`. */
   canvases: Map<string, Canvas>;
   /** Every base issue, tagged with the name of the project it came from. */
@@ -32,7 +46,9 @@ interface BaseStoreState {
   load(): Promise<void>;
   reload(): Promise<void>;
   reset(): void;
-  /** Tests and e2e only: replaces the platform opener. */
+  /** Stores `token` for `owner`, then loads the base again. */
+  submitToken(owner: string, token: string): Promise<void>;
+  /** Tests and e2e only: replaces the pin opener. */
   setOpenerOverride(opener: ProjectOpener | null): void;
 }
 
@@ -41,6 +57,14 @@ const EMPTY = {
   issues: [] as LoadIssue[],
   chain: [] as { name: string; fs: FileSystem }[],
   baseFiles: new Set<string>(),
+};
+
+const NO_FAILURE = {
+  message: undefined,
+  owner: undefined,
+  repo: undefined,
+  tokenRefused: false,
+  failureKind: undefined,
 };
 
 /** A shown diff compares combined canvases, so it recomputes when the base changes. Lazy: the stores import each other. */
@@ -53,22 +77,55 @@ let openerOverride: ProjectOpener | null = null;
 let generation = 0;
 
 /** The opened project's `projects:` entry for its `extends` base; undefined if it declares none. */
-function baseEntryOf(project: ResolvedProject): unknown {
+export function declaredBaseEntry(project: ResolvedProject): unknown {
   const name = project.extends;
   const declared = (project.root.data as { projects?: Record<string, unknown> | null }).projects;
   return name !== undefined && declared && Object.hasOwn(declared, name) ? declared[name] : undefined;
 }
 
-/** Where the opened project says its base is (`projects.<extends>.path`); undefined if it says nowhere. */
-export function declaredBasePath(project: ResolvedProject): string | undefined {
-  const path = (baseEntryOf(project) as { path?: unknown } | undefined)?.path;
-  return typeof path === 'string' ? path : undefined;
+/**
+ * The pin an entry declares, as one string: equal for two entries exactly when they name the
+ * same downloaded copy (repository and commit in any case, the folder as written). Undefined
+ * when the entry is not a valid pin.
+ */
+export function pinIdentity(entry: unknown): string | undefined {
+  try {
+    const pin = parsePin('', entry);
+    return `${pin.git.toLowerCase()}@${pin.rev.toLowerCase()}#${pin.path}`;
+  } catch {
+    return undefined;
+  }
 }
 
-/** The opener used when none is injected: no platform opens other projects yet. */
-const noOpener: ProjectOpener = async ({ name }) => {
-  throw new ProjectLoadError('base-unreachable', `Base project '${name}' cannot be opened: this platform cannot open other projects`);
-};
+/** `<owner>/<repo>` of the repository an entry names; undefined if it names none. */
+function repoOf(name: string, entry: unknown): string | undefined {
+  try {
+    const target = parsePinTarget(name, entry);
+    return `${target.owner}/${target.repo}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The text shown for a failed load. Pin and resolver messages are written for the user and
+ * kept whole; any other error is reduced to a short reason without machine paths.
+ */
+function messageOf(err: unknown): string {
+  return err instanceof PinError || err instanceof ProjectLoadError ? err.message : reasonOf(err);
+}
+
+/**
+ * The resolver loads the base as if it were the opened project, so a failure of the base itself
+ * (its own main.yaml or `projects:` entries) names no project; a failure further down the chain
+ * already starts with the name of the project it belongs to.
+ */
+function namingBase(err: unknown, name: string): unknown {
+  if (err instanceof ProjectLoadError && !err.message.startsWith("Base project '")) {
+    return new ProjectLoadError(err.reason, `Base project '${name}': ${err.message}`);
+  }
+  return err;
+}
 
 /** One base's own types, all tiers merged lowest first. A base whose types can't be read adds none. */
 async function typesOf(fs: FileSystem): Promise<Map<string, NodeDef>> {
@@ -94,41 +151,69 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
     }
     const mine = ++generation;
     const current = () => mine === generation;
-    const declaredPath = declaredBasePath(project);
 
-    if (showLoading) set({ status: 'loading', ...EMPTY, message: undefined, baseName: extendsName, declaredPath });
+    set(showLoading
+      ? { status: 'loading', ...EMPTY, ...NO_FAILURE, baseName: extendsName, downloading: false }
+      : { downloading: false });
 
-    const opener = openerOverride ?? noOpener;
+    let notice: string | undefined;
+    /** Owners (lowercased) whose stored token this load sent. */
+    const sentToken = new Set<string>();
+    const deps: EnsureDeps = {
+      fetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
+      async tokenFor(owner) {
+        // A token store that can't be read holds no token: public repositories still load.
+        const token = await getToken(owner).catch(() => undefined);
+        if (token !== undefined) sentToken.add(owner.toLowerCase());
+        return token;
+      },
+      onDownload() {
+        if (current()) set({ downloading: true });
+      },
+      onNotice(message) {
+        notice = message;
+      },
+    };
+    const open = openerOverride ?? createPinOpener(fs, deps);
 
-    const fail = (message: string) => {
-      if (!current()) return;
-      set({ status: 'failed', ...EMPTY, baseName: extendsName, declaredPath, message });
-      useRegistryStore.getState().setInherited(new Map());
-      refreshDiff();
+    /** The last PinError an open threw, with the repository of the entry it was opening. */
+    let pinFailure: { error: PinError; repo?: string } | undefined;
+    const opener: ProjectOpener = async (p) => {
+      try {
+        return await open(p);
+      } catch (err) {
+        if (err instanceof PinError) pinFailure = { error: err, repo: repoOf(p.name, p.entry) };
+        throw err;
+      }
     };
 
     try {
-      const entry = baseEntryOf(project);
+      const entry = declaredBaseEntry(project);
       if (entry === undefined) {
         throw new ProjectLoadError('base-unloadable', `'${extendsName}' is not declared under projects:`);
       }
       const baseFs = await opener({ name: extendsName, entry, from: fs });
-      const view = await loadResolvedProject(baseFs, opener);
-      const wrapped = view.chain.map((h) => (h.name === view.self ? { ...h, name: extendsName } : h));
-      const chain = wrapped;
+      let view: ResolvedView;
+      try {
+        view = await loadResolvedProject(baseFs, opener);
+      } catch (err) {
+        throw namingBase(err, extendsName);
+      }
+      const chain = view.chain.map((h) => (h.name === view.self ? { ...h, name: extendsName } : h));
       const canvases = new Map<string, Canvas>();
       for (const [id, c] of view.project.canvases) canvases.set(id, c.data);
       const issues = view.issues.map((i) => (i.project === undefined ? { ...i, project: extendsName } : i));
       const inherited = new Map<string, NodeDef>();
-      for (const h of wrapped) for (const [k, d] of await typesOf(h.fs)) inherited.set(k, d);
+      for (const h of chain) for (const [k, d] of await typesOf(h.fs)) inherited.set(k, d);
       const baseFiles = new Set([...view.project.byFile.keys()].map((f) => f.slice(f.lastIndexOf('/') + 1)));
       if (!current()) return;
       useRegistryStore.getState().setInherited(inherited);
       set((s) => ({
         status: 'ready',
         baseName: extendsName,
-        declaredPath,
-        message: undefined,
+        ...NO_FAILURE,
+        message: notice,
+        downloading: false,
         canvases,
         baseFiles,
         issues,
@@ -137,13 +222,43 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
       }));
       refreshDiff();
     } catch (err) {
-      fail(reasonOf(err));
+      if (!current()) return;
+      const pinError = pinFailure?.error;
+      if (pinError?.kind === 'needs-token' && pinError.owner !== undefined) {
+        set({
+          status: 'needs-token',
+          ...EMPTY,
+          ...NO_FAILURE,
+          baseName: extendsName,
+          message: pinError.message,
+          owner: pinError.owner,
+          repo: pinFailure!.repo,
+          tokenRefused: sentToken.has(pinError.owner.toLowerCase()),
+          failureKind: pinError.kind,
+          downloading: false,
+        });
+      } else {
+        set({
+          status: 'failed',
+          ...EMPTY,
+          ...NO_FAILURE,
+          baseName: extendsName,
+          message: messageOf(err),
+          owner: pinError?.owner,
+          failureKind: pinError?.kind,
+          downloading: false,
+        });
+      }
+      useRegistryStore.getState().setInherited(new Map());
+      refreshDiff();
     }
   }
 
   return {
     status: 'idle',
     ...EMPTY,
+    tokenRefused: false,
+    downloading: false,
     version: 0,
 
     load: () => run(true),
@@ -151,8 +266,19 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
 
     reset() {
       generation++;
-      set({ status: 'idle', baseName: undefined, declaredPath: undefined, message: undefined, ...EMPTY, version: 0 });
+      set({ status: 'idle', baseName: undefined, ...NO_FAILURE, downloading: false, ...EMPTY, version: 0 });
       useRegistryStore.getState().setInherited(new Map());
+    },
+
+    async submitToken(owner, token) {
+      try {
+        await setToken(owner, token);
+      } catch (err) {
+        generation++;
+        set({ status: 'failed', ...EMPTY, ...NO_FAILURE, message: `Could not store the GitHub token: ${reasonOf(err)}`, downloading: false });
+        return;
+      }
+      await get().load();
     },
 
     setOpenerOverride(opener) {

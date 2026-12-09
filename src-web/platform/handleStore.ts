@@ -1,8 +1,9 @@
 const DB_NAME = 'archcanvas';
-const STORE_NAME = 'handles';
+/** The app's one object store: folder handles, and other per-browser values under their own key prefixes. */
+export const STORE_NAME = 'handles';
 const DB_VERSION = 1;
 
-function openDB(): Promise<IDBDatabase> {
+export function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
