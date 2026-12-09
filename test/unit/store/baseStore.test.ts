@@ -398,6 +398,7 @@ describe('baseStore — pinned bases', () => {
     const s = useBaseStore.getState();
     expect(s.status).toBe('failed');
     expect(s.failureKind).toBe('rev-not-found');
+    expect([s.owner, s.repo]).toEqual(['acme', 'acme/platform']);
     expect(s.message).toBe(
       "Base project 'platform' cannot be opened: https://github.com/acme/platform@bbbbbbb: commit bbbbbbb was not found in https://github.com/acme/platform; was the commit pushed?",
     );
@@ -442,7 +443,7 @@ describe('baseStore — pinned bases', () => {
     const s = useBaseStore.getState();
     expect(s.status).toBe('ready');
     expect(s.message).toBe(
-      'https://github.com/acme/core@aaaaaaa: the downloaded copy was changed or incomplete, so it is being downloaded again',
+      'https://github.com/acme/core@aaaaaaa: the downloaded copy was changed or incomplete, so it was downloaded again',
     );
     expect(s.canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toEqual(['api', 'db']);
   });

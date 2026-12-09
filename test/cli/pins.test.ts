@@ -44,7 +44,7 @@ function rewrite(file: string, from: string | RegExp, to: string): void {
 }
 
 const NOTICE =
-  'https://github.com/fixtures/extends@0123456/base: the downloaded copy was changed or incomplete, so it is being downloaded again\n';
+  'https://github.com/fixtures/extends@0123456/base: the downloaded copy was changed or incomplete, so it was downloaded again\n';
 
 describe('the CLI resolves pins', () => {
   it('validates an extending project through downloaded copies', async () => {

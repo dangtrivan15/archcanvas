@@ -1,8 +1,11 @@
+import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, act, fireEvent } from '@testing-library/react';
 import { ExtendsBanner } from '@/components/layout/ExtendsBanner';
 import { useFileStore } from '@/store/fileStore';
 import { useBaseStore } from '@/store/baseStore';
+import * as commands from '@/lib/baseCommands';
+import { setToken, forgetToken } from '@/platform/githubTokens';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -135,10 +138,87 @@ describe('ExtendsBanner', () => {
 
   it('ready with a notice shows the notice', () => {
     useFileStore.setState({ extendsBase: 'core' });
-    setBase({ status: 'ready', message: 'https://github.com/acme/core@aaaaaaa: the downloaded copy was changed or incomplete, so it is being downloaded again' });
+    setBase({ status: 'ready', message: 'https://github.com/acme/core@aaaaaaa: the downloaded copy was changed or incomplete, so it was downloaded again' });
     render(<ExtendsBanner />);
     expect(screen.getByRole('status').textContent).toBe(
-      'https://github.com/acme/core@aaaaaaa: the downloaded copy was changed or incomplete, so it is being downloaded again',
+      'https://github.com/acme/core@aaaaaaa: the downloaded copy was changed or incomplete, so it was downloaded again',
     );
+  });
+});
+
+describe('ExtendsBanner actions', () => {
+  const realSubmit = useBaseStore.getState().submitToken;
+  const projectWith = (entry: Record<string, unknown>) => {
+    const root = { filePath: '.archcanvas/main.yaml', data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } }, doc: undefined };
+    return { root, canvases: new Map(), byFile: new Map(), errors: [], extends: 'core' } as never;
+  };
+  const OWN_NO_REV = { git: 'https://github.com/acme/core' };
+  const OWN_WITH_REV = { git: 'https://github.com/acme/core', rev: 'a'.repeat(40) };
+
+  beforeEach(() => {
+    useFileStore.setState({ extendsBase: 'core', project: projectWith(OWN_WITH_REV) });
+    useBaseStore.setState({
+      status: 'idle', baseName: 'core', message: undefined, owner: undefined, repo: undefined,
+      tokenRefused: false, downloading: false, failureKind: undefined, submitToken: realSubmit,
+    });
+  });
+
+  it('Pin to latest shows when this project\'s own extends entry has no rev, and updates that pin', () => {
+    useFileStore.setState({ project: projectWith(OWN_NO_REV) });
+    useBaseStore.setState({ status: 'failed', message: 'projects.core has no rev yet', failureKind: 'no-rev' });
+    const update = vi.spyOn(commands, 'updatePinnedProject').mockResolvedValue();
+    render(<ExtendsBanner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pin to latest' }));
+    expect(update).toHaveBeenCalledWith('core');
+    update.mockRestore();
+  });
+
+  it('a no-rev failure from an entry inside the base offers no Pin to latest', () => {
+    useBaseStore.setState({ status: 'failed', message: 'projects.platform has no rev yet', failureKind: 'no-rev' });
+    render(<ExtendsBanner />);
+    expect(screen.queryByRole('button', { name: 'Pin to latest' })).toBeNull();
+  });
+
+  it('failed and needs-token look different from the info line', () => {
+    const { rerender } = render(<ExtendsBanner />);
+    act(() => useBaseStore.setState({ status: 'loading' }));
+    const info = screen.getByRole('status').className;
+    expect(info).toContain('bg-accent');
+    expect(info).not.toContain('bg-warning');
+    for (const state of [{ status: 'failed', message: 'x' }, { status: 'needs-token', owner: 'acme', repo: 'acme/core' }]) {
+      act(() => useBaseStore.setState(state as never));
+      rerender(<ExtendsBanner />);
+      const cls = screen.getByRole('status').className;
+      expect(cls).toContain('bg-warning');
+      expect(cls).toContain('text-foreground');
+      expect(cls).toContain('border-l-4');
+      expect(cls).not.toContain('bg-accent');
+    }
+  });
+
+  it('not-found with a saved token offers Replace token, which saves through submitToken', async () => {
+    await setToken('acme', 'old');
+    const submitToken = vi.fn(async () => {});
+    useBaseStore.setState({ status: 'failed', message: 'not found', failureKind: 'not-found', owner: 'acme', repo: 'acme/core', submitToken });
+    render(<ExtendsBanner />);
+    const replace = await screen.findByRole('button', { name: 'Replace token' });
+    fireEvent.change(screen.getByLabelText('GitHub token for acme'), { target: { value: ' new ' } });
+    fireEvent.click(replace);
+    expect(submitToken).toHaveBeenCalledWith('acme', 'new');
+  });
+
+  it('not-found without a saved token offers no token field', async () => {
+    await forgetToken('acme');
+    useBaseStore.setState({ status: 'failed', message: 'not found', failureKind: 'not-found', owner: 'acme', repo: 'acme/core' });
+    render(<ExtendsBanner />);
+    await act(async () => {});
+    expect(screen.queryByLabelText('GitHub token for acme')).toBeNull();
+  });
+
+  it('rate-limited offers the token field', () => {
+    useBaseStore.setState({ status: 'failed', message: 'rate limit reached', failureKind: 'rate-limited', owner: 'acme', repo: 'acme/core' });
+    render(<ExtendsBanner />);
+    expect(screen.getByLabelText('GitHub token for acme')).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 });

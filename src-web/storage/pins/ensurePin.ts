@@ -114,7 +114,7 @@ export async function ensurePin(rootFs: FileSystem, pin: Pin, deps: EnsureDeps):
   const verdict = await verify(rootFs, pin, dir);
   if (verdict === 'verified') return view();
   if (verdict === 'damaged') {
-    deps.onNotice?.(`${label}: the downloaded copy was changed or incomplete, so it is being downloaded again`);
+    deps.onNotice?.(`${label}: the downloaded copy was changed or incomplete, so it was downloaded again`);
   }
 
   deps.onDownload?.(pin);

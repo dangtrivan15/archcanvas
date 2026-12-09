@@ -23,9 +23,9 @@ interface BaseStoreState {
   baseName?: string;
   /** `failed` and `needs-token`: why. `ready`: a notice from the load (a downloaded copy that had to be replaced), if any. */
   message?: string;
-  /** `needs-token`: the GitHub owner whose token is missing or was refused. */
+  /** `needs-token`: the GitHub owner whose token is missing or was refused. `failed` after a PinError: the owner of the repository being read. */
   owner?: string;
-  /** `needs-token`: the repository that could not be read, as `<owner>/<repo>`. */
+  /** `needs-token` and `failed` after a PinError: the repository that could not be read, as `<owner>/<repo>`. */
   repo?: string;
   /** `needs-token`: a stored token for `owner` was sent, and GitHub refused it. */
   tokenRefused: boolean;
@@ -244,7 +244,8 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
           ...NO_FAILURE,
           baseName: extendsName,
           message: messageOf(err),
-          owner: pinError?.owner,
+          owner: pinError?.owner ?? pinFailure?.repo?.split('/')[0],
+          repo: pinFailure?.repo,
           failureKind: pinError?.kind,
           downloading: false,
         });

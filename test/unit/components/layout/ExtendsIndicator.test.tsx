@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import * as commands from '@/lib/baseCommands';
 
 import { ExtendsIndicator } from '@/components/layout/ExtendsIndicator';
 import { useFileStore } from '@/store/fileStore';
@@ -63,6 +64,50 @@ describe('ExtendsIndicator (status bar)', () => {
     useBaseStore.setState({ baseName: 'deep' });
     render(<ExtendsIndicator />);
     expect(screen.getByTestId('extends-indicator').textContent).toBe('extends core');
+  });
+
+  describe('a git pin', () => {
+    const REV = '3f2a9c1' + 'd'.repeat(33);
+    const pinned = (entry: Record<string, unknown>) => {
+      setup('ready');
+      const root = { data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } }, filePath: MAIN_CANVAS_FILE, doc: undefined, diskHash: 'h' };
+      useFileStore.setState({
+        project: { root, canvases: new Map([[ROOT_CANVAS_KEY, root]]), byFile: new Map(), errors: [], extends: 'core' },
+      } as never);
+    };
+    const openMenu = () => {
+      const trigger = screen.getByTestId('extends-indicator');
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    };
+
+    it('shows the short commit next to the base', () => {
+      pinned({ git: 'https://github.com/acme/core', rev: REV });
+      render(<ExtendsIndicator />);
+      expect(screen.getByTestId('extends-indicator').textContent).toBe('extends core @3f2a9c1');
+    });
+
+    it('its menu updates the pin and views the base on GitHub', async () => {
+      pinned({ git: 'https://github.com/acme/core', rev: REV });
+      const update = vi.spyOn(commands, 'updatePinnedProject').mockResolvedValue();
+      const view = vi.spyOn(commands, 'viewBaseOnGitHub').mockReturnValue();
+      render(<ExtendsIndicator />);
+      openMenu();
+      fireEvent.click(await screen.findByText('Update to latest'));
+      expect(update).toHaveBeenCalledWith('core');
+      openMenu();
+      fireEvent.click(await screen.findByText('View on GitHub'));
+      expect(view).toHaveBeenCalled();
+      update.mockRestore();
+      view.mockRestore();
+    });
+
+    it('a pin without a rev shows no commit but still has the menu', () => {
+      pinned({ git: 'https://github.com/acme/core' });
+      render(<ExtendsIndicator />);
+      const item = screen.getByTestId('extends-indicator');
+      expect(item.textContent).toBe('extends core');
+      expect(item.tagName).toBe('BUTTON');
+    });
   });
 
   it('the item is plain text, whatever state the base is in', () => {
