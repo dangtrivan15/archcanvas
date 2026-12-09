@@ -46,7 +46,7 @@ describe('updatePin', () => {
     const result = await updatePin(fs, 'core', deps);
     expect(result).toEqual({ name: 'core', to: HEAD, branch: 'main', changed: true });
     expect(await fs.readFile('.archcanvas/main.yaml')).toBe(
-      `# my project\nproject:\n  name: App\nprojects:\n  core:\n${entry()}    rev: ${HEAD}\n`,
+      `# my project\nproject:\n  name: App\nprojects:\n  core:\n    git: https://github.com/acme/proj\n    rev: ${HEAD}\n    path: svc\n`,
     );
   });
 
