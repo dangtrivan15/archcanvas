@@ -7,6 +7,7 @@ import { isMap, isNode, isScalar, parseDocument } from 'yaml';
  */
 export function setPinRev(text: string, name: string, rev: string): string {
   const doc = parseDocument(text);
+  if (doc.errors.length > 0) throw new Error(`cannot parse the file: ${doc.errors[0].message}`);
   const projects = doc.get('projects', true);
   if (!isMap(projects)) throw new Error('no projects: mapping in the file');
   const entry = projects.get(name, true);
@@ -35,6 +36,9 @@ export function setPinRev(text: string, name: string, rev: string): string {
   if (keyStart === undefined) throw new Error(`projects.${name} has no key position`);
   const lineStart = text.lastIndexOf('\n', keyStart - 1) + 1;
   const indent = text.slice(lineStart, keyStart);
-  const insertAt = valueRange[1];
+  // After the end of the last value's line, so a trailing comment stays on that line.
+  const eol = text.indexOf('\n', valueRange[1]);
+  let insertAt = eol < 0 ? text.length : eol;
+  if (insertAt > 0 && text[insertAt - 1] === '\r') insertAt -= 1;
   return `${text.slice(0, insertAt)}\n${indent}rev: ${rev}${text.slice(insertAt)}`;
 }

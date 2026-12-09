@@ -36,6 +36,12 @@ describe('parsePin', () => {
       .toThrow("projects.core: path must be a folder inside the repo: relative, without '..' or a leading '/'");
   });
 
+  it.each(['https://github.com/a/..', 'https://github.com/a/.', 'https://github.com/a/...git'])(
+    'refuses a dot repo name %s', (g) => {
+      expect(() => parsePin('core', { git: g, rev: REV }))
+        .toThrow('projects.core: only GitHub repositories are supported: git: https://github.com/<owner>/<repo>');
+    });
+
   it('recognises the old local-path form', () => {
     const e = catchPinError(() => parsePin('core', { path: '../core' }));
     expect(e.kind).toBe('invalid');

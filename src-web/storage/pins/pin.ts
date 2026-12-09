@@ -76,13 +76,13 @@ export function parsePinTarget(name: string, entry: unknown): PinTarget {
     throw new PinError('invalid', `projects.${name} needs git: https://github.com/<owner>/<repo>`);
   }
   const match = typeof entry.git === 'string' ? GITHUB_URL.exec(entry.git) : null;
-  if (!match) {
+  if (!match || match[1] === '.' || match[2] === '.' || match[2] === '..') {
     throw new PinError(
       'invalid',
       `projects.${name}: only GitHub repositories are supported: git: https://github.com/<owner>/<repo>`,
     );
   }
-  const [, owner, repo] = match;
+  const [, owner, repo] = match!;
   return {
     name,
     git: `https://github.com/${owner}/${repo}`,

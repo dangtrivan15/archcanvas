@@ -24,6 +24,17 @@ describe('setPinRev', () => {
     expect(setPinRev(text, 'core', NEW)).toBe(`projects:\n  core:\n    git: https://github.com/acme/d\n    rev: ${NEW}`);
   });
 
+  it('inserts rev after the last line when it has a trailing comment', () => {
+    const text = 'projects:\n  core:\n    git: https://github.com/acme/d\n    path: svc # note\n  other: 1\n';
+    expect(setPinRev(text, 'core', NEW)).toBe(
+      `projects:\n  core:\n    git: https://github.com/acme/d\n    path: svc # note\n    rev: ${NEW}\n  other: 1\n`,
+    );
+  });
+
+  it('throws on malformed YAML', () => {
+    expect(() => setPinRev('projects:\n  core: [\n    git: x\n', 'core', NEW)).toThrow('cannot parse the file');
+  });
+
   it('replaces rev in a flow map', () => {
     const text = `projects:\n  core: { git: https://github.com/acme/d, rev: ${OLD} }\n`;
     expect(setPinRev(text, 'core', NEW)).toBe(`projects:\n  core: { git: https://github.com/acme/d, rev: ${NEW} }\n`);
