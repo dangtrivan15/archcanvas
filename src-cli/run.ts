@@ -14,6 +14,12 @@ export interface CliIo {
   stdout(s: string): void;
   stderr(s: string): void;
   cwd: string;
+  /** Every GitHub request a pinned project needs; the global `fetch` when absent. */
+  fetch?: typeof fetch;
+  /** Where `GH_TOKEN` and `GITHUB_TOKEN` are read; `process.env` when absent. */
+  env?: Record<string, string | undefined>;
+  /** The last place a token comes from; `gh auth token` when absent. */
+  ghAuthToken?: () => Promise<string | undefined>;
 }
 
 export interface CommandContext {
@@ -75,6 +81,9 @@ function helpText(commands: readonly CommandSpec[]): string {
     '  --root <dir>           Project root (default: nearest folder upward with .archcanvas/)',
     '  --json                 Emit a single JSON document on stdout',
     '  --help                 Show this help',
+    '',
+    'Environment:',
+    '  GH_TOKEN, GITHUB_TOKEN GitHub token for pinned projects (else the output of gh auth token)',
   ].join('\n');
 }
 

@@ -229,7 +229,9 @@ exports[`resolve > remote-worker: the merged root canvas 1`] = `
       },
       "projects": {
         "app": {
-          "path": "../base",
+          "git": "https://github.com/fixtures/extends",
+          "path": "base",
+          "rev": "0123456789abcdef0123456789abcdef01234567",
         },
       },
       "trustLevels": [

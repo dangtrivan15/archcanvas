@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
-import { existsSync, realpathSync } from 'node:fs';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FileSystem } from '@/platform/fileSystem';
@@ -8,21 +7,16 @@ import { loadProject, ProjectLoadError, ROOT_CANVAS_KEY } from '@/storage/fileRe
 import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '@/storage/extendsResolver';
 import { PinError, parsePin } from '@/storage/pins/pin';
 import { stringify } from 'yaml';
+import { FIXTURE_REV, fixtureOpener } from '../../helpers/fixturePins';
 
 const FIXTURES = path.resolve(__dirname, '../../fixtures/format-v1');
 const CHAIN = path.join(FIXTURES, 'extends-chain');
 
-/** The `path:` of a `projects:` entry, as these fixtures write it. */
+/** The `path:` of a `projects:` entry; memProjects finds its in-memory projects by it. */
 const pathOf = (entry: unknown) => (entry as { path: string }).path;
 
-/** Mirrors the CLI opener: declared paths resolve from the declaring project. */
-const diskOpener: ProjectOpener = async ({ entry, from }) => {
-  const dir = path.resolve(from.getPath()!, pathOf(entry));
-  if (!existsSync(path.join(dir, '.archcanvas', 'main.yaml'))) throw new Error('no project found there');
-  return new NodeFileSystem(realpathSync(dir));
-};
-
-function resolveDisk(dir: string, open: ProjectOpener | null = diskOpener) {
+/** Fixture pins open the pinned fixture folders from disk. */
+function resolveDisk(dir: string, open: ProjectOpener | null = fixtureOpener) {
   return loadResolvedProject(new NodeFileSystem(dir), open);
 }
 
@@ -171,12 +165,13 @@ describe('loadResolvedProject — chains', () => {
     const calls: { name: string; entry: unknown; from: string | null }[] = [];
     const spy: ProjectOpener = async (p) => {
       calls.push({ name: p.name, entry: p.entry, from: p.from.getPath() });
-      return diskOpener(p);
+      return fixtureOpener(p);
     };
     await resolveDisk(path.join(CHAIN, 'onprem'), spy);
+    const pin = (folder: string) => ({ git: 'https://github.com/fixtures/extends-chain', rev: FIXTURE_REV, path: folder });
     expect(calls).toEqual([
-      { name: 'cloud', entry: { path: '../cloud' }, from: path.join(CHAIN, 'onprem') },
-      { name: 'core', entry: { path: '../core' }, from: path.join(CHAIN, 'cloud') },
+      { name: 'cloud', entry: pin('cloud'), from: path.join(CHAIN, 'onprem') },
+      { name: 'core', entry: pin('core'), from: path.join(CHAIN, 'cloud') },
     ]);
   });
 
@@ -206,7 +201,7 @@ describe('loadResolvedProject — chains', () => {
 });
 
 describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
-  it('base-unreachable: the declared path does not exist', async () => {
+  it('base-unreachable: the pinned folder does not exist', async () => {
     const err = await loadError(resolveDisk(path.join(CHAIN, 'dangling')));
     expect(err.reason).toBe('base-unreachable');
     expect(err.message).toContain("'gone'");
@@ -330,7 +325,7 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
     expect(err.reason).toBe('extends-cycle');
   });
 
-  it('extends-cycle: a project that extends itself via path .', async () => {
+  it('extends-cycle: a project that pins itself', async () => {
     const err = await loadError(resolveDisk(path.join(CHAIN, 'self-loop')));
     expect(err.reason).toBe('extends-cycle');
   });

@@ -4,13 +4,11 @@ import type { FileSystem } from '@/platform/fileSystem';
 import { loadProject } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
-import path from 'node:path';
-import { existsSync } from 'node:fs';
-import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import type { ProjectOpener } from '@/storage/extendsResolver';
 import { PinError, parsePin } from '@/storage/pins/pin';
 import { checkLinks, type LinkCheckOptions } from '@/core/overlay/links';
 import { stringify } from 'yaml';
+import { FIXTURE_REV, fixtureOpener, pinYaml } from '../../../helpers/fixturePins';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -311,16 +309,12 @@ describe('checkLinks', () => {
 });
 
 describe('checkLinks — extending targets and chains', () => {
-  const LINKED = path.resolve(__dirname, '../../../fixtures/format-v1/linked');
-  const disk: ProjectOpener = async ({ entry, from }) => {
-    const dir = path.resolve(from.getPath() ?? path.join(LINKED, 'downstream'), (entry as { path: string }).path);
-    if (!existsSync(path.join(dir, '.archcanvas', 'main.yaml'))) throw new Error('no project found there');
-    return new NodeFileSystem(dir);
-  };
-  const PROJ = { 'upstream-ext': { path: '../upstream-ext' }, orphan: { path: '../orphan' } };
-  const orphanMain = 'apiVersion: v1\nextends: nowhere\nprojects:\n  nowhere:\n    path: ../nowhere\n';
+  const pin = (folder: string) => ({ git: 'https://github.com/fixtures/linked', rev: FIXTURE_REV, path: folder });
+  const PROJ = { 'upstream-ext': pin('upstream-ext'), orphan: pin('orphan') };
+  // orphan exists only in memory; its base is pinned to a folder the fixture repository does not have.
+  const orphanMain = `apiVersion: v1\nextends: nowhere\nprojects:\n  nowhere: ${pinYaml('linked', 'nowhere')}\n`;
   const open: ProjectOpener = async (p) =>
-    p.name === 'orphan' ? (() => { const f = new InMemoryFileSystem('orphan'); f.seed({ '.archcanvas/main.yaml': orphanMain }); return f as FileSystem; })() : disk(p);
+    p.name === 'orphan' ? (() => { const f = new InMemoryFileSystem('orphan'); f.seed({ '.archcanvas/main.yaml': orphanMain }); return f as FileSystem; })() : fixtureOpener(p);
 
   it.each([
     ['an own top-level node', 'extra', 'ok'],

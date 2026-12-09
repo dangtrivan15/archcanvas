@@ -1,27 +1,38 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { run, type CliIo } from '../../src-cli/run';
+import { join } from 'node:path';
+import { run } from '../../src-cli/run';
+import type { FakeGitHub } from '../helpers/fakeGitHub';
+import { FIXTURE_REV, cliIo, copyFixtureGroup, fixtureGitHub, folderGitHub, pinYaml } from '../helpers/fixturePins';
 
-const FIX = resolve(__dirname, '../fixtures/format-v1');
 let tmp: string;
+/** Temp copies of fixture groups made by this test. */
+let copies: string[] = [];
 
 beforeEach(() => {
   tmp = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-validate-')));
 });
-afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+afterEach(() => {
+  for (const dir of [tmp, ...copies]) rmSync(dir, { recursive: true, force: true });
+  copies = [];
+});
 
-async function cli(argv: string[], cwd = tmp) {
-  const out: string[] = [];
-  const err: string[] = [];
-  const io: CliIo = { stdout: (s) => out.push(s), stderr: (s) => err.push(s), cwd };
-  const code = await run(argv, io);
-  return { code, out: out.join(''), err: err.join('') };
+/** A project in a temp copy of its fixture group: the CLI writes downloaded copies into the project it opens. */
+function fixture(group: string, project = ''): string {
+  const dir = copyFixtureGroup(group);
+  copies.push(dir);
+  return join(dir, project);
 }
 
-async function validateJson(argv: string[], cwd?: string) {
-  const r = await cli(['validate', '--json', ...argv], cwd);
+async function cli(argv: string[], cwd = tmp, github: FakeGitHub = fixtureGitHub()) {
+  const io = cliIo(cwd, github);
+  const code = await run(argv, io);
+  return { code, out: io.out.join(''), err: io.err.join('') };
+}
+
+async function validateJson(argv: string[], cwd?: string, github?: FakeGitHub) {
+  const r = await cli(['validate', '--json', ...argv], cwd, github);
   return { code: r.code, doc: JSON.parse(r.out) };
 }
 
@@ -29,7 +40,7 @@ const ids = (doc: any) => doc.result.findings.map((f: any) => f.id as string);
 
 describe('validate', () => {
   it('reports stray files, naming the leftover overlay', async () => {
-    const { doc } = await validateJson(['--root', join(FIX, 'unreferenced')]);
+    const { doc } = await validateJson(['--root', fixture('unreferenced')]);
     const found = doc.result.findings.filter((f: any) => f.id === 'file-unreferenced');
     expect(found.map((f: any) => f.file).sort()).toEqual(['.archcanvas/deployments/old.yaml', '.archcanvas/stray.yaml']);
     expect(found.find((f: any) => f.file.endsWith('old.yaml')).message).toContain('overlay');
@@ -37,42 +48,44 @@ describe('validate', () => {
   });
 
   it('extends/remote-worker: exit 0, no error findings', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'extends/remote-worker')]);
+    const { code, doc } = await validateJson(['--root', fixture('extends', 'remote-worker')]);
     expect(code).toBe(0);
     expect(doc.result.summary.error).toBe(0);
   });
 
   it('extends-chain/onprem: --fail-on warning exits 1, --fail-on critical exits 0', async () => {
-    const warn = await validateJson(['--root', join(FIX, 'extends-chain/onprem'), '--fail-on', 'warning']);
+    const root = fixture('extends-chain', 'onprem');
+    const warn = await validateJson(['--root', root, '--fail-on', 'warning']);
     expect(warn.code).toBe(1);
-    const crit = await validateJson(['--root', join(FIX, 'extends-chain/onprem'), '--fail-on', 'critical']);
+    const crit = await validateJson(['--root', root, '--fail-on', 'critical']);
     expect(crit.code).toBe(0);
     expect(crit.doc.result.summary.critical).toBe(0);
   });
 
   it('extends-chain/cloud: a critical finding fails --fail-on critical but not the default', async () => {
-    const crit = await validateJson(['--root', join(FIX, 'extends-chain/cloud'), '--fail-on', 'critical']);
+    const root = fixture('extends-chain', 'cloud');
+    const crit = await validateJson(['--root', root, '--fail-on', 'critical']);
     expect(crit.code).toBe(1);
     expect(crit.doc.result.summary.critical).toBeGreaterThan(0);
-    const dflt = await validateJson(['--root', join(FIX, 'extends-chain/cloud')]);
+    const dflt = await validateJson(['--root', root]);
     expect(dflt.code).toBe(0);
   });
 
   it('downstream: exit 1 with link-project-undeclared and link-target-missing', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'linked/downstream')]);
+    const { code, doc } = await validateJson(['--root', fixture('linked', 'downstream')]);
     expect(code).toBe(1);
     expect(ids(doc)).toContain('link-project-undeclared');
     expect(ids(doc)).toContain('link-target-missing');
   });
 
   it('downstream --require-projects: gone-node is error', async () => {
-    const { doc } = await validateJson(['--root', join(FIX, 'linked/downstream'), '--require-projects']);
+    const { doc } = await validateJson(['--root', fixture('linked', 'downstream'), '--require-projects']);
     const f = doc.result.findings.find((x: any) => x.id === 'link-project-unreachable');
     expect(f.severity).toBe('error');
   });
 
   it('broken fixture: file-unparseable x2, version-unsupported, ref-load-failed; exit 1', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'broken')]);
+    const { code, doc } = await validateJson(['--root', fixture('broken')]);
     expect(code).toBe(1);
     const got = ids(doc);
     expect(got.filter((i: string) => i === 'file-unparseable')).toHaveLength(2);
@@ -82,7 +95,7 @@ describe('validate', () => {
   });
 
   it('broken fixture messages are single-line and carry no absolute paths', async () => {
-    const root = join(FIX, 'broken');
+    const root = fixture('broken');
     const { doc } = await validateJson(['--root', root]);
     expect(doc.result.findings.length).toBeGreaterThan(0);
     for (const f of doc.result.findings) {
@@ -105,27 +118,28 @@ describe('validate', () => {
   });
 
   it('an extending project resolves its base: exit 0 for extends/cluster', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'extends/cluster')]);
+    const { code, doc } = await validateJson(['--root', fixture('extends', 'cluster')]);
     expect(code).toBe(0);
     expect(doc.result.summary.error).toBe(0);
   });
 
   it('zones are not orphans: no orphan-node in the extends fixtures', async () => {
+    const dir = fixture('extends');
     for (const fx of ['local', 'cluster', 'remote-worker']) {
-      const { doc } = await validateJson(['--root', join(FIX, 'extends', fx)]);
+      const { doc } = await validateJson(['--root', join(dir, fx)]);
       expect(ids(doc)).not.toContain('orphan-node');
     }
   });
 
   it('a base that cannot be opened: exit 2, base-unreachable, envelope under --json', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'extends-chain/dangling')]);
+    const { code, doc } = await validateJson(['--root', fixture('extends-chain', 'dangling')]);
     expect(code).toBe(2);
     expect(doc.error.code).toBe('base-unreachable');
     expect(doc.command).toBe('validate');
   });
 
   it('an extends loop: exit 2, extends-cycle', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'extends-chain/cycle-a')]);
+    const { code, doc } = await validateJson(['--root', fixture('extends-chain', 'cycle-a')]);
     expect(code).toBe(2);
     expect(doc.error.code).toBe('extends-cycle');
   });
@@ -136,23 +150,26 @@ describe('validate', () => {
     mkdirSync(join(tmp, 'ext', '.archcanvas'), { recursive: true });
     writeFileSync(
       join(tmp, 'ext', '.archcanvas', 'main.yaml'),
-      'apiVersion: v1\nextends: base\nprojects:\n  base: { path: ../base }\n',
+      `apiVersion: v1\nextends: base\nprojects:\n  base: ${pinYaml('temp', 'base')}\n`,
     );
-    const { code, doc } = await validateJson(['--root', join(tmp, 'ext')]);
+    const { code, doc } = await validateJson(['--root', join(tmp, 'ext')], tmp, folderGitHub({ temp: tmp }));
     expect(code).toBe(2);
     expect(doc.error.code).toBe('base-unloadable');
   });
 
   it('a projects: entry whose path is not a string: exit 2, base-unloadable', async () => {
     mkdirSync(join(tmp, '.archcanvas'));
-    writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'apiVersion: v1\nextends: base\nprojects:\n  base: { path: 5 }\n');
+    writeFileSync(
+      join(tmp, '.archcanvas', 'main.yaml'),
+      `apiVersion: v1\nextends: base\nprojects:\n  base: { git: https://github.com/fixtures/temp, rev: ${FIXTURE_REV}, path: 5 }\n`,
+    );
     const { code, doc } = await validateJson(['--root', tmp]);
     expect(code).toBe(2);
     expect(doc.error.code).toBe('base-unloadable');
   });
 
   it('--fail-on bogus: exit 2 usage', async () => {
-    const { code, doc } = await validateJson(['--root', join(FIX, 'extends/cluster'), '--fail-on', 'bogus']);
+    const { code, doc } = await validateJson(['--root', fixture('extends', 'cluster'), '--fail-on', 'bogus']);
     expect(code).toBe(2);
     expect(doc.error.code).toBe('usage');
   });
@@ -169,8 +186,8 @@ describe('validate', () => {
   });
 
   it('CLI findings have no null-valued keys and only contract keys', async () => {
-    for (const fx of ['extends/remote-worker', 'linked/downstream', 'broken']) {
-      const { doc } = await validateJson(['--root', join(FIX, fx)]);
+    for (const [group, project] of [['extends', 'remote-worker'], ['linked', 'downstream'], ['broken', '']]) {
+      const { doc } = await validateJson(['--root', fixture(group, project)]);
       for (const f of doc.result.findings) {
         for (const [k, v] of Object.entries(f)) {
           expect(v).not.toBeNull();
@@ -181,13 +198,17 @@ describe('validate', () => {
   });
 
   it('text mode ends with a summary line', async () => {
-    const r = await cli(['validate', '--root', join(FIX, 'broken')]);
+    const r = await cli(['validate', '--root', fixture('broken')]);
     expect(r.code).toBe(1);
     expect(r.out.trimEnd().split('\n').pop()).toMatch(/^Summary: \d+ error, \d+ critical, \d+ warning, \d+ info$/);
   });
 
   describe('--min-severity', () => {
-    const root = () => join(FIX, 'extends-chain/onprem');
+    let onprem: string;
+    beforeEach(() => {
+      onprem = fixture('extends-chain', 'onprem');
+    });
+    const root = () => onprem;
 
     it('warning: no info findings; summary and exit code unchanged', async () => {
       const all = await validateJson(['--root', root()]);

@@ -2,7 +2,9 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { run, type CliIo } from '../../src-cli/run';
+import { run } from '../../src-cli/run';
+import type { FakeGitHub } from '../helpers/fakeGitHub';
+import { cliIo, fixtureGitHub, folderGitHub, pinYaml } from '../helpers/fixturePins';
 
 // Small projects that reproduce defects found by the final review, run through the real CLI.
 
@@ -23,16 +25,14 @@ function project(files: Record<string, string>): string {
   return root;
 }
 
-async function cli(argv: string[], cwd = tmpdir()) {
-  const out: string[] = [];
-  const err: string[] = [];
-  const io: CliIo = { stdout: (s) => out.push(s), stderr: (s) => err.push(s), cwd };
+async function cli(argv: string[], cwd = tmpdir(), github: FakeGitHub = fixtureGitHub()) {
+  const io = cliIo(cwd, github);
   const code = await run(argv, io);
-  return { code, out: out.join(''), err: err.join('') };
+  return { code, out: io.out.join(''), err: io.err.join('') };
 }
 
-async function json(argv: string[]) {
-  const r = await cli([...argv, '--json']);
+async function json(argv: string[], github?: FakeGitHub) {
+  const r = await cli([...argv, '--json'], undefined, github);
   return { code: r.code, doc: JSON.parse(r.out) };
 }
 
@@ -192,7 +192,8 @@ const BASE_WITH_SUBSYSTEM = {
   'base/.archcanvas/main.yaml': 'apiVersion: v1\nproject: { name: Base }\nnodes:\n  - { id: svc, ref: svc.yaml, codeRefs: [src/svc.ts] }\n',
   'base/.archcanvas/svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\nnodes:\n  - { id: api, type: compute/service }\n',
 };
-const EXTENDS_APP = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\n';
+/** `extends: app`, pinned to the folder `base` of a projects() folder served as the repository fixtures/temp. */
+const EXTENDS_APP = `apiVersion: v1\nextends: app\nprojects: { app: ${pinYaml('temp', 'base')} }\n`;
 
 describe("a ref node's codeRefs and notes are lists", () => {
   it('{ append } on a ref node in a main.yaml without extends makes the project unloadable, naming the file', async () => {
@@ -226,7 +227,7 @@ describe("a ref node's codeRefs and notes are lists", () => {
         'apiVersion: v1\nid: extra\ntype: compute/service\nnodes:\n  - id: inner\n    ref: inner.yaml\n    codeRefs: { append: [src/a.ts] }\n',
       'ext/.archcanvas/inner.yaml': 'apiVersion: v1\nid: inner\ntype: compute/service\n',
     });
-    const { code, doc } = await json(['validate', '--root', join(root, 'ext')]);
+    const { code, doc } = await json(['validate', '--root', join(root, 'ext')], folderGitHub({ temp: root }));
     expect(code).toBe(1);
     expect(findingsOf(doc).filter((f) => f.id === 'file-invalid').map((f) => f.file)).toEqual(['.archcanvas/extra.yaml']);
   });
@@ -236,7 +237,7 @@ describe("a ref node's codeRefs and notes are lists", () => {
       ...BASE_WITH_SUBSYSTEM,
       'ext/.archcanvas/main.yaml': `${EXTENDS_APP}nodes:\n  - id: svc\n    codeRefs: { append: [src/ext.ts] }\n`,
     });
-    const { code, doc } = await json(['resolve', '--root', join(root, 'ext')]);
+    const { code, doc } = await json(['resolve', '--root', join(root, 'ext')], folderGitHub({ temp: root }));
     expect(code).toBe(0);
     expect(doc.result.content.nodes.find((n: { id: string }) => n.id === 'svc').codeRefs).toEqual(['src/svc.ts', 'src/ext.ts']);
   });

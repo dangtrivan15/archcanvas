@@ -1,6 +1,0 @@
-apiVersion: v1
-id: jobs
-type: compute/service
-nodes:
-  - id: cron
-    type: compute/cron-job

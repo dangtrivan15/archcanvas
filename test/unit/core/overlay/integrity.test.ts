@@ -9,6 +9,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { buildZoneTree } from '@/core/overlay/zones';
 import { checkIntegrity, normalizeRepoPath } from '@/core/overlay/integrity';
+import { fixtureOpener } from '../../../helpers/fixturePins';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -416,9 +417,7 @@ describe('checkIntegrity: per-entry owners after { append }', () => {
 
   it('a three-project chain resolves every entry from its own project (fixture extends-append)', async () => {
     const dir = path.resolve(__dirname, '../../../fixtures/format-v1/extends-append');
-    const disk: ProjectOpener = async ({ entry, from }) =>
-      new NodeFileSystem(path.resolve(from.getPath()!, (entry as { path: string }).path));
-    const view = await loadResolvedProject(new NodeFileSystem(path.join(dir, 'onprem')), disk);
+    const view = await loadResolvedProject(new NodeFileSystem(path.join(dir, 'onprem')), fixtureOpener);
     expect(view.issues).toEqual([]);
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');

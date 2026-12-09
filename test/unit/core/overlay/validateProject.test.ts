@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
-import { existsSync, realpathSync } from 'node:fs';
 import { stringify } from 'yaml';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -11,16 +10,10 @@ import { ProjectLoadError } from '@/storage/fileResolver';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
 import { buildProjectModel, validateProject, engineWarningId } from '@/core/overlay';
 import { useFileStore } from '@/store/fileStore';
+import { fixtureOpener } from '../../../helpers/fixturePins';
 
 const FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1');
 const { registry } = createRegistry(loadBuiltins(), new Map());
-
-/** Mirrors the CLI opener: declared paths resolve from the declaring project. */
-const diskOpener: ProjectOpener = async ({ entry, from }) => {
-  const dir = path.resolve(from.getPath()!, (entry as { path: string }).path);
-  if (!existsSync(path.join(dir, '.archcanvas', 'main.yaml'))) throw new Error('no project found there');
-  return new NodeFileSystem(realpathSync(dir));
-};
 
 async function validateView(
   fs: FileSystem,
@@ -37,7 +30,7 @@ async function validateView(
   return { model, result, view };
 }
 
-const runDisk = (...parts: string[]) => validateView(new NodeFileSystem(path.join(FIXTURES, ...parts)), diskOpener);
+const runDisk = (...parts: string[]) => validateView(new NodeFileSystem(path.join(FIXTURES, ...parts)), fixtureOpener);
 
 /** Plain YAML: patch entries may omit `type`, so the Canvas-validating serializer can't write them. */
 const y = (d: Record<string, unknown>) => stringify(d);
@@ -113,9 +106,9 @@ describe('extends-chain/ fixtures', () => {
 
   it('a missing base throws base-unreachable and a loop throws extends-cycle', async () => {
     const fs = (n: string) => new NodeFileSystem(path.join(FIXTURES, 'extends-chain', n));
-    await expect(validateView(fs('dangling'), diskOpener)).rejects.toMatchObject({ reason: 'base-unreachable' });
-    await expect(validateView(fs('cycle-a'), diskOpener)).rejects.toBeInstanceOf(ProjectLoadError);
-    await expect(validateView(fs('cycle-a'), diskOpener)).rejects.toMatchObject({ reason: 'extends-cycle' });
+    await expect(validateView(fs('dangling'), fixtureOpener)).rejects.toMatchObject({ reason: 'base-unreachable' });
+    await expect(validateView(fs('cycle-a'), fixtureOpener)).rejects.toBeInstanceOf(ProjectLoadError);
+    await expect(validateView(fs('cycle-a'), fixtureOpener)).rejects.toMatchObject({ reason: 'extends-cycle' });
   });
 });
 
@@ -395,7 +388,7 @@ describe('projects without extends', () => {
 describe('linked/downstream', () => {
   it('the four link outcomes', async () => {
     const root = path.join(FIXTURES, 'linked/downstream');
-    const { result } = await validateView(new NodeFileSystem(root), diskOpener);
+    const { result } = await validateView(new NodeFileSystem(root), fixtureOpener);
     const status = Object.fromEntries(result.links.map((l) => [l.address, l.status]));
     expect(status).toMatchObject({
       'main:up-worker': 'ok',

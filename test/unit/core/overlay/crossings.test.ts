@@ -8,11 +8,11 @@ import { deriveCrossings } from '@/core/overlay/crossings';
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import path from 'node:path';
-import { existsSync } from 'node:fs';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
 import type { FileSystem } from '@/platform/fileSystem';
 import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
+import { fixtureOpener } from '../../../helpers/fixturePins';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -414,11 +414,6 @@ describe('deriveCrossings through extends', () => {
 // --- the extends fixtures ---------------------------------------------------
 
 const EXT_FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1/extends');
-const fixtureOpener: ProjectOpener = async ({ entry, from }) => {
-  const dir = path.resolve(from.getPath()!, (entry as { path: string }).path);
-  if (!existsSync(path.join(dir, '.archcanvas', 'main.yaml'))) throw new Error('no project found there');
-  return new NodeFileSystem(dir);
-};
 const fixture = async (name: string) =>
   deriveFrom(await loadResolvedProject(new NodeFileSystem(path.join(EXT_FIXTURES, name)), fixtureOpener));
 const shape = (cr: Awaited<ReturnType<typeof fixture>>['crossings']) =>

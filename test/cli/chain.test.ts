@@ -1,59 +1,61 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, cpSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { run, type CliIo } from '../../src-cli/run';
+import { run } from '../../src-cli/run';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { loadResolvedProject } from '@/storage/extendsResolver';
 import { ProjectLoadError } from '@/storage/fileResolver';
+import type { FakeGitHub } from '../helpers/fakeGitHub';
+import { cliIo, copyFixtureGroup, fixtureGitHub, folderGitHub, pinYaml } from '../helpers/fixturePins';
 
 const CHAIN = resolve(__dirname, '../fixtures/format-v1/extends-chain');
+/** A temp copy of the extends-chain group: the CLI writes downloaded copies into the project it opens. */
 let tmp: string;
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-chain-')));
+  tmp = copyFixtureGroup('extends-chain');
 });
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
-async function json(cmd: string, argv: string[], cwd = tmp) {
-  const out: string[] = [];
-  const io: CliIo = { stdout: (s) => out.push(s), stderr: () => {}, cwd };
+async function json(cmd: string, argv: string[], cwd = tmp, github: FakeGitHub = fixtureGitHub()) {
+  const io = cliIo(cwd, github);
   const code = await run([cmd, '--json', ...argv], io);
-  return { code, doc: JSON.parse(out.join('')) };
+  return { code, doc: JSON.parse(io.out.join('')) };
 }
+
+/** The temp group as the repository fixtures/extends-chain; read when called, so call it after editing. */
+const editedChain = () => folderGitHub({ 'extends-chain': tmp });
 
 const entry = (doc: any, key: string) => doc.result.types.find((t: any) => t.key === key);
 
 describe('extending projects: inherited type definitions', () => {
   it('catalog on cloud lists the base custom type with source base', async () => {
-    const { code, doc } = await json('catalog', ['--root', join(CHAIN, 'cloud')]);
+    const { code, doc } = await json('catalog', ['--root', join(tmp, 'cloud')]);
     expect(code).toBe(0);
     expect(entry(doc, 'acme/ledger')).toMatchObject({ source: 'base', version: '1.0.0', displayName: 'Core Ledger' });
     expect(entry(doc, 'compute/service').source).toBe('builtin');
   });
 
   it('validate on cloud sees the inherited type: no unknown-node-type finding', async () => {
-    const { doc } = await json('validate', ['--root', join(CHAIN, 'cloud')]);
+    const { doc } = await json('validate', ['--root', join(tmp, 'cloud')]);
     expect(doc.result.findings.map((f: any) => f.id)).not.toContain('unknown-node-type');
   });
 
   it('catalog reaches the type through two bases (onprem -> cloud -> core)', async () => {
-    const { doc } = await json('catalog', ['--root', join(CHAIN, 'onprem')]);
+    const { doc } = await json('catalog', ['--root', join(tmp, 'onprem')]);
     expect(entry(doc, 'acme/ledger').source).toBe('base');
   });
 
   it('an override in the extending project wins and reports source project', async () => {
-    const { code, doc } = await json('catalog', ['--root', join(CHAIN, 'cloud-override')]);
+    const { code, doc } = await json('catalog', ['--root', join(tmp, 'cloud-override')]);
     expect(code).toBe(0);
     expect(entry(doc, 'acme/ledger')).toMatchObject({ source: 'project', version: '3.0.0' });
   });
 
   it("a base's type-definition problems are one info finding that names the base", async () => {
-    cpSync(join(CHAIN, 'core'), join(tmp, 'core'), { recursive: true });
     writeFileSync(join(tmp, 'core', '.archcanvas', 'nodedefs', 'bad.yaml'), 'not: a nodedef\n');
     writeFileSync(join(tmp, 'core', '.archcanvas', 'nodedefs', 'worse.yaml'), ':::{{ not yaml');
-    cpSync(join(CHAIN, 'cloud'), join(tmp, 'cloud'), { recursive: true });
-    const { code, doc } = await json('validate', ['--root', join(tmp, 'cloud')]);
+    const { code, doc } = await json('validate', ['--root', join(tmp, 'cloud')], tmp, editedChain());
     const about = doc.result.findings.filter((f: any) => f.project === 'core');
     expect(about).toEqual([
       {
@@ -69,11 +71,8 @@ describe('extending projects: inherited type definitions', () => {
   });
 
   it('a base whose nodedefs cannot load is skipped, not fatal', async () => {
-    cpSync(join(CHAIN, 'core'), join(tmp, 'core'), { recursive: true });
-    cpSync(join(CHAIN, 'cloud'), join(tmp, 'cloud'), { recursive: true });
-    rmSync(join(tmp, 'core', '.archcanvas', 'nodedefs', 'ledger.yaml'));
     writeFileSync(join(tmp, 'core', '.archcanvas', 'nodedefs', 'ledger.yaml'), ':::{{ not yaml');
-    const { code, doc } = await json('catalog', ['--root', join(tmp, 'cloud')]);
+    const { code, doc } = await json('catalog', ['--root', join(tmp, 'cloud')], tmp, editedChain());
     expect(code).toBe(0);
     expect(entry(doc, 'acme/ledger')).toBeUndefined();
   });
@@ -89,7 +88,7 @@ describe('extending projects: base errors exit 2 on every project-loading comman
     ['ext-broken', 'base-unloadable', 'catalog'],
   ];
   it.each(cases)('%s -> %s under %s', async (fixture, code, cmd) => {
-    const r = await json(cmd, ['--root', join(CHAIN, fixture)]);
+    const r = await json(cmd, ['--root', join(tmp, fixture)]);
     expect(r.code).toBe(2);
     expect(r.doc.error.code).toBe(code);
     expect(r.doc.command).toBe(cmd);
@@ -97,46 +96,39 @@ describe('extending projects: base errors exit 2 on every project-loading comman
   });
 
   it('commands that need no project do not resolve one', async () => {
-    const r = await json('guide', [], join(CHAIN, 'dangling'));
+    const r = await json('guide', [], join(tmp, 'dangling'));
     expect(r.code).toBe(0);
-    const v = await json('version', [], join(CHAIN, 'dangling'));
+    const v = await json('version', [], join(tmp, 'dangling'));
     expect(v.code).toBe(0);
   });
 });
 
 describe('opener', () => {
-  it('a project that extends itself through a symlink is extends-cycle', async () => {
-    const me = join(tmp, 'me');
-    mkdirSync(join(me, '.archcanvas'), { recursive: true });
-    writeFileSync(
-      join(me, '.archcanvas', 'main.yaml'),
-      'apiVersion: v1\nextends: me\nprojects: { me: { path: ./loop } }\nproject: { name: Me }\n',
-    );
-    symlinkSync('.', join(me, 'loop'));
-    const r = await json('validate', ['--root', me]);
-    expect(r.code).toBe(2);
-    expect(r.doc.error.code).toBe('extends-cycle');
-  });
-
-  it('resolves project paths with spaces and unicode', async () => {
+  it('resolves a project root and a pinned path with spaces and unicode', async () => {
     const dir = join(tmp, 'proj ä b');
-    cpSync(join(CHAIN, 'core'), join(dir, 'core'), { recursive: true });
-    cpSync(join(CHAIN, 'cloud'), join(dir, 'cloud'), { recursive: true });
-    const { code, doc } = await json('catalog', ['--root', join(dir, 'cloud')]);
+    cpSync(join(tmp, 'core'), join(dir, 'core'), { recursive: true });
+    cpSync(join(tmp, 'cloud'), join(dir, 'cloud'), { recursive: true });
+    const main = join(dir, 'cloud', '.archcanvas', 'main.yaml');
+    const text = readFileSync(main, 'utf8');
+    writeFileSync(main, text.replace(', path: core }', ', path: proj ä b/core }'));
+    expect(readFileSync(main, 'utf8')).not.toBe(text);
+    const { code, doc } = await json('catalog', ['--root', join(dir, 'cloud')], tmp, editedChain());
     expect(code).toBe(0);
     expect(entry(doc, 'acme/ledger').source).toBe('base');
   });
 
-  it('a folder without .archcanvas/main.yaml is unreachable', async () => {
+  it('a pinned folder without .archcanvas/main.yaml is unreachable', async () => {
     mkdirSync(join(tmp, 'empty'));
+    writeFileSync(join(tmp, 'empty', 'README.md'), 'Not a project.\n');
     mkdirSync(join(tmp, 'ext', '.archcanvas'), { recursive: true });
     writeFileSync(
       join(tmp, 'ext', '.archcanvas', 'main.yaml'),
-      'apiVersion: v1\nextends: b\nprojects:\n  b: { path: ../empty }\n',
+      `apiVersion: v1\nextends: b\nprojects:\n  b: ${pinYaml('extends-chain', 'empty')}\n`,
     );
-    const r = await json('validate', ['--root', join(tmp, 'ext')]);
+    const r = await json('validate', ['--root', join(tmp, 'ext')], tmp, editedChain());
     expect(r.code).toBe(2);
     expect(r.doc.error.code).toBe('base-unreachable');
+    expect(r.doc.error.message).toContain('no ArchCanvas project at empty');
   });
 
   it('an opener that throws is treated as unreachable', async () => {
