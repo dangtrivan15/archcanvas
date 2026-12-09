@@ -97,6 +97,52 @@ describe('base commands', () => {
     expect(applyBatch).not.toHaveBeenCalled();
   });
 
+  it('an edit made while Update runs aborts it with the save message, and writes nothing', async () => {
+    const fs = await open(OLD);
+    const fake = fakeGitHub([{ owner: 'fixtures', repo: 'core', branches: { main: HEAD }, commits: { [OLD]: FILES, [HEAD]: FILES } }]);
+    // The user edits a canvas while the newest commit is being asked for.
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input instanceof Request ? input.url : input).includes('/commits/')) {
+        useFileStore.setState({ dirtyCanvases: new Set([ROOT_CANVAS_KEY]) });
+      }
+      return fake.fetch(input, init);
+    });
+    await updatePinnedProject('core');
+    expect(usePinActionStore.getState().error).toBe('Save your changes first: Update writes main.yaml on disk.');
+    expect(await fs.readFile(MAIN)).toBe(mainText(OLD));
+    expect(applyBatch).not.toHaveBeenCalled();
+    expect(fake.requests.some((r) => r.includes('raw.githubusercontent.com'))).toBe(false);
+  });
+
+  it('Update downloads the new commit once, through the base store', async () => {
+    useDiskSyncStore.setState({ applyBatch: realApply } as never);
+    const fake = fakeGitHub([{ owner: 'fixtures', repo: 'core', branches: { main: HEAD }, commits: { [OLD]: FILES, [HEAD]: FILES } }]);
+    vi.stubGlobal('fetch', fake.fetch);
+    const fs = new InMemoryFileSystem('app');
+    await fs.writeFile(MAIN, mainText(OLD));
+    try {
+      await useFileStore.getState().openProject(fs);
+      await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+      const version = useBaseStore.getState().version;
+      const downloading: boolean[] = [];
+      const stop = useBaseStore.subscribe((s) => downloading.push(s.downloading));
+
+      await updatePinnedProject('core');
+      await vi.waitFor(() => expect(useBaseStore.getState().version).toBeGreaterThan(version));
+      stop();
+
+      expect(useBaseStore.getState().status).toBe('ready');
+      expect(await fs.readFile(MAIN)).toBe(mainText(HEAD));
+      const headDownloads = fake.requests.filter((r) => r.startsWith(`GET https://raw.githubusercontent.com/fixtures/core/${HEAD}/`));
+      expect(headDownloads).toEqual([`GET https://raw.githubusercontent.com/fixtures/core/${HEAD}/.archcanvas/main.yaml`]);
+      expect(downloading).toContain(true);
+      expect(usePinActionStore.getState().error).toBeNull();
+    } finally {
+      useBaseStore.getState().reset();
+      useFileStore.setState({ project: null, fs: null, status: 'idle', extendsBase: undefined } as never);
+    }
+  });
+
   it('a later successful Update clears the earlier failure', async () => {
     await open(OLD);
     await updatePinnedProject('missing');

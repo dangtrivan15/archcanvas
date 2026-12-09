@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../src-cli/run';
@@ -74,6 +74,36 @@ describe('archcanvas update', () => {
     const i = cliIo(root, fakeGitHub([]));
     expect(await run(['update', 'core', '--json', '--root', root], i)).toBe(2);
     expect(JSON.parse(i.out.join('')).error.code).toBe('pin-unreachable');
+  });
+
+  it('a download that fails after main.yaml was written says the pin moved, and how to go back', async () => {
+    const root = project(OLD);
+    const moved = { 'elsewhere/.archcanvas/main.yaml': 'project:\n  name: Svc\n' };
+    const i = cliIo(
+      root,
+      fakeGitHub([{ owner: 'acme', repo: 'proj', branches: { main: HEAD }, commits: { [OLD]: FILES, [HEAD]: moved } }]),
+    );
+    expect(await run(['update', 'core', '--json', '--root', root], i)).toBe(2);
+    const { error } = JSON.parse(i.out.join(''));
+    expect(error.code).toBe('pin-unreachable');
+    expect(error.message).toMatch(/main\.yaml now pins 8b0d2e4; run 'archcanvas update core' again, or restore 3f2a9c1\.$/);
+    expect(readFileSync(join(root, '.archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${HEAD}`);
+  });
+
+  // Root ignores file modes, so a read-only folder can only be shown to another user.
+  it.skipIf(process.getuid?.() === 0)('a main.yaml that cannot be written: exit 2 pin-unreachable', async () => {
+    const root = project(OLD);
+    const i = io(root);
+    chmodSync(join(root, '.archcanvas'), 0o555);
+    try {
+      expect(await run(['update', 'core', '--json', '--root', root], i)).toBe(2);
+    } finally {
+      chmodSync(join(root, '.archcanvas'), 0o755);
+    }
+    const { error } = JSON.parse(i.out.join(''));
+    expect(error.code).toBe('pin-unreachable');
+    expect(error.message).toContain('could not write .archcanvas/main.yaml');
+    expect(readFileSync(join(root, '.archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${OLD}`);
   });
 
   it('a rate limit names where the CLI looks for a token', async () => {

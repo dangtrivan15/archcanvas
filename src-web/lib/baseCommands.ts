@@ -19,20 +19,28 @@ export function ownPins(): { name: string; entry: unknown }[] {
     .map(([name, entry]) => ({ name, entry }));
 }
 
+const UNSAVED = 'Save your changes first: Update writes main.yaml on disk.';
+
+/** Update stopped because the project has unsaved edits. */
+class UnsavedEdits extends Error {}
+
 function reportError(err: unknown): void {
-  usePinActionStore.getState().setError(err instanceof Error && err.name === 'PinError' ? err.message : reasonOf(err));
+  const shown = err instanceof UnsavedEdits || (err instanceof Error && err.name === 'PinError');
+  usePinActionStore.getState().setError(shown ? (err as Error).message : reasonOf(err));
 }
 
 /**
  * Moves the pin `name` to the head of its repository's default branch, then reloads the project
- * from the rewritten main.yaml so the base follows at once. Refused while main.yaml has unsaved edits.
+ * from the rewritten main.yaml, so the base store downloads the new commit and the base follows.
+ * Refused while any canvas has unsaved edits, checked again right before main.yaml is written.
  */
 export async function updatePinnedProject(name: string): Promise<void> {
-  const { fs, dirtyCanvases } = useFileStore.getState();
+  const { fs } = useFileStore.getState();
   if (!fs) return;
   usePinActionStore.getState().dismiss();
-  if (dirtyCanvases.size > 0) {
-    usePinActionStore.getState().setError('Save your changes first: Update writes main.yaml on disk.');
+  const unsaved = () => useFileStore.getState().dirtyCanvases.size > 0;
+  if (unsaved()) {
+    usePinActionStore.getState().setError(UNSAVED);
     return;
   }
   const deps: EnsureDeps = {
@@ -41,7 +49,12 @@ export async function updatePinnedProject(name: string): Promise<void> {
     tokenFor: (owner) => getToken(owner).catch(() => undefined),
   };
   try {
-    const result = await updatePin(fs, name, deps);
+    const result = await updatePin(fs, name, deps, {
+      download: false,
+      beforeWrite() {
+        if (unsaved()) throw new UnsavedEdits(UNSAVED);
+      },
+    });
     if (result.changed) {
       const content = await fs.readFile(MAIN_CANVAS_FILE);
       await useDiskSyncStore.getState().applyBatch([{ path: MAIN_CANVAS_FILE, content }], fs);
