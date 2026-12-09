@@ -6,7 +6,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FileSystem } from '@/platform/fileSystem';
 import { loadProject, ProjectLoadError, ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '@/storage/extendsResolver';
-import { PinError } from '@/storage/pins/pin';
+import { PinError, parsePin } from '@/storage/pins/pin';
 import { stringify } from 'yaml';
 
 const FIXTURES = path.resolve(__dirname, '../../fixtures/format-v1');
@@ -264,6 +264,26 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
       }),
     );
     expect([err.reason, err.message]).toEqual(['base-unreachable', `Base project 'base' cannot be opened: ${message}`]);
+  });
+
+  it.each([
+    ['a numeric rev', 'rev: 1234567', 'projects.base: rev must be a full 40-character commit id'],
+    [
+      'a numeric path',
+      `rev: ${'a'.repeat(40)}\n    path: 5`,
+      "projects.base: path must be a folder inside the repo: relative, without '..' or a leading '/'",
+    ],
+  ])('%s costs only the base: the own main.yaml loads, the base is base-unloadable', async (_n, fields, message) => {
+    const fs = new InMemoryFileSystem('ext');
+    fs.seed({
+      '.archcanvas/main.yaml': `apiVersion: v1\nextends: base\nprojects:\n  base:\n    git: https://github.com/acme/base\n    ${fields}\n`,
+    });
+    const pins: ProjectOpener = async ({ name, entry }) => {
+      parsePin(name, entry);
+      throw new Error('the entry parsed');
+    };
+    const err = await loadError(loadResolvedProject(fs, pins));
+    expect([err.reason, err.message]).toEqual(['base-unloadable', message]);
   });
 
   it('an opener throwing anything else is base-unreachable', async () => {

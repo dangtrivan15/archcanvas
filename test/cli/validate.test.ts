@@ -143,6 +143,14 @@ describe('validate', () => {
     expect(doc.error.code).toBe('base-unloadable');
   });
 
+  it('a projects: entry whose path is not a string: exit 2, base-unloadable', async () => {
+    mkdirSync(join(tmp, '.archcanvas'));
+    writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'apiVersion: v1\nextends: base\nprojects:\n  base: { path: 5 }\n');
+    const { code, doc } = await validateJson(['--root', tmp]);
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('base-unloadable');
+  });
+
   it('--fail-on bogus: exit 2 usage', async () => {
     const { code, doc } = await validateJson(['--root', join(FIX, 'extends/cluster'), '--fail-on', 'bogus']);
     expect(code).toBe(2);

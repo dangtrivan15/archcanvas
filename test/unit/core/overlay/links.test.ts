@@ -10,6 +10,7 @@ import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import type { ProjectOpener } from '@/storage/extendsResolver';
 import { PinError, parsePin } from '@/storage/pins/pin';
 import { checkLinks, type LinkCheckOptions } from '@/core/overlay/links';
+import { stringify } from 'yaml';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -146,6 +147,44 @@ describe('checkLinks', () => {
         ['link-project-invalid', 'error', `main:a links to project 'core', whose projects: entry is invalid: ${message}`],
       ]);
     }
+  });
+
+  it('a numeric rev is link-project-invalid (error), and the other links are still checked', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': stringify({
+        project: { name: 'Down' },
+        projects: { core: { git: 'https://github.com/acme/core', rev: 1234567 }, up: { path: '../core' } },
+        nodes: [
+          node('a', link('core', 'worker')),
+          node('b', link('nope', 'x')),
+          node('c', link('up', 'nope')),
+          node('d', link('up', 'worker')),
+        ],
+      }),
+    });
+    const index = buildProjectIndex(await loadProject(fs));
+    const l = linked({ up: CORE });
+    const openProject: LinkCheckOptions['openProject'] = async (p) => {
+      if (p.name === 'core') parsePin(p.name, p.entry);
+      return l.openProject(p);
+    };
+    const { links, findings } = await checkLinks(index, opts(openProject));
+    expect(links.map((r) => [r.address, r.status])).toEqual([
+      ['main:a', 'link-project-invalid'],
+      ['main:b', 'link-project-undeclared'],
+      ['main:c', 'link-target-missing'],
+      ['main:d', 'ok'],
+    ]);
+    expect(findings.map((f) => [f.ruleId, f.severity, f.message])).toEqual([
+      [
+        'link-project-invalid',
+        'error',
+        "main:a links to project 'core', whose projects: entry is invalid: projects.core: rev must be a full 40-character commit id",
+      ],
+      ['link-project-undeclared', 'error', "main:b links to project 'nope', which is not declared under projects:"],
+      ['link-target-missing', 'error', "main:c links to 'nope' in project 'up', which has no such top-level node"],
+    ]);
   });
 
   it('an unreachable linked project is info, error with requireProjects', async () => {

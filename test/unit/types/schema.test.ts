@@ -383,6 +383,13 @@ describe('unknown fields and v1 additions', () => {
     const node = parsed.nodes![0];
     expect('type' in node && node.link).toEqual({ project: 'other', node: 'b' });
   });
+
+  it('a projects: entry keeps git, rev and path of any type, for the pin parser to judge', () => {
+    const entry = { git: 7, rev: 1234567, path: 5, description: 'Core', extra: true };
+    const parsed = Canvas.parse({ apiVersion: 'v1', projects: { core: entry } });
+    expect(parsed.projects?.core).toEqual(entry);
+    expect(Canvas.safeParse({ projects: { core: { description: 5 } } }).success).toBe(false);
+  });
 });
 
 describe('extensions fields', () => {

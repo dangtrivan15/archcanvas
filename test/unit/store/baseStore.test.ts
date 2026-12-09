@@ -135,6 +135,13 @@ describe('baseStore', () => {
     expect(s.message).toBeTruthy();
   });
 
+  it('a path that is not a string sets failed with the entry problem', async () => {
+    openedWith('core', { projects: { core: { path: 5 } } });
+    await useBaseStore.getState().load();
+    const s = useBaseStore.getState();
+    expect([s.status, s.message]).toEqual(['failed', 'projects.core needs path: <folder>']);
+  });
+
   /** A web-like opened folder whose base lives outside it, so only a stored handle can reach it. */
   function webOpened() {
     const fs = openedWith('core', { projects: { core: { path: '../core' } } });
