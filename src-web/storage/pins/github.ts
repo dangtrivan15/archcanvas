@@ -16,6 +16,10 @@ export interface RemoteFile {
 
 export const MAX_FILES = 500;
 export const MAX_BYTES = 20 * 1024 * 1024;
+/** Folder fetches allowed inside `.archcanvas/` when a tree is too big to list in one request. */
+export const MAX_DIRS = 100;
+/** Folder nesting allowed inside `.archcanvas/` in that walk. */
+export const MAX_DEPTH = 32;
 
 const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
@@ -161,21 +165,40 @@ async function walk(
       deps,
     );
   }
-  const visit = async (current: TreeResponse, dir: string, top: boolean): Promise<void> => {
+  let fileCount = 0;
+  let dirCount = 0;
+  const visit = async (current: TreeResponse, dir: string, depth: number): Promise<void> => {
     for (const entry of current.tree) {
       const path = `${dir}/${entry.path}`;
       found.push({ ...entry, path });
-      if (entry.type !== 'tree' || (top && entry.path === 'vendor')) continue;
+      if (entry.type !== 'tree') {
+        fileCount += 1;
+        if (fileCount > MAX_FILES) {
+          throw new PinError('too-large', `${label}: the project has more than ${MAX_FILES} files`);
+        }
+        continue;
+      }
+      if (depth === 0 && entry.path === 'vendor') continue;
+      if (depth + 1 > MAX_DEPTH) {
+        throw new PinError(
+          'too-large',
+          `${label}: the project has folders nested deeper than ${MAX_DEPTH} levels`,
+        );
+      }
+      dirCount += 1;
+      if (dirCount > MAX_DIRS) {
+        throw new PinError('too-large', `${label}: the project has more than ${MAX_DIRS} folders`);
+      }
       const sub = await getJson<TreeResponse>(
         `${API}/repos/${pin.owner}/${pin.repo}/git/trees/${entry.sha}`,
         label,
         pin.owner,
         deps,
       );
-      await visit(sub, path, false);
+      await visit(sub, path, depth + 1);
     }
   };
-  await visit(tree, prefix, true);
+  await visit(tree, prefix, 0);
   return found;
 }
 

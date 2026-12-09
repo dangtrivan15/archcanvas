@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { listProjectFiles, downloadFile, latestCommit, MAX_FILES } from '@/storage/pins/github';
+import {
+  listProjectFiles,
+  downloadFile,
+  latestCommit,
+  MAX_FILES,
+  MAX_DIRS,
+  MAX_DEPTH,
+} from '@/storage/pins/github';
 import { PinError, type Pin, type PinTarget } from '@/storage/pins/pin';
 import { fakeGitHub, type FakeRepo } from '../../../helpers/fakeGitHub';
 
@@ -28,6 +35,10 @@ const SERVICE = {
   'svc/.archcanvas/vendor/x/y.yaml': 'y: 1\n',
   'svc/src/app.ts': 'export {};\n',
 };
+
+/** Tree requests that are not the recursive listing. */
+const subtreeRequests = (fake: { requests: string[] }) =>
+  fake.requests.filter((r) => r.includes('/git/trees/') && !r.includes('recursive=1'));
 
 async function rejection(promise: Promise<unknown>): Promise<PinError> {
   try {
@@ -66,7 +77,50 @@ describe('listProjectFiles', () => {
       '.archcanvas/nodedefs/a.yaml',
     ]);
     expect(fake.requests.some((r) => r.includes('recursive=1'))).toBe(true);
-    expect(fake.requests.some((r) => r.includes('/vendor'))).toBe(false);
+    // root, svc, svc/.archcanvas, nodedefs; vendor/ is not entered
+    expect(subtreeRequests(fake)).toHaveLength(4);
+  });
+
+  it('too-large while walking: more than MAX_FILES files', async () => {
+    const files: Record<string, string> = { '.archcanvas/main.yaml': MAIN };
+    for (let i = 0; i < MAX_FILES; i++) files[`.archcanvas/nodedefs/n${i}.yaml`] = 'a: 1\n';
+    for (let i = 0; i < 5; i++) files[`.archcanvas/z${i}/f.yaml`] = 'a: 1\n';
+    const fake = fakeGitHub([repo(files)], { truncateTrees: true });
+    const e = await rejection(listProjectFiles(pin(''), { fetch: fake.fetch }));
+    expect([e.kind, e.message]).toEqual([
+      'too-large',
+      expect.stringContaining(`${MAX_FILES} files`),
+    ]);
+    // root, .archcanvas, nodedefs; the z* folders are never fetched
+    expect(subtreeRequests(fake)).toHaveLength(3);
+  });
+
+  it('too-large while walking: more than MAX_DIRS folders', async () => {
+    const files: Record<string, string> = { '.archcanvas/main.yaml': MAIN };
+    for (let i = 0; i < MAX_DIRS + 20; i++) files[`.archcanvas/d${i}/f.yaml`] = 'a: 1\n';
+    const fake = fakeGitHub([repo(files)], { truncateTrees: true });
+    const e = await rejection(listProjectFiles(pin(''), { fetch: fake.fetch }));
+    expect([e.kind, e.message]).toEqual([
+      'too-large',
+      expect.stringContaining(`${MAX_DIRS} folders`),
+    ]);
+    // root and .archcanvas, then one fetch per allowed folder
+    expect(subtreeRequests(fake)).toHaveLength(2 + MAX_DIRS);
+  });
+
+  it('too-large while walking: folders nested deeper than MAX_DEPTH', async () => {
+    const deep = Array.from({ length: MAX_DEPTH + 5 }, (_, i) => `d${i}`).join('/');
+    const fake = fakeGitHub(
+      [repo({ '.archcanvas/main.yaml': MAIN, [`.archcanvas/${deep}/f.yaml`]: 'a: 1\n' })],
+      { truncateTrees: true },
+    );
+    const e = await rejection(listProjectFiles(pin(''), { fetch: fake.fetch }));
+    expect([e.kind, e.message]).toEqual([
+      'too-large',
+      expect.stringContaining(`${MAX_DEPTH} levels`),
+    ]);
+    // root and .archcanvas, then MAX_DEPTH nested folders
+    expect(subtreeRequests(fake)).toHaveLength(2 + MAX_DEPTH);
   });
 
   it('refuses a symlink inside .archcanvas', async () => {
