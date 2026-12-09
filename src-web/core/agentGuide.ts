@@ -18,6 +18,7 @@ The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`ar
   main.yaml            root canvas (required); may carry project:, projects:, extends:, trustLevels: and default:
   api.yaml             subsystem canvases, flat; the file name is the canvas name
   nodedefs/            project-local node types (optional)
+  vendor/              downloaded copies of pinned projects (section 7); git-ignored, never edited
   layout/              node positions (planned for a later release)
 ~~~
 
@@ -218,7 +219,10 @@ The **resolved view** is the project's canvases with every patch applied, down t
 apiVersion: v1
 extends: app                       # names an entry in projects:
 projects:
-  app: { path: ../base }           # relative to this project's root
+  app:
+    git: https://github.com/acme/platform-design
+    rev: 0123456789abcdef0123456789abcdef01234567
+    path: base                     # the folder inside that repo; leave out for the repo root
 trustLevels: [operator]
 default: host
 nodes:
@@ -232,8 +236,18 @@ nodes:
 - It goes only in the root \`main.yaml\`. Anywhere else it gives \`file-invalid\` (error).
 - It names an entry in \`projects:\`, the same table links use (section 9). A name that \`projects:\` does not declare makes the project unloadable (\`base-unloadable\`, exit \`2\`).
 - Chains are allowed: a base may itself extend another project. A loop gives \`extends-cycle\` (exit \`2\`).
-- The base knows nothing about the projects that extend it, and it is not pinned: it is whatever is checked out at its path. When the base renames or deletes something a patch names, the patch reports \`patch-target-missing\` or \`patch-edge-missing\`. When the base gains something an \`add: true\` entry adds, the patch reports \`patch-target-exists\` or \`patch-edge-exists\`.
+- The base knows nothing about the projects that extend it, and it is pinned to the commit in its \`projects:\` entry (see "Pinned projects" below). When the base renames or deletes something a patch names, the patch reports \`patch-target-missing\` or \`patch-edge-missing\`. When the base gains something an \`add: true\` entry adds, the patch reports \`patch-target-exists\` or \`patch-edge-exists\`.
 - \`project:\` may be left out; it is inherited from the base.
+
+**Pinned projects.** Every \`projects:\` entry, whether \`extends\` or a link names it, is a git pin:
+- \`git\`: \`https://github.com/<owner>/<repo>\`, a GitHub repository. A \`.git\` suffix or a trailing \`/\` is allowed.
+- \`rev\`: the commit to read, exactly 40 hex characters. A branch or tag name is not accepted.
+- \`path\` (optional): the folder inside the repo that holds the project's \`.archcanvas/\`, counted from the repo root. Leave it out for the repo root. It has no \`..\` segment, no leading \`/\` and no backslash; a leading \`./\` is fine.
+- An entry with \`path:\` and no \`git:\` is a local folder. Local folders are not supported: add \`git\` and \`rev\`, and make \`path\` the folder inside that repo. Such an entry is a \`base-unloadable\` error for \`extends\` and a \`link-project-invalid\` error for a link.
+- ArchCanvas downloads the commit's \`<path>/.archcanvas/\` into \`.archcanvas/vendor/github.com/<owner>/<repo>/<rev>/<path>\` in the project you opened, and adds \`vendor/\` to \`.archcanvas/.gitignore\`. The copy is read-only: **never edit \`.archcanvas/vendor/\`**. A copy that is incomplete or changed is downloaded again.
+- A finding that carries \`project: <name>\` is about that project's files. Fix it in that project's repo and move the pin to the new commit, or patch it here.
+- \`archcanvas update <name>\` moves the entry to the latest commit of the repo's default branch. It also adds the \`rev\` to an entry that has none. Edit \`rev\` by hand when you want a specific commit.
+- Downloading needs network access to GitHub. A private repo needs a token: the CLI reads \`GH_TOKEN\`, then \`GITHUB_TOKEN\`, then \`gh auth token\`. A missing or unusable token is reported as such.
 
 **Patch files.** \`main.yaml\` patches the base's \`main.yaml\`. Every other patch file is reached through a ref node, so the patch tree mirrors the base:
 - A patch entry for a ref node that exists in the base, with \`ref: <file>\`, names this project's patch file for that subsystem. It does not change which subsystem the base uses, and canvas names and addresses stay the base's. A base subsystem with no such entry is inherited unchanged.
@@ -301,25 +315,26 @@ nodes:
 - **A base's own load and patch issues are reported at their severity,** because the resolved view is built from them. They keep the base's \`file\`, carry \`project: <name>\`, and their message starts with \`Base project '<name>':\`.
 - Each finding's \`file\` is the file to fix. When this project has a file for the finding's canvas (its \`main.yaml\`, a patch, or a subsystem it added), \`file\` is that file, even for inherited content: you fix an inherited finding by patching it there. Otherwise \`file\` is the nearest base's file for that canvas, and the finding also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it. A finding without \`project\` is about this project's own files.
 
-**Which folder a path is relative to.** Every relative path resolves against the folder of the project that wrote it, never the extending project. That covers \`projects:\` paths, \`codeRefs\` (on nodes, entities and the canvas), \`decision\` and \`enforcedBy[].decision\`, so a base's paths keep working in every project built on it.
+**Which folder a path is relative to.** Every relative path resolves against the folder of the project that wrote it, never the extending project. That covers \`codeRefs\` (on nodes, entities and the canvas), \`decision\` and \`enforcedBy[].decision\`, so a base's paths keep working in every project built on it. A pinned base's copy holds no code files, so the paths a base wrote are not checked.
 - A list has an owner per entry. A list a patch replaces belongs wholly to that patch's project. After \`{ append }\`, the entries that came from the base keep their owners and the appended ones belong to the patch's project, so in one \`codeRefs\` list each path resolves from the folder of the project that wrote that entry.
 - \`crossings\` prints paths as written. Each \`enforcedBy\` entry written by a base also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it.
 - \`resolve\` prints the merged canvas with paths as written. Each path a base wrote (\`codeRefs\`, \`decision\` and \`enforcedBy\` on nodes and zones, \`enforcedBy\` on edges, and canvas-level \`codeRefs\`) is listed with the base's name: under \`--json\` in \`pathOrigins\`, and in text mode as a leading comment, so the canvas below it still parses. An entry of a list carries its \`index\` in the resolved list: \`# <address> <field>[<index>]: from project '<name>'\`. A \`decision\` has none: \`# <address> decision: from project '<name>'\`. Entity \`codeRefs\` are not listed: an entity has no address.
 
 **When the base is missing or broken,** the project cannot be evaluated, and every command that reads it exits \`2\` with one of these codes:
-- \`base-unreachable\`: there is no project at the base's path;
-- \`base-unloadable\`: the base's \`main.yaml\` is unparseable, invalid or of an unsupported version, or \`extends\` names no \`projects:\` entry;
+- \`base-unreachable\`: the base cannot be downloaded (no network, a private repo without a token, a repo, commit or folder that does not exist);
+- \`base-unloadable\`: the base's \`main.yaml\` is unparseable, invalid or of an unsupported version, or \`extends\` names no \`projects:\` entry or an entry that is not a valid pin (no \`rev\` yet, a local \`path:\`);
 - \`extends-cycle\`: the chain loops back on itself.
 
 ## 8. Example: one design, three installations
 
-\`base\` holds the design: \`api → agent-runtime\` (gRPC) and \`agent-runtime → object-store\` (HTTPS), with no zones. Three projects extend it: \`local\` (shown in section 7), \`cluster\` and \`remote-worker\`. Each declares \`extends: app\` with \`projects: { app: { path: ../base } }\`.
+\`base\` holds the design: \`api → agent-runtime\` (gRPC) and \`agent-runtime → object-store\` (HTTPS), with no zones. Three projects extend it: \`local\` (shown in section 7), \`cluster\` and \`remote-worker\`. Each declares \`extends: app\` with a \`projects:\` entry \`app\` that pins the repo holding \`base\`.
 
 ~~~yaml
 # cluster/.archcanvas/main.yaml
 apiVersion: v1
 extends: app
-projects: { app: { path: ../base } }
+projects:
+  app: { git: https://github.com/acme/platform-design, rev: 0123456789abcdef0123456789abcdef01234567, path: base }
 trustLevels: [tenant, platform]
 nodes:
   - id: cluster
@@ -405,7 +420,8 @@ For example, a project can extend \`core\` and still link to an outside service'
 # main.yaml
 projects:
   core:
-    path: ../core            # relative to this project's root
+    git: https://github.com/acme/core-design
+    rev: 0123456789abcdef0123456789abcdef01234567
 nodes:
   - id: core-worker
     type: compute/worker
@@ -415,7 +431,8 @@ nodes:
 - A project in your own \`extends\` chain is a valid link target, and so is a top-level ref node (a subsystem's stand-in), but a node inside a subsystem is not. A link into your own chain is redundant when the stand-in *is* that node: it is already in your resolved view, so patch it instead. Use a link when the stand-in is another instance of it, such as a second copy that runs in a different zone: patching would merge the two into one node and hide the crossing between them.
 - The target is a top-level node in the linked project's \`.archcanvas/main.yaml\`. Nothing deeper is addressable. When the linked project extends another, the target is a top-level node of its resolved root.
 - The stand-in is an ordinary node: place it in a zone, draw edges to it. Its type and name belong to this project.
-- Findings: \`link-project-undeclared\` and \`link-target-missing\` (errors); \`link-project-unreachable\` (info; error with \`--require-projects\`); \`link-project-unsupported-version\` (warning; error with \`--require-projects\`).
+- Each \`projects:\` entry is a git pin (section 7). The linked project is read from its copy under \`.archcanvas/vendor/\`.
+- Findings: \`link-project-undeclared\`, \`link-project-invalid\` (the entry is not a valid pin, for example it has no \`rev\` or a local \`path:\`) and \`link-target-missing\` (errors); \`link-project-unreachable\` (info; error with \`--require-projects\`); \`link-project-unsupported-version\` (warning; error with \`--require-projects\`).
 - In an extending project, link findings cover the whole resolved view, inherited links included (section 7).
 - Link only to projects you depend on.
 
@@ -424,7 +441,7 @@ nodes:
 - Canvases carry \`apiVersion: v1\` (a canvas without it is v0 and still valid). Layout files carry \`kind\` and \`apiVersion: v1\`.
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
-- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
+- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files or anything under \`vendor/\`. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
 - Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` (a \`ref\` that is not a flat \`.yaml\` file name), \`ref-cycle\` (errors).
 
 ## 11. Command reference

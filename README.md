@@ -144,9 +144,12 @@ A project can extend another project: its canvas files are then patches over the
 | `crossings` | List derived trust crossings and what enforces them (`--unenforced`) |
 | `placement <address>` | Show the zone a node sits in, and why (text: a header row, then `ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA`) |
 | `resolve` | Print a resolved canvas as YAML (`--canvas <name>`; the root by default) |
+| `update <name>` | Move the `projects:` entry `<name>` to the latest commit of its repo's default branch (adds a missing `rev`); the only command that writes `main.yaml` |
 | `version` | Print the version |
 
-Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--project <name>=<path>` (applies to the whole `extends` chain), `--help`.
+Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--help`.
+
+`projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into the project's git-ignored `.archcanvas/vendor/`; set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos.
 
 Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
 
@@ -157,8 +160,8 @@ With `--json`, an exit-`2` failure prints an `error` object instead of `result`.
 | `usage` | A bad command, flag or argument, or no command |
 | `project-not-found` | No `.archcanvas/` folder at `--root` or above the working directory |
 | `project-unloadable` | `main.yaml` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read |
-| `base-unreachable` | No project at the path (or `--project` override) of the base named by `extends` |
-| `base-unloadable` | The base's `main.yaml` is unparseable, invalid or of an unsupported version, or `extends` names no `projects:` entry |
+| `base-unreachable` | The base named by `extends` cannot be downloaded (no network, a private repo without a token, a repo, commit or folder that does not exist) |
+| `base-unloadable` | The base's `main.yaml` is unparseable, invalid or of an unsupported version, or `extends` names no `projects:` entry or an entry that is not a valid pin |
 | `extends-cycle` | The `extends` chain loops back on itself |
 | `canvas-unknown` | `resolve --canvas` names no canvas in the resolved project |
 | `address-invalid` | `placement` got a malformed address |
