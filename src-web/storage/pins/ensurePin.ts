@@ -42,11 +42,14 @@ function parseMarker(text: string): Marker | null {
   }
 }
 
-async function verify(rootFs: FileSystem, dir: string): Promise<Verdict> {
+async function verify(rootFs: FileSystem, pin: Pin, dir: string): Promise<Verdict> {
   if (!(await rootFs.exists(`${dir}/${MARKER}`))) return 'absent';
   try {
     const marker = parseMarker(await rootFs.readFile(`${dir}/${MARKER}`));
     if (!marker) return 'damaged';
+    if (marker.git !== pin.git || marker.rev !== pin.rev.toLowerCase() || marker.path !== pin.path) {
+      return 'damaged';
+    }
     const present = (await rootFs.listFilesRecursive(`${dir}/${PROJECT_DIR}`)).map((f) =>
       f.slice(dir.length + 1),
     );
@@ -83,6 +86,15 @@ async function fetchCopy(pin: Pin, deps: EnsureDeps): Promise<Map<string, { text
   return copy;
 }
 
+/** Deletes a file; one that is already gone (another run removed it) is not an error. */
+async function removeIfPresent(rootFs: FileSystem, path: string): Promise<void> {
+  try {
+    await rootFs.deleteFile(path);
+  } catch (err) {
+    if (await rootFs.exists(path)) throw err;
+  }
+}
+
 async function gitignoreWithVendor(rootFs: FileSystem): Promise<string | null> {
   const current = (await rootFs.exists(GITIGNORE)) ? await rootFs.readFile(GITIGNORE) : '';
   if (current.split(/\r?\n/).some((line) => line.trim() === 'vendor/')) return null;
@@ -99,7 +111,7 @@ export async function ensurePin(rootFs: FileSystem, pin: Pin, deps: EnsureDeps):
   const view = () => readOnlyView(rootFs, dir, pin.repo);
   const label = describePin(pin);
 
-  const verdict = await verify(rootFs, dir);
+  const verdict = await verify(rootFs, pin, dir);
   if (verdict === 'verified') return view();
   if (verdict === 'damaged') {
     deps.onNotice?.(`${label}: the downloaded copy was changed or incomplete, so it is being downloaded again`);
@@ -109,13 +121,17 @@ export async function ensurePin(rootFs: FileSystem, pin: Pin, deps: EnsureDeps):
   const copy = await fetchCopy(pin, deps);
 
   try {
-    // Anything left from an earlier copy goes first, so only the commit's files remain.
-    for (const stale of await rootFs.listFilesRecursive(`${dir}/${PROJECT_DIR}`)) {
-      await rootFs.deleteFile(stale);
-    }
+    // The marker goes first, so a copy being rewritten is never taken for a complete one.
+    await removeIfPresent(rootFs, `${dir}/${MARKER}`);
     const ignore = await gitignoreWithVendor(rootFs);
     if (ignore !== null) await rootFs.writeFile(GITIGNORE, ignore);
     for (const [path, { text }] of copy) await rootFs.writeFile(`${dir}/${path}`, text);
+    // Files of an earlier copy that the commit does not have.
+    if (await rootFs.exists(`${dir}/${PROJECT_DIR}`)) {
+      for (const file of await rootFs.listFilesRecursive(`${dir}/${PROJECT_DIR}`)) {
+        if (!copy.has(file.slice(dir.length + 1))) await removeIfPresent(rootFs, file);
+      }
+    }
     const marker: Marker = {
       git: pin.git,
       rev: pin.rev.toLowerCase(),

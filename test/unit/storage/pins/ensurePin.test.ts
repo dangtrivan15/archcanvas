@@ -2,6 +2,10 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { ensurePin, MARKER, type EnsureDeps } from '@/storage/pins/ensurePin';
 import { PinError, copyDir, describePin, type Pin } from '@/storage/pins/pin';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { fakeGitHub, type FakeGitHub } from '../../../helpers/fakeGitHub';
 
 const REV = 'a'.repeat(40);
@@ -109,6 +113,44 @@ describe('ensurePin', () => {
     const notices: string[] = [];
     await ensurePin(root, pin, { ...deps, onNotice: (m) => notices.push(m) });
     expect(notices).toHaveLength(1);
+  });
+
+  it("a marker recorded for another pin is treated as a damaged copy", async () => {
+    await ensurePin(root, pin, deps);
+    const marker = JSON.parse(await root.readFile(copy(MARKER)));
+    for (const swap of [
+      { git: 'https://github.com/fixtures/other' },
+      { rev: 'b'.repeat(40) },
+      { path: 'elsewhere' },
+    ]) {
+      await root.writeFile(copy(MARKER), JSON.stringify({ ...marker, ...swap }));
+      const notices: string[] = [];
+      await ensurePin(root, pin, { ...deps, onNotice: (m) => notices.push(m) });
+      expect(notices).toHaveLength(1);
+    }
+  });
+
+  it('two runs on the same root at once both resolve and leave a verified copy', async () => {
+    const [a, b] = await Promise.all([ensurePin(root, pin, deps), ensurePin(root, pin, deps)]);
+    expect(await a.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+    expect(await b.readFile('.archcanvas/nodedefs/a.yaml')).toBe('a: 1\n');
+    const notices: string[] = [];
+    const before = fake.requests.length;
+    await ensurePin(root, pin, { ...deps, onNotice: (m) => notices.push(m) });
+    expect(notices).toEqual([]);
+    expect(fake.requests.length).toBe(before);
+  });
+
+  it('a first download works on a real folder where the copy does not exist yet', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'archcanvas-pin-'));
+    try {
+      const fs = await ensurePin(new NodeFileSystem(dir), pin, deps);
+      expect(await fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+      const again = await ensurePin(new NodeFileSystem(dir), pin, deps);
+      expect(await again.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('integrity: a byte that does not match the tree is refused and nothing is marked complete', async () => {
