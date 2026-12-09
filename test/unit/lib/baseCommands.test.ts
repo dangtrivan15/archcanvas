@@ -4,6 +4,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { forgetGitHubToken, ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
 import { useFileStore } from '@/store/fileStore';
 import { useBaseStore } from '@/store/baseStore';
+import { usePinActionStore } from '@/store/pinActionStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { getToken, setToken } from '@/platform/githubTokens';
@@ -46,6 +47,7 @@ describe('base commands', () => {
     vi.restoreAllMocks();
     useDiskSyncStore.setState({ applyBatch: realApply } as never);
     useFileStore.setState({ dirtyCanvases: new Set(), error: null });
+    usePinActionStore.getState().dismiss();
   });
 
   it('ownPins lists the git entries of the opened main.yaml', async () => {
@@ -66,7 +68,7 @@ describe('base commands', () => {
     const text = await fs.readFile(MAIN);
     expect(text).toBe(mainText(HEAD));
     expect(applyBatch).toHaveBeenCalledWith([{ path: MAIN, content: text }], fs);
-    expect(useFileStore.getState().error).toBeNull();
+    expect(usePinActionStore.getState().error).toBeNull();
   });
 
   it('Update at the head only loads the base again', async () => {
@@ -81,15 +83,32 @@ describe('base commands', () => {
   it('Update is refused while main.yaml has unsaved edits, and writes nothing', async () => {
     const fs = await open(OLD, true);
     await updatePinnedProject('core');
-    expect(useFileStore.getState().error).toBe('Save main.yaml first: Update writes it on disk.');
+    expect(usePinActionStore.getState().error).toBe('Save your changes first: Update writes main.yaml on disk.');
     expect(await fs.readFile(MAIN)).toBe(mainText(OLD));
     expect(applyBatch).not.toHaveBeenCalled();
   });
 
-  it('an Update failure goes to fileStore.error', async () => {
+  it('an unsaved edit in another canvas blocks Update too, and writes nothing', async () => {
+    const fs = await open(OLD);
+    useFileStore.setState({ dirtyCanvases: new Set(['subsystem-a']) });
+    await updatePinnedProject('core');
+    expect(usePinActionStore.getState().error).toBe('Save your changes first: Update writes main.yaml on disk.');
+    expect(await fs.readFile(MAIN)).toBe(mainText(OLD));
+    expect(applyBatch).not.toHaveBeenCalled();
+  });
+
+  it('a later successful Update clears the earlier failure', async () => {
     await open(OLD);
     await updatePinnedProject('missing');
-    expect(useFileStore.getState().error).toContain("'missing' is not declared");
+    expect(usePinActionStore.getState().error).not.toBeNull();
+    await updatePinnedProject('core');
+    expect(usePinActionStore.getState().error).toBeNull();
+  });
+
+  it('an Update failure is kept for the status bar', async () => {
+    await open(OLD);
+    await updatePinnedProject('missing');
+    expect(usePinActionStore.getState().error).toContain("'missing' is not declared");
     expect(applyBatch).not.toHaveBeenCalled();
   });
 

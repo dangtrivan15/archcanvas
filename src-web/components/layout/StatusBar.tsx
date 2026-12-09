@@ -7,6 +7,7 @@ import { useDiskSyncStore } from "@/store/diskSyncStore";
 import { unloadableRefs } from "@/store/diskSyncRefs";
 import { useDiffStore } from "@/store/diffStore";
 import { useRegistryStore, computeEffectiveUpdateCount } from "@/store/registryStore";
+import { usePinActionStore } from "@/store/pinActionStore";
 import { useUiStore } from "@/store/uiStore";
 import { useValidationStore } from "@/store/validationStore";
 import { useAuthStore } from '@/store/authStore';
@@ -45,6 +46,8 @@ export function StatusBar() {
   const selectedEdgeCount = useCanvasStore((s) => s.selectedEdgeKeys.size);
   const selectionCount = selectedNodeCount + selectedEdgeCount;
   const layoutError = useCanvasStore((s) => s.layoutError);
+  const pinError = usePinActionStore((s) => s.error);
+  const dismissPinError = usePinActionStore((s) => s.dismiss);
 
   // Registry metadata
   const builtinCount = useRegistryStore((s) => s.builtinCount);
@@ -186,6 +189,23 @@ export function StatusBar() {
             >
               Layout failed
             </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {pinError && (
+            <motion.button
+              type="button"
+              data-testid="pin-update-error"
+              initial={prefersReduced ? false : { opacity: 0, scale: 0.8 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.8 }}
+              transition={{ duration: duration.normal, ease: ease.out }}
+              className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-500 font-medium cursor-pointer"
+              title={pinError}
+              onClick={dismissPinError}
+            >
+              Update failed
+            </motion.button>
           )}
         </AnimatePresence>
         <AnimatePresence>

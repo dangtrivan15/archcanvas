@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { useCanvasStore } from '@/store/canvasStore';
+import { usePinActionStore } from '@/store/pinActionStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useThemeStore } from '@/store/themeStore';
 import { useValidationStore } from '@/store/validationStore';
@@ -113,6 +114,26 @@ describe('StatusBar selection count', () => {
     render(<StatusBar />);
     const pill = screen.getByTestId('selection-count');
     expect(pill.textContent).toContain('2 selected');
+  });
+});
+
+describe('StatusBar pin update error', () => {
+  beforeEach(() => usePinActionStore.getState().dismiss());
+
+  it('shows nothing until a pin action fails', () => {
+    render(<StatusBar />);
+    expect(screen.queryByTestId('pin-update-error')).toBeNull();
+  });
+
+  it('shows a short label with the full message in its title, and a click clears it', () => {
+    usePinActionStore.getState().setError('GitHub rate limit reached; try again after 14:05');
+    render(<StatusBar />);
+    const item = screen.getByTestId('pin-update-error');
+    expect(item.textContent).toBe('Update failed');
+    expect(item.getAttribute('title')).toBe('GitHub rate limit reached; try again after 14:05');
+    fireEvent.click(item);
+    expect(screen.queryByTestId('pin-update-error')).toBeNull();
+    expect(usePinActionStore.getState().error).toBeNull();
   });
 });
 

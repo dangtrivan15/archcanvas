@@ -1,7 +1,8 @@
 import { useFileStore } from '@/store/fileStore';
+import { usePinActionStore } from '@/store/pinActionStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { useBaseStore, declaredBaseEntry } from '@/store/baseStore';
-import { ROOT_CANVAS_KEY, MAIN_CANVAS_FILE } from '@/storage/fileResolver';
+import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 import { gitHubTreeUrl, parsePin } from '@/storage/pins/pin';
 import { updatePin } from '@/storage/pins/updatePin';
 import type { EnsureDeps } from '@/storage/pins/ensurePin';
@@ -19,7 +20,7 @@ export function ownPins(): { name: string; entry: unknown }[] {
 }
 
 function reportError(err: unknown): void {
-  useFileStore.setState({ error: err instanceof Error && err.name === 'PinError' ? err.message : reasonOf(err) });
+  usePinActionStore.getState().setError(err instanceof Error && err.name === 'PinError' ? err.message : reasonOf(err));
 }
 
 /**
@@ -29,8 +30,9 @@ function reportError(err: unknown): void {
 export async function updatePinnedProject(name: string): Promise<void> {
   const { fs, dirtyCanvases } = useFileStore.getState();
   if (!fs) return;
-  if (dirtyCanvases.has(ROOT_CANVAS_KEY)) {
-    useFileStore.setState({ error: 'Save main.yaml first: Update writes it on disk.' });
+  usePinActionStore.getState().dismiss();
+  if (dirtyCanvases.size > 0) {
+    usePinActionStore.getState().setError('Save your changes first: Update writes main.yaml on disk.');
     return;
   }
   const deps: EnsureDeps = {
