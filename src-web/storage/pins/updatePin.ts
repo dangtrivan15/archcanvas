@@ -27,6 +27,11 @@ export interface UpdateOptions {
   beforeWrite?: () => void | Promise<void>;
   /** Whether to download the new commit's copy once `main.yaml` is written. Default true. */
   download?: boolean;
+  /**
+   * Adds the caller's advice to an error from GitHub (the CLI names where it looks for a token; the web app
+   * points to the CLI), before Update says what it already wrote. Default: errors pass through as they are.
+   */
+  explain?: (e: unknown) => unknown;
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -89,10 +94,14 @@ export async function updatePin(
   const current = (entry as { rev?: unknown }).rev;
   const from = typeof current === 'string' ? current : undefined;
 
-  const { sha, branch } = await latestCommit(target, {
-    fetch: deps.fetch,
-    token: await deps.tokenFor(target.owner),
-  });
+  const explain = options.explain ?? ((e: unknown) => e);
+  let latest: { sha: string; branch: string };
+  try {
+    latest = await latestCommit(target, { fetch: deps.fetch, token: await deps.tokenFor(target.owner) });
+  } catch (e) {
+    throw explain(e);
+  }
+  const { sha, branch } = latest;
 
   const changed = from?.toLowerCase() !== sha.toLowerCase();
   if (changed) {
@@ -107,7 +116,8 @@ export async function updatePin(
   if (options.download !== false) {
     try {
       await ensurePin(rootFs, parsePin(name, { ...(entry as object), rev: sha }), deps);
-    } catch (e) {
+    } catch (thrown) {
+      const e = explain(thrown);
       if (!changed || !(e instanceof PinError)) throw e;
       const back = from !== undefined ? `, or restore ${from.slice(0, 7)}` : '';
       throw new PinError(

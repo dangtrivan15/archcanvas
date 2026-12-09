@@ -134,6 +134,36 @@ describe('the CLI resolves pins', () => {
     expect(doc.error.message).toContain('GH_TOKEN');
   });
 
+  // The fetcher's messages name only the problem; the CLI adds where it looks for a token. These pin the
+  // wording the CLI has printed since pins shipped.
+  const SOURCES = '(the CLI reads a token from GH_TOKEN, GITHUB_TOKEN or `gh auth token`)';
+
+  it('private repo: the CLI says how to add a token, word for word', async () => {
+    const dir = group('extends');
+    const root = join(dir, 'cluster');
+    const { doc } = await json('validate', root, cliIo(root, folderGitHub({ extends: dir }, { private: true })));
+    expect(doc.error.message).toContain(
+      `https://github.com/fixtures/extends is private, or does not exist; if it is private, add a token for fixtures ${SOURCES}`,
+    );
+  });
+
+  it('rate limit: the CLI offers a token, word for word', async () => {
+    const dir = group('extends');
+    const root = join(dir, 'cluster');
+    const { doc } = await json('validate', root, cliIo(root, folderGitHub({ extends: dir }, { rateLimited: true })));
+    expect(doc.error.message).toMatch(/GitHub rate limit reached; try again after (\d\d:\d\d|later), or add a token \(the CLI reads/);
+    expect(doc.error.message).toContain(SOURCES);
+  });
+
+  it('a refused token: the CLI says to check it, word for word', async () => {
+    const dir = group('extends');
+    const root = join(dir, 'cluster');
+    const fake = folderGitHub({ extends: dir }, { private: true, tokens: { t: ['fixtures'] } });
+    const { code, doc } = await json('validate', root, { ...cliIo(root, fake), env: { GH_TOKEN: 'stale' } });
+    expect(code).toBe(2);
+    expect(doc.error.message).toContain(`the token for fixtures was refused; check it or create a new one ${SOURCES}`);
+  });
+
   it('GH_TOKEN reaches the private repo', async () => {
     const dir = group('extends');
     const root = join(dir, 'cluster');

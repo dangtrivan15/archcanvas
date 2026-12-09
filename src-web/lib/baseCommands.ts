@@ -3,10 +3,9 @@ import { usePinActionStore } from '@/store/pinActionStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { useBaseStore, declaredBaseEntry } from '@/store/baseStore';
 import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
-import { gitHubTreeUrl, parsePin } from '@/storage/pins/pin';
+import { PinError, gitHubTreeUrl, parsePin } from '@/storage/pins/pin';
 import { updatePin } from '@/storage/pins/updatePin';
 import type { EnsureDeps } from '@/storage/pins/ensurePin';
-import { forgetToken, getToken } from '@/platform/githubTokens';
 import { reasonOf } from '@/storage/errorText';
 
 /** The git pins this project declares itself under `projects:` of its own main.yaml. */
@@ -30,6 +29,20 @@ function reportError(err: unknown): void {
 }
 
 /**
+ * The web app never holds a GitHub token, so a repository GitHub hides without one is moved with the CLI, which
+ * also has a higher rate limit when signed in; the app reloads main.yaml when the CLI rewrites it.
+ */
+function withCliHint(err: unknown, name: string): unknown {
+  if (!(err instanceof PinError)) return err;
+  const run = `run archcanvas update ${name} in this project's folder`;
+  if (err.kind === 'needs-token') return new PinError(err.kind, `${err.message}. If it's private, ${run}.`, err.owner);
+  if (err.kind === 'rate-limited') {
+    return new PinError(err.kind, `${err.message}; or, with your gh login or GH_TOKEN, ${run}`, err.owner);
+  }
+  return err;
+}
+
+/**
  * Moves the pin `name` to the head of its repository's default branch, then reloads the project
  * from the rewritten main.yaml, so the base store downloads the new commit and the base follows.
  * Refused while any canvas has unsaved edits, checked again right before main.yaml is written.
@@ -45,12 +58,12 @@ export async function updatePinnedProject(name: string): Promise<void> {
   }
   const deps: EnsureDeps = {
     fetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
-    // A token store that can't be read holds no token: public repositories still update.
-    tokenFor: (owner) => getToken(owner).catch(() => undefined),
+    tokenFor: async () => undefined,
   };
   try {
     const result = await updatePin(fs, name, deps, {
       download: false,
+      explain: (e) => withCliHint(e, name),
       beforeWrite() {
         if (unsaved()) throw new UnsavedEdits(UNSAVED);
       },
@@ -73,15 +86,6 @@ export function viewBaseOnGitHub(): void {
   try {
     const pin = parsePin(project.extends, declaredBaseEntry(project));
     window.open(gitHubTreeUrl(pin), '_blank', 'noopener');
-  } catch (err) {
-    reportError(err);
-  }
-}
-
-/** Deletes the stored GitHub token of `owner`. */
-export async function forgetGitHubToken(owner: string): Promise<void> {
-  try {
-    await forgetToken(owner);
   } catch (err) {
     reportError(err);
   }

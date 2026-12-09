@@ -198,12 +198,13 @@ test('a node added in this project can be dragged; a base node cannot', async ({
   expect(await transform('object-store')).toBe(baseBefore);
 });
 
-test("a base that GitHub does not serve asks for a token, and the canvas shows only this project's files", async ({ page, github }) => {
+test("a base that GitHub does not serve points to the CLI, and the canvas shows only this project's files", async ({ page, github }) => {
   github.serve(fakeGitHub([]));
   await open(page, false);
   const banner = page.getByRole('status').filter({ hasText: 'fixtures/extends is private or doesn\'t exist' });
   await expect(banner).toBeVisible();
-  await expect(banner.getByLabel('GitHub token for fixtures')).toBeVisible();
+  await expect(banner).toContainText('archcanvas validate');
+  await expect(banner.locator('input')).toHaveCount(0);
   await expect(banner.getByRole('button', { name: 'Choose folder' })).toHaveCount(0);
   await expect(node(page, 'cache')).toBeVisible();
   await expect(node(page, 'agent-runtime')).toHaveCount(0);

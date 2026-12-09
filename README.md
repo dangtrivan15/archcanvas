@@ -149,7 +149,7 @@ A project can extend another project: its canvas files are then patches over the
 
 Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--help`.
 
-`projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into `.archcanvas/vendor/` and adds `vendor/` to `.archcanvas/.gitignore` (creating the file if needed); set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos. Never commit `.archcanvas/vendor/`: a copy present in a checkout is trusted, in CI too.
+`projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into `.archcanvas/vendor/` and adds `vendor/` to `.archcanvas/.gitignore` (creating the file if needed); set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos. The web app never holds a GitHub token, since scripts and extensions on a web page could read it: it downloads public repos itself, and for a private repo it uses the copy the CLI downloaded into the project folder (run `archcanvas validate` there, then Retry). Never commit `.archcanvas/vendor/`: a copy present in a checkout is trusted, in CI too.
 
 Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
 

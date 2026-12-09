@@ -4,7 +4,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { stringify } from 'yaml';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FileSystem } from '@/platform/fileSystem';
-import { getToken, setToken } from '@/platform/githubTokens';
+import { openDB, STORE_NAME } from '@/platform/handleStore';
+import { ensurePin } from '@/storage/pins/ensurePin';
 import type { ProjectOpener } from '@/storage/extendsResolver';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { declaredBaseEntry, pinIdentity, useBaseStore } from '@/store/baseStore';
@@ -14,7 +15,7 @@ import { fakeGitHub, type FakeEntry, type FakeGitHubOptions } from '../../helper
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import { useRegistryStore } from '@/store/registryStore';
-import { PinError } from '@/storage/pins/pin';
+import { PinError, parsePin } from '@/storage/pins/pin';
 
 const y = (d: Record<string, unknown>) => stringify(d);
 
@@ -155,12 +156,12 @@ describe('baseStore', () => {
     expect(s.version).toBe(0);
     expect(s.baseName).toBeUndefined();
     expect(s.message).toBeUndefined();
-    expect(s.owner).toBeUndefined();
+    expect(s.repo).toBeUndefined();
     expect(s.failureKind).toBeUndefined();
     expect(s.downloading).toBe(false);
   });
 
-  it('an opener that throws a PinError keeps its kind and owner, and its message whole', async () => {
+  it('an opener that throws a PinError keeps its kind and its message whole', async () => {
     openedWith('core');
     useBaseStore.getState().setOpenerOverride(async () => {
       throw new PinError('path-not-found', "https://github.com/acme/core@aaaaaaa: no ArchCanvas project at / (it has no .archcanvas/main.yaml)", 'acme');
@@ -304,41 +305,46 @@ describe('baseStore — pinned bases', () => {
     expect(useBaseStore.getState().canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toEqual(['api', 'db']);
   });
 
-  it('a private base without a token is needs-token with the owner', async () => {
+  it('a private base is needs-cli, naming the repository', async () => {
     github({ core: { private: true, commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
     await openApp(pin('core'));
     const s = useBaseStore.getState();
-    expect(s.status).toBe('needs-token');
-    expect(s.owner).toBe('acme');
+    expect(s.status).toBe('needs-cli');
     expect(s.repo).toBe('acme/core');
-    expect(s.tokenRefused).toBe(false);
     expect(s.failureKind).toBe('needs-token');
     expect(s.canvases.size).toBe(0);
     expect(s.downloading).toBe(false);
   });
 
-  it('submitToken stores the token and loads', async () => {
+  it('never sends a token, even one v0.26.0 saved', async () => {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put('tok-1', 'github-token:acme');
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+    // GitHub would serve the repository to tok-1, so a load that sent it would succeed.
     const fake = github({ core: { private: true, commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } }, { tokens: { 'tok-1': ['acme'] } });
     await openApp(pin('core'));
-    expect(useBaseStore.getState().status).toBe('needs-token');
-    await useBaseStore.getState().submitToken('acme', 'tok-1');
-    expect(await getToken('acme')).toBe('tok-1');
-    const s = useBaseStore.getState();
-    expect(s.status).toBe('ready');
-    expect(s.owner).toBeUndefined();
-    expect(s.failureKind).toBeUndefined();
-    expect(s.canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toEqual(['api', 'db']);
-    expect(fake.requests.some((r) => r.includes('/git/blobs/'))).toBe(true);
+    expect(useBaseStore.getState().status).toBe('needs-cli');
+    expect(fake.requests.some((r) => r.includes('/git/blobs/'))).toBe(false);
   });
 
-  it('a stored token that GitHub refuses is needs-token, marked as refused', async () => {
-    github({ core: { private: true, commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } }, { tokens: { 'tok-1': ['acme'] } });
-    await setToken('acme', 'wrong');
-    await openApp(pin('core'));
+  it('a copy the CLI downloaded loads on Retry without any request to GitHub', async () => {
+    const fake = github({ core: { private: true, commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } }, { tokens: { 'tok-1': ['acme'] } });
+    const app = await openApp(pin('core'));
+    expect(useBaseStore.getState().status).toBe('needs-cli');
+
+    // What `archcanvas validate` does in this folder: download with the token the CLI found.
+    await ensurePin(app, parsePin('core', pin('core')), { fetch: fake.fetch, tokenFor: async () => 'tok-1' });
+    const before = fake.requests.length;
+
+    await useBaseStore.getState().load();
     const s = useBaseStore.getState();
-    expect(s.status).toBe('needs-token');
-    expect(s.owner).toBe('acme');
-    expect(s.tokenRefused).toBe(true);
+    expect(s.status).toBe('ready');
+    expect(s.canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toEqual(['api', 'db']);
+    expect(fake.requests.length).toBe(before);
   });
 
   it('an old path entry fails with the migration message', async () => {
@@ -398,13 +404,13 @@ describe('baseStore — pinned bases', () => {
     const s = useBaseStore.getState();
     expect(s.status).toBe('failed');
     expect(s.failureKind).toBe('rev-not-found');
-    expect([s.owner, s.repo]).toEqual(['acme', 'acme/platform']);
+    expect(s.repo).toBe('acme/platform');
     expect(s.message).toBe(
       "Base project 'platform' cannot be opened: https://github.com/acme/platform@bbbbbbb: commit bbbbbbb was not found in https://github.com/acme/platform; was the commit pushed?",
     );
   });
 
-  it("a private base of the base asks for its owner's token", async () => {
+  it('a private base of the base is needs-cli, naming that repository', async () => {
     const coreExtends = y({ apiVersion: 'v1', extends: 'platform', projects: { platform: pin('platform') }, nodes: [] });
     github({
       core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreExtends } } },
@@ -412,8 +418,7 @@ describe('baseStore — pinned bases', () => {
     });
     await openApp(pin('core'));
     const s = useBaseStore.getState();
-    expect(s.status).toBe('needs-token');
-    expect(s.owner).toBe('acme');
+    expect(s.status).toBe('needs-cli');
     expect(s.repo).toBe('acme/platform');
   });
 
