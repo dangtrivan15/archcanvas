@@ -33,7 +33,7 @@ export function ghAuthTokenFromCli(): Promise<string | undefined> {
       resolve(token);
     };
     try {
-      const child = spawn('gh', ['auth', 'token'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      const child = spawn('gh', ['auth', 'token', '--hostname', 'github.com'], { stdio: ['ignore', 'pipe', 'ignore'] });
       let out = '';
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
@@ -43,6 +43,8 @@ export function ghAuthTokenFromCli(): Promise<string | undefined> {
       child.on('close', (code) => finish(code === 0 ? out.trim() || undefined : undefined));
       timer = setTimeout(() => {
         child.kill();
+        child.stdout?.destroy();
+        child.unref();
         finish(undefined);
       }, GH_TIMEOUT_MS);
     } catch {

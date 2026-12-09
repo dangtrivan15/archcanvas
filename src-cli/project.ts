@@ -85,17 +85,22 @@ export function pinDeps(io: CliIo): EnsureDeps {
 
 const TOKEN_SOURCES = 'the CLI reads a token from GH_TOKEN, GITHUB_TOKEN or `gh auth token`';
 
-/** Opens `projects:` pins into the project at `root`; a missing or refused token names where the CLI looks for one. */
+/** A missing token or a rate limit names where the CLI looks for a token; any other error is returned as it is. */
+export function withTokenHint(e: unknown): unknown {
+  if (e instanceof PinError && (e.kind === 'needs-token' || e.kind === 'rate-limited')) {
+    return new PinError(e.kind, `${e.message} (${TOKEN_SOURCES})`, e.owner);
+  }
+  return e;
+}
+
+/** Opens `projects:` pins into the project at `root`, with the token hint on the errors that need one. */
 function cliPinOpener(root: FileSystem, io: CliIo): ProjectOpener {
   const open = createPinOpener(root, pinDeps(io));
   return async (p) => {
     try {
       return await open(p);
     } catch (e) {
-      if (e instanceof PinError && e.kind === 'needs-token') {
-        throw new PinError(e.kind, `${e.message} (${TOKEN_SOURCES})`, e.owner);
-      }
-      throw e;
+      throw withTokenHint(e);
     }
   };
 }

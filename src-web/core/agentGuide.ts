@@ -437,18 +437,21 @@ archcanvas zones
 archcanvas crossings [--unenforced]
 archcanvas placement <address>
 archcanvas resolve [--canvas <name>]
+archcanvas update <name>
 archcanvas version
 
 Global: --root <dir>  --json  --help
 ~~~
 
-Every command except \`guide\` and \`version\` reads the resolved view (section 7). With \`--json\`, each returns this \`result\`:
+Every command except \`guide\`, \`update\` and \`version\` reads the resolved view (section 7). With \`--json\`, each returns this \`result\`:
 - \`validate\`: \`{ findings, summary }\`, as shown below.
 - \`catalog\`: \`{ types: [{ key, version, displayName, description, tags, args, ports, source, ai? }] }\`.
 - \`zones\`: \`{ extends, trustLevels, default?, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first; \`default\` is a zone path.
 - \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, protocol?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
 - \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`default\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name. Without \`--json\` it prints a header row, \`ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA\`, then one row, with \`-\` for an absent value.
 - \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
+
+- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. It is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
 
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.
@@ -472,6 +475,7 @@ Exit codes and output:
   - \`base-unreachable\`, \`base-unloadable\`, \`extends-cycle\`: the base cannot be used (section 7);
   - \`canvas-unknown\`: \`resolve --canvas\` names no canvas in the resolved view;
   - \`address-invalid\`, \`address-unknown\`: \`placement\` got a malformed address, or one that names no node;
+  - \`pin-invalid\`, \`pin-unreachable\`: \`update\` got a name that \`projects:\` does not declare or an entry that is not a valid pin, or could not reach the repository;
   - \`internal\`: an unexpected failure inside the CLI.
 - Findings of severity \`error\` fail \`validate\` (exit \`1\`) under the default \`--fail-on error\`; lower severities fail only if you lower the threshold.
 - \`--min-severity\` (default \`info\`) hides findings below that severity from the \`findings\` list, in JSON and text. It is a display floor only: \`summary\` and the exit code still count every finding. Use \`--min-severity warning\` to hide info-level hints.

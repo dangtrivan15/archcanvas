@@ -1,13 +1,14 @@
 // Run with bun: compiled-binary smoke test for the CLI.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const bin = resolve(import.meta.dir, '..', 'dist-cli', 'archcanvas');
 const project = mkdtempSync(join(tmpdir(), 'archcanvas-smoke-'));
 const linked = mkdtempSync(join(tmpdir(), 'archcanvas-smoke-links-'));
+const pinned = mkdtempSync(join(tmpdir(), 'archcanvas-smoke-pinned-'));
 
 function exec(args: string[]) {
   const r = spawnSync(bin, args, { encoding: 'utf-8' });
@@ -31,11 +32,23 @@ try {
   assert.ok(Array.isArray(validate.doc.result.findings));
   assert.deepEqual(Object.keys(validate.doc.result.summary).sort(), ['critical', 'error', 'info', 'warning']);
 
-  const worked = exec(['validate', '--json', '--root', resolve(import.meta.dir, '..', 'test/fixtures/format-v1/extends/cluster')]);
+  // An extending project whose base is a pin to this public repository: the binary downloads the
+  // commit from GitHub (this script needs network access and runs only at release time).
+  const cluster = join(pinned, 'cluster');
+  cpSync(resolve(import.meta.dir, '..', 'test/fixtures/format-v1/extends/cluster'), cluster, { recursive: true });
+  const clusterMain = join(cluster, '.archcanvas', 'main.yaml');
+  const pinLine = /^projects:.*$/m;
+  const pin =
+    'projects: { app: { git: https://github.com/dangtrivan15/archcanvas, rev: a77092089ae02b7755e2a740624a6d5337b3b873, path: test/fixtures/format-v1/extends/base } }';
+  const original = readFileSync(clusterMain, 'utf8');
+  assert.match(original, pinLine);
+  writeFileSync(clusterMain, original.replace(pinLine, pin));
+
+  const worked = exec(['validate', '--json', '--root', cluster]);
   assert.equal(worked.code, 0);
   assert.equal(worked.doc.result.summary.error, 0);
 
-  const crossings = exec(['crossings', '--json', '--root', resolve(import.meta.dir, '..', 'test/fixtures/format-v1/extends/cluster')]);
+  const crossings = exec(['crossings', '--json', '--root', cluster]);
   assert.equal(crossings.code, 0);
   assert.equal(crossings.doc.result.crossings.length, 2);
 
@@ -70,4 +83,5 @@ try {
 } finally {
   rmSync(project, { recursive: true, force: true });
   rmSync(linked, { recursive: true, force: true });
+  rmSync(pinned, { recursive: true, force: true });
 }

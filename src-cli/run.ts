@@ -8,6 +8,7 @@ import { zonesCommand } from './commands/zones';
 import { crossingsCommand } from './commands/crossings';
 import { placementCommand } from './commands/placement';
 import { resolveCommand } from './commands/resolve';
+import { updateCommand } from './commands/update';
 import pkg from '../package.json';
 
 export interface CliIo {
@@ -66,6 +67,7 @@ export const COMMANDS: CommandSpec[] = [
   crossingsCommand,
   placementCommand,
   resolveCommand,
+  updateCommand,
 ];
 
 function helpText(commands: readonly CommandSpec[]): string {

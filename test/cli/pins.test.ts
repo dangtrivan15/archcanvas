@@ -124,6 +124,16 @@ describe('the CLI resolves pins', () => {
     expect(doc.error.message).toContain('GH_TOKEN');
   });
 
+  it('a rate-limited run names where the CLI looks for a token', async () => {
+    const dir = group('extends');
+    const root = join(dir, 'cluster');
+    const { code, doc } = await json('validate', root, cliIo(root, folderGitHub({ extends: dir }, { rateLimited: true })));
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('base-unreachable');
+    expect(doc.error.message).toContain('rate limit');
+    expect(doc.error.message).toContain('GH_TOKEN');
+  });
+
   it('GH_TOKEN reaches the private repo', async () => {
     const dir = group('extends');
     const root = join(dir, 'cluster');
@@ -220,7 +230,7 @@ describe('tokens', () => {
     }
 
     it("prints gh's token, trimmed", async () => {
-      fakeGh('[ "$1 $2" = "auth token" ] || exit 3\necho "  gho_abc  "');
+      fakeGh('[ "$*" = "auth token --hostname github.com" ] || exit 3\necho "  gho_abc  "');
       expect(await ghAuthTokenFromCli()).toBe('gho_abc');
     });
 
