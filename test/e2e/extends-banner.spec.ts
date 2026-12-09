@@ -1,39 +1,25 @@
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fakeGitHub } from '../helpers/fakeGitHub';
+import { fixtureRepos, test } from './helpers/githubRoute';
+import { memoryFiles, openMemoryProject } from './helpers/memoryProject';
 
-const MAIN = resolve(import.meta.dirname,'../fixtures/format-v1/extends/cluster/.archcanvas/main.yaml');
+const GROUP = resolve(import.meta.dirname, '../fixtures/format-v1/extends');
+const node = (page: import('@playwright/test').Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 
-test('an extending project opens with a banner and saves intact', async ({ page }) => {
+const MAIN = resolve(GROUP, 'cluster/.archcanvas/main.yaml');
+
+test('an extending project opens on its downloaded base and saves intact', async ({ page, github }) => {
+  github.serve(fixtureRepos({ extends: GROUP }));
   const original = readFileSync(MAIN, 'utf-8');
   await page.goto('/');
+  await openMemoryProject(page, { '.archcanvas/main.yaml': original }, 'cluster');
 
-  await page.evaluate(async (content) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const store = (window as any).__archcanvas_fileStore__;
-    const files = new Map<string, string>([['.archcanvas/main.yaml', content]]);
-    const fs = {
-      getName: () => 'cluster',
-      getPath: () => null,
-      readFile: async (p: string) => {
-        if (!files.has(p)) throw new Error('ENOENT ' + p);
-        return files.get(p)!;
-      },
-      writeFile: async (p: string, c: string) => { files.set(p, c); },
-      exists: async (p: string) => p === '.archcanvas' || files.has(p),
-      mkdir: async () => {},
-      // A web project, so the opener asks for the base folder instead of giving up.
-      getRootHandle: () => ({ name: 'x' }),
-      listFiles: async () => [...files.keys()],
-    };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__files__ = files;
-    await store.getState().openProject(fs);
-  }, original);
-
-  const banner = page.getByRole('status').filter({ hasText: 'This project extends' });
-  await expect(banner).toContainText('This project extends app');
-  await expect(banner).toContainText('Choose that folder to see the combined view.');
+  // The base is downloaded into the folder and its nodes show beside this project's zones.
+  await expect(node(page, 'api')).toBeVisible();
+  await expect(node(page, 'cluster')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /This project extends|Can't load/ })).toHaveCount(0);
 
   // Mark dirty and save; patch-only fields must survive.
   const saved = await page.evaluate(async () => {
@@ -45,59 +31,31 @@ test('an extending project opens with a banner and saves intact', async ({ page 
     return w.__files__.get('.archcanvas/main.yaml') as string;
   });
   expect(saved).toContain('extends: app');
+  expect(saved).toContain('git: https://github.com/fixtures/extends');
   expect(saved).toContain('contains:');
   expect(saved).toContain('enforcedBy:');
   expect(saved).toContain('presigned-url');
 
-  // Reopen from the saved content.
+  // Reopen from the saved content: the copy is already there and the base shows again.
+  const copy = Object.keys(await memoryFiles(page)).filter((f) => f.startsWith('.archcanvas/vendor/'));
+  expect(copy.length).toBeGreaterThan(0);
   await page.reload();
-  await page.evaluate(async (content) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const store = (window as any).__archcanvas_fileStore__;
-    const fs = {
-      getName: () => 'cluster',
-      getPath: () => null,
-      readFile: async () => content,
-      writeFile: async () => {},
-      exists: async () => true,
-      mkdir: async () => {},
-      // A web project, so the opener asks for the base folder instead of giving up.
-      getRootHandle: () => ({ name: 'x' }),
-      listFiles: async () => [],
-    };
-    await store.getState().openProject(fs);
-  }, saved);
-  await expect(page.getByRole('status').filter({ hasText: 'This project extends app' })).toBeVisible();
+  await openMemoryProject(page, { '.archcanvas/main.yaml': saved }, 'cluster');
+  await expect(node(page, 'api')).toBeVisible();
 });
 
 const REMOTE_WORKER = resolve(import.meta.dirname, '../fixtures/format-v1/extends/remote-worker/.archcanvas/main.yaml');
 
-test('a typeless patch entry validates and opens in the detail panel', async ({ page }) => {
+test('a typeless patch entry validates and opens in the detail panel', async ({ page, github }) => {
+  // The base is not reachable, so the entry has no type to come from.
+  github.serve(fakeGitHub([]));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
 
-  await page.evaluate(async (content) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const store = (window as any).__archcanvas_fileStore__;
-    const fs = {
-      getName: () => 'remote-worker',
-      getPath: () => null,
-      readFile: async (p: string) => {
-        if (p !== '.archcanvas/main.yaml') throw new Error('ENOENT ' + p);
-        return content;
-      },
-      writeFile: async () => {},
-      exists: async (p: string) => p === '.archcanvas' || p === '.archcanvas/main.yaml',
-      mkdir: async () => {},
-      // A web project, so the opener asks for the base folder instead of giving up.
-      getRootHandle: () => ({ name: 'x' }),
-      listFiles: async () => ['.archcanvas/main.yaml'],
-    };
-    await store.getState().openProject(fs);
-  }, readFileSync(REMOTE_WORKER, 'utf-8'));
+  await openMemoryProject(page, { '.archcanvas/main.yaml': readFileSync(REMOTE_WORKER, 'utf-8') }, 'remote-worker');
 
-  await expect(page.getByRole('status').filter({ hasText: 'This project extends app' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'fixtures/extends is private or doesn\'t exist' })).toBeVisible();
 
   // Validation runs on open (debounced); it must finish instead of throwing.
   await expect

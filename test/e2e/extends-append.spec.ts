@@ -1,36 +1,23 @@
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { REV, test } from './helpers/githubRoute';
+import { fakeGitHub } from '../helpers/fakeGitHub';
+import { openMemoryProject } from './helpers/memoryProject';
 
 const ONPREM = resolve(import.meta.dirname, '../fixtures/format-v1/extends-append/onprem/.archcanvas/main.yaml');
 const CAPTION = "Added to the base's list";
 
-test('a patch whose lists use { append } opens, and its entries show with the caption', async ({ page }) => {
+test('a patch whose lists use { append } opens, and its entries show with the caption', async ({ page, github }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // The base is not reachable, so the patch's entries show on their own.
+  github.serve(fakeGitHub([]));
   await page.goto('/');
 
-  await page.evaluate(async (content) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const store = (window as any).__archcanvas_fileStore__;
-    const fs = {
-      getName: () => 'onprem',
-      getPath: () => null,
-      readFile: async (p: string) => {
-        if (p !== '.archcanvas/main.yaml') throw new Error('ENOENT ' + p);
-        return content;
-      },
-      writeFile: async () => {},
-      exists: async (p: string) => p === '.archcanvas' || p === '.archcanvas/main.yaml',
-      mkdir: async () => {},
-      // A web project, so the opener asks for the base folder instead of giving up.
-      getRootHandle: () => ({ name: 'x' }),
-      listFiles: async () => ['.archcanvas/main.yaml'],
-    };
-    await store.getState().openProject(fs);
-  }, readFileSync(ONPREM, 'utf-8'));
+  await openMemoryProject(page, { '.archcanvas/main.yaml': readFileSync(ONPREM, 'utf-8') }, 'onprem');
 
-  await expect(page.getByRole('status').filter({ hasText: 'This project extends cloud' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'fixtures/extends-append is private or doesn\'t exist' })).toBeVisible();
 
   // Validation runs on open (debounced); it must finish instead of throwing on an append value.
   await expect
@@ -64,7 +51,7 @@ test('a patch whose lists use { append } opens, and its entries show with the ca
 const NULLS = `apiVersion: v1
 extends: app
 projects:
-  app: { path: ../base }
+  app: { git: https://github.com/fixtures/extends, rev: ${REV}, path: base }
 description: null
 nodes:
   - id: api
@@ -88,32 +75,15 @@ entities:
     codeRefs: null
 `;
 
-test('a patch that deletes fields with null opens, validates and shows its entries', async ({ page }) => {
+test('a patch that deletes fields with null opens, validates and shows its entries', async ({ page, github }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  github.serve(fakeGitHub([]));
   await page.goto('/');
 
-  await page.evaluate(async (content) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const store = (window as any).__archcanvas_fileStore__;
-    const fs = {
-      getName: () => 'nulls',
-      getPath: () => null,
-      readFile: async (p: string) => {
-        if (p !== '.archcanvas/main.yaml') throw new Error('ENOENT ' + p);
-        return content;
-      },
-      writeFile: async () => {},
-      exists: async (p: string) => p === '.archcanvas' || p === '.archcanvas/main.yaml',
-      mkdir: async () => {},
-      // A web project, so the opener asks for the base folder instead of giving up.
-      getRootHandle: () => ({ name: 'x' }),
-      listFiles: async () => ['.archcanvas/main.yaml'],
-    };
-    await store.getState().openProject(fs);
-  }, NULLS);
+  await openMemoryProject(page, { '.archcanvas/main.yaml': NULLS }, 'nulls');
 
-  await expect(page.getByRole('status').filter({ hasText: 'This project extends app' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'fixtures/extends is private or doesn\'t exist' })).toBeVisible();
   await expect
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .poll(() => page.evaluate(() => (window as any).__archcanvas_validationStore__.getState().status))
