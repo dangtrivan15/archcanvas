@@ -1,11 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-
-const handles = vi.hoisted(() => ({
-  getHandle: vi.fn(),
-  storeHandle: vi.fn(),
-  requestHandlePermission: vi.fn(),
-}));
-vi.mock('@/platform/handleStore', () => handles);
+import { describe, it, expect, beforeEach } from 'vitest';
 
 import { stringify } from 'yaml';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -76,7 +69,6 @@ describe('baseStore', () => {
   beforeEach(() => {
     useBaseStore.getState().setOpenerOverride(null);
     useBaseStore.getState().reset();
-    Object.values(handles).forEach((m) => m.mockReset());
   });
 
   it('load resolves the base chain into canvases by id and sets ready', async () => {
@@ -135,94 +127,14 @@ describe('baseStore', () => {
     expect(s.message).toBeTruthy();
   });
 
-  it('a path that is not a string sets failed with the entry problem', async () => {
-    openedWith('core', { projects: { core: { path: 5 } } });
+  it('with no opener injected, load ends failed with the platform message', async () => {
+    openedWith('core');
     await useBaseStore.getState().load();
     const s = useBaseStore.getState();
-    expect([s.status, s.message]).toEqual(['failed', 'projects.core needs path: <folder>']);
-  });
-
-  /** A web-like opened folder whose base lives outside it, so only a stored handle can reach it. */
-  function webOpened() {
-    const fs = openedWith('core', { projects: { core: { path: '../core' } } });
-    (fs as unknown as { getRootHandle: () => unknown }).getRootHandle = () => ({});
-    return fs;
-  }
-  const folder = (name: string, withMain = true) =>
-    ({
-      name,
-      queryPermission: vi.fn(async () => 'granted'),
-      getDirectoryHandle: vi.fn(async () => ({})),
-      getFileHandle: vi.fn(async () => {
-        if (!withMain) throw Object.assign(new Error('nf'), { name: 'NotFoundError' });
-        return {};
-      }),
-    }) as unknown as FileSystemDirectoryHandle;
-
-  it('the default web opener with no stored handle sets needs-folder', async () => {
-    webOpened();
-    handles.getHandle.mockResolvedValue(null);
-    await useBaseStore.getState().load();
-    const s = useBaseStore.getState();
-    expect(s.status).toBe('needs-folder');
-    expect(s.baseName).toBe('core');
-    expect(s.declaredPath).toBe('../core');
+    expect(s.status).toBe('failed');
+    expect(s.message).toContain('this platform cannot open other projects');
     expect(s.canvases.size).toBe(0);
-  });
-
-  it('a stored handle that is not granted sets needs-permission', async () => {
-    webOpened();
-    const h = folder('core');
-    (h as unknown as { queryPermission: unknown }).queryPermission = vi.fn(async () => 'prompt');
-    handles.getHandle.mockResolvedValue(h);
-    await useBaseStore.getState().load();
-    expect(useBaseStore.getState().status).toBe('needs-permission');
-  });
-
-  it('allowAccess requests read permission, then loads', async () => {
-    webOpened();
-    const h = folder('core');
-    handles.getHandle.mockResolvedValue(h);
-    handles.requestHandlePermission.mockResolvedValue('granted');
-    useBaseStore.getState().setOpenerOverride(opener({ '../core': core() }));
-    await useBaseStore.getState().allowAccess('core');
-    expect(handles.requestHandlePermission).toHaveBeenCalledWith(h, 'read');
-    expect(useBaseStore.getState().status).toBe('ready');
-  });
-
-  it('chooseFolder with a folder that holds no project sets a message and stores nothing', async () => {
-    webOpened();
-    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => folder('wrong', false)));
-    await useBaseStore.getState().chooseFolder('core');
-    expect(handles.storeHandle).not.toHaveBeenCalled();
-    expect(useBaseStore.getState().message).toBeTruthy();
-    vi.unstubAllGlobals();
-  });
-
-  it('a cancelled picker clears an earlier refusal message, and a refusal names the base', async () => {
-    webOpened();
-    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => folder('wrong', false)));
-    await useBaseStore.getState().chooseFolder('core');
-    expect(useBaseStore.getState().message).toContain('(core)');
-    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => { throw Object.assign(new Error('x'), { name: 'AbortError' }); }));
-    await useBaseStore.getState().chooseFolder('core');
-    expect(useBaseStore.getState().message).toBeUndefined();
-    vi.unstubAllGlobals();
-  });
-
-  it('chooseFolder with a loadable project stores the handle under the base key and loads', async () => {
-    webOpened();
-    const text = y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'api', type: 'compute/service' }] });
-    const main = { getFile: async () => new File([text], 'main.yaml') };
-    const archDir = { getFileHandle: async () => main };
-    const picked = { name: 'core', getDirectoryHandle: async () => archDir } as unknown as FileSystemDirectoryHandle;
-    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => picked));
-    handles.storeHandle.mockResolvedValue(undefined);
-    useBaseStore.getState().setOpenerOverride(opener({ '../core': core() }));
-    await useBaseStore.getState().chooseFolder('core');
-    expect(handles.storeHandle).toHaveBeenCalledWith('base:app:core', picked);
-    expect(useBaseStore.getState().status).toBe('ready');
-    vi.unstubAllGlobals();
+    expect(s.baseName).toBe('core');
   });
 
   it('a base whose main.yaml fails sets failed with a message', async () => {

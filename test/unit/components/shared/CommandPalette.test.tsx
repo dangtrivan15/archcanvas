@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 
 // ---------------------------------------------------------------------------
 // Mock cmdk — replace all Command.* with simple plain HTML elements.
@@ -304,14 +304,6 @@ vi.mock('@/store/toolStore', () => ({
 vi.mock('@/lib/createNodeFromType', () => ({
   createNodeFromType: vi.fn(),
 }));
-
-const mockBase = vi.hoisted(() => ({
-  immediateBase: vi.fn((): { name: string } | undefined => undefined),
-  canChangeBaseFolder: vi.fn(() => false),
-  openBaseProject: vi.fn(),
-  changeBaseFolder: vi.fn(),
-}));
-vi.mock('@/lib/baseCommands', () => mockBase);
 
 // Import AFTER all mocks are registered
 import { CommandPalette } from '@/components/shared/CommandPalette';
@@ -638,28 +630,5 @@ describe('CommandPalette', () => {
       'compute/service',
     );
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  // --- Base project commands ---
-
-  it('the palette lists Open base project and Change base folder when relevant', async () => {
-    renderPalette(true);
-    expect(screen.queryByTestId('cmdk-group-Base project')).toBeNull();
-    cleanup();
-
-    mockBase.immediateBase.mockReturnValue({ name: 'core' });
-    mockBase.canChangeBaseFolder.mockReturnValue(true);
-    renderPalette(true);
-    const group = screen.getByTestId('cmdk-group-Base project');
-    expect(group.textContent).toContain('Open base project (core)');
-    expect(group.textContent).toContain('Change base folder');
-
-    const items = within(group).getAllByTestId('cmdk-item');
-    fireEvent.click(items[0]);
-    expect(mockBase.openBaseProject).toHaveBeenCalled();
-    fireEvent.click(within(screen.getByTestId('cmdk-group-Base project')).getAllByTestId('cmdk-item')[1]);
-    expect(mockBase.changeBaseFolder).toHaveBeenCalled();
-    mockBase.immediateBase.mockReturnValue(undefined);
-    mockBase.canChangeBaseFolder.mockReturnValue(false);
   });
 });

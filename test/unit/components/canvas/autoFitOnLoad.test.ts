@@ -202,7 +202,6 @@ describe('auto-fit of a project that extends another', () => {
     expect(baseIsPending(true, 'loading')).toBe(true);
     expect(baseIsPending(true, 'ready')).toBe(false);
     expect(baseIsPending(true, 'failed')).toBe(false);
-    expect(baseIsPending(true, 'needs-folder')).toBe(false);
     expect(baseIsPending(false, 'loading')).toBe(false);
   });
 
@@ -224,22 +223,18 @@ describe('auto-fit when the base becomes ready after the canvas mounted', () => 
   const vp = { x: 1, y: 2, zoom: 1 };
 
   it('refits once when the fallback view is replaced by the combined view', () => {
-    expect(shouldRefitForCombined('needs-folder', 'ready', undefined)).toBe(true);
-    expect(shouldRefitForCombined('needs-permission', 'ready', undefined)).toBe(true);
     expect(shouldRefitForCombined('failed', 'ready', undefined)).toBe(true);
     expect(shouldRefitForCombined('loading', 'ready', undefined)).toBe(true);
   });
 
   it('does not refit with a saved viewport, without a transition, or for anything but ready', () => {
-    expect(shouldRefitForCombined('needs-folder', 'ready', vp)).toBe(false);
+    expect(shouldRefitForCombined('failed', 'ready', vp)).toBe(false);
     expect(shouldRefitForCombined('ready', 'ready', undefined)).toBe(false);
-    expect(shouldRefitForCombined('loading', 'needs-folder', undefined)).toBe(false);
+    expect(shouldRefitForCombined('loading', 'failed', undefined)).toBe(false);
   });
 
   it('a pending base no longer counts as content once it settles without the base', () => {
-    for (const status of ['needs-folder', 'needs-permission', 'failed'] as const) {
-      expect(mountedWithNodesAfter(true, true, status)).toBe(false);
-    }
+    expect(mountedWithNodesAfter(true, true, 'failed')).toBe(false);
   });
 
   it('keeps the mount-time answer otherwise', () => {
