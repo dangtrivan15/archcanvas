@@ -16,7 +16,7 @@ const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
 async function runContained(files: Record<string, Record<string, unknown>>) {
   const fs = new InMemoryFileSystem();
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
-  const view = await loadResolvedProject(fs, null, new Map());
+  const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
   const { tree } = buildZoneTree(index, view.project.root.data, file);
@@ -186,7 +186,7 @@ describe('resolvePlacements: a canvas that failed to load', () => {
       ),
       '.archcanvas/svc.yaml': 'nodes: [unclosed',
     });
-    const view = await loadResolvedProject(fs, null, new Map());
+    const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
     const { placements, findings } = resolvePlacements(index, tree);

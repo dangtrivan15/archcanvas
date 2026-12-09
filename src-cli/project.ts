@@ -12,6 +12,7 @@ import { createRegistry, type NodeDefRegistry } from '@/core/registry/core';
 import { loadLockfile } from '@/core/registry/lockfile';
 import { CliError } from './output';
 import type { GlobalOptions } from './args';
+import type { CliIo } from './run';
 
 const PROJECT_DIR = '.archcanvas';
 
@@ -75,13 +76,13 @@ function hasMainCanvas(dir: string): boolean {
 }
 
 /**
- * Resolves `--project` overrides against `cwd` and declared paths against the declaring project's folder.
+ * Resolves declared paths against the declaring project's folder.
  * A base is rooted at its real path, so a project reached again through a symlink is the same folder and
  * the resolver sees the cycle.
  */
-function chainOpener(root: string, cwd: string): ProjectOpener {
-  return async ({ declaredPath, override, from }) => {
-    const dir = override !== undefined ? resolve(cwd, override) : resolve(from.getPath() ?? root, declaredPath);
+function chainOpener(root: string): ProjectOpener {
+  return async ({ declaredPath, from }) => {
+    const dir = resolve(from.getPath() ?? root, declaredPath);
     return hasMainCanvas(dir) ? new NodeFileSystem(realpathSync(dir)) : null;
   };
 }
@@ -110,13 +111,13 @@ async function inheritedTypes(base: FileSystem): Promise<{ defs: Map<string, Nod
  * A `main.yaml` that cannot load becomes `project-unloadable`; a base that cannot be reached, loaded, or loops
  * becomes `base-unreachable`, `base-unloadable` or `extends-cycle`.
  */
-export async function openProject(root: string, global: GlobalOptions, cwd: string = process.cwd()): Promise<CliProject> {
+export async function openProject(root: string, _global: GlobalOptions, _io: CliIo): Promise<CliProject> {
   const fs = new NodeFileSystem(root);
-  const open = chainOpener(root, cwd);
+  const open = chainOpener(root);
 
   let view: ResolvedView;
   try {
-    view = await loadResolvedProject(fs, open, global.projects);
+    view = await loadResolvedProject(fs, open);
   } catch (e) {
     if (e instanceof ProjectLoadError) {
       const base = e.reason === 'base-unreachable' || e.reason === 'base-unloadable' || e.reason === 'extends-cycle';
@@ -175,6 +176,6 @@ export async function openProject(root: string, global: GlobalOptions, cwd: stri
     baseNodeDefProblems,
     registrySources,
     loadModel: () => buildProjectModel(view, registry),
-    linkOptions: (requireProjects) => ({ overrides: global.projects, requireProjects, chain: view.chain, openProject: open }),
+    linkOptions: (requireProjects) => ({ requireProjects, chain: view.chain, openProject: open }),
   };
 }

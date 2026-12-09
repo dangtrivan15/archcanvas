@@ -16,8 +16,8 @@ const FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1');
 const { registry } = createRegistry(loadBuiltins(), new Map());
 
 /** Mirrors the CLI opener: declared paths resolve from the declaring project. */
-const diskOpener: ProjectOpener = async ({ declaredPath, override, from }) => {
-  const dir = override !== undefined ? path.resolve(override) : path.resolve(from.getPath()!, declaredPath);
+const diskOpener: ProjectOpener = async ({ declaredPath, from }) => {
+  const dir = path.resolve(from.getPath()!, declaredPath);
   return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(realpathSync(dir)) : null;
 };
 
@@ -25,13 +25,12 @@ async function validateView(
   fs: FileSystem,
   open: ProjectOpener | null,
   nodeDefIssues?: { file: string; message: string }[],
-  overrides = new Map<string, string>(),
 ) {
-  const view = await loadResolvedProject(fs, open, overrides);
+  const view = await loadResolvedProject(fs, open);
   const model = buildProjectModel(view, registry);
   const result = await validateProject(model, {
     registry,
-    links: { openProject: open, chain: view.chain, overrides, requireProjects: false },
+    links: { openProject: open, chain: view.chain, requireProjects: false },
     nodeDefIssues,
   });
   return { model, result, view };

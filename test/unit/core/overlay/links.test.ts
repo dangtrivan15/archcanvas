@@ -35,7 +35,7 @@ async function indexOf(main: Record<string, unknown>, extra: Record<string, Reco
 
 function linked(files: Record<string, string>) {
   const reads: string[] = [];
-  const opened: { name: string; declaredPath: string; override?: string; from: FileSystem }[] = [];
+  const opened: { name: string; declaredPath: string; from: FileSystem }[] = [];
   const openProject: NonNullable<LinkCheckOptions['openProject']> = async (p) => {
     opened.push(p);
     const files_ = files[p.name];
@@ -59,7 +59,6 @@ const FILES = { core: CORE, old: OLD, broken: 'nodes: [: :', gone: '' };
 const opts = (openProject: LinkCheckOptions['openProject'], over: Partial<LinkCheckOptions> = {}): LinkCheckOptions => ({
   openProject,
   chain: [{ name: 'self', fs: SELF_FS }],
-  overrides: new Map(),
   requireProjects: false,
   ...over,
 });
@@ -102,15 +101,7 @@ describe('checkLinks', () => {
     ]);
   });
 
-  it('an override is passed to openProject', async () => {
-    const index = await indexOf({ projects: PROJECTS, nodes: [node('stand', link('core', 'worker'))] });
-    const l = linked(FILES);
-    const { links } = await checkLinks(index, opts(l.openProject, { overrides: new Map([['core', '/ci/core']]) }));
-    expect(l.opened).toEqual([{ name: 'core', declaredPath: '../core', override: '/ci/core', from: SELF_FS }]);
-    expect(links[0].resolvedPath).toBe('/ci/core');
-  });
-
-  it('resolvedPath is the declared path without an override', async () => {
+  it('resolvedPath is the declared path', async () => {
     const index = await indexOf({ projects: PROJECTS, nodes: [node('stand', link('core', 'worker'))] });
     const { links } = await checkLinks(index, opts(linked(FILES).openProject));
     expect(links[0].resolvedPath).toBe('../core');
@@ -156,19 +147,6 @@ describe('checkLinks', () => {
       expect(opened).toEqual([]);
     },
   );
-
-  it('an override for a project not declared under projects: is link-override-unused', async () => {
-    const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link('core', 'worker'))] });
-    const { openProject } = linked(FILES);
-    const overrides = new Map([['zeta', '/z'], ['core', '/c'], ['alpha', '/a']]);
-    const { findings } = await checkLinks(index, opts(openProject, { overrides }));
-    const unused = findings.filter((f) => f.ruleId === 'link-override-unused');
-    expect(unused.map((f) => f.severity)).toEqual(['warning', 'warning']);
-    expect(unused.map((f) => f.message)).toEqual([
-      "--project alpha=/a names no project declared under projects: in main.yaml, so it is ignored",
-      "--project zeta=/z names no project declared under projects: in main.yaml, so it is ignored",
-    ]);
-  });
 
   it('openProject returning null → unreachable', async () => {
     const index = await indexOf({ projects: PROJECTS, nodes: [node('a', link('core', 'worker'))] });

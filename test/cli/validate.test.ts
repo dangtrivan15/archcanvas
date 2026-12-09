@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { run, type CliIo } from '../../src-cli/run';
@@ -69,15 +69,6 @@ describe('validate', () => {
     const { doc } = await validateJson(['--root', join(FIX, 'linked/downstream'), '--require-projects']);
     const f = doc.result.findings.find((x: any) => x.id === 'link-project-unreachable');
     expect(f.severity).toBe('error');
-  });
-
-  it('--project upstream=<abs path> is used', async () => {
-    const up = join(tmp, 'up');
-    cpSync(join(FIX, 'linked/upstream'), up, { recursive: true });
-    writeFileSync(join(up, '.archcanvas', 'main.yaml'), 'apiVersion: v1\nproject:\n  name: Up\nnodes:\n  - id: other\n    type: compute/service\n');
-    const { doc } = await validateJson(['--root', join(FIX, 'linked/downstream'), '--project', `upstream=${up}`]);
-    const hit = doc.result.findings.filter((f: any) => f.id === 'link-target-missing' && /up-worker/.test(JSON.stringify(f)));
-    expect(hit.length).toBe(1);
   });
 
   it('broken fixture: file-unparseable x2, version-unsupported, ref-load-failed; exit 1', async () => {

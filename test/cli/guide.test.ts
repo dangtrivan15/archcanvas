@@ -90,7 +90,6 @@ describe('guide', () => {
     expect(named.length).toBeGreaterThan(15);
     expect(named).toEqual(
       expect.arrayContaining([
-        'link-override-unused',
         'project-not-found',
         'patch-target-missing',
         'patch-edge-missing',

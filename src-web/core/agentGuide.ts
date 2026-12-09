@@ -218,7 +218,7 @@ The **resolved view** is the project's canvases with every patch applied, down t
 apiVersion: v1
 extends: app                       # names an entry in projects:
 projects:
-  app: { path: ../base }           # relative to this project's root; --project app=<dir> overrides it
+  app: { path: ../base }           # relative to this project's root
 trustLevels: [operator]
 default: host
 nodes:
@@ -296,19 +296,18 @@ nodes:
 **Canvas-level fields in a subsystem patch file.** A subsystem patch merges its own canvas-level fields (\`description\`, \`codeRefs\`, \`notes\`, \`args\` and the rest) into the base subsystem's canvas by the same rule as the root fields, including \`{ append }\` for \`codeRefs\` and \`notes\`. Root-only fields (\`project\`, \`projects\`, \`extends\`, \`trustLevels\`, \`default\`) belong only in \`main.yaml\`: \`extends\` elsewhere is \`file-invalid\`, and the others have no effect in a subsystem file.
 
 **What \`validate\` reports for an extending project.** Findings split by what they describe:
-- **Installation-level findings cover the whole resolved view, inherited content included.** These are the zone, placement, trust and access findings (\`zone-*\`, \`placement-conflict\`, \`node-unplaced\`, \`trust-*\`, \`access-rule-*\`, \`edge-enforcement-unused\`), and the link findings (\`link-*\`). They describe this installation, so an unenforced crossing the base already has also fails this project's CI, because this installation carries the risk. Fix it here, for example by patching \`enforcedBy\` onto the base edge. Links count as installation-level because whether a linked project resolves depends on where this chain is checked out and on \`--project\` overrides, not on who wrote the node.
+- **Installation-level findings cover the whole resolved view, inherited content included.** These are the zone, placement, trust and access findings (\`zone-*\`, \`placement-conflict\`, \`node-unplaced\`, \`trust-*\`, \`access-rule-*\`, \`edge-enforcement-unused\`), and the link findings (\`link-*\`). They describe this installation, so an unenforced crossing the base already has also fails this project's CI, because this installation carries the risk. Fix it here, for example by patching \`enforcedBy\` onto the base edge. Links count as installation-level because whether a linked project resolves depends on where this chain is checked out, not on who wrote the node.
 - **Content-level findings cover only what this project added, replaced or enriched.** These are integrity checks (\`file-unreferenced\` among them, for this project's own files only; \`codeRefs\`, \`decision\` paths, ids, edge endpoints), type warnings (\`unknown-node-type\`, \`invalid-arg\` and the rest), design rules (\`orphan-node\`, \`circular-dependency\` (skips edges marked \`callback: true\`), review hints), and this project's own patch ids (\`patch-target-missing\`, \`patch-edge-missing\`, \`patch-target-exists\`, \`patch-edge-exists\`, \`replace-incompatible\`, \`patch-ref-conflict\`). Untouched base content is the job of the base's own CI. Enriching a node makes its content findings this project's: patching only a node's \`description\` reports the base's existing content warnings on that node (for example \`invalid-arg\`) to this project. Patch a node when you mean to own its content. A content finding that one of this project's removals causes on untouched base content is not reported: remove a node and a base node left with no edges gets no \`orphan-node\`.
 - **A base's own load and patch issues are reported at their severity,** because the resolved view is built from them. They keep the base's \`file\`, carry \`project: <name>\`, and their message starts with \`Base project '<name>':\`.
 - Each finding's \`file\` is the file to fix. When this project has a file for the finding's canvas (its \`main.yaml\`, a patch, or a subsystem it added), \`file\` is that file, even for inherited content: you fix an inherited finding by patching it there. Otherwise \`file\` is the nearest base's file for that canvas, and the finding also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it. A finding without \`project\` is about this project's own files.
 
 **Which folder a path is relative to.** Every relative path resolves against the folder of the project that wrote it, never the extending project. That covers \`projects:\` paths, \`codeRefs\` (on nodes, entities and the canvas), \`decision\` and \`enforcedBy[].decision\`, so a base's paths keep working in every project built on it.
 - A list has an owner per entry. A list a patch replaces belongs wholly to that patch's project. After \`{ append }\`, the entries that came from the base keep their owners and the appended ones belong to the patch's project, so in one \`codeRefs\` list each path resolves from the folder of the project that wrote that entry.
-- \`--project <name>=<dir>\` overrides form one map that applies to the whole chain, so an installation's CI job can redirect a project that its base declares. Override directories resolve from the working directory.
 - \`crossings\` prints paths as written. Each \`enforcedBy\` entry written by a base also carries \`project: <name>\`, the name that base has under \`projects:\` in the project that extends it.
 - \`resolve\` prints the merged canvas with paths as written. Each path a base wrote (\`codeRefs\`, \`decision\` and \`enforcedBy\` on nodes and zones, \`enforcedBy\` on edges, and canvas-level \`codeRefs\`) is listed with the base's name: under \`--json\` in \`pathOrigins\`, and in text mode as a leading comment, so the canvas below it still parses. An entry of a list carries its \`index\` in the resolved list: \`# <address> <field>[<index>]: from project '<name>'\`. A \`decision\` has none: \`# <address> decision: from project '<name>'\`. Entity \`codeRefs\` are not listed: an entity has no address.
 
 **When the base is missing or broken,** the project cannot be evaluated, and every command that reads it exits \`2\` with one of these codes:
-- \`base-unreachable\`: there is no project at the base's path or override;
+- \`base-unreachable\`: there is no project at the base's path;
 - \`base-unloadable\`: the base's \`main.yaml\` is unparseable, invalid or of an unsupported version, or \`extends\` names no \`projects:\` entry;
 - \`extends-cycle\`: the chain loops back on itself.
 
@@ -418,7 +417,7 @@ nodes:
 - The stand-in is an ordinary node: place it in a zone, draw edges to it. Its type and name belong to this project.
 - Findings: \`link-project-undeclared\` and \`link-target-missing\` (errors); \`link-project-unreachable\` (info; error with \`--require-projects\`); \`link-project-unsupported-version\` (warning; error with \`--require-projects\`).
 - In an extending project, link findings cover the whole resolved view, inherited links included (section 7).
-- Link only to projects you depend on. Use \`--project <name>=<path>\` to point at a CI checkout. An override for a name that \`projects:\` does not declare gives \`link-override-unused\` (warning) and is ignored.
+- Link only to projects you depend on.
 
 ## 10. Versioning and unknown fields
 
@@ -440,7 +439,7 @@ archcanvas placement <address>
 archcanvas resolve [--canvas <name>]
 archcanvas version
 
-Global: --root <dir>  --json  --project <name>=<path>  --help
+Global: --root <dir>  --json  --help
 ~~~
 
 Every command except \`guide\` and \`version\` reads the resolved view (section 7). With \`--json\`, each returns this \`result\`:

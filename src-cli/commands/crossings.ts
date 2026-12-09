@@ -14,7 +14,7 @@ export const crossingsCommand: CommandSpec = {
   positionals: { min: 0, max: 0 },
   async run(ctx) {
     const unenforcedOnly = ctx.args.flags.unenforced === true;
-    const project = await openProject(ctx.root(), ctx.args.global, ctx.io.cwd);
+    const project = await openProject(ctx.root(), ctx.args.global, ctx.io);
     const model = project.loadModel();
     const { view, tree, index } = model;
 

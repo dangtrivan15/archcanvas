@@ -89,13 +89,12 @@ export function createBaseOpener(ctx: {
     }
   };
 
-  const web: ProjectOpener = async ({ name, declaredPath, override, from }) => {
-    const declared = override ?? declaredPath;
+  const web: ProjectOpener = async ({ name, declaredPath, from }) => {
     const give = async (handle: FileSystemDirectoryHandle) => {
       for (const g of given) {
         if (await sameFolder(g.handle, handle)) {
           if (await g.fs.exists(MAIN_FILE)) {
-            record(name, declared, { status: 'ok' });
+            record(name, declaredPath, { status: 'ok' });
             return g.fs;
           }
           return undefined;
@@ -104,21 +103,21 @@ export function createBaseOpener(ctx: {
       const fs = new WebFileSystem(handle);
       given.push({ handle, fs });
       if (await fs.exists(MAIN_FILE)) {
-        record(name, declared, { status: 'ok' });
+        record(name, declaredPath, { status: 'ok' });
         return fs;
       }
       return undefined;
     };
 
     // A path that stays inside the folder it is declared from needs no stored handle.
-    const normalized = declared.replace(/\\/g, '/');
+    const normalized = declaredPath.replace(/\\/g, '/');
     const segments = isAbsolute(normalized) ? null : normalizeSegments(normalized, false);
     const root = from instanceof WebFileSystem ? from.getRootHandle() : (openedFs as WebFileSystem).getRootHandle();
     if (segments) {
       const dir = await descend(root, segments);
       const fs = dir && (await give(dir));
       if (fs) return fs;
-      record(name, declared, { status: 'unreachable', reason: `no project found at '${declared}' inside the opened folder` });
+      record(name, declaredPath, { status: 'unreachable', reason: `no project found at '${declaredPath}' inside the opened folder` });
       return null;
     }
 
@@ -126,27 +125,27 @@ export function createBaseOpener(ctx: {
       const { getHandle } = await import('./handleStore');
       const handle = await getHandle(baseHandleKey(openedKey, name));
       if (!handle) {
-        record(name, declared, { status: 'needs-folder' });
+        record(name, declaredPath, { status: 'needs-folder' });
         return null;
       }
       const perm = await (handle as PermissionHandle).queryPermission({ mode: 'read' });
       if (perm !== 'granted') {
-        record(name, declared, { status: 'needs-permission' });
+        record(name, declaredPath, { status: 'needs-permission' });
         return null;
       }
       const fs = await give(handle);
       if (fs) return fs;
-      record(name, declared, { status: 'needs-folder', reason: `no project found in '${handle.name}'` });
+      record(name, declaredPath, { status: 'needs-folder', reason: `no project found in '${handle.name}'` });
       return null;
     } catch (err) {
-      record(name, declared, { status: 'unreachable', reason: reasonOf(err) });
+      record(name, declaredPath, { status: 'unreachable', reason: reasonOf(err) });
       return null;
     }
   };
 
   return async (p) => {
     if ('getRootHandle' in openedFs) return web(p);
-    record(p.name, p.override ?? p.declaredPath, {
+    record(p.name, p.declaredPath, {
       status: 'unreachable',
       reason: 'this platform cannot open other projects',
     });

@@ -51,7 +51,7 @@ async function deriveFrom(view: Awaited<ReturnType<typeof loadResolvedProject>>,
 async function runR(files: Record<string, Record<string, unknown>>, reg = registry) {
   const fs = new InMemoryFileSystem();
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
-  return deriveFrom(await loadResolvedProject(fs, null, new Map()), reg);
+  return deriveFrom(await loadResolvedProject(fs, null), reg);
 }
 
 const zn = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'zone/namespace', ...extra });
@@ -341,7 +341,7 @@ describe('deriveCrossings', () => {
       ),
       '.archcanvas/bad.yaml': 'nodes: [unclosed',
     });
-    const r = await deriveFrom(await loadResolvedProject(fs, null, new Map()));
+    const r = await deriveFrom(await loadResolvedProject(fs, null));
     expect(r.crossings).toEqual([]);
   });
 
@@ -373,7 +373,7 @@ function memChain(base: Record<string, unknown>, ext: Record<string, unknown>) {
   const fs = new InMemoryFileSystem('ext');
   fs.seed({ '.archcanvas/main.yaml': y({ extends: 'base', projects: { base: { path: 'base' } }, ...ext }) });
   const open: ProjectOpener = async ({ declaredPath }) => (declaredPath === 'base' ? (baseFs as FileSystem) : null);
-  return loadResolvedProject(fs as FileSystem, open, new Map());
+  return loadResolvedProject(fs as FileSystem, open);
 }
 
 describe('deriveCrossings through extends', () => {
@@ -416,7 +416,7 @@ const fixtureOpener: ProjectOpener = async ({ declaredPath, from }) => {
   return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(dir) : null;
 };
 const fixture = async (name: string) =>
-  deriveFrom(await loadResolvedProject(new NodeFileSystem(path.join(EXT_FIXTURES, name)), fixtureOpener, new Map()));
+  deriveFrom(await loadResolvedProject(new NodeFileSystem(path.join(EXT_FIXTURES, name)), fixtureOpener));
 const shape = (cr: Awaited<ReturnType<typeof fixture>>['crossings']) =>
   cr.map((x) => [x.from, x.to, x.direction, x.enforcedBy.map((e) => (e.source === 'zone' ? `zone:${e.zone}:${e.kind}` : e.source === 'edge' ? `edge:${e.kind}` : e.source))]);
 

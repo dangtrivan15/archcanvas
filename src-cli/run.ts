@@ -74,7 +74,6 @@ function helpText(commands: readonly CommandSpec[]): string {
     'Global options:',
     '  --root <dir>           Project root (default: nearest folder upward with .archcanvas/)',
     '  --json                 Emit a single JSON document on stdout',
-    '  --project <name=path>  Link a project by name (repeatable)',
     '  --help                 Show this help',
   ].join('\n');
 }

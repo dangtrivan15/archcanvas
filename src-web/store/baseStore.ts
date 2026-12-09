@@ -182,7 +182,7 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
         const f = failure as { access: BaseAccess } | null;
         throw new ProjectLoadError('base-unreachable', (f?.access as { reason?: string } | undefined)?.reason ?? 'no project found there');
       }
-      const view = await loadResolvedProject(baseFs, opener, new Map());
+      const view = await loadResolvedProject(baseFs, opener);
       const wrapped = view.chain.map((h) => (h.name === view.self ? { ...h, name: extendsName } : h));
       const chain = wrapped.map((h) => ({ ...h, fs: originals.get(h.fs) ?? h.fs }));
       const canvases = new Map<string, Canvas>();

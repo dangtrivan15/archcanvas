@@ -11,13 +11,11 @@ export interface LinkCheckOptions {
   /**
    * Opens a FileSystem rooted at a project folder, or returns null when this
    * platform can't reach it (the web app). `declaredPath` is the `projects:` value,
-   * relative to `from`, the project that declared it; `override` is a `--project`
-   * value when given. Path arithmetic is the caller's job; core never touches node:path.
+   * relative to `from`, the project that declared it. Path arithmetic is the caller's job; core never touches node:path.
    */
   openProject: ProjectOpener | null;
   /** The linking project's chain, outermost base first, the opened project last (one handle without `extends`). */
   chain: ProjectHandle[];
-  overrides: Map<string, string>;
   requireProjects: boolean;
 }
 
@@ -58,7 +56,6 @@ function extendsOf(text: string): string | undefined {
 async function readLinkedProject(
   open: () => Promise<FileSystem | null>,
   resolveOpen: ProjectOpener,
-  overrides: Map<string, string>,
 ): Promise<ProjectState> {
   try {
     const fs = await open();
@@ -67,7 +64,7 @@ async function readLinkedProject(
     const text = await fs.readFile(MAIN_FILE);
     if (extendsOf(text) !== undefined) {
       try {
-        const view = await loadResolvedProject(fs, resolveOpen, overrides);
+        const view = await loadResolvedProject(fs, resolveOpen);
         return { kind: 'ok', ids: new Set((view.project.root.data.nodes ?? []).map((n) => n.id)) };
       } catch (e) {
         if (e instanceof ProjectLoadError) {
@@ -100,15 +97,11 @@ export async function checkLinks(
   const findings: ValidationFinding[] = [];
   const escalate = opts.requireProjects;
 
-  const stateOf = (name: string, declaredPath: string, from: FileSystem, override?: string) => {
+  const stateOf = (name: string, declaredPath: string, from: FileSystem) => {
     let p = cache.get(name);
     if (!p) {
       const open = opts.openProject!;
-      p = readLinkedProject(
-        async () => open({ name, declaredPath, from, ...(override !== undefined ? { override } : {}) }),
-        open,
-        opts.overrides,
-      );
+      p = readLinkedProject(async () => open({ name, declaredPath, from }), open);
       cache.set(name, p);
     }
     return p;
@@ -168,17 +161,15 @@ export async function checkLinks(
       continue;
     }
 
-    const override = opts.overrides.get(link.project);
     const anchored = await declarerOf(link.project, decl);
-    const declaredPath = anchored?.path ?? decl.path;
-    const resolvedPath = override ?? declaredPath;
+    const resolvedPath = anchored?.path ?? decl.path;
 
     if (!opts.openProject) {
       links.push({ ...base, status: 'unchecked', resolvedPath });
       continue;
     }
 
-    const state = await stateOf(link.project, declaredPath, anchored?.from ?? selfHandle.fs, override);
+    const state = await stateOf(link.project, resolvedPath, anchored?.from ?? selfHandle.fs);
     if (state.kind === 'unreachable') {
       links.push({ ...base, status: 'link-project-unreachable', resolvedPath });
       findings.push(
@@ -212,18 +203,6 @@ export async function checkLinks(
     } else {
       links.push({ ...base, status: 'ok', resolvedPath });
     }
-  }
-
-  for (const [name, path] of [...opts.overrides].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    if (Object.hasOwn(declared, name)) continue;
-    findings.push(
-      integrityFinding(
-        'link-override-unused',
-        'warning',
-        `--project ${name}=${path} names no project declared under projects: in main.yaml, so it is ignored`,
-        { suggestion: `Declare '${name}' under projects: in main.yaml, or drop the --project flag.` },
-      ),
-    );
   }
 
   return { links, findings };

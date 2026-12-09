@@ -48,11 +48,6 @@ describe('extending projects: inherited type definitions', () => {
     expect(entry(doc, 'acme/ledger')).toMatchObject({ source: 'project', version: '3.0.0' });
   });
 
-  it('--project redirects a base for the whole chain, types included', async () => {
-    const { doc } = await json('catalog', ['--root', join(CHAIN, 'onprem'), '--project', `core=${join(CHAIN, 'core-fork')}`]);
-    expect(entry(doc, 'acme/ledger')).toMatchObject({ source: 'base', version: '2.0.0' });
-  });
-
   it("a base's type-definition problems are one info finding that names the base", async () => {
     cpSync(join(CHAIN, 'core'), join(tmp, 'core'), { recursive: true });
     writeFileSync(join(tmp, 'core', '.archcanvas', 'nodedefs', 'bad.yaml'), 'not: a nodedef\n');
@@ -149,7 +144,7 @@ describe('opener', () => {
     const open = async () => {
       throw new Error('EACCES: permission denied');
     };
-    const err = await loadResolvedProject(fs, open, new Map()).catch((e) => e);
+    const err = await loadResolvedProject(fs, open).catch((e) => e);
     expect(err).toBeInstanceOf(ProjectLoadError);
     expect(err.reason).toBe('base-unreachable');
     expect(err.message).toContain('EACCES');

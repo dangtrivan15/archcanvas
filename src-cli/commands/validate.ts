@@ -30,7 +30,7 @@ export const validateCommand: CommandSpec = {
     const minSeverity = (ctx.args.flags['min-severity'] as Severity | undefined) ?? 'info';
     const requireProjects = ctx.args.flags['require-projects'] === true;
 
-    const project = await openProject(ctx.root(), ctx.args.global, ctx.io.cwd);
+    const project = await openProject(ctx.root(), ctx.args.global, ctx.io);
     const model = await project.loadModel();
     const { findings, summary } = await validateProject(model, {
       registry: project.registry,

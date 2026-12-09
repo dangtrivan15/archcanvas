@@ -255,12 +255,6 @@ describe('contract polish', () => {
     expect(f?.message).not.toContain('\n');
   });
 
-  it('an override for an undeclared project is link-override-unused', async () => {
-    const root = project({ 'main.yaml': 'project: { name: P }\nnodes: []\n' });
-    const { code, doc } = await json(['validate', '--root', root, '--project', 'nope=../nope']);
-    expect(code).toBe(0);
-    expect(findingsOf(doc).map((f) => [f.id, f.severity])).toContainEqual(['link-override-unused', 'warning']);
-  });
 });
 
 describe('a symlink that leads outside the project', () => {

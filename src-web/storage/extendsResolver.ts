@@ -50,11 +50,10 @@ export interface ResolvedView {
 
 /**
  * Opens a base project's folder, or returns null when it can't be reached.
- * `declaredPath` resolves from `from`, the project that declared it; `override`
- * (when given) replaces it. Path arithmetic is the caller's job.
+ * `declaredPath` resolves from `from`, the project that declared it. Path arithmetic is the caller's job.
  */
 export interface ProjectOpener {
-  (p: { name: string; declaredPath: string; override?: string; from: FileSystem }): Promise<FileSystem | null>;
+  (p: { name: string; declaredPath: string; from: FileSystem }): Promise<FileSystem | null>;
 }
 
 const SELF = 'self';
@@ -90,8 +89,6 @@ interface Layer {
 
 interface Ctx {
   open: ProjectOpener | null;
-  /** One map for the whole chain (spec rule 7). */
-  overrides: Map<string, string>;
   /** Projects on the current extends path, the opened one first. */
   path: ProjectHandle[];
 }
@@ -105,9 +102,8 @@ interface Ctx {
 export async function loadResolvedProject(
   fs: FileSystem,
   open: ProjectOpener | null,
-  overrides: Map<string, string>,
 ): Promise<ResolvedView> {
-  const layer = await resolveLayer(fs, SELF, { open, overrides, path: [] });
+  const layer = await resolveLayer(fs, SELF, { open, path: [] });
   let issues = layer.issues;
   if (!layer.plain) {
     // A patch can break a ref its base checked, so check again over the composed canvases.
@@ -178,10 +174,8 @@ async function openBase(
       `${where}${MAIN_CANVAS_FILE}: extends '${base}', which is not declared under projects:`,
     );
   }
-  const override = ctx.overrides.get(base);
-  const source = override !== undefined ? 'its override path' : `'${decl.path}'`;
   const unreachable = (why: string) =>
-    new ProjectLoadError('base-unreachable', `Base project '${base}' cannot be opened from ${source}: ${why}`);
+    new ProjectLoadError('base-unreachable', `Base project '${base}' cannot be opened from '${decl.path}': ${why}`);
 
   if (!ctx.open) throw unreachable('this platform cannot open other projects');
   let opened: FileSystem | null;
@@ -189,7 +183,6 @@ async function openBase(
     opened = await ctx.open({
       name: base,
       declaredPath: decl.path,
-      ...(override !== undefined ? { override } : {}),
       from: from.fs,
     });
   } catch (err) {

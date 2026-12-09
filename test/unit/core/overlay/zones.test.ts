@@ -15,7 +15,7 @@ const yaml = (d: Record<string, unknown>) => serializeCanvas(d as any);
 async function zonesOf(files: Record<string, Record<string, unknown>>) {
   const fs = new InMemoryFileSystem();
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, yaml(d)])));
-  const view = await loadResolvedProject(fs, null, new Map());
+  const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
   return buildZoneTree(index, view.project.root.data, view.project.root.filePath);
 }
