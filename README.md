@@ -102,7 +102,7 @@ npm run build
 
 ### Command-line Tool
 
-`archcanvas` is a read-only command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never writes. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
+`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml`. Downloaded projects go to `.archcanvas/vendor/`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
 
 ```bash
 # Requires Bun. Builds dist-cli/archcanvas for this machine

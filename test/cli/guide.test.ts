@@ -80,6 +80,8 @@ describe('guide', () => {
     expect(GUIDE_MARKDOWN).toContain('.archcanvas/vendor/');
     expect(GUIDE_MARKDOWN).toContain('https://github.com/acme/');
     expect(GUIDE_MARKDOWN).toContain('GH_TOKEN');
+    expect(GUIDE_MARKDOWN).not.toContain('CLI is read-only');
+    expect(GUIDE_MARKDOWN).not.toContain('is checked out, not on who wrote');
     expect(GUIDE_MARKDOWN).not.toContain('--project');
     expect(GUIDE_MARKDOWN).not.toContain('path: ../');
     expect(GUIDE_MARKDOWN).not.toContain("relative to this project's root");
