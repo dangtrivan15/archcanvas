@@ -6,6 +6,7 @@ import type { NodeDef } from '@/types';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { ProjectLoadError } from '@/storage/fileResolver';
 import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '@/storage/extendsResolver';
+import { PinError } from '@/storage/pins/pin';
 import { buildProjectModel, type ProjectModel, type LinkCheckOptions } from '@/core/overlay';
 import { loadBuiltins, loadProjectLocal, type LoadProjectLocalResult } from '@/core/registry/loader';
 import { createRegistry, type NodeDefRegistry } from '@/core/registry/core';
@@ -66,24 +67,24 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** A project folder is `<dir>/.archcanvas/main.yaml`; anything else cannot be opened as a base. */
-function hasMainCanvas(dir: string): boolean {
-  try {
-    return statSync(join(dir, PROJECT_DIR, 'main.yaml')).isFile();
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Resolves declared paths against the declaring project's folder.
- * A base is rooted at its real path, so a project reached again through a symlink is the same folder and
- * the resolver sees the cycle.
+ * Opens the old `path:` form of a `projects:` entry: a folder, relative to the declaring project, holding
+ * `.archcanvas/main.yaml`. It is rooted at its real path, so a project reached again through a symlink is
+ * the same folder and the resolver sees the cycle.
  */
-function chainOpener(root: string): ProjectOpener {
-  return async ({ declaredPath, from }) => {
-    const dir = resolve(from.getPath() ?? root, declaredPath);
-    return hasMainCanvas(dir) ? new NodeFileSystem(realpathSync(dir)) : null;
+function localPathOpener(root: string): ProjectOpener {
+  return async ({ name, entry, from }) => {
+    const declared = (entry as { path?: unknown } | null | undefined)?.path;
+    if (typeof declared !== 'string') throw new PinError('invalid', `projects.${name} needs path: <folder>`);
+    const dir = resolve(from.getPath() ?? root, declared);
+    let isProject = false;
+    try {
+      isProject = statSync(join(dir, PROJECT_DIR, 'main.yaml')).isFile();
+    } catch {
+      // Missing or unreadable: not a project.
+    }
+    if (!isProject) throw new Error('no project found there');
+    return new NodeFileSystem(realpathSync(dir));
   };
 }
 
@@ -113,7 +114,7 @@ async function inheritedTypes(base: FileSystem): Promise<{ defs: Map<string, Nod
  */
 export async function openProject(root: string, _global: GlobalOptions, _io: CliIo): Promise<CliProject> {
   const fs = new NodeFileSystem(root);
-  const open = chainOpener(root);
+  const open = localPathOpener(root);
 
   let view: ResolvedView;
   try {

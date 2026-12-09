@@ -665,7 +665,10 @@ describe('fileStore — base loading', () => {
   });
 
   it('a same-project reload after the declared path is fixed loads the base', async () => {
-    useBaseStore.getState().setOpenerOverride(async ({ declaredPath }) => (declaredPath === 'good' ? baseFs() : null));
+    useBaseStore.getState().setOpenerOverride(async ({ entry }) => {
+      if ((entry as { path?: string }).path !== 'good') throw new Error('no project found there');
+      return baseFs();
+    });
     const app = new InMemoryFileSystem('app');
     app.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'wrong' } } }) });
     await useFileStore.getState().openProject(app);
@@ -679,7 +682,10 @@ describe('fileStore — base loading', () => {
 
   it('a same-project reload while the base is not ready tries the base again', async () => {
     let reachable = false;
-    useBaseStore.getState().setOpenerOverride(async () => (reachable ? baseFs() : null));
+    useBaseStore.getState().setOpenerOverride(async () => {
+      if (!reachable) throw new Error('no project found there');
+      return baseFs();
+    });
     const app = extending('app');
     await useFileStore.getState().openProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
@@ -691,7 +697,7 @@ describe('fileStore — base loading', () => {
   it('a same-project reload that moves the base while it is ready loads the new one', async () => {
     const other = new InMemoryFileSystem('core2');
     other.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'web', type: 'compute/service' }] }) });
-    useBaseStore.getState().setOpenerOverride(async ({ declaredPath }) => (declaredPath === 'core2' ? other : baseFs()));
+    useBaseStore.getState().setOpenerOverride(async ({ entry }) => ((entry as { path?: string }).path === 'core2' ? other : baseFs()));
     const app = extending('app');
     await useFileStore.getState().openProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));

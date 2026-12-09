@@ -1,8 +1,9 @@
 import type { FileSystem } from '../../platform/fileSystem';
+import type { ProjectOpener } from '../extendsResolver';
 import { ensurePin, type EnsureDeps } from './ensurePin';
 import { copyDir, parsePin } from './pin';
 
-export type PinOpener = (p: { name: string; entry: unknown; from: FileSystem }) => Promise<FileSystem>;
+export type PinOpener = ProjectOpener;
 
 /**
  * Opens a pinned project from its copy inside `rootFs`. Every copy lands in `rootFs`, so the

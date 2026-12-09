@@ -66,7 +66,11 @@ function openedWith(base: string, extra: Record<string, unknown> = {}) {
   return fs;
 }
 
-const opener = (byPath: Record<string, FileSystem>): ProjectOpener => async ({ declaredPath }) => byPath[declaredPath] ?? null;
+const pathOf = (entry: unknown) => (entry as { path: string }).path;
+const nothing = async (): Promise<FileSystem> => {
+  throw new Error('no project found there');
+};
+const opener = (byPath: Record<string, FileSystem>): ProjectOpener => async (p) => byPath[pathOf(p.entry)] ?? nothing();
 
 describe('baseStore', () => {
   beforeEach(() => {
@@ -123,7 +127,7 @@ describe('baseStore', () => {
 
   it('an opener that finds nothing sets failed, with no canvases', async () => {
     openedWith('core');
-    useBaseStore.getState().setOpenerOverride(async () => null);
+    useBaseStore.getState().setOpenerOverride(nothing);
     await useBaseStore.getState().load();
     const s = useBaseStore.getState();
     expect(s.status).toBe('failed');
@@ -263,7 +267,7 @@ describe('baseStore', () => {
     openedWith('core');
     useBaseStore.getState().setOpenerOverride(opener({ core: core() }));
     await useBaseStore.getState().load();
-    useBaseStore.getState().setOpenerOverride(async () => null);
+    useBaseStore.getState().setOpenerOverride(nothing);
     await useBaseStore.getState().reload();
     expect(useBaseStore.getState().status).toBe('failed');
     expect(useBaseStore.getState().canvases.size).toBe(0);
@@ -281,9 +285,9 @@ describe('baseStore', () => {
       });
       openedWith('mid');
       const froms: FileSystem[] = [];
-      useBaseStore.getState().setOpenerOverride(async ({ declaredPath, from }) => {
+      useBaseStore.getState().setOpenerOverride(async ({ entry, from }) => {
         froms.push(from);
-        return declaredPath === 'mid' ? mid : declaredPath === 'core' ? coreFs : null;
+        return pathOf(entry) === 'mid' ? mid : pathOf(entry) === 'core' ? coreFs : nothing();
       });
       await useBaseStore.getState().load();
       expect(useBaseStore.getState().status).toBe('ready');

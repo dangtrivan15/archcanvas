@@ -16,9 +16,10 @@ const FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1');
 const { registry } = createRegistry(loadBuiltins(), new Map());
 
 /** Mirrors the CLI opener: declared paths resolve from the declaring project. */
-const diskOpener: ProjectOpener = async ({ declaredPath, from }) => {
-  const dir = path.resolve(from.getPath()!, declaredPath);
-  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(realpathSync(dir)) : null;
+const diskOpener: ProjectOpener = async ({ entry, from }) => {
+  const dir = path.resolve(from.getPath()!, (entry as { path: string }).path);
+  if (!existsSync(path.join(dir, '.archcanvas', 'main.yaml'))) throw new Error('no project found there');
+  return new NodeFileSystem(realpathSync(dir));
 };
 
 async function validateView(
@@ -49,7 +50,11 @@ function mem(projects: Record<string, Record<string, unknown>>) {
     fs.seed(Object.fromEntries(Object.entries(files).map(([f, d]) => [`.archcanvas/${f}`, y(d as Record<string, unknown>)])));
     byName.set(name, fs);
   }
-  const open: ProjectOpener = async ({ declaredPath }) => byName.get(declaredPath) ?? null;
+  const open: ProjectOpener = async ({ entry }) => {
+    const fs = byName.get((entry as { path: string }).path);
+    if (!fs) throw new Error('no project found there');
+    return fs;
+  };
   return { fs: (name: string) => byName.get(name)! as FileSystem, open };
 }
 

@@ -6,15 +6,20 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FileSystem } from '@/platform/fileSystem';
 import { loadProject, ProjectLoadError, ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '@/storage/extendsResolver';
+import { PinError } from '@/storage/pins/pin';
 import { stringify } from 'yaml';
 
 const FIXTURES = path.resolve(__dirname, '../../fixtures/format-v1');
 const CHAIN = path.join(FIXTURES, 'extends-chain');
 
+/** The `path:` of a `projects:` entry, as these fixtures write it. */
+const pathOf = (entry: unknown) => (entry as { path: string }).path;
+
 /** Mirrors the CLI opener: declared paths resolve from the declaring project. */
-const diskOpener: ProjectOpener = async ({ declaredPath, from }) => {
-  const dir = path.resolve(from.getPath()!, declaredPath);
-  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(realpathSync(dir)) : null;
+const diskOpener: ProjectOpener = async ({ entry, from }) => {
+  const dir = path.resolve(from.getPath()!, pathOf(entry));
+  if (!existsSync(path.join(dir, '.archcanvas', 'main.yaml'))) throw new Error('no project found there');
+  return new NodeFileSystem(realpathSync(dir));
 };
 
 function resolveDisk(dir: string, open: ProjectOpener | null = diskOpener) {
@@ -32,7 +37,11 @@ function memProjects(projects: Record<string, Record<string, string>>) {
     fs.seed(files);
     byName.set(name, fs);
   }
-  const open: ProjectOpener = async ({ declaredPath }) => byName.get(declaredPath) ?? null;
+  const open: ProjectOpener = async ({ entry }) => {
+    const fs = byName.get(pathOf(entry));
+    if (!fs) throw new Error('no project found there');
+    return fs;
+  };
   return { fs: (name: string) => byName.get(name)! as FileSystem, open };
 }
 
@@ -159,16 +168,30 @@ describe('loadResolvedProject — chains', () => {
   });
 
   it('passes the declaring project as `from` at every level', async () => {
-    const calls: { name: string; declaredPath: string; from: string | null }[] = [];
+    const calls: { name: string; entry: unknown; from: string | null }[] = [];
     const spy: ProjectOpener = async (p) => {
-      calls.push({ name: p.name, declaredPath: p.declaredPath, from: p.from.getPath() });
+      calls.push({ name: p.name, entry: p.entry, from: p.from.getPath() });
       return diskOpener(p);
     };
     await resolveDisk(path.join(CHAIN, 'onprem'), spy);
     expect(calls).toEqual([
-      { name: 'cloud', declaredPath: '../cloud', from: path.join(CHAIN, 'onprem') },
-      { name: 'core', declaredPath: '../core', from: path.join(CHAIN, 'cloud') },
+      { name: 'cloud', entry: { path: '../cloud' }, from: path.join(CHAIN, 'onprem') },
+      { name: 'core', entry: { path: '../core' }, from: path.join(CHAIN, 'cloud') },
     ]);
+  });
+
+  it("passes the declaring project's whole entry", async () => {
+    const entry = { path: 'base', git: 'https://github.com/acme/base', rev: 'a'.repeat(40), description: 'Base', owner: 'x' };
+    const { fs, open } = memProjects({
+      base: baseFiles,
+      ext: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'base', projects: { base: entry } }) },
+    });
+    const calls: { name: string; entry: unknown }[] = [];
+    await loadResolvedProject(fs('ext'), async (p) => {
+      calls.push({ name: p.name, entry: p.entry });
+      return open(p);
+    });
+    expect(calls).toEqual([{ name: 'base', entry }]);
   });
 
   it('records which project wrote each path-bearing field', async () => {
@@ -200,7 +223,57 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
 
   it('base-unreachable: no opener on this platform', async () => {
     const err = await loadError(resolveDisk(path.join(CHAIN, 'cloud'), null));
-    expect(err.reason).toBe('base-unreachable');
+    expect([err.reason, err.message]).toEqual([
+      'base-unreachable',
+      "Base project 'core' cannot be opened: this platform cannot open other projects",
+    ]);
+  });
+
+  it('an opener throwing PinError invalid is base-unloadable with its message', async () => {
+    const { fs } = memProjects({ ext: { '.archcanvas/main.yaml': extMain() } });
+    const message = 'projects.base: rev must be a full 40-character commit id';
+    const err = await loadError(
+      loadResolvedProject(fs('ext'), async () => {
+        throw new PinError('invalid', message);
+      }),
+    );
+    expect([err.reason, err.message]).toEqual(['base-unloadable', message]);
+  });
+
+  it("an opener throwing PinError no-rev for a base's own declaration is base-unloadable, naming the declarer", async () => {
+    const { fs, open } = memProjects({
+      ext: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'mid', projects: { mid: { path: 'mid' } } }) },
+      mid: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } } }) },
+    });
+    const message = "projects.core has no rev yet: run 'archcanvas update core', or use Update in the app";
+    const err = await loadError(
+      loadResolvedProject(fs('ext'), async (p) => {
+        if (p.name === 'core') throw new PinError('no-rev', message);
+        return open(p);
+      }),
+    );
+    expect([err.reason, err.message]).toEqual(['base-unloadable', `Base project 'mid': ${message}`]);
+  });
+
+  it('an opener throwing any other PinError is base-unreachable with its message', async () => {
+    const { fs } = memProjects({ ext: { '.archcanvas/main.yaml': extMain() } });
+    const message = 'projects.base: https://github.com/acme/base was not found; check the owner and repository name';
+    const err = await loadError(
+      loadResolvedProject(fs('ext'), async () => {
+        throw new PinError('not-found', message);
+      }),
+    );
+    expect([err.reason, err.message]).toEqual(['base-unreachable', `Base project 'base' cannot be opened: ${message}`]);
+  });
+
+  it('an opener throwing anything else is base-unreachable', async () => {
+    const { fs } = memProjects({ ext: { '.archcanvas/main.yaml': extMain() } });
+    const err = await loadError(
+      loadResolvedProject(fs('ext'), async () => {
+        throw new Error('offline');
+      }),
+    );
+    expect([err.reason, err.message]).toEqual(['base-unreachable', "Base project 'base' cannot be opened: offline"]);
   });
 
   it('base-unloadable: the base main.yaml is unparseable', async () => {

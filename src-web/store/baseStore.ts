@@ -1,12 +1,13 @@
 import { mergeBaseTiers } from '@/core/registry/inherited';
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
-import type { Canvas, ProjectLink } from '../types';
+import type { Canvas } from '../types';
 import { PatchCanvas } from '../types';
-import { createBaseOpener, baseHandleKey, type BaseAccess } from '../platform/baseOpener';
+import { createBaseOpener, baseHandleKey, type BaseAccess, type PathOpener } from '../platform/baseOpener';
 import { loadResolvedProject, type ProjectOpener } from '../storage/extendsResolver';
 import { ProjectLoadError, loadRootCanvas, type LoadIssue, type ResolvedProject } from '../storage/fileResolver';
 import { reasonOf } from '../storage/errorText';
+import { PinError } from '../storage/pins/pin';
 import type { NodeDef } from '../types/nodeDefSchema';
 import { loadProjectLocal } from '../core/registry';
 import { loadBuiltins } from '../core/registry/loader';
@@ -68,11 +69,31 @@ let generation = 0;
 
 const openedKeyOf = (fs: FileSystem) => fs.getPath() ?? fs.getName();
 
+/** The opened project's `projects:` entry for its `extends` base; undefined if it declares none. */
+function baseEntryOf(project: ResolvedProject): unknown {
+  const name = project.extends;
+  const declared = (project.root.data as { projects?: Record<string, unknown> | null }).projects;
+  return name !== undefined && declared && Object.hasOwn(declared, name) ? declared[name] : undefined;
+}
+
 /** Where the opened project says its base is (`projects.<extends>.path`); undefined if it says nowhere. */
 export function declaredBasePath(project: ResolvedProject): string | undefined {
-  const name = project.extends;
-  const declared = (project.root.data as { projects?: Record<string, ProjectLink> | null }).projects;
-  return name !== undefined && declared && Object.hasOwn(declared, name) ? declared[name].path : undefined;
+  const path = (baseEntryOf(project) as { path?: unknown } | undefined)?.path;
+  return typeof path === 'string' ? path : undefined;
+}
+
+/**
+ * Opens the old `path:` form of a `projects:` entry through the web folder opener. When that
+ * finds nothing, it throws the reason the folder opener recorded (`why`).
+ */
+function localPathOpener(open: PathOpener, why: () => string | undefined): ProjectOpener {
+  return async ({ name, entry, from }) => {
+    const declared = (entry as { path?: unknown } | null | undefined)?.path;
+    if (typeof declared !== 'string') throw new PinError('invalid', `projects.${name} needs path: <folder>`);
+    const opened = await open({ name, declaredPath: declared, from });
+    if (!opened) throw new Error(why() ?? 'no project found there');
+    return opened;
+  };
 }
 
 /**
@@ -138,13 +159,17 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
     const record = (name: string, path: string, access: BaseAccess) => {
       if (access.status !== 'ok') failure = { name, declaredPath: path, access };
     };
-    const inner = openerOverride ?? createBaseOpener({ openedFs: fs, openedKey: openedKeyOf(fs), record });
+    const inner =
+      openerOverride ??
+      localPathOpener(
+        createBaseOpener({ openedFs: fs, openedKey: openedKeyOf(fs), record }),
+        () => (failure?.access as { reason?: string } | undefined)?.reason,
+      );
     const watch: { fs: FileSystem; files: Map<string, string | undefined> }[] = [];
     const originals = new Map<FileSystem, FileSystem>();
     const opener: ProjectOpener = async (p) => {
       // The opener works on real filesystems: a wrapper is private to this load.
       const opened = await inner({ ...p, from: originals.get(p.from) ?? p.from });
-      if (!opened) return null;
       // A way back to the opened project stays that project's own filesystem, so the cycle check sees it.
       if (opened === fs) return opened;
       const known = [...originals].find(([, o]) => o === opened || (opened.getPath() !== null && o.getPath() === opened.getPath()));
@@ -174,14 +199,11 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
     };
 
     try {
-      if (declaredPath === undefined) {
+      const entry = baseEntryOf(project);
+      if (entry === undefined) {
         throw new ProjectLoadError('base-unloadable', `'${extendsName}' is not declared under projects:`);
       }
-      const baseFs = await opener({ name: extendsName, declaredPath, from: fs });
-      if (!baseFs) {
-        const f = failure as { access: BaseAccess } | null;
-        throw new ProjectLoadError('base-unreachable', (f?.access as { reason?: string } | undefined)?.reason ?? 'no project found there');
-      }
+      const baseFs = await opener({ name: extendsName, entry, from: fs });
       const view = await loadResolvedProject(baseFs, opener);
       const wrapped = view.chain.map((h) => (h.name === view.self ? { ...h, name: extendsName } : h));
       const chain = wrapped.map((h) => ({ ...h, fs: originals.get(h.fs) ?? h.fs }));

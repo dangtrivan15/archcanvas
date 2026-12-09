@@ -1,6 +1,8 @@
 import type { FileSystem } from './fileSystem';
-import type { ProjectOpener } from '../storage/extendsResolver';
 import { WebFileSystem } from './webFileSystem';
+
+/** Opens the folder a `path:` entry names, resolved from `from`; null when it can't (see `record`). */
+export type PathOpener = (p: { name: string; declaredPath: string; from: FileSystem }) => Promise<FileSystem | null>;
 
 /** Whether a base project could be opened, and when not, what the user can do about it. */
 export type BaseAccess =
@@ -58,7 +60,7 @@ export function createBaseOpener(ctx: {
   openedFs: FileSystem;
   openedKey: string;
   record: (baseName: string, declaredPath: string, access: BaseAccess) => void;
-}): ProjectOpener {
+}): PathOpener {
   const { openedFs, openedKey, record } = ctx;
 
   /** Walks `segments` down from `root`; null when a folder is missing. */
@@ -89,7 +91,7 @@ export function createBaseOpener(ctx: {
     }
   };
 
-  const web: ProjectOpener = async ({ name, declaredPath, from }) => {
+  const web: PathOpener = async ({ name, declaredPath, from }) => {
     const give = async (handle: FileSystemDirectoryHandle) => {
       for (const g of given) {
         if (await sameFolder(g.handle, handle)) {

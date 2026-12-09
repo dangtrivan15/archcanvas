@@ -50,7 +50,10 @@ describe('watchBaseFiles', () => {
   async function openApp(ownNodes: unknown[]) {
     core = mem('core', { [M]: baseYaml(api, db) });
     app = mem('app', { [M]: ownYaml(...ownNodes) });
-    base().setOpenerOverride(async ({ declaredPath }) => (declaredPath === 'core' ? core : null));
+    base().setOpenerOverride(async ({ entry }) => {
+      if ((entry as { path?: string }).path !== 'core') throw new Error('no project found there');
+      return core;
+    });
     await file().openProject(app);
     await vi.waitFor(() => expect(base().status).toBe('ready'));
     await vi.waitFor(() => expect(created.length).toBeGreaterThan(0));

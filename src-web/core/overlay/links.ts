@@ -2,16 +2,22 @@ import type { FileSystem } from '@/platform/fileSystem';
 import { parse as parseYaml } from 'yaml';
 import { ParseError, parseCanvas } from '@/storage/yamlCodec';
 import { ProjectLoadError } from '@/storage/fileResolver';
-import { loadResolvedProject, type ProjectHandle, type ProjectOpener } from '@/storage/extendsResolver';
+import {
+  isDeclarationError,
+  loadResolvedProject,
+  type ProjectHandle,
+  type ProjectOpener,
+} from '@/storage/extendsResolver';
+import { describePin, parsePin } from '@/storage/pins/pin';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
 import type { ProjectIndex } from './projectIndex';
 
 export interface LinkCheckOptions {
   /**
-   * Opens a FileSystem rooted at a project folder, or returns null when this
-   * platform can't reach it (the web app). `declaredPath` is the `projects:` value,
-   * relative to `from`, the project that declared it. Path arithmetic is the caller's job; core never touches node:path.
+   * Opens the project a `projects:` entry declares; null when this platform can't open other
+   * projects, which leaves every declared link `unchecked`. It gets the whole entry from the
+   * innermost project in `chain` that declares the name, and that project as `from`.
    */
   openProject: ProjectOpener | null;
   /** The linking project's chain, outermost base first, the opened project last (one handle without `extends`). */
@@ -23,6 +29,7 @@ export type LinkStatus =
   | 'ok'
   | 'unchecked'
   | 'link-project-undeclared'
+  | 'link-project-invalid'
   | 'link-project-unreachable'
   | 'link-project-unsupported-version'
   | 'link-target-missing';
@@ -32,11 +39,13 @@ export interface LinkResult {
   project: string;
   node: string;
   status: LinkStatus;
-  resolvedPath?: string;
+  /** The linked project's pin as `describePin` writes it; absent when its entry doesn't parse as a pin. */
+  source?: string;
 }
 
 type ProjectState =
   | { kind: 'ok'; ids: Set<string> }
+  | { kind: 'invalid'; reason: string }
   | { kind: 'unreachable'; reason: string }
   | { kind: 'unsupported-version'; reason: string };
 
@@ -53,13 +62,24 @@ function extendsOf(text: string): string | undefined {
   }
 }
 
-async function readLinkedProject(
-  open: () => Promise<FileSystem | null>,
-  resolveOpen: ProjectOpener,
-): Promise<ProjectState> {
+/** The entry's pin, described; undefined when the entry doesn't parse as one. */
+function sourceOf(name: string, entry: unknown): string | undefined {
   try {
-    const fs = await open();
-    if (!fs) return { kind: 'unreachable', reason: 'project could not be opened' };
+    return describePin(parsePin(name, entry));
+  } catch {
+    return undefined;
+  }
+}
+
+async function readLinkedProject(open: () => Promise<FileSystem>, resolveOpen: ProjectOpener): Promise<ProjectState> {
+  let fs: FileSystem;
+  try {
+    fs = await open();
+  } catch (e) {
+    if (isDeclarationError(e)) return { kind: 'invalid', reason: e.message };
+    return { kind: 'unreachable', reason: e instanceof Error ? e.message : String(e) };
+  }
+  try {
     if (!(await fs.exists(MAIN_FILE))) return { kind: 'unreachable', reason: `no ${MAIN_FILE}` };
     const text = await fs.readFile(MAIN_FILE);
     if (extendsOf(text) !== undefined) {
@@ -97,23 +117,24 @@ export async function checkLinks(
   const findings: ValidationFinding[] = [];
   const escalate = opts.requireProjects;
 
-  const stateOf = (name: string, declaredPath: string, from: FileSystem) => {
+  const stateOf = (name: string, entry: unknown, from: FileSystem) => {
     let p = cache.get(name);
     if (!p) {
       const open = opts.openProject!;
-      p = readLinkedProject(async () => open({ name, declaredPath, from }), open);
+      p = readLinkedProject(() => open({ name, entry, from }), open);
       cache.set(name, p);
     }
     return p;
   };
 
   /**
-   * The project that declared `projects.<name>`, innermost first (the resolved root merges the maps).
-   * Falls back to the merged entry anchored to the opened project.
+   * The whole `projects.<name>` entry from the innermost project in the chain that declares it,
+   * and that project. The resolved root merges entries field by field, which can pair one repo's
+   * `path` with another's `git`, so its entry is only the fallback, anchored to the opened project.
    */
   const selfHandle = opts.chain[opts.chain.length - 1];
-  const declarers = new Map<string, Promise<{ path: string; from: FileSystem } | undefined>>();
-  const declarerOf = (name: string, merged: { path: string }) => {
+  const declarers = new Map<string, Promise<{ entry: unknown; from: FileSystem }>>();
+  const declarerOf = (name: string, merged: unknown) => {
     let p = declarers.get(name);
     if (!p) {
       p = (async () => {
@@ -123,15 +144,14 @@ export async function checkLinks(
               const raw: unknown = parseYaml(await h.fs.readFile(MAIN_FILE));
               const map = typeof raw === 'object' && raw !== null ? (raw as { projects?: unknown }).projects : undefined;
               if (typeof map === 'object' && map !== null && Object.hasOwn(map, name)) {
-                const path = (map as Record<string, { path?: unknown }>)[name]?.path;
-                if (typeof path === 'string') return { path, from: h.fs };
+                return { entry: (map as Record<string, unknown>)[name], from: h.fs };
               }
             } catch {
               // An unreadable root has already been reported by the loader.
             }
           }
         }
-        return { path: merged.path, from: selfHandle.fs };
+        return { entry: merged, from: selfHandle.fs };
       })();
       declarers.set(name, p);
     }
@@ -161,37 +181,49 @@ export async function checkLinks(
       continue;
     }
 
-    const anchored = await declarerOf(link.project, decl);
-    const resolvedPath = anchored?.path ?? decl.path;
+    const declarer = await declarerOf(link.project, decl);
+    const source = sourceOf(link.project, declarer.entry);
+    const result = source !== undefined ? { ...base, source } : base;
+    const linksTo = `${entry.address} links to project '${link.project}'${source !== undefined ? ` (${source})` : ''}`;
 
     if (!opts.openProject) {
-      links.push({ ...base, status: 'unchecked', resolvedPath });
+      links.push({ ...result, status: 'unchecked' });
       continue;
     }
 
-    const state = await stateOf(link.project, resolvedPath, anchored?.from ?? selfHandle.fs);
-    if (state.kind === 'unreachable') {
-      links.push({ ...base, status: 'link-project-unreachable', resolvedPath });
+    const state = await stateOf(link.project, declarer.entry, declarer.from);
+    if (state.kind === 'invalid') {
+      links.push({ ...result, status: 'link-project-invalid' });
+      findings.push(
+        integrityFinding(
+          'link-project-invalid',
+          'error',
+          `${entry.address} links to project '${link.project}', whose projects: entry is invalid: ${state.reason}`,
+          loc,
+        ),
+      );
+    } else if (state.kind === 'unreachable') {
+      links.push({ ...result, status: 'link-project-unreachable' });
       findings.push(
         integrityFinding(
           'link-project-unreachable',
           escalate ? 'error' : 'info',
-          `${entry.address} links to project '${link.project}' at '${resolvedPath}', which is unreachable: ${state.reason}`,
+          `${linksTo}, which could not be opened: ${state.reason}`,
           loc,
         ),
       );
     } else if (state.kind === 'unsupported-version') {
-      links.push({ ...base, status: 'link-project-unsupported-version', resolvedPath });
+      links.push({ ...result, status: 'link-project-unsupported-version' });
       findings.push(
         integrityFinding(
           'link-project-unsupported-version',
           escalate ? 'error' : 'warning',
-          `${entry.address} links to project '${link.project}' at '${resolvedPath}': ${state.reason}`,
+          `${linksTo}: ${state.reason}`,
           loc,
         ),
       );
     } else if (!state.ids.has(link.node)) {
-      links.push({ ...base, status: 'link-target-missing', resolvedPath });
+      links.push({ ...result, status: 'link-target-missing' });
       findings.push(
         integrityFinding(
           'link-target-missing',
@@ -201,7 +233,7 @@ export async function checkLinks(
         ),
       );
     } else {
-      links.push({ ...base, status: 'ok', resolvedPath });
+      links.push({ ...result, status: 'ok' });
     }
   }
 

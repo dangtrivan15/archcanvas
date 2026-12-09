@@ -4,6 +4,7 @@ import type { FileSystem } from '../platform/fileSystem';
 import { Canvas, PatchCanvas, type ProjectLink } from '../types';
 import { edgeKeyOf } from '../types/edgeKey';
 import { reasonOf } from './errorText';
+import { PinError } from './pins/pin';
 import {
   MAIN_CANVAS_FILE,
   ProjectLoadError,
@@ -49,11 +50,16 @@ export interface ResolvedView {
 }
 
 /**
- * Opens a base project's folder, or returns null when it can't be reached.
- * `declaredPath` resolves from `from`, the project that declared it. Path arithmetic is the caller's job.
+ * Opens the project a `projects:` entry declares. `entry` is the raw entry as `from`, the
+ * project that declared it, wrote it. Throws when it can't: a PinError of kind `invalid` or
+ * `no-rev` means the entry itself is wrong (see isDeclarationError); anything else means the
+ * project could not be reached.
  */
-export interface ProjectOpener {
-  (p: { name: string; declaredPath: string; from: FileSystem }): Promise<FileSystem | null>;
+export type ProjectOpener = (p: { name: string; entry: unknown; from: FileSystem }) => Promise<FileSystem>;
+
+/** An opener failure caused by the `projects:` entry itself, not by reaching the project. */
+export function isDeclarationError(err: unknown): err is PinError {
+  return err instanceof PinError && (err.kind === 'invalid' || err.kind === 'no-rev');
 }
 
 const SELF = 'self';
@@ -96,8 +102,8 @@ interface Ctx {
 /**
  * Loads a project and its whole `extends` chain into one resolved view. Throws
  * ProjectLoadError when the opened project's `main.yaml` can't load, or when a base
- * can't be reached (`base-unreachable`), can't load (`base-unloadable`) or loops
- * (`extends-cycle`). Every other problem is an issue.
+ * can't be reached (`base-unreachable`), is declared wrongly or can't load
+ * (`base-unloadable`) or loops (`extends-cycle`). Every other problem is an issue.
  */
 export async function loadResolvedProject(
   fs: FileSystem,
@@ -167,29 +173,24 @@ async function openBase(
 ): Promise<FileSystem> {
   // Own keys only: a name like an Object.prototype member is not declared.
   const decl = projects && Object.hasOwn(projects, base) ? projects[base] : undefined;
+  const where = from.name === SELF ? '' : `Base project '${from.name}': `;
   if (!decl) {
-    const where = from.name === SELF ? '' : `Base project '${from.name}': `;
     throw new ProjectLoadError(
       'base-unloadable',
       `${where}${MAIN_CANVAS_FILE}: extends '${base}', which is not declared under projects:`,
     );
   }
   const unreachable = (why: string) =>
-    new ProjectLoadError('base-unreachable', `Base project '${base}' cannot be opened from '${decl.path}': ${why}`);
+    new ProjectLoadError('base-unreachable', `Base project '${base}' cannot be opened: ${why}`);
 
   if (!ctx.open) throw unreachable('this platform cannot open other projects');
-  let opened: FileSystem | null;
   try {
-    opened = await ctx.open({
-      name: base,
-      declaredPath: decl.path,
-      from: from.fs,
-    });
+    return await ctx.open({ name: base, entry: decl, from: from.fs });
   } catch (err) {
-    throw unreachable(reasonOf(err));
+    if (isDeclarationError(err)) throw new ProjectLoadError('base-unloadable', `${where}${err.message}`);
+    // A PinError message is written for the user; any other error may carry a machine path.
+    throw unreachable(err instanceof PinError ? err.message : reasonOf(err));
   }
-  if (!opened) throw unreachable('no project found there');
-  return opened;
 }
 
 /**

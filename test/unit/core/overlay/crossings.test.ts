@@ -372,7 +372,10 @@ function memChain(base: Record<string, unknown>, ext: Record<string, unknown>) {
   baseFs.seed({ '.archcanvas/main.yaml': y(base) });
   const fs = new InMemoryFileSystem('ext');
   fs.seed({ '.archcanvas/main.yaml': y({ extends: 'base', projects: { base: { path: 'base' } }, ...ext }) });
-  const open: ProjectOpener = async ({ declaredPath }) => (declaredPath === 'base' ? (baseFs as FileSystem) : null);
+  const open: ProjectOpener = async ({ entry }) => {
+    if ((entry as { path?: string }).path !== 'base') throw new Error('no project found there');
+    return baseFs as FileSystem;
+  };
   return loadResolvedProject(fs as FileSystem, open);
 }
 
@@ -411,9 +414,10 @@ describe('deriveCrossings through extends', () => {
 // --- the extends fixtures ---------------------------------------------------
 
 const EXT_FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1/extends');
-const fixtureOpener: ProjectOpener = async ({ declaredPath, from }) => {
-  const dir = path.resolve(from.getPath()!, declaredPath);
-  return existsSync(path.join(dir, '.archcanvas', 'main.yaml')) ? new NodeFileSystem(dir) : null;
+const fixtureOpener: ProjectOpener = async ({ entry, from }) => {
+  const dir = path.resolve(from.getPath()!, (entry as { path: string }).path);
+  if (!existsSync(path.join(dir, '.archcanvas', 'main.yaml'))) throw new Error('no project found there');
+  return new NodeFileSystem(dir);
 };
 const fixture = async (name: string) =>
   deriveFrom(await loadResolvedProject(new NodeFileSystem(path.join(EXT_FIXTURES, name)), fixtureOpener));
