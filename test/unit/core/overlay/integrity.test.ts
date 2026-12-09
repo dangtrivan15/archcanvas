@@ -280,6 +280,23 @@ describe('checkIntegrity', () => {
     }
   });
 
+  it('does not report a path a base wrote', async () => {
+    const enr = (baseMain.nodes as { id: string; codeRefs: string[] }[]).find((n) => n.id === 'enr')!;
+    const kept = enr.codeRefs;
+    enr.codeRefs = ['src/missing.ts'];
+    try {
+      const f = await run({ nodes: [{ id: 'enr', displayName: 'Enriched' }] });
+      expect(ids(f, 'coderef-missing')).toEqual([]);
+    } finally {
+      enr.codeRefs = kept;
+    }
+  });
+
+  it('still reports a path this project wrote', async () => {
+    const f = await run({ nodes: [{ id: 'enr', codeRefs: ['src/nope.ts'] }] });
+    expect(ids(f, 'coderef-missing')).toEqual(['main:enr']);
+  });
+
   it('a finding on a patched subsystem names the canvas by its resolved file (validateProject maps it)', async () => {
     const f = await run(
       { nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] },

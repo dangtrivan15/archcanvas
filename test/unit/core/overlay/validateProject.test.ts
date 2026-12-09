@@ -655,6 +655,16 @@ describe('file-unreferenced', () => {
     expect(found[0].message).not.toContain('overlay');
   });
 
+  it('never reports files under .archcanvas/vendor/ as unreferenced', async () => {
+    const fs = new InMemoryFileSystem('p');
+    fs.seed({
+      '.archcanvas/main.yaml': y(main),
+      '.archcanvas/svc.yaml': y(svc),
+      '.archcanvas/vendor/github.com/acme/base/0123456789abcdef0123456789abcdef01234567/.archcanvas/a.yaml': y(stray),
+    });
+    expect(unref(await validateView(fs, null))).toEqual([]);
+  });
+
   it('a project with an old settings.yaml opens with no unreferenced-file finding', async () => {
     const settings = 'ai:\n  selectedProviderId: anthropic\n';
     const fs = new InMemoryFileSystem('p');

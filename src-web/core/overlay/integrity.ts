@@ -67,7 +67,10 @@ export async function checkIntegrity(
   const handles = new Map(view.chain.map((h, i) => [h.name, i]));
   const zoneAddresses = new Set([...tree.byPath.values()].map((z) => z.address));
 
-  /** `owner` is the project that wrote the value; undefined = a lower layer, so any project below `touched` may hold the file. */
+  /**
+   * `owner` is the project that wrote the value; undefined = a lower layer, so any project below `touched` may hold the file.
+   * In an extending project a path a base wrote is not checked: a base is read from a copy that holds no code files.
+   */
   async function checkPath(
     path: string,
     kind: string,
@@ -76,6 +79,7 @@ export async function checkIntegrity(
     owner: string | undefined,
     touched: string,
   ): Promise<void> {
+    if (extending && owner !== view.self) return;
     const upto = handles.get(owner ?? touched) ?? view.chain.length - 1;
     const candidates = owner !== undefined ? [view.chain[upto]] : view.chain.slice(0, upto + 1).reverse();
     const f = await pathFinding(path, kind, missingRule, loc, async (n) => {

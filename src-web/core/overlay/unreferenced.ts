@@ -17,6 +17,7 @@ export const APP_MANAGED_PATHS: readonly string[] = [
   'decisions.yaml',
   'nodedefs/',
   'layout/',
+  'vendor/',
 ];
 
 function isAppManaged(file: string): boolean {
