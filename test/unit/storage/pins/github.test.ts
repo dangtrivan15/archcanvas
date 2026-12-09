@@ -7,7 +7,7 @@ import {
   MAX_DIRS,
   MAX_DEPTH,
 } from '@/storage/pins/github';
-import { PinError, type Pin, type PinTarget } from '@/storage/pins/pin';
+import { PinError, describePin, type Pin, type PinTarget } from '@/storage/pins/pin';
 import { fakeGitHub, type FakeRepo } from '../../../helpers/fakeGitHub';
 
 const REV = 'a'.repeat(40);
@@ -213,6 +213,16 @@ describe('listProjectFiles', () => {
       listProjectFiles(pin('svc', 'missing'), { fetch: fake.fetch, token: 'tok' }),
     );
     expect(e.kind).toBe('not-found');
+  });
+
+  it("not-found with a token says the token may not reach the repo", async () => {
+    // A token scoped to other repositories gets a 404 for a private one it can't read.
+    const fake = fakeGitHub([repo(SERVICE, { private: true })], { tokens: { tok: ['other'] } });
+    const e = await rejection(listProjectFiles(pin('svc'), { fetch: fake.fetch, token: 'tok' }));
+    expect([e.kind, e.message]).toEqual([
+      'not-found',
+      `${describePin(pin('svc'))}: https://github.com/fixtures/proj was not found, or the token can't read it; check the owner and repository name, and what the token can access`,
+    ]);
   });
 
   it('reads a private repo with a token that covers the owner', async () => {

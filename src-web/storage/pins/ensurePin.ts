@@ -1,4 +1,5 @@
 import type { FileSystem } from '../../platform/fileSystem';
+import { asSentence } from '../errorText';
 import { downloadFile, listProjectFiles } from './github';
 import { gitBlobSha } from './blobHash';
 import { PinError, copyDir, describePin, type Pin } from './pin';
@@ -47,7 +48,9 @@ async function verify(rootFs: FileSystem, pin: Pin, dir: string): Promise<Verdic
   try {
     const marker = parseMarker(await rootFs.readFile(`${dir}/${MARKER}`));
     if (!marker) return 'damaged';
-    if (marker.git !== pin.git || marker.rev !== pin.rev.toLowerCase() || marker.path !== pin.path) {
+    // The copy's folder lowercases owner and repo, so the marker's `git` is compared the same way.
+    const sameRepo = typeof marker.git === 'string' && marker.git.toLowerCase() === pin.git.toLowerCase();
+    if (!sameRepo || marker.rev !== pin.rev.toLowerCase() || marker.path !== pin.path) {
       return 'damaged';
     }
     const present = (await rootFs.listFilesRecursive(`${dir}/${PROJECT_DIR}`)).map((f) =>
@@ -142,7 +145,7 @@ export async function ensurePin(rootFs: FileSystem, pin: Pin, deps: EnsureDeps):
   } catch (err) {
     throw new PinError(
       'write-failed',
-      `${label}: could not write the downloaded copy to ${dir}: ${err instanceof Error ? err.message : String(err)}`,
+      `${label}: could not write the downloaded copy to ${dir}: ${asSentence(err instanceof Error ? err.message : String(err))} Open the folder with write access.`,
     );
   }
   return view();

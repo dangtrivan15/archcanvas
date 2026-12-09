@@ -130,6 +130,17 @@ describe('ensurePin', () => {
     }
   });
 
+  it('a pin that differs only in the case of owner or repo reuses the copy, silently', async () => {
+    const upper: Pin = { ...pin, git: 'https://github.com/Fixtures/Proj', owner: 'Fixtures', repo: 'Proj' };
+    expect(copyDir(upper)).toBe(copyDir(pin));
+    await ensurePin(root, upper, deps);
+    const before = fake.requests.length;
+    const notices: string[] = [];
+    for (const p of [pin, upper, pin]) await ensurePin(root, p, { ...deps, onNotice: (m) => notices.push(m) });
+    expect(fake.requests.length).toBe(before);
+    expect(notices).toEqual([]);
+  });
+
   it('two runs on the same root at once both resolve and leave a verified copy', async () => {
     const [a, b] = await Promise.all([ensurePin(root, pin, deps), ensurePin(root, pin, deps)]);
     expect(await a.readFile('.archcanvas/main.yaml')).toBe(MAIN);
@@ -183,8 +194,9 @@ describe('ensurePin', () => {
     });
     const err = await rejection(ensurePin(ro, pin, deps));
     expect(err.kind).toBe('write-failed');
-    expect(err.message).toContain('denied');
-    expect(err.message).toContain(describePin(pin));
+    expect(err.message).toBe(
+      `${describePin(pin)}: could not write the downloaded copy to ${copyDir(pin)}: denied. Open the folder with write access.`,
+    );
   });
 
   it('passes GitHub client errors through untouched', async () => {

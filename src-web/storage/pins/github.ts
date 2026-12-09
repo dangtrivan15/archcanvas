@@ -115,7 +115,7 @@ async function repoInfo(
   if (deps.token) {
     throw new PinError(
       'not-found',
-      `${label}: ${target.git} was not found; check the owner and repository name`,
+      `${label}: ${target.git} was not found, or the token can't read it; check the owner and repository name, and what the token can access`,
     );
   }
   throw new PinError(
