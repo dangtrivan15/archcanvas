@@ -442,7 +442,7 @@ describe('useCanvasRenderer: a project that extends another', () => {
   };
 
   function open(patch: Record<string, unknown>, extendsName: string | null = 'core') {
-    const loaded = { filePath: '.archcanvas/main.yaml', data: patch, doc: undefined };
+    const loaded = { filePath: '.archcanvas/main.yaml', data: patch };
     useFileStore.setState({
       project: {
         root: loaded,
@@ -552,7 +552,7 @@ describe('useCanvasRenderer: layout of a project that extends another (1A)', () 
   const pos = (x: number, y: number) => ({ x, y });
 
   function open(patch: Record<string, unknown>) {
-    const loaded = { filePath: '.archcanvas/main.yaml', data: patch, doc: undefined };
+    const loaded = { filePath: '.archcanvas/main.yaml', data: patch };
     useFileStore.setState({
       project: {
         root: loaded,

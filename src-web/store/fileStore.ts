@@ -4,7 +4,6 @@ import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
-import type { Document } from 'yaml';
 import { PatchCanvas, type Canvas } from '../types';
 import {
   loadProject as loadProjectFile,
@@ -136,12 +135,12 @@ interface FileStoreState {
   markClean: (canvasId: string) => void;
   updateCanvasData: (canvasId: string, data: Canvas) => void;
   /** Replace a canvas with the version read from disk. The canvas is clean afterwards. */
-  replaceFromDisk: (canvasId: string, data: Canvas, doc: Document, diskHash: string) => void;
+  replaceFromDisk: (canvasId: string, data: Canvas, diskHash: string) => void;
   /** Record which disk version the canvas is known against (`undefined` = expected absent). */
   setDiskHash: (canvasId: string, hash: string | undefined) => void;
   /** Drop a canvas whose file is gone, recording why. */
   unloadCanvas: (canvasId: string, issue?: LoadIssue) => void;
-  /** Add a canvas read from disk. It is clean, and keeps its `doc` and `diskHash`. */
+  /** Add a canvas read from disk. It is clean, and keeps its `diskHash`. */
   addLoadedCanvas: (canvasId: string, canvas: LoadedCanvas) => void;
   /** Rewrite the project's load issues. */
   updateErrors: (update: (errors: LoadIssue[]) => LoadIssue[]) => void;
@@ -273,7 +272,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       entities: [],
       edges: [],
     };
-    const root: LoadedCanvas = { filePath: '', data, doc: undefined };
+    const root: LoadedCanvas = { filePath: '', data };
     const canvases = new Map<string, LoadedCanvas>();
     canvases.set(ROOT_CANVAS_KEY, root);
     const byFile = new Map([[root.filePath, root]]);
@@ -419,10 +418,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const canvas = project.canvases.get(canvasId);
     if (!canvas) return;
 
-    // Update the canvas entry: replace data and clear the stale YAML Document AST
-    // so that the next save falls back to plain stringify rather than merging
-    // into a stale doc (which could corrupt the output).
-    const updatedCanvas: LoadedCanvas = { ...canvas, data, doc: undefined };
+    const updatedCanvas: LoadedCanvas = { ...canvas, data };
 
     // Clone the Map and rebuild the project object so Zustand's shallow
     // equality check detects the change and triggers a re-render.
@@ -442,11 +438,11 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     });
   },
 
-  replaceFromDisk: (canvasId, data, doc, diskHash) => {
+  replaceFromDisk: (canvasId, data, diskHash) => {
     const { project } = get();
     const canvas = project?.canvases.get(canvasId);
     if (!project || !canvas) return;
-    const next: LoadedCanvas = { ...canvas, data, doc, diskHash };
+    const next: LoadedCanvas = { ...canvas, data, diskHash };
     const nextDirty = new Set(get().dirtyCanvases);
     nextDirty.delete(canvasId);
     set({ project: withCanvas(project, canvasId, next), dirtyCanvases: nextDirty });
@@ -503,7 +499,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     }
 
     noteSessionFile(filePath);
-    const entry = { filePath, data, doc: undefined };
+    const entry = { filePath, data };
     const nextCanvases = new Map(project.canvases);
     nextCanvases.set(canvasId, entry);
     const nextByFile = new Map(project.byFile);

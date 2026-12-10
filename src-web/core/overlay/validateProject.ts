@@ -20,6 +20,7 @@ import { checkAccessRules } from './accessRules';
 import { checkLinks, type LinkCheckOptions, type LinkResult } from './links';
 import { checkIntegrity } from './integrity';
 import { unreferencedFileFindings } from './unreferenced';
+import { yamlCommentFindings } from './yamlComments';
 
 export interface ProjectModel {
   view: ResolvedView;
@@ -244,8 +245,10 @@ export async function validateProject(
   // 6. Installation-level, over the full view.
   all.push(...model.trustFindings);
 
-  // 7. Files nobody reaches; they name their own file, so they skip the mapping below.
+  // 7. Files nobody reaches, and own files with YAML comments; they name their own file,
+  //    so they skip the mapping below.
   placed.push(...(await unreferencedFileFindings(view)));
+  placed.push(...(await yamlCommentFindings(view)));
 
   // 8. Links.
   const { links, findings: linkFindings } = await checkLinks(index, opts.links);

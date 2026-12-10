@@ -106,7 +106,7 @@ describe('ValidationPanel', () => {
 });
 
 describe('ValidationPanel: Combined view section', () => {
-  const file = (data: Record<string, unknown>) => ({ data, filePath: MAIN_CANVAS_FILE, doc: undefined, diskHash: 'h' });
+  const file = (data: Record<string, unknown>) => ({ data, filePath: MAIN_CANVAS_FILE, diskHash: 'h' });
 
   function extendWith(rootData: Record<string, unknown>, errors: LoadIssue[], baseIssues: LoadIssue[] = []) {
     const root = file({ apiVersion: 'v1', extends: 'core', project: { name: 'Cloud' }, ...rootData });

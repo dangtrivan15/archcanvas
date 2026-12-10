@@ -27,7 +27,7 @@ const baseCanvases = new Map<string, Canvas>([
 ]);
 
 function open(rootPatch: Record<string, unknown> = {}) {
-  const root = { filePath: '.archcanvas/main.yaml', data: c(rootPatch), doc: undefined };
+  const root = { filePath: '.archcanvas/main.yaml', data: c(rootPatch) };
   useFileStore.setState({
     project: {
       root,
@@ -202,7 +202,7 @@ describe('the name of the new patch file', () => {
     expect(own('svc')!.filePath).toBe('.archcanvas/svc-2.yaml');
 
     open({});
-    const other = { filePath: '.archcanvas/svc.yaml', data: c({}), doc: undefined };
+    const other = { filePath: '.archcanvas/svc.yaml', data: c({}) };
     useFileStore.getState().registerCanvas('other', other.filePath, other.data);
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('.archcanvas/svc-2.yaml');
@@ -364,7 +364,7 @@ describe('batch ops bootstrap only when something applies', () => {
 describe('a first edit never hijacks or breaks what the project already says', () => {
   it('an added subsystem the base also has an id for stays a full canvas', () => {
     open({ nodes: [{ id: 'cache', ref: 'cache.yaml', add: true }] });
-    const added = { filePath: '.archcanvas/cache.yaml', data: c({ nodes: [{ id: 'mine', type: 'data/cache' }] }), doc: undefined };
+    const added = { filePath: '.archcanvas/cache.yaml', data: c({ nodes: [{ id: 'mine', type: 'data/cache' }] }) };
     useFileStore.getState().registerCanvas('cache', added.filePath, added.data);
     useBaseStore.setState({ canvases: new Map([...baseCanvases, ['cache', c({ nodes: [{ id: 'b', type: 'data/cache' }] })]]) });
     useHistoryStore.getState().clear();
@@ -526,8 +526,8 @@ describe('final review', () => {
   });
 
   it('createSubsystem in a project that extends nothing avoids a loaded file and a name saved this session', () => {
-    const root = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'x', ref: 'billing.yaml' }] }), doc: undefined };
-    const billing = { filePath: '.archcanvas/billing.yaml', data: c({ nodes: [] }), doc: undefined };
+    const root = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'x', ref: 'billing.yaml' }] }) };
+    const billing = { filePath: '.archcanvas/billing.yaml', data: c({ nodes: [] }) };
     useFileStore.setState({
       project: {
         root,

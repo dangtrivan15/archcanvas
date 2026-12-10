@@ -134,7 +134,7 @@ describe('validationStore.runValidation on an extending project', () => {
 
   function extend() {
     const patch = { edges: [{ from: { node: 'a' }, to: { node: 'b' }, add: true }] };
-    const loaded = { filePath: '.archcanvas/main.yaml', data: patch, doc: undefined };
+    const loaded = { filePath: '.archcanvas/main.yaml', data: patch };
     useFileStore.setState({
       project: {
         root: loaded,

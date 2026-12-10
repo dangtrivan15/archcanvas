@@ -805,3 +805,40 @@ describe('file-unreferenced', () => {
     expect(unref(r)).toEqual([]);
   });
 });
+
+describe('yaml-comment', () => {
+  const comments = (r: { result: { findings: { ruleId: string; severity: string; file?: string; message: string }[] } }) =>
+    r.result.findings.filter((f) => f.ruleId === 'yaml-comment');
+
+  it("reports each of the project's own files that has comments, once, with their lines", async () => {
+    const fs = new InMemoryFileSystem('p');
+    fs.seed({
+      '.archcanvas/main.yaml': '# header\napiVersion: v1\nproject: { name: P }\nnodes:\n  - id: svc # the API\n    ref: svc.yaml\n',
+      '.archcanvas/svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\n',
+    });
+    const found = comments(await validateView(fs, null));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'info', file: '.archcanvas/main.yaml' });
+    expect(found[0].message).toContain('lines 1, 5');
+    expect(found[0].message).toContain('archcanvas fmt');
+    expect(found[0].message).toContain('description');
+  });
+
+  it("an extending project: its own patch file is reported, the base's files are not", async () => {
+    const base = new InMemoryFileSystem('base');
+    base.seed({
+      '.archcanvas/main.yaml': '# the base\napiVersion: v1\nproject: { name: B }\nnodes:\n  - id: svc\n    ref: svc.yaml\n  - id: db\n    ref: db.yaml\n',
+      '.archcanvas/svc.yaml': '# base subsystem\napiVersion: v1\nid: svc\ntype: compute/service\n',
+      '.archcanvas/db.yaml': '# only the base has this file\napiVersion: v1\nid: db\ntype: data/database\n',
+    });
+    const local = new InMemoryFileSystem('local');
+    local.seed({
+      '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'base', projects: { base: { path: 'base' } }, nodes: [{ id: 'svc', ref: 'svc.yaml' }] }),
+      '.archcanvas/svc.yaml': 'apiVersion: v1\n# why this patch\ndescription: changed here\n',
+    });
+    const open: ProjectOpener = async () => base;
+    const found = comments(await validateView(local, open));
+    expect(found.map((f) => [f.file, f.message.includes('line 2')])).toEqual([['.archcanvas/svc.yaml', true]]);
+    expect(found[0].message).toContain("a description this file already sets (a new one in a patch file replaces the base's text");
+  });
+});

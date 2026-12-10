@@ -31,7 +31,7 @@ const baseRoot = c({
 });
 
 function open(patch: Record<string, unknown>, status: 'ready' | 'loading' = 'ready') {
-  const root = { filePath: '.archcanvas/main.yaml', data: c(patch), doc: undefined };
+  const root = { filePath: '.archcanvas/main.yaml', data: c(patch) };
   useFileStore.setState({
     project: {
       root,

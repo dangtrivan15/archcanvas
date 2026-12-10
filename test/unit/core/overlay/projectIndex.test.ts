@@ -142,7 +142,6 @@ describe('buildProjectIndex', () => {
     const mk = (file: string, id: string, ref: string): LoadedCanvas => ({
       filePath: `.archcanvas/${file}`,
       data: { nodes: [{ id, ref }, { id: 'leaf', type: 'x/y' }] },
-      doc: undefined,
     } as LoadedCanvas);
     const a = mk('a.yaml', 'toB', 'b.yaml');
     const b = mk('b.yaml', 'toA', 'a.yaml');

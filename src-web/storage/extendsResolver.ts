@@ -241,7 +241,7 @@ async function compose(below: Layer, self: ProjectHandle, root: CanvasFile<Patch
       project: name,
       file: patch.filePath,
     });
-    byFile.set(target, { filePath: target, data: result.canvas, doc: undefined });
+    byFile.set(target, { filePath: target, data: result.canvas });
     provenance.set(canvasNameOf(target), result.provenance);
     entry(writers, target).set(name, patch.filePath);
     const kept = new Set((result.canvas.nodes ?? []).map((n) => n.id));

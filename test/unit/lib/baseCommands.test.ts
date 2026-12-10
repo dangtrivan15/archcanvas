@@ -22,7 +22,7 @@ async function open(rev: string, dirty = false) {
   const fs = new InMemoryFileSystem('app');
   await fs.writeFile(MAIN, mainText(rev));
   const data = { apiVersion: 'v1', extends: 'core', projects: { core: { git: 'https://github.com/fixtures/core', rev } } };
-  const root = { filePath: MAIN, data, doc: undefined };
+  const root = { filePath: MAIN, data };
   useFileStore.setState({
     fs,
     error: null,
