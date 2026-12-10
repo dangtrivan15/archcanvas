@@ -212,7 +212,7 @@ The format uses plain words. This table maps them to the vocabularies readers of
 
 A project may extend one other project, its **base**. It takes the base's whole design, and each of its canvas files is a **patch**: a set of changes to the matching base canvas. Use it for layers of one product (a core design, an edition built on it) and for installations. An installation adds where things run, how trusted each place is, per-installation details such as URLs, and components that only it has. Several installations of one design are several small projects.
 
-The **resolved view** is the project's canvases with every patch applied, down the whole chain. \`validate\` and the query commands analyse it, and \`archcanvas resolve\` prints it. The app does not show resolved views yet: it opens an extending project with only that project's own files and a banner.
+The **resolved view** is the project's canvases with every patch applied, down the whole chain. \`validate\` and the query commands analyse it, and \`archcanvas resolve\` prints it. The app shows the resolved view too: the base's nodes with what this project adds or changes marked. Edits to base nodes are saved as patch entries in this project's own files, and the base is never written.
 
 ~~~yaml
 # local/.archcanvas/main.yaml

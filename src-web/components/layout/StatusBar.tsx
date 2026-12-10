@@ -1,6 +1,7 @@
 import { useShallow } from "zustand/react/shallow";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useFileStore } from "@/store/fileStore";
+import { useCombined } from "@/store/combinedCanvas";
 import { useNavigationStore } from "@/store/navigationStore";
 import { useCanvasStore } from "@/store/canvasStore";
 import { useDiskSyncStore } from "@/store/diskSyncStore";
@@ -86,9 +87,9 @@ export function StatusBar() {
   );
   const navigateTo = useNavigationStore((s) => s.navigateTo);
 
-  const loaded = getCanvas(currentCanvasId);
-  const nodeCount = loaded?.data.nodes?.length ?? 0;
-  const edgeCount = loaded?.data.edges?.length ?? 0;
+  const shown = useCombined(currentCanvasId)?.canvas ?? getCanvas(currentCanvasId)?.data;
+  const nodeCount = shown?.nodes?.length ?? 0;
+  const edgeCount = shown?.edges?.length ?? 0;
 
   const scopeName = breadcrumb[breadcrumb.length - 1]?.displayName ?? 'Root';
   const isDirty = dirtyCanvases.size > 0;
@@ -278,7 +279,7 @@ export function StatusBar() {
             @{username}
           </span>
         )}
-        {loaded ? (
+        {shown ? (
           <>
             <span>{scopeName}</span>
             <span data-testid="node-count" data-count={nodeCount}><SlidingNumber number={nodeCount} /> {nodeCount === 1 ? 'node' : 'nodes'}</span>

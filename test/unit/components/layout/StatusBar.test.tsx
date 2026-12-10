@@ -63,15 +63,14 @@ vi.mock('@/store/uiStore', () => ({
 }));
 
 // Mock stores that StatusBar depends on
-vi.mock('@/store/fileStore', () => ({
-  useFileStore: vi.fn((selector) =>
-    selector({
-      dirtyCanvases: new Set(),
-      getCanvas: () => ({ data: { nodes: [], edges: [] } }),
-      project: { root: { filePath: 'test.yml' }, canvases: new Map(), byFile: new Map(), errors: [] },
-    }),
-  ),
-}));
+vi.mock('@/store/fileStore', () => {
+  const state = {
+    dirtyCanvases: new Set(),
+    getCanvas: () => ({ data: { nodes: [], edges: [] } }),
+    project: { root: { filePath: 'test.yml' }, canvases: new Map(), byFile: new Map(), errors: [] },
+  };
+  return { useFileStore: Object.assign(vi.fn((selector) => selector(state)), { getState: () => state }) };
+});
 
 vi.mock('@/store/navigationStore', () => ({
   useNavigationStore: vi.fn((selector) =>
