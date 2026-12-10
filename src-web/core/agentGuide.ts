@@ -28,6 +28,7 @@ The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix fin
 - In a project that extends another (section 7), every canvas file is a patch over the base, not a full canvas.
 - Do not write node positions, and keep any that are already there. The app places nodes that have no position; once someone arranges a canvas in the app, it saves every node's position.
 - Leave \`nodedefs/\` and \`registry.lock.yaml\` alone unless you are defining a new type.
+- Every file and folder ArchCanvas reads must be real, not a symbolic link. ArchCanvas never follows a link below the project root, in the app or the CLI: a file reached through one counts as missing, and the CLI writes nothing through it. \`validate\` names each link it met (\`symlink-ignored\`). To reuse another project's design, pin that project (section 7).
 
 ## 3. Canvas format
 
@@ -446,6 +447,7 @@ nodes:
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
 - \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files or anything under \`vendor/\`. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
+- \`symlink-ignored\` (warning): a symbolic link below the project root that a check met, with its own path. ArchCanvas does not follow links, so what it leads to counts as missing; the app cannot see links, so only the CLI reports this.
 - \`yaml-comment\` (info): one of this project's own canvas files has YAML comments, listed by line. Move what a reader needs into a \`description\`, or delete them. A base's files are never reported.
 - Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` (a \`ref\` that is not a flat \`.yaml\` file name), \`ref-cycle\` (errors).
 

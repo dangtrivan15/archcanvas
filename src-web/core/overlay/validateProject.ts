@@ -136,6 +136,11 @@ export async function validateProject(
     nodeDefIssues?: { file: string; message: string }[];
     /** Bases whose type definitions had problems: `project` is the chain's name for the base. */
     baseNodeDefProblems?: { project: string; count: number }[];
+    /**
+     * The symbolic links the project's file system met, which it treated as missing. Called after
+     * every other check, since they read files too. The app's file system can't see links.
+     */
+    skippedLinks?: () => readonly string[];
   },
 ): Promise<ProjectValidation> {
   const { view, index } = model;
@@ -254,7 +259,23 @@ export async function validateProject(
   const { links, findings: linkFindings } = await checkLinks(index, opts.links);
   all.push(...linkFindings);
 
-  // 9. The file to fix, decided in this one place.
+  // 9. Symbolic links any step above met: each one is why a file it needed counted as missing.
+  for (const link of opts.skippedLinks?.() ?? []) {
+    placed.push(
+      integrityFinding(
+        'symlink-ignored',
+        'warning',
+        `'${link}' is a symbolic link. ArchCanvas does not follow links, so it counts as missing, as it does in the app`,
+        {
+          file: link,
+          suggestion:
+            "Replace the link with the real file or folder, or refer to the real path. To reuse another project's design, pin that project (guide section 7)",
+        },
+      ),
+    );
+  }
+
+  // 10. The file to fix, decided in this one place.
   const findings = dedupeAndSort([...placed, ...all.map((f) => fileToFix(f, view))]);
   const summary = emptySummary();
   for (const f of findings) {

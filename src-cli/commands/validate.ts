@@ -37,6 +37,7 @@ export const validateCommand: CommandSpec = {
       links: project.linkOptions(requireProjects),
       nodeDefIssues: project.nodeDefIssues,
       baseNodeDefProblems: project.baseNodeDefProblems,
+      skippedLinks: project.skippedLinks,
     });
 
     const cli = findings.map(toCliFinding);

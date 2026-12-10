@@ -258,7 +258,7 @@ describe('contract polish', () => {
 
 });
 
-describe('a symlink that leads outside the project', () => {
+describe('symbolic links in a project are never followed', () => {
   const SECRET = 'db_password: hunter2-SECRET\n';
   function outsideFile(): string {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-outside-')));
@@ -266,9 +266,10 @@ describe('a symlink that leads outside the project', () => {
     writeFileSync(join(dir, 'secret.yaml'), SECRET);
     return join(dir, 'secret.yaml');
   }
+  const ORDERS = 'project: { name: P }\nnodes:\n  - id: orders\n    ref: orders.yaml\n';
 
-  it('as a subsystem file: resolve prints nothing from it and validate reports ref-load-failed', async () => {
-    const root = project({ 'main.yaml': 'project: { name: P }\nnodes:\n  - id: orders\n    ref: orders.yaml\n' });
+  it('a subsystem file linked to outside: resolve prints nothing from it; validate names the link', async () => {
+    const root = project({ 'main.yaml': ORDERS });
     symlinkSync(outsideFile(), join(root, '.archcanvas', 'orders.yaml'));
 
     const resolved = await cli(['resolve', '--canvas', 'orders', '--root', root]);
@@ -279,18 +280,49 @@ describe('a symlink that leads outside the project', () => {
     expect(findingsOf(doc)).toContainEqual(expect.objectContaining({
       id: 'ref-load-failed',
       severity: 'error',
-      message: expect.stringContaining('Path escapes the project root through a symlink: .archcanvas/orders.yaml'),
+      message: "Failed to load ref 'orders.yaml': .archcanvas/orders.yaml is a symbolic link, which ArchCanvas does not follow",
+    }));
+    expect(findingsOf(doc)).toContainEqual(expect.objectContaining({
+      id: 'symlink-ignored', severity: 'warning', file: '.archcanvas/orders.yaml',
     }));
     expect(JSON.stringify(doc)).not.toContain('hunter2');
   });
 
-  it('as main.yaml: the project is unloadable and nothing from the file is printed', async () => {
+  it('a subsystem file linked inside the project counts as missing too, as in the app', async () => {
+    const root = project({
+      'main.yaml': ORDERS,
+      'real-orders.yaml': 'nodes:\n  - id: pg\n    type: data/database\n',
+    });
+    symlinkSync('real-orders.yaml', join(root, '.archcanvas', 'orders.yaml'));
+
+    const { code, doc } = await json(['validate', '--root', root]);
+    expect(code).toBe(1);
+    const found = findingsOf(doc).map((f) => [f.id, f.file]);
+    expect(found).toContainEqual(['ref-load-failed', '.archcanvas/main.yaml']);
+    expect(found).toContainEqual(['symlink-ignored', '.archcanvas/orders.yaml']);
+    expect(found).toContainEqual(['file-unreferenced', '.archcanvas/real-orders.yaml']);
+
+    const resolved = await json(['resolve', '--canvas', 'orders', '--root', root]);
+    expect(JSON.stringify(resolved.doc)).not.toContain('"pg"');
+  });
+
+  it('a linked main.yaml: the project is unloadable, the error names the link, nothing from it is printed', async () => {
     const root = project({});
     mkdirSync(join(root, '.archcanvas'));
     symlinkSync(outsideFile(), join(root, '.archcanvas', 'main.yaml'));
     const r = await cli(['resolve', '--root', root]);
-    expect(r.code).not.toBe(0);
-    expect(r.out + r.err).toContain('through a symlink');
+    expect(r.code).toBe(2);
+    expect(r.out + r.err).toContain('Cannot read .archcanvas/main.yaml: .archcanvas/main.yaml is a symbolic link, which ArchCanvas does not follow');
     expect(r.out + r.err).not.toContain('hunter2');
+  });
+
+  it('a linked .archcanvas folder: the project is unloadable and the error names the folder', async () => {
+    const real = project({ 'main.yaml': 'project: { name: Shared }\nnodes: []\n' });
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-regression-')));
+    dirs.push(root);
+    symlinkSync(join(real, '.archcanvas'), join(root, '.archcanvas'));
+    const r = await cli(['validate', '--root', root]);
+    expect(r.code).toBe(2);
+    expect(r.out + r.err).toContain('Cannot read .archcanvas/main.yaml: .archcanvas is a symbolic link, which ArchCanvas does not follow');
   });
 });
