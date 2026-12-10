@@ -135,8 +135,8 @@ export function patchFileName(ref: string, id: string, taken: (name: string) => 
 /**
  * Whether a file name under `.archcanvas` is taken: by a canvas of the project, by a
  * file some `ref` of the project names (loaded or not), by (with `withBase`) a canvas file of the base chain,
- * by a file the app manages, by a file on disk when the project opened (loaded or not), or by a file this
- * session registered or saved. Case-insensitive.
+ * by a file the app manages, by a file on disk when the project opened or at a later watcher poll (loaded or
+ * not), or by a file this session registered or saved. Case-insensitive.
  */
 function nameTaken(withBase = false): (name: string) => boolean {
   const project = useFileStore.getState().project;

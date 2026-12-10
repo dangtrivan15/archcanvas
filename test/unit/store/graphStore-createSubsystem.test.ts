@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { enablePatches } from 'immer';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
@@ -7,6 +7,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { resetSessionFiles } from '@/storage/sessionFiles';
+import { watchProjectFiles } from '@/store/diskSyncWatch';
 
 enablePatches();
 
@@ -193,5 +194,28 @@ describe('graphStore.createSubsystem in a plain project with files on disk', () 
     expect(useFileStore.getState().project!.errors).toEqual([]);
     expect(useFileStore.getState().getCanvas('stray')!.data.type).toBe('compute/service');
     expect(fs.getAll()['.archcanvas/stray.yaml']).toBe(STRAY);
+  });
+});
+
+describe('a file an agent adds under .archcanvas after the project opened', () => {
+  it('is not taken by a new subsystem once the watcher has polled', async () => {
+    vi.useFakeTimers();
+    useFileStore.setState({ project: null, fs: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    const unwatch = watchProjectFiles();
+    try {
+      const fs = new InMemoryFileSystem();
+      fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
+      await useFileStore.getState().openProject(fs);
+      await useRegistryStore.getState().initialize();
+      // Referenced by nothing yet, so only a listing of the folder can know the name is taken.
+      await fs.writeFile('.archcanvas/late.yaml', 'type: compute/service\n');
+      await vi.advanceTimersByTimeAsync(3000 + 50);
+      const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'late', type: 'compute/service' });
+      expect(r.ok).toBe(true);
+      expect(useFileStore.getState().getCanvas('late')!.filePath).toBe('.archcanvas/late-2.yaml');
+    } finally {
+      unwatch();
+      vi.useRealTimers();
+    }
   });
 });

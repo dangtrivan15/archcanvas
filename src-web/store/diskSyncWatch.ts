@@ -1,4 +1,5 @@
 import { createDiskWatcher, type DiskWatcher } from '../storage/diskWatcher';
+import { filesOnDisk, noteSessionFile } from '../storage/sessionFiles';
 import { useFileStore } from './fileStore';
 import { useDiskSyncStore } from './diskSyncStore';
 
@@ -22,6 +23,12 @@ export function watchProjectFiles(): () => void {
       watcher = createDiskWatcher(fs, {
         watched: () => useDiskSyncStore.getState().watchedPaths(),
         onBatch: (changes) => useDiskSyncStore.getState().applyBatch(changes, fs),
+        // A file added after the project opened (an agent's, say) must not become a new canvas's name.
+        onTick: async () => {
+          const names = await filesOnDisk(fs);
+          const now = useFileStore.getState();
+          if (now.status === 'loaded' && now.fs === fs) for (const name of names) noteSessionFile(name);
+        },
       });
     } else if (state.status !== 'loaded' && prev.status === 'loaded') {
       stop();
