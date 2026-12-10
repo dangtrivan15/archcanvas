@@ -179,6 +179,44 @@ describe('NodeFileSystem symbolic links', () => {
     expect(fs.skippedLinks()).toEqual(['.archcanvas/alias.yaml', '.archcanvas/orders.yaml', 'docs']);
   });
 
+  it('lists a folder whose links have names the path guard would refuse', async () => {
+    writeFileSync(inCanvasDir('real.yaml'), 'r');
+    symlinkSync('real.yaml', inCanvasDir('old\\notes.yaml'));
+    symlinkSync('../real.yaml', join(root, 'C:x.yaml'));
+    const fs = new NodeFileSystem(root);
+    expect(await fs.listFiles('.archcanvas')).toEqual(['real.yaml']);
+    expect(await fs.listEntries('.archcanvas')).toEqual([{ name: 'real.yaml', type: 'file' }]);
+    expect(await fs.listFilesRecursive('.')).toEqual(['.archcanvas/real.yaml']);
+    expect(fs.skippedLinks()).toEqual(['.archcanvas/old\\notes.yaml', 'C:x.yaml']);
+  });
+
+  it('records a link a listing skips only when it is a YAML file, the only kind listings are read for', async () => {
+    writeFileSync(inCanvasDir('real.yaml'), 'r');
+    symlinkSync('real.yaml', inCanvasDir('linked.yaml'));
+    symlinkSync('real.yaml', inCanvasDir('linked.yml'));
+    symlinkSync('real.yaml', inCanvasDir('README.md'));
+    mkdirSync(join(root, 'shared'));
+    symlinkSync('../shared', inCanvasDir('layout'));
+    const fs = new NodeFileSystem(root);
+    await fs.listFilesRecursive('.archcanvas');
+    expect(fs.skippedLinks()).toEqual(['.archcanvas/linked.yaml', '.archcanvas/linked.yml']);
+    expect(await fs.exists('.archcanvas/README.md')).toBe(false);
+    expect(fs.skippedLinks()).toEqual(['.archcanvas/README.md', '.archcanvas/linked.yaml', '.archcanvas/linked.yml']);
+  });
+
+  it('records one link once, by its name on disk, however a path spells it', async () => {
+    writeFileSync(inCanvasDir('real.yaml'), 'r');
+    symlinkSync('real.yaml', inCanvasDir('Orders.yaml'));
+    const fs = new NodeFileSystem(root);
+    const caseInsensitive = existsSync(join(root, '.ARCHCANVAS', 'orders.yaml'));
+    await fs.listFiles('.archcanvas');
+    await expect(fs.readFile('.archcanvas/Orders.yaml')).rejects.toEqual(notFollowed('.archcanvas/Orders.yaml'));
+    if (caseInsensitive) {
+      await expect(fs.readFile('.ARCHCANVAS/orders.yaml')).rejects.toEqual(notFollowed('.archcanvas/Orders.yaml'));
+    }
+    expect(fs.skippedLinks()).toEqual(['.archcanvas/Orders.yaml']);
+  });
+
   it('works when the root itself is reached through a link', async () => {
     writeFileSync(join(root, 'main.yaml'), 'm');
     symlinkSync('root', join(tmp, 'root-link'));

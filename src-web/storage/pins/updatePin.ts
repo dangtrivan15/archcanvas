@@ -1,6 +1,6 @@
 import { parse } from 'yaml';
 import type { FileSystem } from '../../platform/fileSystem';
-import { asSentence } from '../errorText';
+import { asSentence, reasonOf } from '../errorText';
 import { latestCommit } from './github';
 import { PinError, parsePin, parsePinTarget } from './pin';
 import { ensurePin, type EnsureDeps } from './ensurePin';
@@ -82,8 +82,8 @@ export async function updatePin(
   let text: string;
   try {
     text = await rootFs.readFile(MAIN);
-  } catch {
-    throw new PinError('invalid', `cannot read ${MAIN}`);
+  } catch (err) {
+    throw new PinError('invalid', `cannot read ${MAIN}: ${reasonOf(err)}`);
   }
   const projects = projectsOf(text);
   if (!Object.hasOwn(projects, name)) {

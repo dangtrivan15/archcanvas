@@ -28,7 +28,7 @@ The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix fin
 - In a project that extends another (section 7), every canvas file is a patch over the base, not a full canvas.
 - Do not write node positions, and keep any that are already there. The app places nodes that have no position; once someone arranges a canvas in the app, it saves every node's position.
 - Leave \`nodedefs/\` and \`registry.lock.yaml\` alone unless you are defining a new type.
-- Every file and folder ArchCanvas reads must be real, not a symbolic link. ArchCanvas never follows a link below the project root, in the app or the CLI: a file reached through one counts as missing, and nothing is written through it. \`validate\` names each link it met (\`symlink-ignored\`). To reuse another project's design, pin that project (section 7).
+- Every file and folder ArchCanvas reads must be real, not a symbolic link. ArchCanvas never follows a link below the project root, in the app or the CLI: a file reached through one counts as missing, and the CLI writes nothing through it. \`validate\` names each link it met (\`symlink-ignored\`). To reuse another project's design, pin that project (section 7).
 
 ## 3. Canvas format
 

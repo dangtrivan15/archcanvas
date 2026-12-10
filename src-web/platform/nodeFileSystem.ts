@@ -55,18 +55,45 @@ export class NodeFileSystem implements FileSystem {
         break;
       }
       if (isLink) {
-        this.links.add(rel);
-        throw new LinkNotFollowedError(rel);
+        const link = await this.onDisk(rel);
+        this.links.add(link);
+        throw new LinkNotFollowedError(link);
       }
     }
     return full;
   }
 
-  /** `entries` without symbolic links, each of which is recorded; `dir` is their folder, as the caller gave it. */
+  /**
+   * `rel` spelled as its folders list it, so one entry is recorded once on a file system that
+   * ignores case or Unicode form. A segment with no single such match keeps the caller's spelling.
+   */
+  private async onDisk(rel: string): Promise<string> {
+    const fold = (name: string) => name.normalize('NFC').toLowerCase();
+    const out: string[] = [];
+    for (const segment of rel.split('/')) {
+      let names: string[];
+      try {
+        names = await readdir(join(this.rootPath, ...out));
+      } catch {
+        names = [];
+      }
+      const matches = names.includes(segment) ? [segment] : names.filter((n) => fold(n) === fold(segment));
+      out.push(matches.length === 1 ? matches[0] : segment);
+    }
+    return out.join('/');
+  }
+
+  /**
+   * `entries` without symbolic links. A skipped link is recorded only when it is a YAML file: a
+   * listing is read only for canvas and type files, and any other file is read by its path, which
+   * records a link on the way. `dir` is their folder as the caller gave it, which the caller has
+   * already resolved; an entry's name is used as it is, whatever characters it has.
+   */
   private withoutLinks<T extends Dirent>(entries: T[], dir: string): T[] {
+    const base = normalizeInsideRoot(dir);
     return entries.filter((e) => {
       if (!e.isSymbolicLink()) return true;
-      this.links.add(normalizeInsideRoot(dir === '' ? e.name : `${dir}/${e.name}`));
+      if (/\.ya?ml$/.test(e.name)) this.links.add(base === '' ? e.name : `${base}/${e.name}`);
       return false;
     });
   }

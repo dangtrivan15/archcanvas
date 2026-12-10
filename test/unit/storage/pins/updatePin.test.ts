@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { LinkNotFollowedError } from '@/platform/pathGuard';
 import { PinError } from '@/storage/pins/pin';
 import { updatePin } from '@/storage/pins/updatePin';
 import { copyDir, parsePin } from '@/storage/pins/pin';
@@ -57,6 +58,16 @@ describe('updatePin', () => {
     const result = await updatePin(fs, 'core', deps);
     expect(result).toEqual({ name: 'core', from: HEAD, to: HEAD, branch: 'main', changed: false });
     expect(await fs.readFile('.archcanvas/main.yaml')).toBe(text);
+  });
+
+  it('says why main.yaml cannot be read', async () => {
+    const fs = Object.assign(new InMemoryFileSystem(), {
+      readFile: () => Promise.reject(new LinkNotFollowedError(MAIN)),
+    });
+    const fake = github();
+    const err = await updatePin(fs, 'core', { fetch: fake.fetch, tokenFor: async () => undefined }).catch((e) => e);
+    expect(err).toBeInstanceOf(PinError);
+    expect(err.message).toBe(`cannot read ${MAIN}: ${MAIN} is a symbolic link, which ArchCanvas does not follow`);
   });
 
   it('refuses a name this project does not declare itself', async () => {

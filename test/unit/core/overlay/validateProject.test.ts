@@ -907,6 +907,39 @@ describe('symlink-ignored', () => {
     expect(summary.warning).toBe(findings.filter((f) => f.severity === 'warning').length);
   });
 
+  it('includes a link only the project-link check met, which runs last', async () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'archcanvas-links-')));
+    dirs.push(root);
+    mkdirSync(path.join(root, '.archcanvas', 'vendor'), { recursive: true });
+    mkdirSync(path.join(root, 'elsewhere', '.archcanvas'), { recursive: true });
+    writeFileSync(
+      path.join(root, '.archcanvas', 'main.yaml'),
+      y({
+        apiVersion: 'v1',
+        project: { name: 'P' },
+        projects: { core: { git: 'https://github.com/acme/core', rev: 'a'.repeat(40) } },
+        nodes: [{ id: 'w', type: 'compute/worker', link: { project: 'core', node: 'worker' } }],
+      }),
+    );
+    writeFileSync(path.join(root, 'elsewhere', '.archcanvas', 'main.yaml'), y({ nodes: [{ id: 'worker', type: 'compute/worker' }] }));
+    symlinkSync('../../elsewhere', path.join(root, '.archcanvas', 'vendor', 'core'));
+
+    const fs = new NodeFileSystem(root);
+    // Reads the linked project through the opened project's folder, as the pin opener does.
+    const open: ProjectOpener = async () => {
+      await fs.readFile('.archcanvas/vendor/core/.archcanvas/main.yaml');
+      return fs;
+    };
+    const view = await loadResolvedProject(fs, null);
+    const model = buildProjectModel(view, registry);
+    const { findings } = await validateProject(model, {
+      registry,
+      links: { openProject: open, chain: view.chain, requireProjects: false },
+      skippedLinks: () => fs.skippedLinks(),
+    });
+    expect(findings.filter((f) => f.ruleId === 'symlink-ignored').map((f) => f.file)).toEqual(['.archcanvas/vendor/core']);
+  });
+
   it('reports nothing when no reader is given, as in the app', async () => {
     const fs = new InMemoryFileSystem('p');
     fs.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [] }) });

@@ -1,4 +1,5 @@
 import type { FileSystem } from '../../platform/fileSystem';
+import { LinkNotFollowedError } from '../../platform/pathGuard';
 import { asSentence } from '../errorText';
 import { downloadFile, listProjectFiles } from './github';
 import { gitBlobSha } from './blobHash';
@@ -143,10 +144,10 @@ export async function ensurePin(rootFs: FileSystem, pin: Pin, deps: EnsureDeps):
     };
     await rootFs.writeFile(`${dir}/${MARKER}`, JSON.stringify(marker, null, 2) + '\n');
   } catch (err) {
-    throw new PinError(
-      'write-failed',
-      `${label}: could not write the downloaded copy to ${dir}: ${asSentence(err instanceof Error ? err.message : String(err))} Open the folder with write access.`,
-    );
+    const reason = asSentence(err instanceof Error ? err.message : String(err));
+    // Write access can't help with a link in the way: nothing is ever written through one.
+    const advice = err instanceof LinkNotFollowedError ? '' : ' Open the folder with write access.';
+    throw new PinError('write-failed', `${label}: could not write the downloaded copy to ${dir}: ${reason}${advice}`);
   }
   return view();
 }

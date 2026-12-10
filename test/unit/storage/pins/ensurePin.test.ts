@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { ensurePin, MARKER, type EnsureDeps } from '@/storage/pins/ensurePin';
 import { PinError, copyDir, describePin, type Pin } from '@/storage/pins/pin';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { LinkNotFollowedError } from '@/platform/pathGuard';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -196,6 +197,17 @@ describe('ensurePin', () => {
     expect(err.kind).toBe('write-failed');
     expect(err.message).toBe(
       `${describePin(pin)}: could not write the downloaded copy to ${copyDir(pin)}: denied. Open the folder with write access.`,
+    );
+  });
+
+  it('write-failed through a symbolic link names the link, without write-access advice', async () => {
+    const linked = Object.assign(new InMemoryFileSystem(), {
+      writeFile: () => Promise.reject(new LinkNotFollowedError('.archcanvas/vendor')),
+    });
+    const err = await rejection(ensurePin(linked, pin, deps));
+    expect(err.kind).toBe('write-failed');
+    expect(err.message).toBe(
+      `${describePin(pin)}: could not write the downloaded copy to ${copyDir(pin)}: .archcanvas/vendor is a symbolic link, which ArchCanvas does not follow.`,
     );
   });
 
