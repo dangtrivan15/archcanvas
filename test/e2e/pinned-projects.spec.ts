@@ -4,6 +4,9 @@ import { fakeGitHub, filesFromFolder } from '../helpers/fakeGitHub';
 import { OWNER, REV, test } from './helpers/githubRoute';
 import { memoryFiles, openMemoryProject } from './helpers/memoryProject';
 import { openCommandPalette } from './helpers/keyboard';
+import { InMemoryFileSystem } from '../../src-web/platform/inMemoryFileSystem';
+import { ensurePin } from '../../src-web/storage/pins/ensurePin';
+import { parsePin } from '../../src-web/storage/pins/pin';
 
 const BASE_FILES = filesFromFolder(resolve(import.meta.dirname, '../fixtures/format-v1/extends'));
 const NEXT_REV = 'fedcba9876543210fedcba9876543210fedcba98';
@@ -31,7 +34,7 @@ const withQueue = (files: Record<string, string>) => ({
 });
 
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
-const banner = (page: Page) => page.getByRole('status').filter({ hasText: /Downloading|Can't load|GitHub token|downloaded copy/ });
+const banner = (page: Page) => page.getByRole('status').filter({ hasText: /Downloading|Can't load|downloaded copy/ });
 
 test('an extending project downloads its pinned base and shows the combined view', async ({ page, github }) => {
   github.serve(fakeGitHub([{ owner: OWNER, repo: 'extends', commits: { [REV]: BASE_FILES } }]));
@@ -47,24 +50,36 @@ test('an extending project downloads its pinned base and shows the combined view
   expect(Object.keys(files)).toContain(`${COPY}/.archcanvas/main.yaml`);
 });
 
-test('a private base asks for a token, then loads with it', async ({ page, github }) => {
-  github.serve(
-    fakeGitHub([{ owner: OWNER, repo: 'extends', private: true, commits: { [REV]: BASE_FILES } }], {
-      tokens: { 'secret-token': [OWNER] },
-    }),
-  );
+test('a private base points to the CLI, and the copy the CLI downloads loads on Retry without asking GitHub', async ({ page, github }) => {
+  const fake = fakeGitHub([{ owner: OWNER, repo: 'extends', private: true, commits: { [REV]: BASE_FILES } }], {
+    tokens: { 'secret-token': [OWNER] },
+  });
+  github.serve(fake);
   await page.goto('/');
   await openMemoryProject(page, { '.archcanvas/main.yaml': pinned(REV) });
 
-  const form = page.getByRole('status').filter({ hasText: 'GitHub token' });
-  await expect(form).toContainText('private or doesn\'t exist');
+  const line = page.getByRole('status').filter({ hasText: "private or doesn't exist" });
+  await expect(line).toContainText('archcanvas validate');
+  await expect(line.locator('input')).toHaveCount(0);
   await expect(node(page, 'agent-runtime')).toHaveCount(0);
 
-  await page.getByLabel(`GitHub token for ${OWNER}`).fill('secret-token');
-  await page.getByRole('button', { name: 'Save' }).click();
+  // What `archcanvas validate` does in that folder: download the pin with the token the CLI found.
+  const cli = new InMemoryFileSystem('project');
+  const entry = { git: `https://github.com/${OWNER}/extends`, rev: REV, path: 'base' };
+  await ensurePin(cli, parsePin('app', entry), { fetch: fake.fetch, tokenFor: async () => 'secret-token' });
+  const written = await cli.listFilesRecursive('.archcanvas');
+  const copy = Object.fromEntries(await Promise.all(written.map(async (p) => [p, await cli.readFile(p)] as const)));
+  await page.evaluate((files) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const map = (window as any).__files__ as Map<string, string>;
+    for (const [path, text] of Object.entries(files)) map.set(path, text);
+  }, copy);
+  const asked = fake.requests.length;
 
+  await line.getByRole('button', { name: 'Retry' }).click();
   await expect(node(page, 'agent-runtime')).toBeVisible();
-  await expect(form).toHaveCount(0);
+  await expect(line).toHaveCount(0);
+  expect(fake.requests.length).toBe(asked);
 });
 
 test('Update moves the pin in main.yaml, keeps its comment, and loads the new base', async ({ page, github }) => {

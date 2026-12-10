@@ -1,13 +1,13 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { forgetGitHubToken, ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
+import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
 import { useFileStore } from '@/store/fileStore';
 import { useBaseStore } from '@/store/baseStore';
 import { usePinActionStore } from '@/store/pinActionStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { getToken, setToken } from '@/platform/githubTokens';
+import { openDB, STORE_NAME } from '@/platform/handleStore';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
 
 const OLD = 'a'.repeat(40);
@@ -165,9 +165,34 @@ describe('base commands', () => {
     expect(spy).toHaveBeenCalledWith(`https://github.com/fixtures/core/tree/${OLD}`, '_blank', 'noopener');
   });
 
-  it('forgetGitHubToken deletes the stored token', async () => {
-    await setToken('fixtures', 'tok');
-    await forgetGitHubToken('fixtures');
-    expect(await getToken('fixtures')).toBeUndefined();
+  it('Update of a private pin says to run archcanvas update, and sends no token', async () => {
+    // A token v0.26.0 saved, which GitHub would accept: the web app must not send it.
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put('tok', 'github-token:fixtures');
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+    const fake = fakeGitHub(
+      [{ owner: 'fixtures', repo: 'core', private: true, branches: { main: HEAD }, commits: { [OLD]: FILES, [HEAD]: FILES } }],
+      { tokens: { tok: ['fixtures'] } },
+    );
+    vi.stubGlobal('fetch', fake.fetch);
+    const fs = await open(OLD);
+    await updatePinnedProject('core');
+    const error = usePinActionStore.getState().error ?? '';
+    expect(error).toContain('https://github.com/fixtures/core is private, or does not exist');
+    expect(error).toContain("If it's private, run archcanvas update core in this project's folder");
+    expect(await fs.readFile(MAIN)).toBe(mainText(OLD));
+    expect(applyBatch).not.toHaveBeenCalled();
+  });
+
+  it('Update under a rate limit offers the CLI too', async () => {
+    const fake = fakeGitHub([{ owner: 'fixtures', repo: 'core', branches: { main: HEAD }, commits: { [OLD]: FILES, [HEAD]: FILES } }], { rateLimited: true });
+    vi.stubGlobal('fetch', fake.fetch);
+    await open(OLD);
+    await updatePinnedProject('core');
+    expect(usePinActionStore.getState().error).toMatch(/rate limit reached; try again after (\d\d:\d\d|later); or, with your gh login or GH_TOKEN, run archcanvas update core in this project's folder$/);
   });
 });

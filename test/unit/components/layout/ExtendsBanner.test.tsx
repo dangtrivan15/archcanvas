@@ -5,7 +5,6 @@ import { ExtendsBanner } from '@/components/layout/ExtendsBanner';
 import { useFileStore } from '@/store/fileStore';
 import { useBaseStore } from '@/store/baseStore';
 import * as commands from '@/lib/baseCommands';
-import { setToken, forgetToken } from '@/platform/githubTokens';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -21,7 +20,7 @@ vi.mock('motion/react', () => ({
 describe('ExtendsBanner', () => {
   const setBase = (s: Record<string, unknown>) =>
     useBaseStore.setState({ baseName: 'core', message: undefined, downloading: false, ...s });
-  const realSubmit = useBaseStore.getState().submitToken;
+  const realLoad = useBaseStore.getState().load;
 
   beforeEach(() => {
     useFileStore.setState({ extendsBase: undefined });
@@ -29,12 +28,10 @@ describe('ExtendsBanner', () => {
       status: 'idle',
       baseName: undefined,
       message: undefined,
-      owner: undefined,
       repo: undefined,
-      tokenRefused: false,
       downloading: false,
       failureKind: undefined,
-      submitToken: realSubmit,
+      load: realLoad,
     });
   });
 
@@ -96,44 +93,41 @@ describe('ExtendsBanner', () => {
     );
   });
 
-  it('needs-token shows a password field, Save, and the token page link', () => {
+  it('needs-cli says to download the repository with the CLI, then Retry', () => {
     useFileStore.setState({ extendsBase: 'core' });
-    setBase({ status: 'needs-token', owner: 'acme', repo: 'acme/core' });
+    setBase({ status: 'needs-cli', repo: 'acme/core', failureKind: 'needs-token' });
     render(<ExtendsBanner />);
-    const banner = screen.getByRole('status');
-    expect(banner.textContent).toContain(
-      'acme/core is private or doesn\'t exist. Paste a GitHub token that can read acme\'s repositories (fine-grained, read-only "Contents" is enough).',
+    expect(screen.getByRole('status').textContent).toContain(
+      "Can't load core: acme/core is private or doesn't exist. If it's private, download it with the CLI: run archcanvas validate in this project's folder (it uses your gh login or GH_TOKEN; the web app never holds GitHub tokens), then Retry.",
     );
-    const field = screen.getByLabelText('GitHub token for acme');
-    expect(field).toHaveAttribute('type', 'password');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
-    const link = screen.getByRole('link');
-    expect(link).toHaveAttribute('href', 'https://github.com/settings/personal-access-tokens/new');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('Save hands the trimmed token to submitToken for that owner, and is off while the field is empty', () => {
-    const submitToken = vi.fn(async () => {});
+  it('Retry loads the base again', () => {
+    const load = vi.fn(async () => {});
     useFileStore.setState({ extendsBase: 'core' });
-    setBase({ status: 'needs-token', owner: 'acme', repo: 'acme/core', submitToken });
+    setBase({ status: 'needs-cli', repo: 'acme/core', failureKind: 'needs-token', load });
     render(<ExtendsBanner />);
-    const save = screen.getByRole('button', { name: 'Save' });
-    expect(save).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('GitHub token for acme'), { target: { value: '  github_pat_x  ' } });
-    expect(save).toBeEnabled();
-    fireEvent.click(save);
-    expect(submitToken).toHaveBeenCalledWith('acme', 'github_pat_x');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it('needs-token after a refused token says so', () => {
+  it('no state asks for a GitHub token', () => {
     useFileStore.setState({ extendsBase: 'core' });
-    setBase({ status: 'needs-token', owner: 'acme', repo: 'acme/core', tokenRefused: true });
-    render(<ExtendsBanner />);
-    const text = screen.getByRole('status').textContent;
-    expect(text).toContain('GitHub refused the saved token for acme.');
-    expect(text).not.toContain('is private');
-    expect(screen.getByLabelText('GitHub token for acme')).toHaveAttribute('type', 'password');
+    const { rerender } = render(<ExtendsBanner />);
+    const states = [
+      { status: 'needs-cli', repo: 'acme/core', failureKind: 'needs-token' },
+      { status: 'failed', message: 'x', failureKind: 'not-found', repo: 'acme/core' },
+      { status: 'failed', message: 'x', failureKind: 'rate-limited', repo: 'acme/core' },
+      { status: 'failed', message: 'x', failureKind: 'network', repo: 'acme/core' },
+    ];
+    for (const state of states) {
+      act(() => setBase(state));
+      rerender(<ExtendsBanner />);
+      expect(screen.getByRole('status').querySelector('input')).toBeNull();
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(screen.getByRole('status').textContent).not.toMatch(/paste|token page/i);
+    }
   });
 
   it('ready with a notice shows the notice', () => {
@@ -147,7 +141,7 @@ describe('ExtendsBanner', () => {
 });
 
 describe('ExtendsBanner actions', () => {
-  const realSubmit = useBaseStore.getState().submitToken;
+  const realLoad = useBaseStore.getState().load;
   const projectWith = (entry: Record<string, unknown>) => {
     const root = { filePath: '.archcanvas/main.yaml', data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } }, doc: undefined };
     return { root, canvases: new Map(), byFile: new Map(), errors: [], extends: 'core' } as never;
@@ -158,8 +152,8 @@ describe('ExtendsBanner actions', () => {
   beforeEach(() => {
     useFileStore.setState({ extendsBase: 'core', project: projectWith(OWN_WITH_REV) });
     useBaseStore.setState({
-      status: 'idle', baseName: 'core', message: undefined, owner: undefined, repo: undefined,
-      tokenRefused: false, downloading: false, failureKind: undefined, submitToken: realSubmit,
+      status: 'idle', baseName: 'core', message: undefined, repo: undefined,
+      downloading: false, failureKind: undefined, load: realLoad,
     });
   });
 
@@ -179,13 +173,13 @@ describe('ExtendsBanner actions', () => {
     expect(screen.queryByRole('button', { name: 'Pin to latest' })).toBeNull();
   });
 
-  it('failed and needs-token look different from the info line', () => {
+  it('failed and needs-cli look different from the info line', () => {
     const { rerender } = render(<ExtendsBanner />);
     act(() => useBaseStore.setState({ status: 'loading' }));
     const info = screen.getByRole('status').className;
     expect(info).toContain('bg-accent');
     expect(info).not.toContain('bg-warning');
-    for (const state of [{ status: 'failed', message: 'x' }, { status: 'needs-token', owner: 'acme', repo: 'acme/core' }]) {
+    for (const state of [{ status: 'failed', message: 'x' }, { status: 'needs-cli', repo: 'acme/core' }]) {
       act(() => useBaseStore.setState(state as never));
       rerender(<ExtendsBanner />);
       const cls = screen.getByRole('status').className;
@@ -196,29 +190,34 @@ describe('ExtendsBanner actions', () => {
     }
   });
 
-  it('not-found with a saved token offers Replace token, which saves through submitToken', async () => {
-    await setToken('acme', 'old');
-    const submitToken = vi.fn(async () => {});
-    useBaseStore.setState({ status: 'failed', message: 'not found', failureKind: 'not-found', owner: 'acme', repo: 'acme/core', submitToken });
-    render(<ExtendsBanner />);
-    const replace = await screen.findByRole('button', { name: 'Replace token' });
-    fireEvent.change(screen.getByLabelText('GitHub token for acme'), { target: { value: ' new ' } });
-    fireEvent.click(replace);
-    expect(submitToken).toHaveBeenCalledWith('acme', 'new');
+  it('a rate limit or a network failure offers Retry', () => {
+    const load = vi.fn(async () => {});
+    const { rerender } = render(<ExtendsBanner />);
+    for (const failureKind of ['rate-limited', 'network'] as const) {
+      act(() => useBaseStore.setState({ status: 'failed', message: 'x', failureKind, repo: 'acme/core', load }));
+      rerender(<ExtendsBanner />);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    }
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('not-found without a saved token offers no token field', async () => {
-    await forgetToken('acme');
-    useBaseStore.setState({ status: 'failed', message: 'not found', failureKind: 'not-found', owner: 'acme', repo: 'acme/core' });
-    render(<ExtendsBanner />);
-    await act(async () => {});
-    expect(screen.queryByLabelText('GitHub token for acme')).toBeNull();
+  it('a rate limit also offers the signed-in CLI; a network failure does not', () => {
+    const { rerender } = render(<ExtendsBanner />);
+    const cli = "Or, with your gh login or GH_TOKEN, run archcanvas validate in this project's folder.";
+    act(() => useBaseStore.setState({ status: 'failed', message: 'x', failureKind: 'rate-limited', repo: 'acme/core' }));
+    rerender(<ExtendsBanner />);
+    expect(screen.getByRole('status').textContent).toContain(cli);
+    act(() => useBaseStore.setState({ status: 'failed', message: 'x', failureKind: 'network', repo: 'acme/core' }));
+    rerender(<ExtendsBanner />);
+    expect(screen.getByRole('status').textContent).not.toContain('archcanvas validate');
   });
 
-  it('rate-limited offers the token field', () => {
-    useBaseStore.setState({ status: 'failed', message: 'rate limit reached', failureKind: 'rate-limited', owner: 'acme', repo: 'acme/core' });
-    render(<ExtendsBanner />);
-    expect(screen.getByLabelText('GitHub token for acme')).toHaveAttribute('type', 'password');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  it('a failure that retrying cannot fix offers no Retry', () => {
+    const { rerender } = render(<ExtendsBanner />);
+    for (const failureKind of ['not-found', 'rev-not-found', 'path-not-found', 'invalid'] as const) {
+      act(() => useBaseStore.setState({ status: 'failed', message: 'x', failureKind, repo: 'acme/core' }));
+      rerender(<ExtendsBanner />);
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    }
   });
 });

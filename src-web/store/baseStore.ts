@@ -8,7 +8,6 @@ import { reasonOf } from '../storage/errorText';
 import { createPinOpener } from '../storage/pins/opener';
 import type { EnsureDeps } from '../storage/pins/ensurePin';
 import { PinError, parsePin, parsePinTarget, type PinErrorKind } from '../storage/pins/pin';
-import { getToken, setToken } from '../platform/githubTokens';
 import type { NodeDef } from '../types/nodeDefSchema';
 import { loadProjectLocal } from '../core/registry';
 import { loadBuiltins } from '../core/registry/loader';
@@ -16,19 +15,19 @@ import { loadLockfile } from '../core/registry/lockfile';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 
-export type BaseStatus = 'idle' | 'loading' | 'ready' | 'needs-token' | 'failed';
+/**
+ * `needs-cli`: GitHub won't show a repository of the chain without a token (it is private, or missing). The web app
+ * never holds GitHub tokens, so the CLI downloads it into this folder and a load uses that copy.
+ */
+export type BaseStatus = 'idle' | 'loading' | 'ready' | 'needs-cli' | 'failed';
 
 interface BaseStoreState {
   status: BaseStatus;
   baseName?: string;
-  /** `failed` and `needs-token`: why. `ready`: a notice from the load (a downloaded copy that had to be replaced), if any. */
+  /** `failed` and `needs-cli`: why. `ready`: a notice from the load (a downloaded copy that had to be replaced), if any. */
   message?: string;
-  /** `needs-token`: the GitHub owner whose token is missing or was refused. `failed` after a PinError: the owner of the repository being read. */
-  owner?: string;
-  /** `needs-token` and `failed` after a PinError: the repository that could not be read, as `<owner>/<repo>`. */
+  /** `needs-cli` and `failed` after a PinError: the repository that could not be read, as `<owner>/<repo>`. */
   repo?: string;
-  /** `needs-token`: a stored token for `owner` was sent, and GitHub refused it. */
-  tokenRefused: boolean;
   /** A pinned project is being downloaded for the load in progress. */
   downloading: boolean;
   /** The kind of the PinError that ended the last load; undefined when it did not end with one. */
@@ -46,8 +45,6 @@ interface BaseStoreState {
   load(): Promise<void>;
   reload(): Promise<void>;
   reset(): void;
-  /** Stores `token` for `owner`, then loads the base again. */
-  submitToken(owner: string, token: string): Promise<void>;
   /** Tests and e2e only: replaces the pin opener. */
   setOpenerOverride(opener: ProjectOpener | null): void;
 }
@@ -61,9 +58,7 @@ const EMPTY = {
 
 const NO_FAILURE = {
   message: undefined,
-  owner: undefined,
   repo: undefined,
-  tokenRefused: false,
   failureKind: undefined,
 };
 
@@ -157,16 +152,10 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
       : { downloading: false });
 
     let notice: string | undefined;
-    /** Owners (lowercased) whose stored token this load sent. */
-    const sentToken = new Set<string>();
     const deps: EnsureDeps = {
       fetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
-      async tokenFor(owner) {
-        // A token store that can't be read holds no token: public repositories still load.
-        const token = await getToken(owner).catch(() => undefined);
-        if (token !== undefined) sentToken.add(owner.toLowerCase());
-        return token;
-      },
+      // Page scripts and extensions could read any token the app held, so it never has one.
+      tokenFor: async () => undefined,
       onDownload() {
         if (current()) set({ downloading: true });
       },
@@ -224,16 +213,14 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
     } catch (err) {
       if (!current()) return;
       const pinError = pinFailure?.error;
-      if (pinError?.kind === 'needs-token' && pinError.owner !== undefined) {
+      if (pinError?.kind === 'needs-token') {
         set({
-          status: 'needs-token',
+          status: 'needs-cli',
           ...EMPTY,
           ...NO_FAILURE,
           baseName: extendsName,
           message: pinError.message,
-          owner: pinError.owner,
           repo: pinFailure!.repo,
-          tokenRefused: sentToken.has(pinError.owner.toLowerCase()),
           failureKind: pinError.kind,
           downloading: false,
         });
@@ -244,7 +231,6 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
           ...NO_FAILURE,
           baseName: extendsName,
           message: messageOf(err),
-          owner: pinError?.owner ?? pinFailure?.repo?.split('/')[0],
           repo: pinFailure?.repo,
           failureKind: pinError?.kind,
           downloading: false,
@@ -258,7 +244,6 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
   return {
     status: 'idle',
     ...EMPTY,
-    tokenRefused: false,
     downloading: false,
     version: 0,
 
@@ -269,17 +254,6 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
       generation++;
       set({ status: 'idle', baseName: undefined, ...NO_FAILURE, downloading: false, ...EMPTY, version: 0 });
       useRegistryStore.getState().setInherited(new Map());
-    },
-
-    async submitToken(owner, token) {
-      try {
-        await setToken(owner, token);
-      } catch (err) {
-        generation++;
-        set({ status: 'failed', ...EMPTY, ...NO_FAILURE, message: `Could not store the GitHub token: ${reasonOf(err)}`, downloading: false });
-        return;
-      }
-      await get().load();
     },
 
     setOpenerOverride(opener) {

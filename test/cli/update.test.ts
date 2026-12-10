@@ -33,6 +33,22 @@ const io = (root: string) =>
   );
 
 describe('archcanvas update', () => {
+  it('a rate limit after main.yaml was rewritten keeps the token advice next to the problem', async () => {
+    const root = project(OLD);
+    const fake = fakeGitHub([{ owner: 'acme', repo: 'proj', branches: { main: HEAD }, commits: { [OLD]: FILES, [HEAD]: FILES } }]);
+    // The commit lookup succeeds; the download that follows the write hits the limit.
+    const limitedTrees = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input instanceof Request ? input.url : input).includes('/git/trees/')
+        ? new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '0' } })
+        : fake.fetch(input, init)) as typeof fetch;
+    const i = { ...cliIo(root, fake), fetch: limitedTrees };
+    expect(await run(['update', 'core', '--root', root], i)).toBe(2);
+    expect(i.err.join('')).toContain(
+      "GitHub rate limit reached; try again after later, or add a token (the CLI reads a token from GH_TOKEN, GITHUB_TOKEN or `gh auth token`). main.yaml now pins 8b0d2e4; run 'archcanvas update core' again, or restore 3f2a9c1.",
+    );
+    expect(readFileSync(join(root, '.archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${HEAD}`);
+  });
+
   it('prints the move and exits 0', async () => {
     const root = project(OLD);
     const i = io(root);

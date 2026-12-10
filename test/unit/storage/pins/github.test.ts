@@ -204,7 +204,9 @@ describe('listProjectFiles', () => {
     const fake = fakeGitHub([repo(SERVICE, { private: true })], { tokens: { tok: ['fixtures'] } });
     const e = await rejection(listProjectFiles(pin('svc'), { fetch: fake.fetch }));
     expect([e.kind, e.owner]).toEqual(['needs-token', 'fixtures']);
-    expect(e.message).toContain('private, or does not exist');
+    expect(e.message).toMatch(/is private, or does not exist$/);
+    // What to do about it depends on where it is shown: the CLI and the web app each add their own advice.
+    expect(e.message).not.toContain('token');
   });
 
   it('not-found when the repo 404s with a token', async () => {
@@ -231,10 +233,10 @@ describe('listProjectFiles', () => {
     expect(files).toHaveLength(2);
   });
 
-  it('needs-token when the token is refused (401)', async () => {
+  it('token-refused when the token is refused (401)', async () => {
     const fake = fakeGitHub([repo(SERVICE)], { tokens: { tok: ['fixtures'] } });
     const e = await rejection(listProjectFiles(pin('svc'), { fetch: fake.fetch, token: 'stale' }));
-    expect([e.kind, e.owner]).toEqual(['needs-token', 'fixtures']);
+    expect([e.kind, e.owner]).toEqual(['token-refused', 'fixtures']);
     expect(e.message).toContain('was refused');
   });
 
@@ -242,8 +244,7 @@ describe('listProjectFiles', () => {
     const fake = fakeGitHub([repo(SERVICE)], { rateLimited: true });
     const e = await rejection(listProjectFiles(pin('svc'), { fetch: fake.fetch }));
     expect(e.kind).toBe('rate-limited');
-    expect(e.message).toMatch(/\d\d:\d\d/);
-    expect(e.message).toContain('add a token');
+    expect(e.message).toMatch(/try again after \d\d:\d\d$/);
   });
 
   it('network when fetch throws', async () => {

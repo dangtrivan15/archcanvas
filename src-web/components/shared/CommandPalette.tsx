@@ -18,8 +18,7 @@ import { toggleDiffOverlay } from '@/core/diff/orchestrator';
 import { resolveIcon } from '@/components/nodes/iconMap';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
-import { forgetGitHubToken, ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
-import { tokenOwners } from '@/platform/githubTokens';
+import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
 
 // ---------------------------------------------------------------------------
 // Provider interfaces
@@ -195,8 +194,8 @@ const toolActions: ActionDef[] = [
   { id: 'action:tool-pan', title: 'Pan Mode', subtitle: 'Drag to pan the canvas', icon: '✋', category: 'Tool', execute: () => useToolStore.getState().setMode('pan') },
 ];
 
-/** Actions on the git pins of the opened project and on the GitHub tokens stored in this browser. */
-function pinActions(owners: string[]): ActionDef[] {
+/** Actions on the git pins of the opened project. */
+function pinActions(): ActionDef[] {
   const project = useFileStore.getState().project;
   const category = 'Base project';
   return [
@@ -217,13 +216,6 @@ function pinActions(owners: string[]): ActionDef[] {
           execute: () => viewBaseOnGitHub(),
         } satisfies ActionDef]
       : []),
-    ...owners.map((owner): ActionDef => ({
-      id: `action:forget-token:${owner}`,
-      title: `Forget GitHub token (${owner})`,
-      icon: '🗑',
-      category,
-      execute: () => void forgetGitHubToken(owner),
-    })),
   ];
 }
 
@@ -411,20 +403,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose],
   );
 
-  // Stored token owners come from IndexedDB, so they are read when the palette opens.
-  const [owners, setOwners] = useState<string[]>([]);
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    const settle = (list: string[]) => {
-      if (live) setOwners((prev) => (prev.length === 0 && list.length === 0 ? prev : list));
-    };
-    tokenOwners().then(settle, () => settle([]));
-    return () => {
-      live = false;
-    };
-  }, [open]);
-  const pinProvider = createActionProvider('Base project', pinActions(owners));
+  const pinProvider = createActionProvider('Base project', pinActions());
 
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, pinProvider);
 

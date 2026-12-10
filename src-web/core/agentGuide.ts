@@ -248,7 +248,7 @@ nodes:
 - Never commit \`.archcanvas/vendor/\`: a copy present in a checkout is trusted, in CI too.
 - A finding that carries \`project: <name>\` is about that project's files. Fix it in that project's repo and move the pin to the new commit, or patch it here.
 - \`archcanvas update <name>\` moves the entry to the latest commit of the repo's default branch. It also adds the \`rev\` to an entry that has none. Edit \`rev\` by hand when you want a specific commit.
-- Downloading needs network access to GitHub. A private repo needs a token: the CLI reads \`GH_TOKEN\`, then \`GITHUB_TOKEN\`, then \`gh auth token\`. A missing or unusable token is reported as such.
+- Downloading needs network access to GitHub. A private repo needs a token: the CLI reads \`GH_TOKEN\`, then \`GITHUB_TOKEN\`, then \`gh auth token\`. A missing or unusable token is reported as such. The web app never holds a token: for a private repo it uses the copy the CLI downloaded, so run \`archcanvas validate\` in the project folder.
 
 **Patch files.** \`main.yaml\` patches the base's \`main.yaml\`. Every other patch file is reached through a ref node, so the patch tree mirrors the base:
 - A patch entry for a ref node that exists in the base, with \`ref: <file>\`, names this project's patch file for that subsystem. It does not change which subsystem the base uses, and canvas names and addresses stay the base's. A base subsystem with no such entry is inherited unchanged.

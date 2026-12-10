@@ -22,9 +22,8 @@ export const updateCommand: CommandSpec = {
     const [name] = ctx.args.positionals;
     let result: UpdateResult;
     try {
-      result = await updatePin(new NodeFileSystem(ctx.root()), name, pinDeps(ctx.io));
-    } catch (e) {
-      const err = withTokenHint(e);
+      result = await updatePin(new NodeFileSystem(ctx.root()), name, pinDeps(ctx.io), { explain: withTokenHint });
+    } catch (err) {
       if (err instanceof PinError) {
         const code = err.kind === 'invalid' || err.kind === 'no-rev' ? 'pin-invalid' : 'pin-unreachable';
         throw new CliError(code, err.message);

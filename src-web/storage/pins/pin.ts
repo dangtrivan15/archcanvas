@@ -5,6 +5,7 @@ export type PinErrorKind =
   | 'no-rev'
   | 'not-found'
   | 'needs-token'
+  | 'token-refused'
   | 'rev-not-found'
   | 'path-not-found'
   | 'unsupported-entry'

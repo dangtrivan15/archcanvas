@@ -75,11 +75,14 @@ function resetTime(res: Response): string {
   return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 }
 
-/** The error for a response that is not OK and not a case the caller handles itself. */
+/**
+ * The error for a response that is not OK and not a case the caller handles itself. Messages say what
+ * went wrong; the CLI and the web app each add what to do about a missing token or a rate limit.
+ */
 function failure(res: Response, label: string, owner: string): PinError {
   if (res.status === 401) {
     return new PinError(
-      'needs-token',
+      'token-refused',
       `${label}: the token for ${owner} was refused; check it or create a new one`,
       owner,
     );
@@ -88,10 +91,7 @@ function failure(res: Response, label: string, owner: string): PinError {
     (res.status === 403 || res.status === 429) &&
     res.headers.get('x-ratelimit-remaining') === '0'
   ) {
-    return new PinError(
-      'rate-limited',
-      `${label}: GitHub rate limit reached; try again after ${resetTime(res)}, or add a token`,
-    );
+    return new PinError('rate-limited', `${label}: GitHub rate limit reached; try again after ${resetTime(res)}`);
   }
   return new PinError('network', `${label}: GitHub answered ${res.status}; try again later`);
 }
@@ -118,11 +118,7 @@ async function repoInfo(
       `${label}: ${target.git} was not found, or the token can't read it; check the owner and repository name, and what the token can access`,
     );
   }
-  throw new PinError(
-    'needs-token',
-    `${label}: ${target.git} is private, or does not exist; if it is private, add a token for ${target.owner}`,
-    target.owner,
-  );
+  throw new PinError('needs-token', `${label}: ${target.git} is private, or does not exist`, target.owner);
 }
 
 async function getTree(

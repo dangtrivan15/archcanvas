@@ -303,19 +303,13 @@ vi.mock('@/store/toolStore', () => ({
 
 const mockPins = vi.hoisted(() => ({
   own: [] as { name: string; entry: unknown }[],
-  owners: [] as string[],
   update: vi.fn(),
   view: vi.fn(),
-  forget: vi.fn(),
 }));
 vi.mock('@/lib/baseCommands', () => ({
   ownPins: () => mockPins.own,
   updatePinnedProject: mockPins.update,
   viewBaseOnGitHub: mockPins.view,
-  forgetGitHubToken: mockPins.forget,
-}));
-vi.mock('@/platform/githubTokens', () => ({
-  tokenOwners: async () => mockPins.owners,
 }));
 
 vi.mock('@/lib/createNodeFromType', () => ({
@@ -656,24 +650,22 @@ describe('CommandPalette', () => {
 
     beforeEach(() => {
       mockPins.own = [{ name: 'core', entry: { git: 'https://github.com/acme/core' } }];
-      mockPins.owners = ['acme'];
       project.extends = 'core';
     });
     afterEach(() => {
       mockPins.own = [];
-      mockPins.owners = [];
       delete project.extends;
     });
 
     const titles = () => screen.getAllByTestId('cmdk-item').map((i) => i.textContent ?? '');
 
-    it('lists Update per own pin, View on GitHub for the base, and Forget per stored owner', async () => {
+    it('lists Update per own pin and View on GitHub for the base, and nothing about tokens', async () => {
       renderPalette(true);
       await act(async () => {});
       const all = titles().join('|');
       expect(all).toContain('Update pinned project (core)');
       expect(all).toContain('View base project on GitHub (core)');
-      expect(all).toContain('Forget GitHub token (acme)');
+      expect(all).not.toMatch(/token/i);
     });
 
     it('selecting each action calls its command', async () => {
@@ -685,13 +677,10 @@ describe('CommandPalette', () => {
       expect(mockPins.update).toHaveBeenCalledWith('core');
       click('View base project on GitHub (core)');
       expect(mockPins.view).toHaveBeenCalled();
-      click('Forget GitHub token (acme)');
-      expect(mockPins.forget).toHaveBeenCalledWith('acme');
     });
 
-    it('lists nothing for a project without pins or tokens', async () => {
+    it('lists nothing for a project without pins', async () => {
       mockPins.own = [];
-      mockPins.owners = [];
       delete project.extends;
       renderPalette(true);
       await act(async () => {});
