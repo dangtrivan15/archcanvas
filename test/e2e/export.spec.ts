@@ -62,6 +62,12 @@ test.describe('Export Dialog', () => {
     const dialog = page.locator('[role="dialog"]');
     await expect(dialog).toBeVisible();
 
+    // Radix ignores Escape until one async re-render after the dialog mounts
+    // (its dismissable layer only learns it is topmost then), so the dialog can
+    // be visible and focused while Escape is still dropped. Wait for the page
+    // to go idle, which happens only after that queued re-render has run.
+    await page.evaluate(() => new Promise((resolve) => requestIdleCallback(() => resolve(null))));
+
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
   });
