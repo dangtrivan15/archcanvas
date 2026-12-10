@@ -52,8 +52,8 @@ try {
   assert.equal(crossings.code, 0);
   assert.equal(crossings.doc.result.crossings.length, 2);
 
-  // Symlinks, checked in the shipped runtime: one leading outside the project is refused and
-  // nothing from it is printed; one that stays inside still works.
+  // Symbolic links, checked in the shipped runtime: none is followed, wherever it leads, each is
+  // named by validate, and nothing from a linked file is printed.
   mkdirSync(join(linked, 'project', '.archcanvas'), { recursive: true });
   mkdirSync(join(linked, 'outside'));
   writeFileSync(join(linked, 'outside', 'secret.yaml'), 'smoke_secret: must-not-print\n');
@@ -66,15 +66,27 @@ try {
   writeFileSync(join(canvases, 'real-near.yaml'), 'nodes:\n  - id: db\n    type: data/database\n');
   symlinkSync('real-near.yaml', join(canvases, 'near.yaml'));
   const root = join(linked, 'project');
-  const linkFindings = exec(['validate', '--json', '--root', root]).doc.result.findings as { id: string; message: string }[];
-  const refused = linkFindings.filter((f) => f.id === 'ref-load-failed');
-  assert.equal(refused.length, 1);
-  assert.match(refused[0].message, /through a symlink: \.archcanvas\/away\.yaml/);
-  const away = spawnSync(bin, ['resolve', '--canvas', 'away', '--root', root], { encoding: 'utf-8' });
-  assert.ok(!`${away.stdout}${away.stderr}`.includes('must-not-print'));
-  const near = spawnSync(bin, ['resolve', '--canvas', 'near', '--root', root], { encoding: 'utf-8' });
-  assert.equal(near.status, 0);
-  assert.match(near.stdout, /id: db/);
+  const linkFindings = exec(['validate', '--json', '--root', root]).doc.result.findings as {
+    id: string;
+    message: string;
+    file?: string;
+  }[];
+  assert.deepEqual(
+    linkFindings.filter((f) => f.id === 'ref-load-failed').map((f) => f.message).sort(),
+    [
+      "Failed to load ref 'away.yaml': .archcanvas/away.yaml is a symbolic link, which ArchCanvas does not follow",
+      "Failed to load ref 'near.yaml': .archcanvas/near.yaml is a symbolic link, which ArchCanvas does not follow",
+    ],
+  );
+  assert.deepEqual(
+    linkFindings.filter((f) => f.id === 'symlink-ignored').map((f) => f.file),
+    ['.archcanvas/away.yaml', '.archcanvas/near.yaml'],
+  );
+  for (const canvas of ['away', 'near']) {
+    const r = spawnSync(bin, ['resolve', '--canvas', canvas, '--root', root], { encoding: 'utf-8' });
+    assert.ok(!`${r.stdout}${r.stderr}`.includes('must-not-print'));
+    assert.ok(!/id: db/.test(r.stdout));
+  }
 
   console.log('cli binary smoke: ok');
 } catch (e) {

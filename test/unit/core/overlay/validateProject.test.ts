@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { stringify } from 'yaml';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -840,5 +842,75 @@ describe('yaml-comment', () => {
     const found = comments(await validateView(local, open));
     expect(found.map((f) => [f.file, f.message.includes('line 2')])).toEqual([['.archcanvas/svc.yaml', true]]);
     expect(found[0].message).toContain("a description this file already sets (a new one in a patch file replaces the base's text");
+  });
+});
+
+describe('symlink-ignored', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it('names each link any check met, after every check has read what it needs', async () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'archcanvas-links-')));
+    dirs.push(root);
+    mkdirSync(path.join(root, '.archcanvas'));
+    mkdirSync(path.join(root, 'src'));
+    writeFileSync(
+      path.join(root, '.archcanvas', 'main.yaml'),
+      y({
+        apiVersion: 'v1',
+        project: { name: 'P' },
+        nodes: [
+          { id: 'api', type: 'compute/service', codeRefs: ['src/linked.ts', 'src/real.ts'] },
+          { id: 'orders', ref: 'orders.yaml' },
+        ],
+      }),
+    );
+    writeFileSync(path.join(root, 'src', 'real.ts'), 'export {};\n');
+    writeFileSync(path.join(root, 'shared.yaml'), y({ apiVersion: 'v1', id: 'orders', type: 'compute/service' }));
+    symlinkSync('real.ts', path.join(root, 'src', 'linked.ts'));
+    symlinkSync('../shared.yaml', path.join(root, '.archcanvas', 'orders.yaml'));
+    symlinkSync('../shared.yaml', path.join(root, '.archcanvas', 'stray.yaml'));
+
+    const fs = new NodeFileSystem(root);
+    const view = await loadResolvedProject(fs, null);
+    const model = buildProjectModel(view, registry);
+    const { findings, summary } = await validateProject(model, {
+      registry,
+      links: { openProject: null, chain: view.chain, requireProjects: false },
+      skippedLinks: () => fs.skippedLinks(),
+    });
+
+    const links = findings.filter((f) => f.ruleId === 'symlink-ignored');
+    expect(links.map((f) => [f.file, f.severity])).toEqual([
+      ['.archcanvas/orders.yaml', 'warning'],
+      ['.archcanvas/stray.yaml', 'warning'],
+      ['src/linked.ts', 'warning'],
+    ]);
+    expect(links[0].message).toBe(
+      "'.archcanvas/orders.yaml' is a symbolic link. ArchCanvas does not follow links, so it counts as missing, as it does in the app",
+    );
+    expect(links[0].suggestion).toBe(
+      "Replace the link with the real file or folder, or refer to the real path. To reuse another project's design, pin that project (guide section 7)",
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'ref-load-failed',
+        message: "Failed to load ref 'orders.yaml': .archcanvas/orders.yaml is a symbolic link, which ArchCanvas does not follow",
+      }),
+    );
+    expect(findings.filter((f) => f.ruleId === 'coderef-missing').map((f) => f.message)).toEqual([
+      "codeRef 'src/linked.ts' does not exist",
+    ]);
+    expect(findings.some((f) => f.ruleId === 'file-unreferenced')).toBe(false);
+    expect(summary.warning).toBe(findings.filter((f) => f.severity === 'warning').length);
+  });
+
+  it('reports nothing when no reader is given, as in the app', async () => {
+    const fs = new InMemoryFileSystem('p');
+    fs.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [] }) });
+    const r = await validateView(fs, null);
+    expect(ids(r)).not.toContain('symlink-ignored');
   });
 });

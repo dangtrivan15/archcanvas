@@ -63,6 +63,8 @@ export interface CliProject {
   registrySources: Map<string, RegistrySource>;
   /** The model over the resolved view. */
   loadModel(): ProjectModel;
+  /** The symbolic links met so far, which were treated as missing (paths from the root). */
+  skippedLinks(): string[];
   linkOptions(requireProjects: boolean): LinkCheckOptions;
 }
 
@@ -204,5 +206,6 @@ export async function openProject(root: string, _global: GlobalOptions, io: CliI
     registrySources,
     loadModel: () => buildProjectModel(view, registry),
     linkOptions: (requireProjects) => ({ requireProjects, chain: view.chain, openProject: open }),
+    skippedLinks: () => fs.skippedLinks(),
   };
 }
