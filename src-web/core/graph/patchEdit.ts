@@ -13,6 +13,7 @@ import {
   updateEdge as engineUpdateEdge,
   updateEntity as engineUpdateEntity,
   updateNode as engineUpdateNode,
+  type EdgeRef,
   type EdgeUpdates,
   type EntityUpdates,
   type InlineNodeUpdates,
@@ -277,13 +278,13 @@ export function patchCheckNewId(ctx: PatchCtx, id: string): EngineResult | null 
 
 // --- Edges ---
 //
-// The engine finds an edge by its two nodes alone. A patch can hold several
-// entries between the same two nodes (one per base edge with ports, or a removal
-// next to an addition), so edge entries are found here by the exact edge.
+// An edge is found by its exact ends, ports included, as the engine finds it. A
+// patch can hold several entries between the same two nodes (one per base edge
+// with ports, or a removal next to an addition), so edge entries are found the same way.
 
 const keyOf = (e: Pick<Edge, 'from' | 'to'>) => edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port);
 const endpoint = (p: EdgeEndpoint): EdgeEndpoint => (p.port === undefined ? { node: p.node } : { node: p.node, port: p.port });
-const between = (from: string, to: string) => (e: Pick<Edge, 'from' | 'to'>) => e.from.node === from && e.to.node === to;
+const sameEdge = (ref: EdgeRef) => (e: Pick<Edge, 'from' | 'to'>) => keyOf(e) === keyOf(ref);
 
 interface EdgeEntries {
   /** Edge key -> the patch entry that changes that edge. */
@@ -327,9 +328,9 @@ function edgeEntries(ctx: PatchCtx): EdgeEntries {
   return out;
 }
 
-export function patchUpdateEdge(ctx: PatchCtx, from: string, to: string, updates: EdgeUpdates): EngineResult {
-  const notFound: EngineResult = { ok: false, error: { code: 'EDGE_NOT_FOUND', from, to } };
-  const edge = (ctx.combined.canvas.edges ?? []).find(between(from, to));
+export function patchUpdateEdge(ctx: PatchCtx, ref: EdgeRef, updates: EdgeUpdates): EngineResult {
+  const notFound: EngineResult = { ok: false, error: { code: 'EDGE_NOT_FOUND', from: ref.from.node, to: ref.to.node } };
+  const edge = (ctx.combined.canvas.edges ?? []).find(sameEdge(ref));
   if (!edge) return notFound;
   const key = keyOf(edge);
 
@@ -341,9 +342,9 @@ export function patchUpdateEdge(ctx: PatchCtx, from: string, to: string, updates
 
   const baseEdge = (ctx.base.edges ?? []).find((e) => keyOf(e) === key);
   if (!baseEdge) return notFound;
-  const checked = engineUpdateEdge(ctx.combined.canvas, from, to, plainLists(updates, baseEdge, APPEND_FIELDS.edge));
+  const checked = engineUpdateEdge(ctx.combined.canvas, ref, plainLists(updates, baseEdge, APPEND_FIELDS.edge));
   if (!checked.ok) return checked;
-  const after = (checked.data.edges ?? []).find(between(from, to))!;
+  const after = (checked.data.edges ?? []).find(sameEdge(ref))!;
   const index = edgeEntries(ctx).changes.get(key) ?? -1;
   const entry = index === -1 ? undefined : ctx.patch.edges![index];
   const values = Object.keys(updates).map((k): [string, unknown] => [k, fieldValue(k, baseEdge, after, entry, APPEND_FIELDS.edge)]);
@@ -353,15 +354,15 @@ export function patchUpdateEdge(ctx: PatchCtx, from: string, to: string, updates
 }
 
 /**
- * Removes every edge between `from` and `to`, as the engine does: a base edge
- * gets `{ from, to, remove: true }` with its own ports, and an added edge's
- * entry is dropped.
+ * Removes the edge `ref` names, as the engine does: a base edge gets
+ * `{ from, to, remove: true }` with its own ports, and an added edge's entry is
+ * dropped.
  */
-export function patchRemoveEdge(ctx: PatchCtx, from: string, to: string): EngineResult {
-  const checked = engineRemoveEdge(ctx.combined.canvas, from, to);
+export function patchRemoveEdge(ctx: PatchCtx, ref: EdgeRef): EngineResult {
+  const checked = engineRemoveEdge(ctx.combined.canvas, ref);
   if (!checked.ok) return checked;
 
-  const keys = (ctx.combined.canvas.edges ?? []).filter(between(from, to)).map(keyOf);
+  const keys = (ctx.combined.canvas.edges ?? []).filter(sameEdge(ref)).map(keyOf);
   const dropped = new Set(keys.filter((k) => edgeOrigin(ctx.combined, k) === 'added'));
   const changes = edgeEntries(ctx).changes;
   const removals = keys.flatMap((k) => {

@@ -44,6 +44,7 @@ import { applyLayout } from "./applyLayout";
 import { useHistoryStore } from "@/store/historyStore";
 import { setReactFlowInstance } from '@/lib/reactFlowRef';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
+import { edgeLabelOf } from '@/core/overlay/address';
 
 const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
@@ -423,18 +424,18 @@ export function Canvas() {
   }, [diveIn]);
 
   const handleEdgeEdit = useCallback((edgeData: CanvasEdgeData) => {
-    const { from, to } = edgeData.edge;
-    useCanvasStore.getState().selectEdge(from.node, to.node);
+    useCanvasStore.getState().selectEdge(edgeData.edge);
     useUiStore.getState().openRightPanel();
   }, []);
 
   const handleEdgeDelete = useCallback((edgeData: CanvasEdgeData) => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
-    const label = `${edgeData.edge.from.node} → ${edgeData.edge.to.node}`;
+    const { from, to } = edgeData.edge;
+    const label = edgeLabelOf(from.node, from.port, to.node, to.port);
     setPendingDelete({
       label,
       action: () => {
-        useGraphStore.getState().removeEdge(canvasId, edgeData.edge.from.node, edgeData.edge.to.node);
+        useGraphStore.getState().removeEdge(canvasId, edgeData.edge);
       },
     });
   }, []);

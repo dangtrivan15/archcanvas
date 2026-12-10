@@ -94,7 +94,7 @@ describe('EdgeDetailPanel — Entity Autocomplete', () => {
     fireEvent.change(screen.getByPlaceholderText(/entity/i), { target: { value: 'Ord' } });
     fireEvent.click(screen.getByText('Order'));
     expect(mockGraphState.updateEdge).toHaveBeenCalledWith(
-      '__root__', 'svc-a', 'svc-b',
+      '__root__', { from: { node: 'svc-a' }, to: { node: 'svc-b' } },
       expect.objectContaining({ entities: ['Order'] }),
     );
   });
@@ -134,7 +134,7 @@ describe('EdgeDetailPanel — Entity Autocomplete', () => {
       expect(screen.queryByText(/create "Payment"/i)).not.toBeInTheDocument();
       fireEvent.click(screen.getByText(/use "Payment"/i));
       expect(mockGraphState.addEntity).not.toHaveBeenCalled();
-      expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', 'svc-a', 'svc-b', { entities: ['Payment'] });
+      expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', { from: { node: 'svc-a' }, to: { node: 'svc-b' } }, { entities: ['Payment'] });
     } finally {
       patchMode.on = false;
     }
@@ -198,14 +198,42 @@ describe('EdgeDetailPanel — lists written as { append } in a patch file', () =
     fireEvent.change(screen.getByPlaceholderText(/entity/i), { target: { value: 'Use' } });
     fireEvent.click(screen.getByText('User'));
     expect(mockGraphState.updateEdge).toHaveBeenLastCalledWith(
-      '__root__', 'svc-a', 'svc-b',
+      '__root__', { from: { node: 'svc-a' }, to: { node: 'svc-b' } },
       { entities: { append: ['Order', 'User'] } },
     );
     fireEvent.click(screen.getByTitle('Remove entity'));
     expect(mockGraphState.updateEdge).toHaveBeenLastCalledWith(
-      '__root__', 'svc-a', 'svc-b',
+      '__root__', { from: { node: 'svc-a' }, to: { node: 'svc-b' } },
       { entities: { append: [] } },
     );
+  });
+});
+
+describe('EdgeDetailPanel — two edges between the same nodes that differ by port', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const second: Edge = { from: { node: 'svc-a', port: 'p2' }, to: { node: 'svc-b' } };
+  const ref = { from: { node: 'svc-a', port: 'p2' }, to: { node: 'svc-b' } };
+
+  it('the header names the port, so the two edges can be told apart', () => {
+    setup(second);
+    expect(screen.getByRole('heading').textContent).toBe("svc-a (port 'p2')→svc-b");
+  });
+
+  it('changing the label of the second edge names the second edge, port included', () => {
+    setup(second);
+    const input = screen.getByPlaceholderText('Optional label');
+    fireEvent.change(input, { target: { value: 'second' } });
+    fireEvent.blur(input);
+    expect(mockGraphState.updateEdge).toHaveBeenCalledTimes(1);
+    expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', ref, { label: 'second' });
+  });
+
+  it('adding a note to the second edge names the second edge, port included', () => {
+    setup(second);
+    fireEvent.click(screen.getByText('+ Add Note'));
+    fireEvent.change(screen.getByPlaceholderText('Note content...'), { target: { value: 'n' } });
+    fireEvent.click(screen.getByText('Save'));
+    expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', ref, { notes: [expect.objectContaining({ content: 'n' })] });
   });
 });
 
@@ -216,7 +244,7 @@ describe('EdgeDetailPanel — callback', () => {
   it('checking the box writes callback: true', () => {
     setup();
     fireEvent.click(screen.getByLabelText(label));
-    expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', 'svc-a', 'svc-b', { callback: true });
+    expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', { from: { node: 'svc-a' }, to: { node: 'svc-b' } }, { callback: true });
   });
 
   it('unchecking writes undefined, never false', () => {
@@ -224,6 +252,6 @@ describe('EdgeDetailPanel — callback', () => {
     const box = screen.getByLabelText(label) as HTMLInputElement;
     expect(box.checked).toBe(true);
     fireEvent.click(box);
-    expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', 'svc-a', 'svc-b', { callback: undefined });
+    expect(mockGraphState.updateEdge).toHaveBeenCalledWith('__root__', { from: { node: 'svc-a' }, to: { node: 'svc-b' } }, { callback: undefined });
   });
 });

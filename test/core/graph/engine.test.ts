@@ -404,7 +404,7 @@ describe('removeEdge', () => {
     const canvas = makeCanvas({
       edges: [makeEdge({ from: { node: 'a' }, to: { node: 'b' } })],
     });
-    const result = removeEdge(canvas, 'a', 'b');
+    const result = removeEdge(canvas, { from: { node: 'a' }, to: { node: 'b' } });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -416,7 +416,7 @@ describe('removeEdge', () => {
 
   it('returns EDGE_NOT_FOUND for non-existent edge', () => {
     const canvas = makeCanvas();
-    const result = removeEdge(canvas, 'x', 'y');
+    const result = removeEdge(canvas, { from: { node: 'x' }, to: { node: 'y' } });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -429,7 +429,7 @@ describe('updateEdge', () => {
     const canvas = makeCanvas({
       edges: [makeEdge({ from: { node: 'a' }, to: { node: 'b' } })],
     });
-    const result = updateEdge(canvas, 'a', 'b', {
+    const result = updateEdge(canvas, { from: { node: 'a' }, to: { node: 'b' } }, {
       protocol: 'gRPC',
       label: 'orders stream',
       entities: ['Order'],
@@ -448,11 +448,55 @@ describe('updateEdge', () => {
 
   it('returns EDGE_NOT_FOUND for non-existent edge', () => {
     const canvas = makeCanvas();
-    const result = updateEdge(canvas, 'x', 'y', { label: 'test' });
+    const result = updateEdge(canvas, { from: { node: 'x' }, to: { node: 'y' } }, { label: 'test' });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toEqual({ code: 'EDGE_NOT_FOUND', from: 'x', to: 'y' });
+  });
+});
+
+describe('two edges between the same nodes that differ by port', () => {
+  const p1 = makeEdge({ from: { node: 'a', port: 'p1' }, to: { node: 'b' } });
+  const p2 = makeEdge({ from: { node: 'a', port: 'p2' }, to: { node: 'b' } });
+  const twoEdges = () => makeCanvas({ nodes: [makeNode({ id: 'a' }), makeNode({ id: 'b' })], edges: [p1, p2] });
+
+  it('updateEdge with the second edge changes only that edge', () => {
+    const result = updateEdge(twoEdges(), { from: { node: 'a', port: 'p2' }, to: { node: 'b' } }, { label: 'second' });
+    if (!result.ok) throw new Error(`expected ok, got ${result.error.code}`);
+    expect(result.data.edges).toEqual([p1, { ...p2, label: 'second' }]);
+  });
+
+  it('removeEdge with the second edge removes only that edge', () => {
+    const result = removeEdge(twoEdges(), { from: { node: 'a', port: 'p2' }, to: { node: 'b' } });
+    if (!result.ok) throw new Error(`expected ok, got ${result.error.code}`);
+    expect(result.data.edges).toEqual([p1]);
+  });
+
+  it('a portless ref does not name an edge with a port', () => {
+    const ref = { from: { node: 'a' }, to: { node: 'b' } };
+    expect(removeEdge(twoEdges(), ref)).toEqual({ ok: false, error: { code: 'EDGE_NOT_FOUND', from: 'a', to: 'b' } });
+    expect(updateEdge(twoEdges(), ref, { label: 'x' })).toEqual({ ok: false, error: { code: 'EDGE_NOT_FOUND', from: 'a', to: 'b' } });
+  });
+
+  it('addEdge of a→b#p2 when a→b#p1 exists succeeds', () => {
+    const canvas = makeCanvas({ nodes: [makeNode({ id: 'a' }), makeNode({ id: 'b' })], edges: [p1] });
+    const result = addEdge(canvas, p2);
+    if (!result.ok) throw new Error(`expected ok, got ${result.error.code}`);
+    expect(result.data.edges).toEqual([p1, p2]);
+  });
+
+  it('an exact duplicate is still DUPLICATE_EDGE: same ports, or both portless', () => {
+    expect(addEdge(twoEdges(), makeEdge({ from: { node: 'a', port: 'p2' }, to: { node: 'b' } }))).toEqual({
+      ok: false, error: { code: 'DUPLICATE_EDGE', from: 'a', to: 'b' },
+    });
+    const portless = makeCanvas({
+      nodes: [makeNode({ id: 'a' }), makeNode({ id: 'b' })],
+      edges: [makeEdge({ from: { node: 'a' }, to: { node: 'b' } })],
+    });
+    expect(addEdge(portless, makeEdge({ from: { node: 'a' }, to: { node: 'b' } }))).toEqual({
+      ok: false, error: { code: 'DUPLICATE_EDGE', from: 'a', to: 'b' },
+    });
   });
 });
 
@@ -690,7 +734,7 @@ describe('immutability', () => {
     const canvas = makeCanvas({
       edges: [makeEdge({ from: { node: 'a' }, to: { node: 'b' } })],
     });
-    const result = updateEdge(canvas, 'a', 'b', { label: 'x' });
+    const result = updateEdge(canvas, { from: { node: 'a' }, to: { node: 'b' } }, { label: 'x' });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -955,7 +999,7 @@ describe('unknown keys survive edits', () => {
 
   it('updateEdge keeps unknown keys', () => {
     const canvas = makeCanvas({ edges: [withExtra(makeEdge({ from: { node: 'a' }, to: { node: 'b' } }))] });
-    const r = updateEdge(canvas, 'a', 'b', { label: 'x' });
+    const r = updateEdge(canvas, { from: { node: 'a' }, to: { node: 'b' } }, { label: 'x' });
     if (!r.ok) throw new Error('expected ok');
     expect(extraOf(r.data.edges![0])).toEqual({ keep: true });
   });

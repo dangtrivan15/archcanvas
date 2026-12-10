@@ -206,4 +206,18 @@ describe('createDiskWatcher', () => {
     expect(onBatch).toHaveBeenCalledWith([{ path: M, content: 'b' }]);
     errSpy.mockRestore();
   });
+
+  it('runs onTick at the start of every poll; a failing onTick is logged and the poll goes on', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onTick = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('boom')).mockResolvedValue();
+    w = createDiskWatcher(fs, { watched: () => known, onBatch, onTick });
+    fs.seed({ [M]: 'b' });
+    await vi.advanceTimersByTimeAsync(CYCLE);
+    expect(onTick).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0][0]).toContain('[diskWatcher]');
+    expect(onBatch).toHaveBeenCalledWith([{ path: M, content: 'b' }]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(onTick).toHaveBeenCalledTimes(2);
+    errSpy.mockRestore();
+  });
 });

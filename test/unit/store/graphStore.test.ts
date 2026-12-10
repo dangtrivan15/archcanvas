@@ -94,8 +94,8 @@ describe('graphStore', () => {
       gs.updateNode(id, 'x', { displayName: 'Y' }),
       gs.updateNodePosition(id, 'x', { x: 0, y: 0 }),
       gs.addEdge(id, { from: { node: 'a' }, to: { node: 'b' } }),
-      gs.removeEdge(id, 'a', 'b'),
-      gs.updateEdge(id, 'a', 'b', { label: 'lbl' }),
+      gs.removeEdge(id, { from: { node: 'a' }, to: { node: 'b' } }),
+      gs.updateEdge(id, { from: { node: 'a' }, to: { node: 'b' } }, { label: 'lbl' }),
       gs.addEntity(id, { name: 'Foo' }),
       gs.removeEntity(id, 'Foo'),
       gs.updateEntity(id, 'Foo', { description: 'desc' }),
@@ -305,7 +305,7 @@ describe('graphStore', () => {
   // --- removeEdge ---
 
   it('removeEdge removes the edge from fileStore', () => {
-    const result = useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, 'node-a', 'node-b');
+    const result = useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } });
 
     expect(result.ok).toBe(true);
 
@@ -317,14 +317,14 @@ describe('graphStore', () => {
 
   it('removeEdge marks canvas dirty', () => {
     useFileStore.setState({ dirtyCanvases: new Set() });
-    useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, 'node-a', 'node-b');
+    useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } });
     expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('removeEdge returns EDGE_NOT_FOUND without modifying fileStore', () => {
     const before = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
 
-    const result = useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, 'ghost-a', 'ghost-b');
+    const result = useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'ghost-a' }, to: { node: 'ghost-b' } });
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -338,7 +338,7 @@ describe('graphStore', () => {
   // --- updateEdge ---
 
   it('updateEdge updates the edge label in fileStore', () => {
-    const result = useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, 'node-a', 'node-b', {
+    const result = useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } }, {
       label: 'REST',
     });
 
@@ -352,7 +352,7 @@ describe('graphStore', () => {
   });
 
   it('updateEdge marks canvas as dirty', () => {
-    useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, 'node-a', 'node-b', {
+    useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } }, {
       label: 'gRPC',
     });
     expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);

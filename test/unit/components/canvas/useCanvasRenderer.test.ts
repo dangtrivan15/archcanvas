@@ -170,9 +170,9 @@ describe('useCanvasRenderer', () => {
     const { result } = renderHook(() => useCanvasRenderer());
     const { edges } = result.current;
 
-    const httpEdge = edges.find((e) => e.id === 'a-b');
-    const kafkaEdge = edges.find((e) => e.id === 'b-c');
-    const grpcEdge = edges.find((e) => e.id === 'c-d');
+    const httpEdge = edges.find((e) => e.id === 'a→b');
+    const kafkaEdge = edges.find((e) => e.id === 'b→c');
+    const grpcEdge = edges.find((e) => e.id === 'c→d');
 
     expect(httpEdge?.data?.styleCategory).toBe('sync');
     expect(kafkaEdge?.data?.styleCategory).toBe('async');

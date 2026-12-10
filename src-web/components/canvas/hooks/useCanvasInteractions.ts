@@ -2,7 +2,8 @@ import { useCallback } from 'react';
 import type { Node as RFNode, Connection } from '@xyflow/react';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useNavigationStore } from '@/store/navigationStore';
-import type { CanvasNodeData } from '../types';
+import { edgeRefKey } from '@/core/graph/engine';
+import type { CanvasEdgeData, CanvasNodeData } from '../types';
 
 export function useCanvasInteractions() {
   // NOTE: onNodesChange is handled in Canvas.tsx (needs applyNodeChanges +
@@ -31,17 +32,19 @@ export function useCanvasInteractions() {
   }, []);
 
   const onEdgeClick = useCallback(
-    (event: React.MouseEvent, edge: { source: string; target: string }) => {
+    (event: React.MouseEvent, rfEdge: { data?: CanvasEdgeData }) => {
+      const edge = rfEdge.data?.edge;
+      if (!edge) return;
       const isMulti = event.shiftKey || event.metaKey || event.ctrlKey;
       if (isMulti) {
         // Toggle-additive: add or remove this edge from the current selection
         const { selectedEdgeKeys, selectedNodeIds } = useCanvasStore.getState();
         // If there are selected nodes, clear them and start fresh with edge selection
         if (selectedNodeIds.size > 0) {
-          useCanvasStore.getState().selectEdge(edge.source, edge.target);
+          useCanvasStore.getState().selectEdge(edge);
           return;
         }
-        const edgeKey = `${edge.source}→${edge.target}`;
+        const edgeKey = edgeRefKey(edge);
         const next = new Set(selectedEdgeKeys);
         if (next.has(edgeKey)) {
           next.delete(edgeKey);
@@ -51,7 +54,7 @@ export function useCanvasInteractions() {
         // Use setState directly for multi-edge selection (selectEdge only accepts a single edge)
         useCanvasStore.setState({ selectedEdgeKeys: next, selectedNodeIds: new Set() });
       } else {
-        useCanvasStore.getState().selectEdge(edge.source, edge.target);
+        useCanvasStore.getState().selectEdge(edge);
       }
     },
     [],

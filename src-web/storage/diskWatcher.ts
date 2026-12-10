@@ -17,6 +17,8 @@ export interface DiskWatcherOptions {
   /** Path -> hash of the version the app holds (`undefined` = expected absent). Read on every tick. */
   watched: () => Map<string, string | undefined>;
   onBatch: (changes: DiskChange[]) => void | Promise<void>;
+  /** Runs at the start of every poll, before the watched paths are read. */
+  onTick?: () => Promise<void>;
   intervalMs?: number;
   settleMs?: number;
 }
@@ -87,6 +89,14 @@ export function createDiskWatcher(fs: FileSystem, opts: DiskWatcherOptions): Dis
   }
 
   async function cycle(): Promise<void> {
+    if (opts.onTick) {
+      try {
+        await opts.onTick();
+      } catch (err) {
+        console.error('[diskWatcher] onTick failed', err);
+      }
+      if (stopped) return;
+    }
     if (!(await tick()) || stopped) return;
     do {
       await sleep(settleMs);

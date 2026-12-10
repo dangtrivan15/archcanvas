@@ -31,8 +31,12 @@ export function canvasNameOf(filePath: string): string {
 
 export { edgeKeyOf } from '../../types/edgeKey';
 
+/** One end of an edge for people: 'a', or "a (port 'p')". */
+export function endLabelOf(address: string, port: string | undefined): string {
+  return port === undefined ? address : `${address} (port '${port}')`;
+}
+
 /** The edge as findings print it: "main:a → main:b", naming ports only when the edge pins them. */
 export function edgeLabelOf(from: string, fromPort: string | undefined, to: string, toPort: string | undefined): string {
-  const end = (address: string, port: string | undefined) => (port === undefined ? address : `${address} (port '${port}')`);
-  return `${end(from, fromPort)} → ${end(to, toPort)}`;
+  return `${endLabelOf(from, fromPort)} → ${endLabelOf(to, toPort)}`;
 }

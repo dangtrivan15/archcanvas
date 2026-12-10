@@ -8,6 +8,7 @@ import { useRegistryStore } from '@/store/registryStore';
 import { useCombined } from '@/store/combinedCanvas';
 import { nodeOrigin, edgeOrigin } from '@/core/graph/combined';
 import { edgeKeyOf } from '@/types/edgeKey';
+import { edgeRefKey } from '@/core/graph/engine';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useUiStore } from '@/store/uiStore';
 import { hasNodeType, type InlineNode, type Node } from '@/types';
@@ -82,13 +83,12 @@ export function RightPanel() {
   } else if (selectedEdgeKeys.size === 1 && selectedNodeIds.size === 0) {
     // Single edge selected — resolve edge from canvas data
     const edgeKey = [...selectedEdgeKeys][0];
-    const [fromNode, toNode] = edgeKey.split('→');
     const allEdges = shown?.edges ?? [];
-    const edge = allEdges.find((e) => e.from.node === fromNode && e.to.node === toNode);
+    const edge = allEdges.find((e) => edgeRefKey(e) === edgeKey);
     if (edge) {
       contentKey = `edge-${edgeKey}`;
       content = <EdgeDetailPanel
-          key={`${mode}:${edge.from.node}→${edge.to.node}`}
+          key={`${mode}:${edgeKey}`}
           edge={edge}
           canvasId={currentCanvasId}
           origin={combined ? edgeOrigin(combined, edgeKeyOf(edge.from.node, edge.from.port, edge.to.node, edge.to.port)) : undefined}

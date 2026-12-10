@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { EdgeEndpoint } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
+import { edgeRefKey, type EdgeRef } from '@/core/graph/engine';
 import { serializeSelection, deserializeForPaste } from '@/core/graph/clipboard';
 import { useGraphStore, ensureOwnPatch } from './graphStore';
 import { useHistoryStore } from './historyStore';
@@ -9,7 +10,7 @@ import { useClipboardStore } from './clipboardStore';
 import { usePlacementStore } from './placementStore';
 import type { Canvas } from '@/types';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
-import { getCombined } from './combinedCanvas';
+import { getCombined, viewOf } from './combinedCanvas';
 import { patchCheckNewId, patchRemoveEdge, patchRemoveNode } from '@/core/graph/patchEdit';
 import { nodeOrigin } from '@/core/graph/combined';
 
@@ -28,6 +29,13 @@ function copyable(canvasId: string, ids: Set<string>): Set<string> {
     out.add(id);
   }
   return out;
+}
+
+/** The edges `keys` name, each once, on the canvas drawn for `canvasId`: the combined canvas when it has one, else the file's data. */
+function edgesByKey(canvasId: string, keys: Set<string>): EdgeRef[] {
+  const shown = getCombined(canvasId)?.canvas ?? useFileStore.getState().getCanvas(canvasId)?.data;
+  const edges = shown?.edges ?? [];
+  return [...keys].flatMap((key) => edges.find((e) => edgeRefKey(e) === key) ?? []);
 }
 
 function copySource(canvasId: string): Canvas | undefined {
@@ -69,7 +77,7 @@ export function zoomToTier(zoom: number): ZoomTier {
 
 interface CanvasStoreState {
   selectedNodeIds: Set<string>;
-  selectedEdgeKeys: Set<string>; // "from→to" format
+  selectedEdgeKeys: Set<string>; // edgeRefKey of each selected edge
   draftEdge: { from: EdgeEndpoint } | null;
   highlightedEdgeIds: string[];
   zoomTier: ZoomTier;
@@ -77,7 +85,7 @@ interface CanvasStoreState {
   layoutError: string | null;
 
   selectNodes(ids: string[]): void;
-  selectEdge(from: string, to: string): void;
+  selectEdge(edge: EdgeRef): void;
   clearSelection(): void;
   startDraftEdge(from: EdgeEndpoint): void;
   completeDraftEdge(canvasId: string, to: EdgeEndpoint, fromOverride?: EdgeEndpoint): EngineResult;
@@ -105,8 +113,8 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     set({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() });
   },
 
-  selectEdge(from, to) {
-    set({ selectedEdgeKeys: new Set([`${from}→${to}`]), selectedNodeIds: new Set() });
+  selectEdge(edge) {
+    set({ selectedEdgeKeys: new Set([edgeRefKey(edge)]), selectedNodeIds: new Set() });
   },
 
   clearSelection() {
@@ -122,6 +130,12 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const fromEndpoint = fromOverride ?? draftEdge?.from ?? { node: '' };
     // Always clear draftEdge regardless of outcome
     set({ draftEdge: null });
+    // Drawing picks no ports, so a second edge between nodes already joined in this
+    // direction would be written under the first one, where nobody can see it.
+    const joined = (viewOf(canvasId)?.edges ?? []).some((e) => e.from.node === fromEndpoint.node && e.to.node === to.node);
+    if (joined && fromEndpoint.port === undefined && to.port === undefined) {
+      return { ok: false, error: { code: 'DUPLICATE_EDGE', from: fromEndpoint.node, to: to.node } };
+    }
     return useGraphStore.getState().addEdge(canvasId, { from: fromEndpoint, to });
   },
 
@@ -134,18 +148,17 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const gs = useGraphStore.getState();
     const hs = useHistoryStore.getState();
     let firstFailure: EngineResult | null = null;
+    // Looked up before anything is removed: an edge a removed node takes along is still tried, and reported.
+    const selectedEdges = edgesByKey(canvasId, selectedEdgeKeys);
 
     // A first edit in a base subsystem creates its patch file before the batch, never inside it.
     const refused =
-      selectedNodeIds.size + selectedEdgeKeys.size === 0
+      selectedNodeIds.size + selectedEdges.length === 0
         ? null
         : ensureOwnPatch(canvasId, (ctx) => {
             const results = [
               ...[...selectedNodeIds].map((id) => patchRemoveNode(ctx, id)),
-              ...[...selectedEdgeKeys].map((key) => {
-                const [from, to] = key.split('→');
-                return patchRemoveEdge(ctx, from, to);
-              }),
+              ...selectedEdges.map((edge) => patchRemoveEdge(ctx, edge)),
             ];
             return results.some((r) => r.ok) ? null : results[0];
           });
@@ -161,9 +174,8 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
         }
       }
 
-      for (const edgeKey of selectedEdgeKeys) {
-        const [from, to] = edgeKey.split('→');
-        const result = gs.removeEdge(canvasId, from, to);
+      for (const edge of selectedEdges) {
+        const result = gs.removeEdge(canvasId, edge);
         if (!result.ok && firstFailure === null) {
           firstFailure = result;
         }

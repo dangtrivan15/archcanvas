@@ -106,7 +106,7 @@ test.describe('Entity CRUD', () => {
       const canvas = fileStore.getState().getCanvas('__root__');
       const edges = canvas?.data.edges ?? [];
       if (edges.length > 0) {
-        graphStore.getState().updateEdge('__root__', edges[0].from.node, edges[0].to.node, {
+        graphStore.getState().updateEdge('__root__', { from: edges[0].from, to: edges[0].to }, {
           entities: ['Order'],
         });
       }

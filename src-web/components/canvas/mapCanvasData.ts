@@ -4,6 +4,7 @@ import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types
 import { PROTOCOL_STYLES } from './types';
 import type { CanvasDiff } from '@/core/diff/types';
 import { edgeKey } from '@/core/diff/engine';
+import { edgeRefKey } from '@/core/graph/engine';
 import type { ArgDef } from '@/types/nodeDefSchema';
 import { extractNamespace } from '@/core/namespaceColors';
 
@@ -145,29 +146,40 @@ interface MapEdgesOptions {
   diff?: CanvasDiff;
   /** Nodes not drawn (still waiting for placement); edges touching them are omitted. */
   hiddenNodeIds?: ReadonlySet<string>;
+  /** Resolves a node type, so an edge can start and end at the port handles its nodes draw. */
+  resolve?: (type: string) => import('@/types/nodeDefSchema').NodeDef | undefined;
 }
 
 export function mapCanvasEdges(opts: MapEdgesOptions): RFEdge<CanvasEdgeData>[] {
-  const { canvas, selectedEdgeKeys, diff, hiddenNodeIds } = opts;
+  const { canvas, selectedEdgeKeys, diff, hiddenNodeIds, resolve } = opts;
   const rawEdges = (canvas?.edges ?? []).filter(
     (e) => !hiddenNodeIds || (!hiddenNodeIds.has(e.from.node) && !hiddenNodeIds.has(e.to.node)),
   );
+  const types = new Map((canvas?.nodes ?? []).flatMap((n) => (hasNodeType(n) ? [[n.id, n.type] as const] : [])));
+  // ReactFlow drops an edge whose handle the node doesn't draw, and a node draws one per declared port.
+  const handle = (nodeId: string, port: string | undefined, direction: 'inbound' | 'outbound') => {
+    const type = port === undefined ? undefined : types.get(nodeId);
+    const ports = type === undefined ? undefined : resolve?.(type)?.spec.ports;
+    return ports?.some((p) => p.name === port && p.direction === direction) ? port : undefined;
+  };
   return rawEdges.map((edge) => {
     const protocol = edge.protocol;
     const styleCategory: 'sync' | 'async' | 'default' =
       protocol !== undefined
         ? (PROTOCOL_STYLES[protocol] ?? 'default')
         : 'default';
-    const selectionKey = `${edge.from.node}→${edge.to.node}`;
+    const selectionKey = edgeRefKey(edge);
     const isSelected = selectedEdgeKeys.has(selectionKey);
     // Compute diff status for this edge
     const diffEdgeKey = `${edge.from.node}:${edge.from.port ?? ''}→${edge.to.node}:${edge.to.port ?? ''}`;
     const edgeDiffStatus = diff?.edges.get(diffEdgeKey)?.status;
     const data: CanvasEdgeData = { edge, styleCategory, isSelected, diffStatus: edgeDiffStatus };
     return {
-      id: `${edge.from.node}-${edge.to.node}`,
+      id: selectionKey,
       source: edge.from.node,
       target: edge.to.node,
+      sourceHandle: handle(edge.from.node, edge.from.port, 'outbound'),
+      targetHandle: handle(edge.to.node, edge.to.port, 'inbound'),
       type: 'archEdge',
       data,
     };
@@ -263,7 +275,7 @@ export function mapRemovedEdges(opts: MapRemovedEdgesOptions): RFEdge<CanvasEdge
         : 'default';
 
     ghosts.push({
-      id: `diff-removed-${baseEdge.from.node}-${baseEdge.to.node}`,
+      id: `diff-removed-${edgeRefKey(baseEdge)}`,
       source: baseEdge.from.node,
       target: baseEdge.to.node,
       type: 'archEdge',

@@ -374,7 +374,7 @@ describe('EntityPanel', () => {
       setupWithAppend();
       expect(screen.getByText('src/order.ts')).toBeInTheDocument();
       expect(screen.getByText("Added to the base's list")).toBeInTheDocument();
-      expect(mockHighlightEdges).toHaveBeenCalledWith(['a-b']);
+      expect(mockHighlightEdges).toHaveBeenCalledWith(['a→b']);
       expect(screen.getByText(/1 edge\)/)).toBeInTheDocument();
     });
 

@@ -1,5 +1,5 @@
 import { isReferenced } from '../storage/patchCanvases';
-import { noteSessionFile, resetSessionFiles } from '../storage/sessionFiles';
+import { filesOnDisk, noteSessionFile, resetSessionFiles } from '../storage/sessionFiles';
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
@@ -650,12 +650,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     }
     try {
       const project = await loadProjectFile(fs);
-      try {
-        // Every file already under `.archcanvas`, loaded or not: a new file must not take one.
-        for (const e of await fs.listEntries('.archcanvas')) noteSessionFile(e.name);
-      } catch {
-        // An unreadable listing only means no names are known to be taken.
-      }
+      // Every file already under `.archcanvas`, loaded or not: a new file must not take one.
+      for (const name of await filesOnDisk(fs)) noteSessionFile(name);
       set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
 
       // The base loads in the background: the project opens even when the base is slow or unreachable.

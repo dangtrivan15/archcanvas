@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { isAppend, listEntries, withEntries, type Appendable, type Note } from '@/types';
+import { isAppend, listEntries, withEntries, type Appendable, type EdgeEndpoint, type Note } from '@/types';
 import { useGraphStore } from '@/store/graphStore';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
 import { AppendCaption } from './AppendCaption';
@@ -15,8 +15,8 @@ interface NodeNotesTabProps {
 interface EdgeNotesTabProps {
   notes: Appendable<Note> | null | undefined;
   canvasId: string;
-  from: string;
-  to: string;
+  from: EdgeEndpoint;
+  to: EdgeEndpoint;
 }
 
 type Props = NodeNotesTabProps | EdgeNotesTabProps;
@@ -30,7 +30,7 @@ function saveNotes(props: Props, updatedNotes: Note[]) {
   if (isNodeProps(props)) {
     useGraphStore.getState().updateNode(props.canvasId, props.nodeId, { notes });
   } else {
-    useGraphStore.getState().updateEdge(props.canvasId, props.from, props.to, { notes });
+    useGraphStore.getState().updateEdge(props.canvasId, { from: props.from, to: props.to }, { notes });
   }
 }
 
