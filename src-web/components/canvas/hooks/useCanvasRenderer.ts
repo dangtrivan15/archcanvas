@@ -172,8 +172,9 @@ export function useCanvasRenderer(): {
       selectedEdgeKeys,
       diff: marks,
       hiddenNodeIds,
+      resolve,
     }),
-    [view, selectedEdgeKeys, marks, hiddenNodeIds, awaitingFirstPlacement],
+    [view, selectedEdgeKeys, marks, hiddenNodeIds, awaitingFirstPlacement, resolve],
   );
 
   // Ghost nodes/edges for removed items (from the base canvas, not in current)

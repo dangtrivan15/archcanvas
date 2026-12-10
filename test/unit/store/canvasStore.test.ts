@@ -147,6 +147,17 @@ describe('canvasStore', () => {
     expect(draftEdge).toBeNull();
   });
 
+  it('completeDraftEdge refuses a drawn edge between nodes already joined in that direction by a ported edge', () => {
+    const p1 = { from: { node: 'node-a', port: 'p1' }, to: { node: 'node-b' } };
+    const data = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    useFileStore.getState().updateCanvasData(ROOT_CANVAS_KEY, { ...data, edges: [p1] });
+    useCanvasStore.getState().startDraftEdge({ node: 'node-a' });
+    const result = useCanvasStore.getState().completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('DUPLICATE_EDGE');
+    expect(useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges).toEqual([p1]);
+  });
+
   // --- cancelDraftEdge ---
 
   it('cancelDraftEdge clears draftEdge', () => {

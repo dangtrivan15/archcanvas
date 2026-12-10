@@ -214,6 +214,11 @@ describe('EdgeDetailPanel — two edges between the same nodes that differ by po
   const second: Edge = { from: { node: 'svc-a', port: 'p2' }, to: { node: 'svc-b' } };
   const ref = { from: { node: 'svc-a', port: 'p2' }, to: { node: 'svc-b' } };
 
+  it('the header names the port, so the two edges can be told apart', () => {
+    setup(second);
+    expect(screen.getByRole('heading').textContent).toBe("svc-a (port 'p2')→svc-b");
+  });
+
   it('changing the label of the second edge names the second edge, port included', () => {
     setup(second);
     const input = screen.getByPlaceholderText('Optional label');

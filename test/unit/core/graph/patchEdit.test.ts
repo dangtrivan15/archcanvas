@@ -583,3 +583,34 @@ describe('undo after a field returns to its base value', () => {
     expect(t.redone).toEqual(t.afterBack);
   });
 });
+
+describe('an edge with a port on one end only, next to one with both ports', () => {
+  const halfBase = c({
+    nodes: [{ id: 'a', type: 'compute/service' }, { id: 'b', type: 'compute/service' }],
+    edges: [
+      { from: { node: 'a', port: 'p' }, to: { node: 'b', port: 'x' }, label: 'both' },
+      { from: { node: 'a', port: 'p' }, to: { node: 'b' }, label: 'from-only' },
+    ],
+  });
+  const halfCtx = (): PatchCtx => {
+    const patch = c({ edges: [] });
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: halfBase, own: { data: patch, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    return { patch, base: halfBase, combined };
+  };
+  const shown = (patch: Canvas) =>
+    (composeCanvas({ canvasId: ROOT, baseName: 'core', base: halfBase, own: { data: patch, filePath: '.archcanvas/main.yaml', isPatch: true } })!.canvas.edges ?? [])
+      .map((e) => `${e.from.port ?? ''}>${e.to.port ?? ''} ${e.label}`);
+  const fromOnly = { from: { node: 'a', port: 'p' }, to: { node: 'b' } };
+
+  it('editing it edits it, not its sibling', () => {
+    const r = patchUpdateEdge(halfCtx(), fromOnly, { label: 'EDITED' });
+    if (!r.ok) throw new Error(r.error.code);
+    expect(shown(r.data)).toEqual(['p>x both', 'p> EDITED']);
+  });
+
+  it('removing it removes it, not its sibling', () => {
+    const r = patchRemoveEdge(halfCtx(), fromOnly);
+    if (!r.ok) throw new Error(r.error.code);
+    expect(shown(r.data)).toEqual(['p>x both']);
+  });
+});

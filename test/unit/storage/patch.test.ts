@@ -202,6 +202,20 @@ describe('applyPatch edges', () => {
     expect(r2.issues.map((i) => i.code)).toEqual(['patch-edge-missing']);
   });
 
+  it('an entry giving some ports matches the edge with exactly those ends before one that only agrees on them', () => {
+    const b = {
+      nodes: [node('a'), node('b')],
+      edges: [
+        { from: { node: 'a', port: 'p' }, to: { node: 'b', port: 'x' }, protocol: 'http' },
+        { from: { node: 'a', port: 'p' }, to: { node: 'b' }, protocol: 'http' },
+      ],
+    } as unknown as Canvas;
+    const r = run({ edges: [{ from: { node: 'a', port: 'p' }, to: { node: 'b' }, label: 'L' }] }, b);
+    expect(r.issues).toEqual([]);
+    expect((r.canvas.edges![1] as any).label).toBe('L');
+    expect((r.canvas.edges![0] as any).label).toBeUndefined();
+  });
+
   it('a stale enrichment of an edge the base removed is patch-edge-missing, never re-added', () => {
     const b = base();
     b.edges = b.edges!.filter((e) => !(e.from.node === 'a' && e.to.node === 'b'));

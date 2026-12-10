@@ -10,7 +10,7 @@ import { useClipboardStore } from './clipboardStore';
 import { usePlacementStore } from './placementStore';
 import type { Canvas } from '@/types';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
-import { getCombined } from './combinedCanvas';
+import { getCombined, viewOf } from './combinedCanvas';
 import { patchCheckNewId, patchRemoveEdge, patchRemoveNode } from '@/core/graph/patchEdit';
 import { nodeOrigin } from '@/core/graph/combined';
 
@@ -130,6 +130,12 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const fromEndpoint = fromOverride ?? draftEdge?.from ?? { node: '' };
     // Always clear draftEdge regardless of outcome
     set({ draftEdge: null });
+    // Drawing picks no ports, so a second edge between nodes already joined in this
+    // direction would be written under the first one, where nobody can see it.
+    const joined = (viewOf(canvasId)?.edges ?? []).some((e) => e.from.node === fromEndpoint.node && e.to.node === to.node);
+    if (joined && fromEndpoint.port === undefined && to.port === undefined) {
+      return { ok: false, error: { code: 'DUPLICATE_EDGE', from: fromEndpoint.node, to: to.node } };
+    }
     return useGraphStore.getState().addEdge(canvasId, { from: fromEndpoint, to });
   },
 

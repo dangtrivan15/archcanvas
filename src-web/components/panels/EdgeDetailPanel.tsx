@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { isAppend, listEntries, withEntries, type Edge } from '@/types';
+import { endLabelOf } from '@/core/overlay/address';
 import { useGraphStore } from '@/store/graphStore';
 import type { EdgeRef } from '@/core/graph/engine';
 import { useFileStore } from '@/store/fileStore';
@@ -158,9 +159,9 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
       {/* Header */}
       <div className="p-3 border-b">
         <h3 className="font-medium text-sm">
-          <span className="font-mono">{from}</span>
+          <span className="font-mono">{endLabelOf(from, edge.from.port)}</span>
           <span className="text-gray-400 mx-1">&rarr;</span>
-          <span className="font-mono">{to}</span>
+          <span className="font-mono">{endLabelOf(to, edge.to.port)}</span>
         </h3>
         <OriginLine origin={origin} />
         {edge.protocol && (

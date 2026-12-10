@@ -303,6 +303,7 @@ nodes:
 - A matching base edge is merged (for example, to add \`enforcedBy\`) or removed with \`remove: true\`.
 - \`add: true\` adds an edge. It needs no \`protocol\`, and matches exactly: the same \`from.node\`, \`from.port\`, \`to.node\` and \`to.port\`, where a missing port equals only a missing port. So two edges between the same nodes on different ports are two edges. An exact match in the base gives \`patch-edge-exists\` (error), and the entry is not applied.
 - An entry without ports matches the portless base edge between those nodes, otherwise the only edge between them. If several remain, it gives \`patch-edge-missing\` (error) and is not applied; give the ports.
+- An entry with ports matches the base edge with exactly those ends first, where a port the entry leaves out means none; otherwise the first edge between those nodes with the ports it gives.
 - An entry without \`add: true\` that matches nothing gives \`patch-edge-missing\` (error); unless it removes, the message ends \`; to add it, set add: true\`. That catches an enrichment whose base edge has gone, which would otherwise quietly bring the edge back.
 - Added edges may use \`@<ref-node-id>/<node-id>\`.
 

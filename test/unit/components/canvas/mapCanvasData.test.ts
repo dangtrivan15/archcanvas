@@ -255,3 +255,30 @@ describe('mapRemovedEdges', () => {
     expect(result).toHaveLength(0);
   });
 });
+
+describe('mapCanvasEdges port handles', () => {
+  const def = (ports: { name: string; direction: 'inbound' | 'outbound' }[]) => ({ spec: { ports } }) as any;
+  const defs: Record<string, unknown> = {
+    't/a': def([{ name: 'out1', direction: 'outbound' }, { name: 'in-on-a', direction: 'inbound' }]),
+    't/b': def([{ name: 'in1', direction: 'inbound' }]),
+  };
+  const canvas = makeCanvas({
+    nodes: [{ id: 'a', type: 't/a' }, { id: 'b', type: 't/b' }],
+    edges: [
+      { from: { node: 'a', port: 'out1' }, to: { node: 'b', port: 'in1' } },
+      { from: { node: 'a', port: 'in-on-a' }, to: { node: 'b', port: 'nope' } },
+      { from: { node: 'a' }, to: { node: 'b' } },
+      { from: { node: '@sub/x', port: 'out1' }, to: { node: 'b', port: 'in1' } },
+    ],
+  } as any);
+
+  it('uses a port as the handle only when the node type declares it in that direction', () => {
+    const result = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve: (t) => defs[t] as any });
+    expect(result.map((e) => [e.sourceHandle, e.targetHandle])).toEqual([
+      ['out1', 'in1'],
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, 'in1'],
+    ]);
+  });
+});

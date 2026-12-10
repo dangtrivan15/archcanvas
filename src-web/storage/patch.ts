@@ -221,9 +221,10 @@ export const touchesEdgeEndpoint = (address: string, id: string) => address === 
 
 /**
  * The edge of `edges` a patch entry without `add` applies to, or -1. An entry
- * with ports matches on the ports it gives. A portless entry prefers a portless
- * edge, else the only edge between its nodes; `ambiguous` counts the candidates
- * when there are several and none is portless.
+ * with ports matches the edge with exactly its ends (a port it leaves out means
+ * none), else the first edge with the ports it gives. A portless entry prefers a
+ * portless edge, else the only edge between its nodes; `ambiguous` counts the
+ * candidates when there are several and none is portless.
  */
 export function matchEdgeEntry(
   entry: Pick<Edge, 'from' | 'to'>,
@@ -237,6 +238,10 @@ export function matchEdgeEntry(
     if (candidates.length === 1) return { index: candidates[0], ambiguous: 0 };
     return { index: -1, ambiguous: candidates.length };
   }
+  const exact = edges.findIndex(
+    (b) => sameEnds(b) && b.from.port === entry.from.port && b.to.port === entry.to.port,
+  );
+  if (exact !== -1) return { index: exact, ambiguous: 0 };
   const index = edges.findIndex(
     (b) =>
       sameEnds(b) &&
