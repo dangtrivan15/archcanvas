@@ -3,7 +3,7 @@ import { produceWithPatches } from 'immer';
 import type { Node, Edge, Entity, Position } from '@/types';
 import { isFlatYamlName } from '@/core/refName';
 import type { EngineResult } from '@/core/graph/types';
-import type { InlineNodeUpdates, EdgeUpdates, EntityUpdates } from '@/core/graph/engine';
+import type { InlineNodeUpdates, EdgeRef, EdgeUpdates, EntityUpdates } from '@/core/graph/engine';
 import {
   addNode as engineAddNode,
   removeNode as engineRemoveNode,
@@ -47,8 +47,8 @@ interface GraphStoreState {
   updateNode(canvasId: string, nodeId: string, updates: InlineNodeUpdates): EngineResult;
   updateNodePosition(canvasId: string, nodeId: string, position: Position): EngineResult;
   addEdge(canvasId: string, edge: Edge): EngineResult;
-  removeEdge(canvasId: string, from: string, to: string): EngineResult;
-  updateEdge(canvasId: string, from: string, to: string, updates: EdgeUpdates): EngineResult;
+  removeEdge(canvasId: string, ref: EdgeRef): EngineResult;
+  updateEdge(canvasId: string, ref: EdgeRef, updates: EdgeUpdates): EngineResult;
   addEntity(canvasId: string, entity: Entity): EngineResult;
   removeEntity(canvasId: string, entityName: string): EngineResult;
   updateEntity(canvasId: string, entityName: string, updates: EntityUpdates): EngineResult;
@@ -356,19 +356,19 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     return applyResult(canvasId, result);
   },
 
-  removeEdge(canvasId, from, to) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveEdge(ctx, from, to)));
+  removeEdge(canvasId, ref) {
+    const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveEdge(ctx, ref)));
     if (target.error) return target.error;
-    const result = target.ctx ? patchRemoveEdge(target.ctx, from, to) : engineRemoveEdge(target.data, from, to);
+    const result = target.ctx ? patchRemoveEdge(target.ctx, ref) : engineRemoveEdge(target.data, ref);
     return applyResult(canvasId, result);
   },
 
-  updateEdge(canvasId, from, to, updates) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateEdge(ctx, from, to, updates)));
+  updateEdge(canvasId, ref, updates) {
+    const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateEdge(ctx, ref, updates)));
     if (target.error) return target.error;
     const result = target.ctx
-      ? patchUpdateEdge(target.ctx, from, to, updates)
-      : engineUpdateEdge(target.data, from, to, updates);
+      ? patchUpdateEdge(target.ctx, ref, updates)
+      : engineUpdateEdge(target.data, ref, updates);
     return applyResult(canvasId, result);
   },
 

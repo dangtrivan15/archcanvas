@@ -10,6 +10,7 @@ import type {
   Node,
 } from '@/types';
 import { hasNodeType, listEntries } from '@/types';
+import { edgeKeyOf } from '@/types/edgeKey';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EngineResult, EngineWarning } from './types';
 import { validateNode, validateEdge } from './validation';
@@ -119,6 +120,21 @@ export function updateNodePosition(
 
 // --- Edge Operations ---
 
+/**
+ * An edge as the file format identifies it: its two ends, each a node and, when
+ * it names one, a port. Two edges between the same nodes that differ by port are
+ * two edges.
+ */
+export type EdgeRef = Pick<Edge, 'from' | 'to'>;
+
+/** The key of the edge `ref` names: `edgeKeyOf` over its two ends. */
+export const edgeRefKey = (ref: EdgeRef): string => edgeKeyOf(ref.from.node, ref.from.port, ref.to.node, ref.to.port);
+
+const sameEdge = (ref: EdgeRef) => {
+  const key = edgeRefKey(ref);
+  return (e: EdgeRef) => edgeRefKey(e) === key;
+};
+
 export function addEdge(
   canvas: Canvas,
   edge: Edge,
@@ -196,8 +212,8 @@ export function addEdge(
     return { ok: false, error: { code: 'SELF_LOOP', nodeId: edge.from.node } };
   }
 
-  // Duplicate check
-  if (edges.some((e) => e.from.node === edge.from.node && e.to.node === edge.to.node)) {
+  // Duplicate check: the same ends, ports included
+  if (edges.some(sameEdge(edge))) {
     return {
       ok: false,
       error: { code: 'DUPLICATE_EDGE', from: edge.from.node, to: edge.to.node },
@@ -218,19 +234,17 @@ export function addEdge(
 
 export function removeEdge(
   canvas: Canvas,
-  from: string,
-  to: string,
+  ref: EdgeRef,
 ): EngineResult {
   const edges = canvas.edges ?? [];
+  const isRef = sameEdge(ref);
 
-  if (!edges.some((e) => e.from.node === from && e.to.node === to)) {
-    return { ok: false, error: { code: 'EDGE_NOT_FOUND', from, to } };
+  if (!edges.some(isRef)) {
+    return { ok: false, error: { code: 'EDGE_NOT_FOUND', from: ref.from.node, to: ref.to.node } };
   }
 
   const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
-    draft.edges = (draft.edges ?? []).filter(
-      (e) => !(e.from.node === from && e.to.node === to),
-    );
+    draft.edges = (draft.edges ?? []).filter((e) => !isRef(e));
   });
 
   return { ok: true, data, patches, inversePatches, warnings: [] };
@@ -243,20 +257,18 @@ export type EdgeUpdates = Partial<Pick<Edge, 'protocol' | 'label' | 'callback'>>
 
 export function updateEdge(
   canvas: Canvas,
-  from: string,
-  to: string,
+  ref: EdgeRef,
   updates: EdgeUpdates,
 ): EngineResult {
   const edges = canvas.edges ?? [];
+  const isRef = sameEdge(ref);
 
-  if (!edges.some((e) => e.from.node === from && e.to.node === to)) {
-    return { ok: false, error: { code: 'EDGE_NOT_FOUND', from, to } };
+  if (!edges.some(isRef)) {
+    return { ok: false, error: { code: 'EDGE_NOT_FOUND', from: ref.from.node, to: ref.to.node } };
   }
 
   const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
-    const target = (draft.edges ?? []).find(
-      (e) => e.from.node === from && e.to.node === to,
-    )!;
+    const target = (draft.edges ?? []).find(isRef)!;
     Object.assign(target, updates);
   });
 

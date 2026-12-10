@@ -9,6 +9,7 @@ import { useBaseStore } from '@/store/baseStore';
 import { useCombined, viewsOf } from '@/store/combinedCanvas';
 import { usePlacementStore } from '@/store/placementStore';
 import { edgeKey } from '@/core/diff/engine';
+import { edgeRefKey } from '@/core/graph/engine';
 import { placementKey } from '@/core/layout/placement';
 import { isBaseNode } from '@/core/graph/combined';
 import { isBaseOwnedEntry, isPatchCanvas } from '@/storage/patchCanvases';
@@ -256,7 +257,7 @@ export function useCanvasRenderer(): {
           : 'default';
 
       rfEdges.push({
-        id: `inherited-${ie.edge.from.node}-${ie.edge.to.node}`,
+        id: `inherited-${edgeRefKey(ie.edge)}`,
         source,
         target,
         type: 'archEdge',

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mapCanvasNodes, mapCanvasEdges, mapRemovedNodes, mapRemovedEdges } from '@/components/canvas/mapCanvasData';
 import { diffCanvas } from '@/core/diff/engine';
 import type { Canvas } from '@/types';
+import { edgeKeyOf } from '@/types/edgeKey';
 
 function makeCanvas(partial: Partial<Canvas> = {}): Canvas {
   return {
@@ -71,6 +72,20 @@ describe('mapCanvasEdges', () => {
     const result = mapCanvasEdges({ canvas: undefined, selectedEdgeKeys: new Set() });
     expect(result).toEqual([]);
   });
+
+  it('two edges between the same nodes that differ by port get distinct ids, and only the selected one is selected', () => {
+    const canvas = makeCanvas({
+      edges: [
+        { from: { node: 'a', port: 'p1' }, to: { node: 'b' } },
+        { from: { node: 'a', port: 'p2' }, to: { node: 'b' } },
+      ],
+    } as any);
+
+    const result = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set([edgeKeyOf('a', 'p2', 'b', undefined)]) });
+
+    expect(new Set(result.map((e) => e.id)).size).toBe(2);
+    expect(result.map((e) => e.data?.isSelected)).toEqual([false, true]);
+  });
 });
 
 describe('mapCanvasNodes', () => {
@@ -132,7 +147,7 @@ describe('mapCanvasEdges hidden nodes', () => {
       selectedEdgeKeys: new Set(),
       hiddenNodeIds: new Set(['c']),
     });
-    expect(result.map((e) => e.id)).toEqual(['a-b']);
+    expect(result.map((e) => e.id)).toEqual(['a→b']);
   });
 });
 

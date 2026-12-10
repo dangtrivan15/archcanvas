@@ -5,7 +5,7 @@ import { useNavigationStore } from '../../store/navigationStore';
 import { useCanvasStore } from '../../store/canvasStore';
 import { useGraphStore } from '../../store/graphStore';
 import { useCombined, viewOf } from '../../store/combinedCanvas';
-import type { EntityUpdates } from '../../core/graph/engine';
+import { edgeRefKey, type EntityUpdates } from '../../core/graph/engine';
 import { entityOrigin, type Origin3 } from '../../core/graph/combined';
 import { OriginLine } from './OriginLine';
 import { getEntitiesForCanvas, findEntityUsages } from '../../core/entity/resolver';
@@ -402,7 +402,7 @@ export function EntityPanel() {
                   // Highlight edges referencing this entity in the current canvas
                   const edgeIds = (viewOf(currentCanvasId)?.edges ?? [])
                     .filter((e) => listEntries(e.entities).includes(entity.name))
-                    .map((e) => `${e.from.node}-${e.to.node}`);
+                    .map((e) => edgeRefKey(e));
                   useCanvasStore.getState().highlightEdges(edgeIds);
                 } else {
                   useCanvasStore.getState().clearHighlight();

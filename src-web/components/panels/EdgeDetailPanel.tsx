@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { isAppend, listEntries, withEntries, type Edge } from '@/types';
 import { useGraphStore } from '@/store/graphStore';
+import type { EdgeRef } from '@/core/graph/engine';
 import { useFileStore } from '@/store/fileStore';
 import { isPatchCanvas } from '@/storage/patchCanvases';
 import type { Origin3 } from '@/core/graph/combined';
@@ -23,6 +24,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   const prefersReduced = useReducedMotion();
   const from = edge.from.node;
   const to = edge.to.node;
+  const edgeRef: EdgeRef = { from: edge.from, to: edge.to };
 
   const label = useDraft(edge.label ?? '');
   const protocol = useDraft(edge.protocol ?? '');
@@ -93,11 +95,11 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   // Only what the user changed is written: an untouched field is not pinned into a patch.
   const saveField = (field: 'label' | 'protocol', draft: Draft) => {
     if (!draft.changed) return;
-    useGraphStore.getState().updateEdge(canvasId, from, to, { [field]: draft.value || undefined });
+    useGraphStore.getState().updateEdge(canvasId, edgeRef, { [field]: draft.value || undefined });
   };
 
   const assignEntityToEdge = (name: string) => {
-    useGraphStore.getState().updateEdge(canvasId, from, to, {
+    useGraphStore.getState().updateEdge(canvasId, edgeRef, {
       entities: withEntries(edge.entities, [...entities, name]),
     });
     setEntityQuery('');
@@ -139,7 +141,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   };
 
   const removeEntity = (name: string) => {
-    useGraphStore.getState().updateEdge(canvasId, from, to, {
+    useGraphStore.getState().updateEdge(canvasId, edgeRef, {
       entities: withEntries(edge.entities, entities.filter((e) => e !== name)),
     });
   };
@@ -200,7 +202,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
               type="checkbox"
               checked={edge.callback === true}
               onChange={(e) =>
-                useGraphStore.getState().updateEdge(canvasId, from, to, { callback: e.target.checked ? true : undefined })
+                useGraphStore.getState().updateEdge(canvasId, edgeRef, { callback: e.target.checked ? true : undefined })
               }
             />
             Callback (reply to a request going the other way)
@@ -295,7 +297,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
         {/* Notes */}
         <div className="text-xs">
           <label className="block font-medium text-gray-700 mb-1">Notes</label>
-          <NotesTab notes={edge.notes} canvasId={canvasId} from={from} to={to} />
+          <NotesTab notes={edge.notes} canvasId={canvasId} from={edge.from} to={edge.to} />
         </div>
       </div>
     </motion.div>

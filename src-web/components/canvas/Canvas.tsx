@@ -423,8 +423,7 @@ export function Canvas() {
   }, [diveIn]);
 
   const handleEdgeEdit = useCallback((edgeData: CanvasEdgeData) => {
-    const { from, to } = edgeData.edge;
-    useCanvasStore.getState().selectEdge(from.node, to.node);
+    useCanvasStore.getState().selectEdge(edgeData.edge);
     useUiStore.getState().openRightPanel();
   }, []);
 
@@ -434,7 +433,7 @@ export function Canvas() {
     setPendingDelete({
       label,
       action: () => {
-        useGraphStore.getState().removeEdge(canvasId, edgeData.edge.from.node, edgeData.edge.to.node);
+        useGraphStore.getState().removeEdge(canvasId, edgeData.edge);
       },
     });
   }, []);

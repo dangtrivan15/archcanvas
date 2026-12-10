@@ -4,6 +4,7 @@ import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types
 import { PROTOCOL_STYLES } from './types';
 import type { CanvasDiff } from '@/core/diff/types';
 import { edgeKey } from '@/core/diff/engine';
+import { edgeRefKey } from '@/core/graph/engine';
 import type { ArgDef } from '@/types/nodeDefSchema';
 import { extractNamespace } from '@/core/namespaceColors';
 
@@ -158,14 +159,14 @@ export function mapCanvasEdges(opts: MapEdgesOptions): RFEdge<CanvasEdgeData>[] 
       protocol !== undefined
         ? (PROTOCOL_STYLES[protocol] ?? 'default')
         : 'default';
-    const selectionKey = `${edge.from.node}→${edge.to.node}`;
+    const selectionKey = edgeRefKey(edge);
     const isSelected = selectedEdgeKeys.has(selectionKey);
     // Compute diff status for this edge
     const diffEdgeKey = `${edge.from.node}:${edge.from.port ?? ''}→${edge.to.node}:${edge.to.port ?? ''}`;
     const edgeDiffStatus = diff?.edges.get(diffEdgeKey)?.status;
     const data: CanvasEdgeData = { edge, styleCategory, isSelected, diffStatus: edgeDiffStatus };
     return {
-      id: `${edge.from.node}-${edge.to.node}`,
+      id: selectionKey,
       source: edge.from.node,
       target: edge.to.node,
       type: 'archEdge',
@@ -263,7 +264,7 @@ export function mapRemovedEdges(opts: MapRemovedEdgesOptions): RFEdge<CanvasEdge
         : 'default';
 
     ghosts.push({
-      id: `diff-removed-${baseEdge.from.node}-${baseEdge.to.node}`,
+      id: `diff-removed-${edgeRefKey(baseEdge)}`,
       source: baseEdge.from.node,
       target: baseEdge.to.node,
       type: 'archEdge',

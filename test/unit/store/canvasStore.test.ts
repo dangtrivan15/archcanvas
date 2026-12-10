@@ -9,6 +9,7 @@ import { useHistoryStore } from '@/store/historyStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { edgeKeyOf } from '@/types/edgeKey';
 
 enablePatches();
 
@@ -82,7 +83,7 @@ describe('canvasStore', () => {
   it('selectEdge sets selectedEdgeKeys and clears selectedNodeIds', () => {
     useCanvasStore.setState({ selectedNodeIds: new Set(['node-a']) });
 
-    useCanvasStore.getState().selectEdge('node-a', 'node-b');
+    useCanvasStore.getState().selectEdge({ from: { node: 'node-a' }, to: { node: 'node-b' } });
 
     const { selectedEdgeKeys, selectedNodeIds } = useCanvasStore.getState();
     expect(selectedEdgeKeys).toEqual(new Set(['node-a→node-b']));
@@ -169,7 +170,7 @@ describe('canvasStore', () => {
   });
 
   it('deleteSelection removes selected edges via graphStore', () => {
-    useCanvasStore.getState().selectEdge('node-a', 'node-b');
+    useCanvasStore.getState().selectEdge({ from: { node: 'node-a' }, to: { node: 'node-b' } });
     const result = useCanvasStore.getState().deleteSelection(ROOT_CANVAS_KEY);
 
     expect(result).toBeNull();
@@ -178,6 +179,17 @@ describe('canvasStore', () => {
     const edges = canvas.data.edges ?? [];
     const still = edges.find((e) => e.from.node === 'node-a' && e.to.node === 'node-b');
     expect(still).toBeUndefined();
+  });
+
+  it('deleteSelection with one of two edges that differ by port removes only that edge', () => {
+    const p1 = { from: { node: 'node-a', port: 'p1' }, to: { node: 'node-b' } };
+    const p2 = { from: { node: 'node-a', port: 'p2' }, to: { node: 'node-b' } };
+    const data = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    useFileStore.getState().updateCanvasData(ROOT_CANVAS_KEY, { ...data, edges: [p1, p2] });
+    useCanvasStore.setState({ selectedEdgeKeys: new Set([edgeKeyOf('node-a', 'p2', 'node-b', undefined)]) });
+
+    expect(useCanvasStore.getState().deleteSelection(ROOT_CANVAS_KEY)).toBeNull();
+    expect(useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges).toEqual([p1]);
   });
 
   it('deleteSelection clears selection after operation', () => {
@@ -254,7 +266,7 @@ describe('canvasStore', () => {
   // --- mutual exclusivity ---
 
   it('selectNodes clears selectedEdgeKeys (mutual exclusivity)', () => {
-    useCanvasStore.getState().selectEdge('node-a', 'node-b');
+    useCanvasStore.getState().selectEdge({ from: { node: 'node-a' }, to: { node: 'node-b' } });
     expect(useCanvasStore.getState().selectedEdgeKeys.size).toBe(1);
 
     useCanvasStore.getState().selectNodes(['node-a']);
@@ -266,7 +278,7 @@ describe('canvasStore', () => {
     useCanvasStore.getState().selectNodes(['node-a', 'node-b']);
     expect(useCanvasStore.getState().selectedNodeIds.size).toBe(2);
 
-    useCanvasStore.getState().selectEdge('node-a', 'node-b');
+    useCanvasStore.getState().selectEdge({ from: { node: 'node-a' }, to: { node: 'node-b' } });
     expect(useCanvasStore.getState().selectedNodeIds.size).toBe(0);
     expect(useCanvasStore.getState().selectedEdgeKeys.size).toBe(1);
   });

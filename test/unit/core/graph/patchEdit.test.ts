@@ -330,26 +330,26 @@ describe('patch edges', () => {
   const apiDb = { from: { node: 'api', port: 'http-out' }, to: { node: 'db', port: 'sql-in' } };
 
   it('updateEdge on a base edge with ports writes an entry with the same ports', () => {
-    const out = data(patchUpdateEdge(ctx({}), 'api', 'db', { label: 'reads' }));
+    const out = data(patchUpdateEdge(ctx({}), apiDb, { label: 'reads' }));
     expect(out.edges).toEqual([{ ...apiDb, label: 'reads' }]);
     expect(shown(out).edges![0]).toMatchObject({ protocol: 'sql', label: 'reads' });
   });
 
   it('an existing portless entry for the base edge is the one edited, and is deleted when reduced', () => {
     const c0 = ctx({ edges: [{ from: { node: 'api' }, to: { node: 'db' }, label: 'reads' }] });
-    const edited = data(patchUpdateEdge(c0, 'api', 'db', { protocol: 'grpc' }));
+    const edited = data(patchUpdateEdge(c0, apiDb, { protocol: 'grpc' }));
     expect(edited.edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, label: 'reads', protocol: 'grpc' }]);
-    const reduced = data(patchUpdateEdge(c0, 'api', 'db', { label: undefined }));
+    const reduced = data(patchUpdateEdge(c0, apiDb, { label: undefined }));
     expect(reduced.edges).toEqual([]);
   });
 
   it('edge lists follow the list rules', () => {
-    const out = data(patchUpdateEdge(ctx({}), 'db', 'api', { entities: ['User', 'Order'] }));
+    const out = data(patchUpdateEdge(ctx({}), { from: { node: 'db' }, to: { node: 'api' } }, { entities: ['User', 'Order'] }));
     expect(out.edges).toEqual([{ from: { node: 'db' }, to: { node: 'api' }, entities: { append: ['Order'] } }]);
   });
 
   it('callback: set on a base edge writes only that field; clearing restores the base', () => {
-    const set = data(patchUpdateEdge(ctx({}), 'api', 'db', { callback: true }));
+    const set = data(patchUpdateEdge(ctx({}), apiDb, { callback: true }));
     expect(set.edges).toEqual([{ ...apiDb, callback: true }]);
     expect(shown(set).edges![0]).toMatchObject({ callback: true });
   });
@@ -361,23 +361,23 @@ describe('patch edges', () => {
       const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: baseCb, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
       return { patch: p, base: baseCb, combined };
     };
-    const cleared = data(patchUpdateEdge(mk({}), 'api', 'db', { callback: undefined }));
+    const cleared = data(patchUpdateEdge(mk({}), { from: { node: 'api' }, to: { node: 'db' } }, { callback: undefined }));
     expect(cleared.edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, callback: null }]);
     const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: baseCb, own: { data: cleared, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
     expect(combined.canvas.edges![0].callback).toBeUndefined();
     // A set then clear on a base edge without the flag leaves no entry.
     const c1 = ctx({ edges: [{ ...apiDb, callback: true }] });
-    expect(data(patchUpdateEdge(c1, 'api', 'db', { callback: undefined })).edges).toEqual([]);
+    expect(data(patchUpdateEdge(c1, apiDb, { callback: undefined })).edges).toEqual([]);
   });
 
   it('removeEdge on a base edge writes remove: true', () => {
-    const out = data(patchRemoveEdge(ctx({}), 'api', 'db'));
+    const out = data(patchRemoveEdge(ctx({}), apiDb));
     expect(out.edges).toEqual([{ ...apiDb, remove: true }]);
     expect(shown(out).edges!.some((e) => e.from.node === 'api' && e.to.node === 'db')).toBe(false);
   });
 
   it('removeEdge replaces an existing enrichment entry with the ported remove entry', () => {
-    const out = data(patchRemoveEdge(ctx({ edges: [{ from: { node: 'api' }, to: { node: 'db' }, label: 'x' }] }), 'api', 'db'));
+    const out = data(patchRemoveEdge(ctx({ edges: [{ from: { node: 'api' }, to: { node: 'db' }, label: 'x' }] }), apiDb));
     expect(out.edges).toEqual([{ ...apiDb, remove: true }]);
   });
 
@@ -386,21 +386,21 @@ describe('patch edges', () => {
       nodes: [{ id: 'cache', type: 'data/cache', add: true }],
       edges: [{ from: { node: 'api' }, to: { node: 'cache' }, add: true }],
     });
-    expect(data(patchUpdateEdge(c0, 'api', 'cache', { label: 'l' })).edges).toEqual([
+    expect(data(patchUpdateEdge(c0, { from: { node: 'api' }, to: { node: 'cache' } }, { label: 'l' })).edges).toEqual([
       { from: { node: 'api' }, to: { node: 'cache' }, add: true, label: 'l' },
     ]);
-    expect(data(patchRemoveEdge(c0, 'api', 'cache')).edges).toEqual([]);
+    expect(data(patchRemoveEdge(c0, { from: { node: 'api' }, to: { node: 'cache' } })).edges).toEqual([]);
   });
 
   it('an edge the combined canvas does not hold is EDGE_NOT_FOUND', () => {
-    expect(patchUpdateEdge(ctx({}), 'db', 'svc', { label: 'x' })).toEqual({ ok: false, error: { code: 'EDGE_NOT_FOUND', from: 'db', to: 'svc' } });
-    expect(patchRemoveEdge(ctx({}), 'db', 'svc')).toEqual({ ok: false, error: { code: 'EDGE_NOT_FOUND', from: 'db', to: 'svc' } });
+    expect(patchUpdateEdge(ctx({}), { from: { node: 'db' }, to: { node: 'svc' } }, { label: 'x' })).toEqual({ ok: false, error: { code: 'EDGE_NOT_FOUND', from: 'db', to: 'svc' } });
+    expect(patchRemoveEdge(ctx({}), { from: { node: 'db' }, to: { node: 'svc' } })).toEqual({ ok: false, error: { code: 'EDGE_NOT_FOUND', from: 'db', to: 'svc' } });
   });
 
   it('addEdge between two base nodes appends the edge as given, after checking it on the combined canvas', () => {
     const edge = { from: { node: 'db' }, to: { node: 'svc' }, add: true } as Edge;
     expect(data(patchAddEdge(ctx({}), edge)).edges).toEqual([edge]);
-    expect(patchAddEdge(ctx({}), { from: { node: 'api' }, to: { node: 'db' }, add: true } as Edge)).toEqual({
+    expect(patchAddEdge(ctx({}), { ...apiDb, add: true } as Edge)).toEqual({
       ok: false, error: { code: 'DUPLICATE_EDGE', from: 'api', to: 'db' },
     });
     expect(patchAddEdge(ctx({}), { from: { node: 'api' }, to: { node: 'zzz' }, add: true } as Edge)).toMatchObject({
@@ -410,7 +410,7 @@ describe('patch edges', () => {
 
   it('redrawing a base edge this patch removed deletes the removal, so the base edge is back', () => {
     const before = { edges: [{ from: { node: 'db' }, to: { node: 'svc' }, add: true }] };
-    const removed = data(patchRemoveEdge(ctx(before), 'api', 'db'));
+    const removed = data(patchRemoveEdge(ctx(before), apiDb));
     expect(removed.edges).toEqual([...before.edges, { ...apiDb, remove: true }]);
 
     const redrawn = data(patchAddEdge(ctx(removed as never), { ...apiDb, add: true } as Edge));
@@ -431,6 +431,41 @@ describe('patch edges', () => {
     expect(shown(out).edges!.filter((e) => e.from.node === 'api' && e.to.node === 'db')).toEqual([
       { from: { node: 'api', port: 'admin' }, to: { node: 'db' } },
     ]);
+  });
+});
+
+describe('patch edges between the same two nodes that differ by port', () => {
+  const p1 = { from: { node: 'api', port: 'p1' }, to: { node: 'db' }, label: 'one' };
+  const p2 = { from: { node: 'api', port: 'p2' }, to: { node: 'db' }, label: 'two' };
+  const twoEdges = c({ ...base, edges: [p1, p2] });
+  const combine = (p: Canvas) =>
+    composeCanvas({ canvasId: ROOT, baseName: 'core', base: twoEdges, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+  const mk = (patch: Record<string, unknown>): PatchCtx => {
+    const p = c(patch);
+    return { patch: p, base: twoEdges, combined: combine(p) };
+  };
+  const second = { from: { node: 'api', port: 'p2' }, to: { node: 'db' } };
+
+  it('updateEdge on the second base edge writes an entry for it alone', () => {
+    const out = data(patchUpdateEdge(mk({}), second, { label: 'changed' }));
+    expect(out.edges).toEqual([{ ...second, label: 'changed' }]);
+    expect(combine(out).canvas.edges).toEqual([p1, { ...p2, label: 'changed' }]);
+  });
+
+  it('removeEdge on the second base edge removes it alone', () => {
+    const out = data(patchRemoveEdge(mk({}), second));
+    expect(out.edges).toEqual([{ ...second, remove: true }]);
+    expect(combine(out).canvas.edges).toEqual([p1]);
+  });
+
+  it('an added edge beside them is edited and removed alone', () => {
+    const p3 = { from: { node: 'api', port: 'p3' }, to: { node: 'db' }, add: true };
+    const ref = { from: { node: 'api', port: 'p3' }, to: { node: 'db' } };
+    const c0 = mk({ edges: [p3] });
+    expect(data(patchUpdateEdge(c0, ref, { label: 'three' })).edges).toEqual([{ ...p3, label: 'three' }]);
+    const removed = data(patchRemoveEdge(c0, ref));
+    expect(removed.edges).toEqual([]);
+    expect(combine(removed).canvas.edges).toEqual([p1, p2]);
   });
 });
 
@@ -507,8 +542,8 @@ describe('undo after a field returns to its base value', () => {
 
   it('edge scalar: protocol back to the base value', () => {
     const t = roundTrip(
-      (x) => patchUpdateEdge(x, 'api', 'db', { protocol: 'grpc' }),
-      (x) => patchUpdateEdge(x, 'api', 'db', { protocol: 'sql' }),
+      (x) => patchUpdateEdge(x, apiDb, { protocol: 'grpc' }),
+      (x) => patchUpdateEdge(x, apiDb, { protocol: 'sql' }),
     );
     expect(t.afterSet.edges).toEqual([{ ...apiDb, protocol: 'grpc' }]);
     expect(t.afterBack.edges).toEqual([]);
@@ -519,8 +554,8 @@ describe('undo after a field returns to its base value', () => {
 
   it('edge scalar: label cleared back to the base (no label)', () => {
     const t = roundTrip(
-      (x) => patchUpdateEdge(x, 'api', 'db', { label: 'y' }),
-      (x) => patchUpdateEdge(x, 'api', 'db', { label: undefined }),
+      (x) => patchUpdateEdge(x, apiDb, { label: 'y' }),
+      (x) => patchUpdateEdge(x, apiDb, { label: undefined }),
     );
     expect(t.undone).toEqual(t.afterSet);
     expect(t.undone.edges).toHaveLength(1);

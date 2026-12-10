@@ -320,7 +320,7 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
   it('delete a base edge, then draw it again: the patch is back to its prior state and the edge shows', () => {
     const before = c({ edges: [{ from: { node: 'db' }, to: { node: 'api' }, add: true }] });
     openWith(before);
-    expect(useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, 'api', 'db').ok).toBe(true);
+    expect(useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'api' }, to: { node: 'db' } }).ok).toBe(true);
     expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges!.some((e) => e.from.node === 'api' && e.to.node === 'db')).toBe(false);
 
     expect(useGraphStore.getState().addEdge(ROOT_CANVAS_KEY, { from: { node: 'api' }, to: { node: 'db' } }).ok).toBe(true);
@@ -330,13 +330,27 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
 
   it('updateEdge, removeEdge, updateEntity and removeEntity on base items write patch entries', () => {
     openWith(c({}), c({ ...withEdges, entities: [{ name: 'User' }] }));
-    useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, 'api', 'db', { label: 'reads' });
+    useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, { from: { node: 'api' }, to: { node: 'db' } }, { label: 'reads' });
     expect(patchData().edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, label: 'reads' }]);
-    useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, 'api', 'db');
+    useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'api' }, to: { node: 'db' } });
     expect(patchData().edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, remove: true }]);
     useGraphStore.getState().updateEntity(ROOT_CANVAS_KEY, 'User', { description: 'd' });
     expect(patchData().entities).toEqual([{ name: 'User', description: 'd' }]);
     useGraphStore.getState().removeEntity(ROOT_CANVAS_KEY, 'User');
     expect(patchData().entities).toEqual([{ name: 'User', remove: true }]);
+  });
+
+  it('updateEdge and removeEdge on one of two base edges that differ by port touch only that edge', () => {
+    const p1 = { from: { node: 'api', port: 'p1' }, to: { node: 'db' } };
+    const p2 = { from: { node: 'api', port: 'p2' }, to: { node: 'db' } };
+    openWith(c({}), c({ ...withEdges, edges: [p1, p2] }));
+
+    expect(useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, p2, { label: 'second' }).ok).toBe(true);
+    expect(patchData().edges).toEqual([{ ...p2, label: 'second' }]);
+    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges).toEqual([p1, { ...p2, label: 'second' }]);
+
+    expect(useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, p2).ok).toBe(true);
+    expect(patchData().edges).toEqual([{ ...p2, remove: true }]);
+    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges).toEqual([p1]);
   });
 });
