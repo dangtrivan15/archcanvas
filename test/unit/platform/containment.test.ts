@@ -10,6 +10,9 @@ import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { webPathParts } from '@/platform/webFileSystem';
 import { LinkNotFollowedError, PathEscapeError } from '@/platform/pathGuard';
 
+/** Whether the temp folder's file system ignores case, as macOS's does by default. */
+const CASE_INSENSITIVE = tmpdir() !== tmpdir().toUpperCase() && existsSync(tmpdir().toUpperCase());
+
 const ACCEPTED = ['main.yaml', '.archcanvas/x.yaml', 'a/./b.yaml'];
 const REFUSED = ['../x', '.archcanvas/../../x', '/etc/x', '\\x', 'C:\\x', 'a\\b.yaml'];
 
@@ -215,6 +218,17 @@ describe('NodeFileSystem symbolic links', () => {
       await expect(fs.readFile('.ARCHCANVAS/orders.yaml')).rejects.toEqual(notFollowed('.archcanvas/Orders.yaml'));
     }
     expect(fs.skippedLinks()).toEqual(['.archcanvas/Orders.yaml']);
+  });
+
+  it.skipIf(!CASE_INSENSITIVE)('spells a link a listing skips as its folders are spelled on disk', async () => {
+    const cased = join(tmp, 'cased');
+    mkdirSync(join(cased, '.ArchCanvas'), { recursive: true });
+    writeFileSync(join(cased, '.ArchCanvas', 'real.yaml'), 'r');
+    symlinkSync('real.yaml', join(cased, '.ArchCanvas', 'orders.yaml'));
+    const fs = new NodeFileSystem(cased);
+    expect(await fs.listFiles('.archcanvas')).toEqual(['real.yaml']);
+    expect(await fs.exists('.archcanvas/orders.yaml')).toBe(false);
+    expect(fs.skippedLinks()).toEqual(['.ArchCanvas/orders.yaml']);
   });
 
   it('works when the root itself is reached through a link', async () => {

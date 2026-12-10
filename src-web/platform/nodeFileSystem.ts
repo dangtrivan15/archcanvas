@@ -89,13 +89,14 @@ export class NodeFileSystem implements FileSystem {
    * records a link on the way. `dir` is their folder as the caller gave it, which the caller has
    * already resolved; an entry's name is used as it is, whatever characters it has.
    */
-  private withoutLinks<T extends Dirent>(entries: T[], dir: string): T[] {
+  private async withoutLinks<T extends Dirent>(entries: T[], dir: string): Promise<T[]> {
     const base = normalizeInsideRoot(dir);
-    return entries.filter((e) => {
-      if (!e.isSymbolicLink()) return true;
-      if (/\.ya?ml$/.test(e.name)) this.links.add(base === '' ? e.name : `${base}/${e.name}`);
-      return false;
-    });
+    const kept: T[] = [];
+    for (const e of entries) {
+      if (!e.isSymbolicLink()) kept.push(e);
+      else if (/\.ya?ml$/.test(e.name)) this.links.add(await this.onDisk(base === '' ? e.name : `${base}/${e.name}`));
+    }
+    return kept;
   }
 
   async readFile(path: string): Promise<string> {
@@ -133,7 +134,7 @@ export class NodeFileSystem implements FileSystem {
 
   async listFiles(path: string): Promise<string[]> {
     const fullPath = await this.resolvePath(path);
-    const entries = this.withoutLinks(await readdir(fullPath, { withFileTypes: true }), path);
+    const entries = await this.withoutLinks(await readdir(fullPath, { withFileTypes: true }), path);
     return entries.filter((e) => e.isFile()).map((e) => e.name);
   }
 
@@ -157,7 +158,7 @@ export class NodeFileSystem implements FileSystem {
 
   async listEntries(path: string): Promise<{ name: string; type: 'file' | 'directory' }[]> {
     const full = await this.resolvePath(path === '.' ? '' : path);
-    const entries = this.withoutLinks(await readdir(full, { withFileTypes: true }), path);
+    const entries = await this.withoutLinks(await readdir(full, { withFileTypes: true }), path);
     return entries.map((e) => ({
       name: e.name,
       type: e.isDirectory() ? 'directory' as const : 'file' as const,
@@ -168,11 +169,11 @@ export class NodeFileSystem implements FileSystem {
     const full = await this.resolvePath(path === '.' ? '' : path);
     const ignoreSet = new Set(ignore);
     const results: string[] = [];
-    const withoutLinks = <T extends Dirent>(entries: T[], rel: string) => this.withoutLinks(entries, rel);
+    const withoutLinks = <T extends Dirent>(entries: T[], rel: string): Promise<T[]> => this.withoutLinks(entries, rel);
 
     async function walk(dir: string, rel: string) {
       const entries = await readdir(dir, { withFileTypes: true });
-      for (const e of withoutLinks(entries.filter((e) => !ignoreSet.has(e.name)), rel)) {
+      for (const e of await withoutLinks(entries.filter((e) => !ignoreSet.has(e.name)), rel)) {
         const entryRel = rel ? `${rel}/${e.name}` : e.name;
         if (e.isDirectory()) {
           await walk(`${dir}/${e.name}`, entryRel);
