@@ -27,7 +27,7 @@ ArchCanvas is a visual architecture design tool for **engineers and architects**
 
 **The core loop**: AI uses ArchCanvas as the source of truth for code implementation and maintenance. Humans work only with the visualization. The architecture and codebase evolve together.
 
-**Direction: files are the only integration point.** The in-app AI was removed on 2026-12-03. External agents work through the YAML files plus a command-line tool that checks their work and never edits design files (its one write is moving a pin's `rev`) (see [The Headless CLI](#the-headless-cli)); the app watches the files and reloads them. The reason is coupling: an in-app agent ties every integration to one provider and one session, while files and a CLI work with any agent, in CI, and under code review. Sections 4 and 5 are the contract this rests on.
+**Direction: files are the only integration point.** The in-app AI was removed on 2026-12-03. External agents work through the YAML files plus a command-line tool that checks their work and writes design files in two commands only (`update` moves a pin's `rev`; `fmt` rewrites files in the form the app saves) (see [The Headless CLI](#the-headless-cli)); the app watches the files and reloads them. The reason is coupling: an in-app agent ties every integration to one provider and one session, while files and a CLI work with any agent, in CI, and under code review. Sections 4 and 5 are the contract this rests on.
 
 ### Target Users
 
@@ -324,7 +324,7 @@ Links and `extends` share the `projects:` table but do different jobs, so both s
 
 ### The Headless CLI
 
-`archcanvas` is a command-line tool for agents and CI, compiled to a single binary. It never edits design files: agents edit the YAML, and the tool says whether the result is sound. Its one edit is `update`, which moves a pin's `rev` in `main.yaml`; that is a single scalar written with a layout-preserving text edit, so the second writer cannot reshape the file format and the git history stays the record of change. Downloaded projects go to `.archcanvas/vendor/`, which is git-ignored.
+`archcanvas` is a command-line tool for agents and CI, compiled to a single binary. Agents edit the YAML, and the tool says whether the result is sound. It writes design files in two commands only: `update` moves a pin's `rev` in `main.yaml` with a layout-preserving text edit, and `fmt` rewrites the project's canvas files in the one form the app saves, never changing data (a file with YAML comments, which that form cannot hold, is left as it is). So the files have one form whichever tool writes them, and the git history stays the record of change. Downloaded projects go to `.archcanvas/vendor/`, which is git-ignored.
 
 | Command | Purpose |
 |---------|---------|

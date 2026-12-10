@@ -11,7 +11,7 @@ import {
 } from '@/storage/yamlCodec';
 import { PatchCanvas } from '@/types';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { loadProject } from '@/storage/fileResolver';
+import { loadProject, saveCanvas } from '@/storage/fileResolver';
 
 const fixture = (name: string) =>
   readFileSync(resolve(import.meta.dirname, '../../fixtures/yaml', name), 'utf-8');
@@ -23,7 +23,6 @@ describe('parseCanvas', () => {
     expect(result.data.nodes).toHaveLength(2);
     expect(result.data.entities).toHaveLength(1);
     expect(result.data.edges).toHaveLength(1);
-    expect(result.doc).toBeDefined();
   });
 
   it('parses a valid subsystem canvas', () => {
@@ -31,14 +30,6 @@ describe('parseCanvas', () => {
     expect(result.data.id).toBe('svc-api');
     expect(result.data.type).toBe('compute/service');
     expect(result.data.nodes).toHaveLength(2);
-  });
-
-  it('returns a yaml.Document for format preservation', () => {
-    const result = parseCanvas(fixture('with-comments.yaml'));
-    expect(result.doc).toBeDefined();
-    // Document should preserve the comment
-    const output = result.doc.toString();
-    expect(output).toContain('# Project header comment');
   });
 
   it('throws ParseError on invalid YAML syntax', () => {
@@ -67,19 +58,58 @@ describe('serializeCanvas', () => {
     expect(() => serializeCanvas(invalid)).toThrow(SerializeError);
   });
 
-  it('preserves formatting when doc is provided', () => {
-    const original = fixture('with-comments.yaml');
-    const parsed = parseCanvas(original);
-    const reserialized = serializeCanvas(parsed.data, parsed.doc);
-    expect(reserialized).toContain('# Project header comment');
-  });
-
   it('round-trips data without loss', () => {
     const original = fixture('simple-root.yaml');
     const parsed = parseCanvas(original);
-    const serialized = serializeCanvas(parsed.data, parsed.doc);
+    const serialized = serializeCanvas(parsed.data);
     const reparsed = parseCanvas(serialized);
     expect(reparsed.data).toEqual(parsed.data);
+  });
+});
+
+describe('the canonical form', () => {
+  const canonical = serializeCanvas(parseCanvas(fixture('simple-root.yaml')).data);
+
+  it('a canonical file saves byte-identical', () => {
+    expect(serializeCanvas(parseCanvas(canonical).data)).toBe(canonical);
+  });
+
+  it('an edit changes only the line it edits', () => {
+    const data = parseCanvas(canonical).data;
+    const node = data.nodes![0] as { displayName?: string };
+    node.displayName = 'Renamed';
+    const before = canonical.split('\n');
+    const after = serializeCanvas(data).split('\n');
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((line, i) => line !== before[i])).toEqual([expect.stringContaining('displayName: Renamed')]);
+  });
+
+  it('writes known keys in schema order, then unknown keys in their input order', () => {
+    const out = serializeCanvas(parseCanvas('zeta: 1\nedges: []\nalpha: 2\napiVersion: v1\nnodes: []\n').data);
+    expect(out.split('\n').filter(Boolean).map((line) => line.split(':')[0])).toEqual([
+      'apiVersion',
+      'nodes',
+      'edges',
+      'zeta',
+      'alpha',
+    ]);
+  });
+
+  it('keeps a long string on one line', () => {
+    const text = 'A long description: '.repeat(20).trim();
+    const out = serializeCanvas({ description: text, nodes: [] });
+    expect(out.split('\n').filter((line) => line.includes('long description'))).toHaveLength(1);
+    expect(parseCanvas(out).data.description).toBe(text);
+  });
+
+  it('saveCanvas writes the canonical form for a file loaded with comments', async () => {
+    const fs = new InMemoryFileSystem();
+    await fs.writeFile('.archcanvas/main.yaml', fixture('with-comments.yaml'));
+    const { root } = await loadProject(fs);
+    await saveCanvas(fs, root);
+    const written = await fs.readFile('.archcanvas/main.yaml');
+    expect(written).toBe(serializeCanvas(root.data));
+    expect(written).not.toContain('#');
   });
 });
 
@@ -100,12 +130,10 @@ describe('unknown key round-trip', () => {
   ];
 
   it.each(cases)('round-trips an unknown key at %s', (_level, yaml, pick) => {
-    const { data, doc } = parseCanvas(yaml);
+    const { data } = parseCanvas(yaml);
     expect(pick(data)['x-extra']).toEqual({ keep: true });
-    const out = serializeCanvas(data, doc);
+    const out = serializeCanvas(data);
     expect(pick(parseCanvas(out).data)['x-extra']).toEqual({ keep: true });
-    // also via the doc-less path
-    expect(pick(parseCanvas(serializeCanvas(data)).data)['x-extra']).toEqual({ keep: true });
   });
 });
 
@@ -171,8 +199,8 @@ describe('canvasVersionOf', () => {
 describe('serializeCanvas with PatchCanvas', () => {
   it('keeps typeless entries and patch fields', () => {
     const src = 'extends: core\nnodes:\n  - id: a\n    displayName: A\n    contains: [b]\n    remove: true\n';
-    const { data, doc } = parseCanvas(src, PatchCanvas);
-    const out = serializeCanvas(data, doc, PatchCanvas);
+    const { data } = parseCanvas(src, PatchCanvas);
+    const out = serializeCanvas(data, PatchCanvas);
     const again = parseCanvas(out, PatchCanvas).data;
     expect(again.nodes?.[0]).toMatchObject({ id: 'a', contains: ['b'], remove: true });
     expect(again.nodes?.[0]).not.toHaveProperty('type');

@@ -1,4 +1,3 @@
-import type { Document } from 'yaml';
 import type { z } from 'zod/v4';
 import type { FileSystem } from '../platform/fileSystem';
 import { Canvas, PatchCanvas, type Edge } from '../types';
@@ -10,7 +9,6 @@ import { ParseError, parseCanvas, serializeCanvas, type ParseErrorCode } from '.
 export interface LoadedCanvas {
   filePath: string;
   data: Canvas;
-  doc: Document | undefined;
   /** Hash of the file text as read from or written to disk. */
   diskHash?: string;
 }
@@ -19,7 +17,6 @@ export interface LoadedCanvas {
 export interface CanvasFile<T> {
   filePath: string;
   data: T;
-  doc: Document;
   diskHash: string;
 }
 
@@ -103,8 +100,8 @@ export async function loadRootCanvas<T>(fs: FileSystem, schema: z.ZodType<T>): P
     throw new ProjectLoadError('missing', `Cannot read ${mainPath}: ${reasonOf(err)}`);
   }
   try {
-    const { data, doc } = parseCanvas(mainContent, schema);
-    return { filePath: mainPath, data, doc, diskHash: contentHash(mainContent) };
+    const { data } = parseCanvas(mainContent, schema);
+    return { filePath: mainPath, data, diskHash: contentHash(mainContent) };
   } catch (err) {
     if (err instanceof ParseError) {
       throw new ProjectLoadError(REASON_BY_CODE[err.code], `${mainPath}: ${err.message}`);
@@ -150,8 +147,8 @@ export async function loadCanvasFile<T>(
     };
   }
   try {
-    const { data, doc } = parseCanvas(content, schema);
-    return { canvas: { filePath, data, doc, diskHash: contentHash(content) } };
+    const { data } = parseCanvas(content, schema);
+    return { canvas: { filePath, data, diskHash: contentHash(content) } };
   } catch (err) {
     return {
       issue: {
@@ -326,7 +323,7 @@ export async function saveCanvas(
   canvas: LoadedCanvas,
   schema?: z.ZodType,
 ): Promise<string> {
-  const yamlString = serializeCanvas(canvas.data, canvas.doc, schema);
+  const yamlString = serializeCanvas(canvas.data, schema);
   await fs.writeFile(canvas.filePath, yamlString);
   return contentHash(yamlString);
 }

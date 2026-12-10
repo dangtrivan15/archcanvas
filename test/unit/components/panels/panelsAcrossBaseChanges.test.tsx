@@ -32,7 +32,7 @@ const baseRoot = c({
 type Status = 'ready' | 'loading' | 'failed';
 
 function open(patch: Record<string, unknown>, status: Status) {
-  const root = { filePath: '.archcanvas/main.yaml', data: c(patch), doc: undefined };
+  const root = { filePath: '.archcanvas/main.yaml', data: c(patch) };
   useFileStore.setState({
     project: { root, canvases: new Map([[ROOT_CANVAS_KEY, root]]), byFile: new Map([[root.filePath, root]]), errors: [], extends: 'core' } as never,
     dirtyCanvases: new Set(),

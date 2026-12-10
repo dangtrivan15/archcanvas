@@ -1,5 +1,5 @@
 import { yamlErrorsText } from './errorText';
-import { Document, isMap, isScalar, parseDocument, stringify } from 'yaml';
+import { LineCounter, Parser, parseDocument, stringify } from 'yaml';
 import type { z } from 'zod/v4';
 import {
   Canvas,
@@ -9,7 +9,6 @@ import {
 
 export interface ParsedCanvas<T = CanvasFileType> {
   data: T;
-  doc: Document;
 }
 
 export type ParseErrorCode = 'file-unparseable' | 'file-invalid' | 'version-unsupported';
@@ -124,15 +123,11 @@ export function parseCanvas(yamlContent: string, schema: z.ZodType = Canvas): Pa
     throw new ParseError(`Schema validation failed: ${issues}`, 'file-invalid');
   }
 
-  return { data: result.data, doc };
+  return { data: result.data };
 }
 
 /** Validates against `Canvas` unless another schema is given (e.g. `PatchCanvas` for patch files). */
-export function serializeCanvas(
-  data: CanvasFileType | PatchCanvasType,
-  doc?: Document,
-  schema: z.ZodType = Canvas,
-): string {
+export function serializeCanvas(data: CanvasFileType | PatchCanvasType, schema: z.ZodType = Canvas): string {
   const result = schema.safeParse(data) as z.ZodSafeParseResult<Record<string, unknown>>;
 
   if (!result.success) {
@@ -142,36 +137,28 @@ export function serializeCanvas(
     throw new SerializeError(`Schema validation failed: ${issues}`);
   }
 
-  if (doc) {
-    // Field-level merge: update each top-level key individually
-    // to preserve comments, key ordering, and formatting on unchanged sections
-    const root = doc.contents;
-    if (isMap(root)) {
-      for (const key of Object.keys(result.data)) {
-        const value = result.data[key as keyof typeof result.data];
-        if (value !== undefined) {
-          doc.set(key, doc.createNode(value));
-        }
-      }
-      // Remove keys that are no longer in data
-      // Collect first, then delete to avoid mutating during iteration
-      const dataKeys = new Set(Object.keys(result.data));
-      const keysToDelete = root.items
-        .map((item) => (isScalar(item.key) ? item.key.value : item.key))
-        .filter((k): k is string => typeof k === 'string' && !dataKeys.has(k));
-      for (const k of keysToDelete) {
-        doc.delete(k);
-      }
-    } else {
-      doc.contents = doc.createNode(result.data);
-    }
-    return doc.toString();
-  }
-
   return stringify(result.data, {
     indent: 2,
     lineWidth: 0,
     defaultKeyType: 'PLAIN',
     defaultStringType: 'PLAIN',
   });
+}
+
+/**
+ * The 1-based line of every YAML comment in `text`, in order. Read from the syntax
+ * tree, so a `#` inside a plain, quoted or block scalar is not a comment.
+ */
+export function commentLines(text: string): number[] {
+  const lineCounter = new LineCounter();
+  const tokens = [...new Parser(lineCounter.addNewLine).parse(text)];
+  const lines = new Set<number>();
+  const visit = (token: unknown): void => {
+    if (typeof token !== 'object' || token === null) return;
+    const { type, offset } = token as { type?: unknown; offset?: unknown };
+    if (type === 'comment' && typeof offset === 'number') lines.add(lineCounter.linePos(offset).line);
+    for (const child of Object.values(token)) visit(child);
+  };
+  visit(tokens);
+  return [...lines].sort((a, b) => a - b);
 }

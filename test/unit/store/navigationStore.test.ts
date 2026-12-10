@@ -430,7 +430,7 @@ describe('navigationStore', () => {
 
   describe('an extending project', () => {
     it('dives into a base subsystem the patch never mentions, and takes its name from the base', () => {
-      const loaded = { filePath: '.archcanvas/main.yaml', data: { nodes: [] }, doc: undefined };
+      const loaded = { filePath: '.archcanvas/main.yaml', data: { nodes: [] } };
       useFileStore.setState({
         project: {
           root: loaded,

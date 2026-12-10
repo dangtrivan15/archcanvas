@@ -5,7 +5,6 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas, parseCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { Canvas } from '@/types';
 import { usePlacementStore } from '@/store/placementStore';
 import { useBaseStore } from '@/store/baseStore';
 import { stringify } from 'yaml';
@@ -285,16 +284,14 @@ describe('fileStore', () => {
       expect(useFileStore.getState().dirtyCanvases.has('svc-api')).toBe(true);
     });
 
-    it('clears doc after updateCanvasData so saves use plain stringify', async () => {
+    it('saves the edited data after updateCanvasData', async () => {
       await useFileStore.getState().openProject(fs);
       const canvas = useFileStore.getState().getCanvas('svc-api')!;
-      expect(canvas.doc).toBeDefined();
 
       const mutatedData = { ...canvas.data, displayName: 'Modified Service' };
       useFileStore.getState().updateCanvasData('svc-api', mutatedData);
 
       const updated = useFileStore.getState().getCanvas('svc-api')!;
-      expect(updated.doc).toBeUndefined();
       expect(updated.data.displayName).toBe('Modified Service');
 
       await useFileStore.getState().saveCanvas(fs, 'svc-api');
@@ -323,7 +320,6 @@ describe('fileStore', () => {
 
       const updatedRoot = useFileStore.getState().getRootCanvas()!;
       expect(updatedRoot.data.displayName).toBe('Modified Root');
-      expect(updatedRoot.doc).toBeUndefined();
       expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
 
       // project.root and canvases.get(ROOT_CANVAS_KEY) should be the same object
@@ -560,16 +556,15 @@ describe('fileStore', () => {
   describe('disk reconciliation actions', () => {
     const nodeIds = (id: string) => useFileStore.getState().getCanvas(id)!.data.nodes!.map((n) => n.id);
 
-    it('replaceFromDisk sets data, doc and diskHash, keeps root and byFile in sync, and leaves the canvas clean', async () => {
+    it('replaceFromDisk sets data and diskHash, keeps root and byFile in sync, and leaves the canvas clean', async () => {
       await useFileStore.getState().openProject(fs);
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       const text = yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'only', type: 'data/cache' }] });
-      const { data, doc } = parseCanvas(text);
-      useFileStore.getState().replaceFromDisk(ROOT_CANVAS_KEY, data, doc, 'h1');
+      const { data } = parseCanvas(text);
+      useFileStore.getState().replaceFromDisk(ROOT_CANVAS_KEY, data, 'h1');
       const s = useFileStore.getState();
       const canvas = s.getCanvas(ROOT_CANVAS_KEY)!;
       expect(canvas.data).toBe(data);
-      expect(canvas.doc).toBe(doc);
       expect(canvas.diskHash).toBe('h1');
       expect(s.project!.root).toBe(canvas);
       expect(s.project!.byFile.get(canvas.filePath)).toBe(canvas);
@@ -589,17 +584,15 @@ describe('fileStore', () => {
       expect(s.project!.errors).toContainEqual(issue);
     });
 
-    it('addLoadedCanvas registers a clean canvas that keeps its doc and disk hash', async () => {
+    it('addLoadedCanvas registers a clean canvas that keeps its disk hash', async () => {
       await useFileStore.getState().openProject(fs);
-      const doc = parseCanvas(yamlOf({ id: 'cache', type: 'compute/service' }), Canvas).doc;
       useFileStore.getState().addLoadedCanvas('cache', {
         filePath: '.archcanvas/cache.yaml',
         data: { id: 'cache', type: 'compute/service' } as never,
-        doc,
         diskHash: 'h1',
       });
       const s = useFileStore.getState();
-      expect(s.project!.canvases.get('cache')).toMatchObject({ doc, diskHash: 'h1' });
+      expect(s.project!.canvases.get('cache')).toMatchObject({ diskHash: 'h1' });
       expect(s.project!.byFile.get('.archcanvas/cache.yaml')).toBe(s.project!.canvases.get('cache'));
       expect(s.dirtyCanvases.has('cache')).toBe(false);
     });

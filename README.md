@@ -102,7 +102,7 @@ npm run build
 
 ### Command-line Tool
 
-`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml`. Downloaded projects go to `.archcanvas/vendor/`, which it lists in `.archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
+`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml` and `fmt` rewrites them in the form the app saves. Downloaded projects go to `.archcanvas/vendor/`, which it lists in `.archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
 
 ```bash
 # Requires Bun. Builds dist-cli/archcanvas for this machine
@@ -144,14 +144,15 @@ A project can extend another project: its canvas files are then patches over the
 | `crossings` | List derived trust crossings and what enforces them (`--unenforced`) |
 | `placement <address>` | Show the zone a node sits in, and why (text: a header row, then `ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA`) |
 | `resolve` | Print a resolved canvas as YAML (`--canvas <name>`; the root by default) |
-| `update <name>` | Move the `projects:` entry `<name>` to the latest commit of its repo's default branch (adds a missing `rev`); the only command that writes `main.yaml` |
+| `update <name>` | Move the `projects:` entry `<name>` to the latest commit of its repo's default branch (adds a missing `rev`); with `fmt`, the only command that writes `main.yaml` |
+| `fmt` | Rewrite this project's canvas files in the one form the app saves, so later app saves change only the lines they edit. It never changes data: a file with YAML comments (which that form cannot hold), or with YAML the form would change (a tag, an integer past 2^53, a non-string key), is listed and left as it is; exits 1 when it left a file |
 | `version` | Print the version |
 
 Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--help`.
 
 `projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into `.archcanvas/vendor/` and adds `vendor/` to `.archcanvas/.gitignore` (creating the file if needed); set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos. The web app never holds a GitHub token, since scripts and extensions on a web page could read it: it downloads public repos itself, and for a private repo it uses the copy the CLI downloaded into the project folder (run `archcanvas validate` there, then Retry). Never commit `.archcanvas/vendor/`: a copy present in a checkout is trusted, in CI too.
 
-Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate` only), `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
+Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate`), or a file `fmt` left as it is, `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
 
 With `--json`, an exit-`2` failure prints an `error` object instead of `result`. Its `code` is one of:
 

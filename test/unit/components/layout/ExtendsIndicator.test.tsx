@@ -9,7 +9,7 @@ import { useUiStore } from '@/store/uiStore';
 import { ROOT_CANVAS_KEY, MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 
 function setup(status: 'ready' | 'failed', errors: unknown[] = []) {
-  const root = { data: { apiVersion: 'v1', extends: 'core', project: { name: 'Cloud' } }, filePath: MAIN_CANVAS_FILE, doc: undefined, diskHash: 'h' };
+  const root = { data: { apiVersion: 'v1', extends: 'core', project: { name: 'Cloud' } }, filePath: MAIN_CANVAS_FILE, diskHash: 'h' };
   useFileStore.setState({
     extendsBase: 'core',
     project: { root, canvases: new Map([[ROOT_CANVAS_KEY, root]]), byFile: new Map([[MAIN_CANVAS_FILE, root]]), errors, extends: 'core' },
@@ -70,7 +70,7 @@ describe('ExtendsIndicator (status bar)', () => {
     const REV = '3f2a9c1' + 'd'.repeat(33);
     const pinned = (entry: Record<string, unknown>) => {
       setup('ready');
-      const root = { data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } }, filePath: MAIN_CANVAS_FILE, doc: undefined, diskHash: 'h' };
+      const root = { data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } }, filePath: MAIN_CANVAS_FILE, diskHash: 'h' };
       useFileStore.setState({
         project: { root, canvases: new Map([[ROOT_CANVAS_KEY, root]]), byFile: new Map(), errors: [], extends: 'core' },
       } as never);

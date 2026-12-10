@@ -22,7 +22,6 @@ function open(status: 'ready' | 'loading') {
   const root = {
     filePath: '.archcanvas/main.yaml',
     data: c({ nodes: [{ id: 'cache', type: 'data/cache', add: true }] }),
-    doc: undefined,
   };
   useFileStore.setState({
     project: {

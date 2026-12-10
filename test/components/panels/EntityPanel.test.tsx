@@ -72,7 +72,6 @@ function makeCanvas(data: Partial<Canvas>, filePath = 'test.yaml'): LoadedCanvas
       entities: [],
       ...data,
     },
-    doc: undefined,
   };
 }
 

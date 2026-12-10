@@ -55,7 +55,7 @@ function openedWith(base: string, extra: Record<string, unknown> = {}) {
     fs,
     status: 'loaded',
     project: {
-      root: { filePath: '.archcanvas/main.yaml', data, doc: undefined },
+      root: { filePath: '.archcanvas/main.yaml', data },
       canvases: new Map(),
       byFile: new Map(),
       errors: [],
@@ -457,7 +457,7 @@ describe('baseStore — pinned bases', () => {
 describe('declaredBaseEntry and pinIdentity', () => {
   const REV = 'A'.repeat(40);
   const project = (data: Record<string, unknown>, ext?: string) =>
-    ({ root: { filePath: '.archcanvas/main.yaml', data, doc: undefined }, canvases: new Map(), byFile: new Map(), errors: [], extends: ext }) as never;
+    ({ root: { filePath: '.archcanvas/main.yaml', data }, canvases: new Map(), byFile: new Map(), errors: [], extends: ext }) as never;
 
   it("declaredBaseEntry is the opened project's own entry for its extends name", () => {
     const entry = { git: 'https://github.com/acme/core', rev: REV };

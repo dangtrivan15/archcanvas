@@ -1,8 +1,8 @@
 export const GUIDE_MARKDOWN = `# ArchCanvas format guide for AI agents
 
-ArchCanvas keeps a software architecture as YAML files under \`.archcanvas/\`. You edit those files directly. The \`archcanvas\` CLI checks your work and describes what exists. It never edits your design files, except that \`update\` moves a pin's \`rev\` in \`main.yaml\`; downloaded projects go to \`.archcanvas/vendor/\`.
+ArchCanvas keeps a software architecture as YAML files under \`.archcanvas/\`. You edit those files directly. The \`archcanvas\` CLI checks your work and describes what exists. It never edits your design files, except that \`update\` moves a pin's \`rev\` in \`main.yaml\` and \`fmt\` rewrites them in the form the app saves; downloaded projects go to \`.archcanvas/vendor/\`.
 
-The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`archcanvas catalog\` before choosing node types.
+The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix findings, repeat. Run \`archcanvas catalog\` before choosing node types.
 
 ## 1. Files and the loop
 
@@ -10,6 +10,8 @@ The loop: edit YAML, run \`archcanvas validate\`, fix findings, repeat. Run \`ar
 - There is nothing to notify and no save step. A running ArchCanvas app watches the files and reloads them when they change, and shows a project that extends another as one combined canvas.
 - \`archcanvas validate\` exits \`0\` (clean), \`1\` (findings at or above \`--fail-on\`) or \`2\` (cannot evaluate).
 - Fields you do not know are preserved. Never delete a field only because you do not recognise it.
+- Do not write YAML comments. The app and \`archcanvas fmt\` write files without them, so a comment is lost on the next save, and \`validate\` reports any it finds (\`yaml-comment\`). Put what a reader needs in a \`description\`: the canvas's for a note about the whole file, a node's or an entity's for a note about it. In a patch file (section 7) a \`description\` replaces the base's text in the combined view, so use one the file already sets, or delete the comment. An edge has no description: delete a note about one, or say it in its \`label\` if it belongs on the canvas. The comments in this guide's examples explain them to you; leave them out of the files.
+- After editing, run \`archcanvas fmt\`. It rewrites this project's canvas files in the one form the app saves, so a later save in the app changes only the lines it edits. It never changes data: a file with comments, or with YAML its form would change (a tag, an integer past 2^53, a non-string or repeated key), is listed and left as it is.
 
 ## 2. File layout
 
@@ -443,6 +445,7 @@ nodes:
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
 - \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files or anything under \`vendor/\`. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
+- \`yaml-comment\` (info): one of this project's own canvas files has YAML comments, listed by line. Move what a reader needs into a \`description\`, or delete them. A base's files are never reported.
 - Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` (a \`ref\` that is not a flat \`.yaml\` file name), \`ref-cycle\` (errors).
 
 ## 11. Command reference
@@ -456,20 +459,22 @@ archcanvas crossings [--unenforced]
 archcanvas placement <address>
 archcanvas resolve [--canvas <name>]
 archcanvas update <name>
+archcanvas fmt
 archcanvas version
 
 Global: --root <dir>  --json  --help
 ~~~
 
-Every command except \`guide\`, \`update\` and \`version\` reads the resolved view (section 7). With \`--json\`, each returns this \`result\`:
+Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the resolved view (section 7). \`fmt\` reads only this project's own files, so it needs no network; it exits \`1\` when it left a file (comments, or a file that does not load), else \`0\`. With \`--json\`, each returns this \`result\`:
 - \`validate\`: \`{ findings, summary }\`, as shown below.
 - \`catalog\`: \`{ types: [{ key, version, displayName, description, tags, args, ports, source, ai? }] }\`.
 - \`zones\`: \`{ extends, trustLevels, default?, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first; \`default\` is a zone path.
 - \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, protocol?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
 - \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`default\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name. Without \`--json\` it prints a header row, \`ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA\`, then one row, with \`-\` for an absent value.
 - \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
+- \`fmt\`: \`{ formatted, unchanged, left: [{ file, reason, lines?, message? }] }\`. \`formatted\` lists the files it rewrote and \`unchanged\` counts the ones already in form. \`reason\` is \`comments\` (with \`lines\`), \`would-change\` (YAML the canonical form would change), or \`unloadable\` (with the load error as \`message\`).
 
-- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. It is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
+- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`fmt\`, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
 
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.

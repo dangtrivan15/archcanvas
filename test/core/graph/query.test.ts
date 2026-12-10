@@ -17,7 +17,7 @@ import {
 import { makeCanvas, makeNode, makeRefNode, makeEdge, makeEntity } from './helpers';
 
 function makeLoadedCanvas(data: Canvas, filePath = 'test.yaml'): LoadedCanvas {
-  return { filePath, data, doc: {} as any };
+  return { filePath, data };
 }
 
 // ────────────────────────────────────────────

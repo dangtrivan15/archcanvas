@@ -127,7 +127,7 @@ function reload(canvasId: string, parsed: ParsedCanvas, hash: string): void {
   const old = file.getCanvas(canvasId);
   if (!old) return;
   const [next, patches, inverse] = produceWithPatches(old.data, () => parsed.data);
-  file.replaceFromDisk(canvasId, next, parsed.doc, hash);
+  file.replaceFromDisk(canvasId, next, hash);
   const history = useHistoryStore.getState();
   if (canvasId !== useNavigationStore.getState().currentCanvasId) {
     history.forgetCanvas(canvasId);

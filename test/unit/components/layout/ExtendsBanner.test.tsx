@@ -143,7 +143,7 @@ describe('ExtendsBanner', () => {
 describe('ExtendsBanner actions', () => {
   const realLoad = useBaseStore.getState().load;
   const projectWith = (entry: Record<string, unknown>) => {
-    const root = { filePath: '.archcanvas/main.yaml', data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } }, doc: undefined };
+    const root = { filePath: '.archcanvas/main.yaml', data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } } };
     return { root, canvases: new Map(), byFile: new Map(), errors: [], extends: 'core' } as never;
   };
   const OWN_NO_REV = { git: 'https://github.com/acme/core' };

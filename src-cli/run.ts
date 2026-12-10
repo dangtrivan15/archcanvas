@@ -9,6 +9,7 @@ import { crossingsCommand } from './commands/crossings';
 import { placementCommand } from './commands/placement';
 import { resolveCommand } from './commands/resolve';
 import { updateCommand } from './commands/update';
+import { fmtCommand } from './commands/fmt';
 import pkg from '../package.json';
 
 export interface CliIo {
@@ -68,6 +69,7 @@ export const COMMANDS: CommandSpec[] = [
   placementCommand,
   resolveCommand,
   updateCommand,
+  fmtCommand,
 ];
 
 function helpText(commands: readonly CommandSpec[]): string {
