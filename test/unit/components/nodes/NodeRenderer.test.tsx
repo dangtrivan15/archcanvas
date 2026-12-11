@@ -167,6 +167,20 @@ describe('NodeRenderer', () => {
     expect(node.className).toContain('node-shape-cylinder');
   });
 
+  it('applies node-shape-pipe for shape pipe', () => {
+    const { container } = render(
+      <NodeRenderer
+        {...(makeProps({
+          node: makeInlineNode(),
+          nodeDef: makeNodeDef({ shape: 'pipe' }),
+          isRef: false,
+        }) as Parameters<typeof NodeRenderer>[0])}
+      />,
+    );
+    const node = container.firstChild as HTMLElement;
+    expect(node.className).toContain('node-shape-pipe');
+  });
+
   it('defaults to rectangle shape when nodeDef is undefined', () => {
     const { container } = render(
       <NodeRenderer

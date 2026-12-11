@@ -91,7 +91,7 @@ describe('PortDirection', () => {
 
 describe('Shape', () => {
   const builtinShapes = [
-    'rectangle', 'cylinder', 'hexagon', 'parallelogram',
+    'rectangle', 'cylinder', 'pipe', 'hexagon', 'parallelogram',
     'cloud', 'stadium', 'document', 'badge', 'container',
     'diamond', 'trapezoid', 'octagon', 'pentagon', 'arrow-right', 'rounded-rect',
   ];
@@ -118,7 +118,7 @@ describe('Shape', () => {
 
 describe('BuiltinShapeName', () => {
   it.each([
-    'rectangle', 'cylinder', 'hexagon', 'parallelogram',
+    'rectangle', 'cylinder', 'pipe', 'hexagon', 'parallelogram',
     'cloud', 'stadium', 'document', 'badge', 'container',
     'diamond', 'trapezoid', 'octagon', 'pentagon', 'arrow-right', 'rounded-rect',
   ])('accepts %s', (val) => {
