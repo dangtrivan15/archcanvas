@@ -245,7 +245,7 @@ describe('baseStore', () => {
     const { inherited } = useRegistryStore.getState();
     expect(inherited.has('security/auth-provider')).toBe(false);
     const { registry } = createRegistry(new Map([...loadBuiltins(), ...inherited]), new Map());
-    expect(registry.resolve('security/auth-provider')?.metadata.version).toBe('1.1.0');
+    expect(registry.resolve('security/auth-provider')?.metadata.version).toBe('1.2.0');
     expect(registry.resolve('security/auth-provider')?.metadata.tags).toContain('trust-enforcer');
   });
 });

@@ -81,14 +81,15 @@ describe('built-in NodeDefs', () => {
     }
   });
 
-  it('waf and auth-provider are tagged trust-enforcer at 1.1.0', () => {
+  it('waf and auth-provider are tagged trust-enforcer', () => {
+    const versions: Record<string, string> = { waf: '1.1.0', 'auth-provider': '1.2.0' };
     for (const name of ['waf', 'auth-provider']) {
       const def = builtinNodeDefs.find(
         (d) => d.metadata.namespace === 'security' && d.metadata.name === name,
       );
       expect(def, name).toBeDefined();
       expect(def!.metadata.tags).toContain('trust-enforcer');
-      expect(def!.metadata.version).toBe('1.1.0');
+      expect(def!.metadata.version).toBe(versions[name]);
     }
   });
 
