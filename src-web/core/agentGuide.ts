@@ -197,7 +197,7 @@ Nothing else is admitted: not a sibling zone, not a parent zone, and not another
 - Give the vendor zone your lowest trust level (such as \`internet\`). Or nest it, with no trust level of its own, inside your lowest-trust zone so it shares that level.
 - Do not leave a vendor zone at the top level without \`trust\` when the project sets \`default\`: it nests under the default zone and takes that zone's trust.
 - Outbound calls then derive \`down\` crossings and inbound webhooks derive \`up\` crossings, which is the intended reading.
-- Sibling vendor zones at the same lowest level are separate trust zones. An edge between two of them, or from one to a node in the \`internet\` zone, is a \`lateral\` crossing, and \`trust-crossing-unenforced\` (warning) says so until something guards it. A vendor zone nested without \`trust\` inside \`internet\` shares its trust zone and adds no crossings.
+- Sibling vendor zones at the same lowest level are separate trust zones. An edge between two of them, or from one to a node in the \`internet\` zone, is a \`lateral\` crossing, and \`trust-crossing-unenforced\` (warning) says so until something guards it. A vendor zone nested without \`trust\` inside \`internet\` shares \`internet\`'s trust zone, so its edges to other members of \`internet\` add no crossings. An edge from it to a vendor zone that has its own \`trust\` is still \`lateral\`.
 
 **Coarse and fine edges.** Every drawn edge is its own crossing. For one path draw either the ref-node edge (\`api\` to \`agent-runtime\`) or the \`@agent-runtime/worker\` edge, not both, or the crossing is reported twice.
 
