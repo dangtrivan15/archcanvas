@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { useReducedMotion } from 'motion/react';
 import { useThemeStore } from '@/store/themeStore';
+import { ease } from '@/lib/motion';
 
 type Direction = 'btt' | 'ttb' | 'ltr' | 'rtl';
 type Mode = 'light' | 'dark' | 'system';
@@ -23,6 +24,8 @@ let styleInjected = false;
 function ensureViewTransitionStyle() {
   if (styleInjected || typeof document === 'undefined') return;
   const style = document.createElement('style');
+  // A click during the 400 ms wipe is lost: Chromium hit-tests <html> while a view transition
+  // runs, even with `pointer-events: none` on `::view-transition` (verified on Chromium 145).
   style.textContent =
     '::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal;}';
   document.head.appendChild(style);
@@ -70,8 +73,8 @@ export function useThemeToggler(direction: Direction = 'ltr') {
           .animate(
             { clipPath: [fromClip, toClip] },
             {
-              duration: 700,
-              easing: 'ease-in-out',
+              duration: 400,
+              easing: `cubic-bezier(${ease.inOut.join(', ')})`,
               pseudoElement: '::view-transition-new(root)',
             },
           )

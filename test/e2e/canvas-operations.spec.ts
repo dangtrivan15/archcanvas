@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoApp, resetToEmptyProject } from "./e2e-helpers";
+import { gotoApp, resetToEmptyProject, createSubsystem, diveIntoSubsystem, getBreadcrumbText } from "./e2e-helpers";
 
 // ---------------------------------------------------------------------------
 // Fix 4: Empty project bootstrap — canvas is immediately usable
@@ -75,6 +75,106 @@ test.describe("project bootstrap", () => {
     // Canvas should be empty again
     await expect(page.locator(".react-flow__node")).toHaveCount(0);
     await expect(page.getByTestId('node-count')).toHaveAttribute('data-count', '0');
+  });
+
+  test("Delete or Backspace in a property dropdown never deletes the node", async ({ page }) => {
+    await gotoApp(page);
+    await page.keyboard.press("Meta+k");
+    await page.getByRole("option", { name: /Service compute\/service/ }).click();
+    await page.waitForTimeout(200);
+    await page.locator(".react-flow__node").first().click();
+
+    // Pick a language the way the user does: click the dropdown, choose an option.
+    const language = page.locator("select").first();
+    await language.click();
+    await language.selectOption("Go");
+    for (const key of ["Delete", "Backspace"]) {
+      await expect(language).toBeFocused();
+      await page.keyboard.press(key);
+      await page.waitForTimeout(200);
+      await expect(page.locator(".react-flow__node")).toHaveCount(1);
+      await expect(page.getByTestId("node-count")).toHaveAttribute("data-count", "1");
+    }
+  });
+
+  test("V and H switch the tool mode from the keyboard", async ({ page }) => {
+    await gotoApp(page);
+    await page.locator(".react-flow__pane").click();
+    await page.keyboard.press("h");
+    await expect(page.getByRole("button", { name: "Pan (H)" })).toHaveAttribute("data-active", "true");
+    await page.keyboard.press("v");
+    await expect(page.getByRole("button", { name: "Select (V)" })).toHaveAttribute("data-active", "true");
+  });
+
+  test("⌘⌫ or Ctrl+⌫ in a property dropdown never deletes the node, and ⌘Esc keeps it selected", async ({ page }) => {
+    await gotoApp(page);
+    await page.keyboard.press("Meta+k");
+    await page.getByRole("option", { name: /Service compute\/service/ }).click();
+    await page.waitForTimeout(200);
+    await page.locator(".react-flow__node").first().click();
+
+    const language = page.locator("select").first();
+    await language.click();
+    await language.selectOption("Go");
+    for (const key of ["Meta+Backspace", "Control+Backspace", "Meta+Delete", "Meta+Escape"]) {
+      await expect(language, key).toBeFocused();
+      await page.keyboard.press(key);
+      await page.waitForTimeout(200);
+      await expect(page.locator(".react-flow__node"), key).toHaveCount(1);
+      await expect(language, key).toBeVisible(); // the node is still selected, so its panel stays open
+    }
+  });
+
+  test("keys pressed in a property checkbox or an open menu never drive the canvas", async ({ page }) => {
+    await gotoApp(page);
+    await page.keyboard.press("Meta+k");
+    await page.getByRole("option", { name: /Object Storage/ }).click();
+    await page.waitForTimeout(200);
+    const nodes = page.locator(".react-flow__node");
+    const selectTool = page.getByRole("button", { name: "Select (V)" });
+
+    // A boolean property is a checkbox drawn as a button, not a native form control.
+    await nodes.first().click();
+    const checkbox = page.locator('[data-slot="checkbox"]').first();
+    await checkbox.click();
+    await expect(checkbox).toBeFocused();
+    await page.keyboard.press("h");
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(200);
+    await expect(selectTool).toHaveAttribute("data-active", "true");
+    await expect(nodes).toHaveCount(1);
+
+    // Keys typed while a menubar menu is open belong to the menu.
+    await nodes.first().click();
+    await page.getByRole("menubar").getByText("Registry").click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("h");
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(200);
+    await expect(selectTool).toHaveAttribute("data-active", "true");
+    await expect(nodes).toHaveCount(1);
+
+    // Once the menu closes, focus stays on its menubar trigger, and the canvas keys work again.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.keyboard.press("h");
+    await expect(page.getByRole("button", { name: "Pan (H)" })).toHaveAttribute("data-active", "true");
+  });
+
+  test("Escape that closes a menu inside a subsystem stays in the subsystem", async ({ page }) => {
+    await gotoApp(page);
+    await createSubsystem(page, "Order Service", /Service compute\/service/);
+    await diveIntoSubsystem(page, "Order Service");
+    // Nothing selected, so an Escape that reached the canvas would go up a level.
+    await page.locator('[data-testid="main-canvas"] .react-flow__pane').click({ position: { x: 300, y: 300 } });
+    await page.waitForTimeout(700);
+
+    await page.getByRole("menubar").getByText("View").click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(900);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    expect(await getBreadcrumbText(page)).toContain("Order Service");
   });
 });
 

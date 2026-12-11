@@ -42,7 +42,7 @@ export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
     <Popover>
       <PopoverTrigger asChild>
         <button
-          className="w-5 h-5 rounded border border-gray-300 dark:border-gray-600 cursor-pointer flex-shrink-0"
+          className="w-5 h-5 rounded border border-border cursor-pointer flex-shrink-0"
           style={{ backgroundColor: currentColor ?? 'var(--color-node-bg)' }}
           title="Node color"
           aria-label="Change node color"
@@ -50,7 +50,7 @@ export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
       </PopoverTrigger>
       <PopoverContent className="w-56 p-3" side="bottom" align="start">
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-medium text-gray-600 dark:text-gray-400">
+          <span className="text-xs font-medium text-muted-foreground">
             Node Color
           </span>
 
@@ -59,10 +59,10 @@ export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
             {PRESET_SWATCHES.map((color) => (
               <button
                 key={color}
-                className={`w-6 h-6 rounded-sm border cursor-pointer transition-transform hover:scale-110 ${
+                className={`w-6 h-6 rounded-sm border cursor-pointer transition-transform hover:scale-110 motion-reduce:transition-none motion-reduce:hover:scale-100 ${
                   currentColor === color
-                    ? 'ring-2 ring-blue-500 ring-offset-1'
-                    : 'border-gray-300 dark:border-gray-600'
+                    ? 'ring-2 ring-ring ring-offset-1'
+                    : 'border-border'
                 }`}
                 style={{ backgroundColor: color }}
                 onClick={() => applyColor(color)}
@@ -82,7 +82,7 @@ export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
               title="Pick custom color"
             />
             <button
-              className="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+              className="text-xs text-primary hover:underline cursor-pointer"
               onClick={() => applyColor(customColor.value)}
             >
               Apply

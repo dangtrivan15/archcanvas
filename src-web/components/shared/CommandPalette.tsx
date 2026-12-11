@@ -1,7 +1,38 @@
 import { useState, useCallback, useEffect } from 'react';
 import { Command } from 'cmdk';
-import { motion, useReducedMotion } from 'motion/react';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
+import {
+  Box,
+  CircleSlash,
+  ExternalLink,
+  EyeOff,
+  FileOutput,
+  FileText,
+  FolderOpen,
+  GitCompareArrows,
+  Hand,
+  Image,
+  Layers,
+  LayoutGrid,
+  LayoutTemplate,
+  MousePointer2,
+  Package,
+  PanelLeft,
+  PanelRight,
+  Redo2,
+  RefreshCw,
+  Save,
+  Scan,
+  Shapes,
+  ShieldCheck,
+  Square,
+  SquareDashedMousePointer,
+  SquareStack,
+  SwatchBook,
+  Trash2,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react';
 import type { Node } from '@/types';
 import { listNodes } from '@/core/graph/query';
 import { listAllEntities } from '@/core/entity/resolver';
@@ -15,7 +46,7 @@ import { useToolStore } from '@/store/toolStore';
 import { useDiffStore } from '@/store/diffStore';
 import { useValidationStore } from '@/store/validationStore';
 import { toggleDiffOverlay } from '@/core/diff/orchestrator';
-import { resolveIcon } from '@/components/nodes/iconMap';
+import { NodeIcon } from '@/components/nodes/NodeIcon';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
@@ -28,7 +59,9 @@ interface PaletteResult {
   id: string;
   title: string;
   subtitle?: string;
-  icon?: string;
+  /** A lucide component, or a NodeDef icon name rendered by `NodeIcon` exactly as on the canvas. */
+  icon?: string | LucideIcon;
+  shortcut?: string;
   category: string;
 }
 
@@ -88,7 +121,7 @@ const NodeSearchProvider: PaletteProvider = {
           id: `node:${node.id}`,
           title: displayName,
           subtitle,
-          icon: '◈',
+          icon: Box,
           category: 'Nodes',
         };
       });
@@ -108,7 +141,8 @@ interface ActionDef {
   id: string;
   title: string;
   subtitle?: string;
-  icon: string;
+  icon: LucideIcon;
+  shortcut?: string;
   category: string;
   execute: () => void;
 }
@@ -120,6 +154,7 @@ function filterActions(actions: ActionDef[], query: string): PaletteResult[] {
     (a) =>
       a.title.toLowerCase().includes(q) ||
       (a.subtitle ?? '').toLowerCase().includes(q) ||
+      (a.shortcut ?? '').toLowerCase().includes(q) ||
       a.category.toLowerCase().includes(q),
   );
 }
@@ -137,17 +172,17 @@ function createActionProvider(category: string, actions: ActionDef[]): PalettePr
 // ---------------------------------------------------------------------------
 
 const fileActions: ActionDef[] = [
-  { id: 'action:open', title: 'Open…', subtitle: '⌘O', icon: '📂', category: 'File', execute: () => useFileStore.getState().open() },
-  { id: 'action:save', title: 'Save', subtitle: '⌘S', icon: '💾', category: 'File', execute: () => useFileStore.getState().save() },
-  { id: 'action:new-from-template', title: 'New from Template…', icon: '📐', category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
-  { id: 'action:export', title: 'Export…', subtitle: '⇧⌘E', icon: '📤', category: 'File', execute: () => useUiStore.getState().openExportDialog() },
-  { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: '🖼', category: 'File', execute: () => {
+  { id: 'action:open', title: 'Open…', shortcut: '⌘O', icon: FolderOpen, category: 'File', execute: () => useFileStore.getState().open() },
+  { id: 'action:save', title: 'Save', shortcut: '⌘S', icon: Save, category: 'File', execute: () => useFileStore.getState().save() },
+  { id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
+  { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },
+  { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: () => {
     import('@/export').then(({ exportAndSave }) => exportAndSave({ format: 'svg' })).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   } },
-  { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: '📝', category: 'File', execute: () => {
+  { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: () => {
     import('@/export').then(({ exportAndSave }) => exportAndSave({ format: 'markdown' })).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -156,9 +191,9 @@ const fileActions: ActionDef[] = [
 ];
 
 const editActions: ActionDef[] = [
-  { id: 'action:undo', title: 'Undo', subtitle: '⌘Z', icon: '↩', category: 'Edit', execute: () => useHistoryStore.getState().undo() },
-  { id: 'action:redo', title: 'Redo', subtitle: '⇧⌘Z', icon: '↪', category: 'Edit', execute: () => useHistoryStore.getState().redo() },
-  { id: 'action:select-all', title: 'Select All', subtitle: '⌘A', icon: '⊡', category: 'Edit', execute: () => {
+  { id: 'action:undo', title: 'Undo', shortcut: '⌘Z', icon: Undo2, category: 'Edit', execute: () => useHistoryStore.getState().undo() },
+  { id: 'action:redo', title: 'Redo', shortcut: '⇧⌘Z', icon: Redo2, category: 'Edit', execute: () => useHistoryStore.getState().redo() },
+  { id: 'action:select-all', title: 'Select All', shortcut: '⌘A', icon: SquareDashedMousePointer, category: 'Edit', execute: () => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
     const canvas = useFileStore.getState().getCanvas(canvasId);
     if (canvas) {
@@ -166,9 +201,9 @@ const editActions: ActionDef[] = [
       useCanvasStore.getState().selectNodes(nodes.map((n) => n.id));
     }
   }},
-  { id: 'action:clear-selection', title: 'Clear Selection', subtitle: 'Esc', icon: '⊘', category: 'Edit', execute: () => useCanvasStore.getState().clearSelection() },
-  { id: 'action:delete-selection', title: 'Delete Selection', subtitle: 'Delete', icon: '🗑', category: 'Edit', execute: () => useCanvasStore.getState().deleteSelection(useNavigationStore.getState().currentCanvasId) },
-  { id: 'action:create-subsystem', title: 'Create Subsystem...', icon: '⊞', category: 'Edit',
+  { id: 'action:clear-selection', title: 'Clear Selection', shortcut: 'Esc', icon: CircleSlash, category: 'Edit', execute: () => useCanvasStore.getState().clearSelection() },
+  { id: 'action:delete-selection', title: 'Delete Selection', shortcut: 'Delete', icon: Trash2, category: 'Edit', execute: () => useCanvasStore.getState().deleteSelection(useNavigationStore.getState().currentCanvasId) },
+  { id: 'action:create-subsystem', title: 'Create Subsystem...', icon: SquareStack, category: 'Edit',
     execute: () => setTimeout(() => window.dispatchEvent(
       new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
     ), 0),
@@ -176,22 +211,22 @@ const editActions: ActionDef[] = [
 ];
 
 const viewActions: ActionDef[] = [
-  { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: '⊡', category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')) },
-  { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', icon: '⊞', category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')) },
-  { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: '⇧⌘D — Compare with git HEAD', icon: 'git-compare-arrows', category: 'View', execute: () => toggleDiffOverlay() },
-  { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: '⊘', category: 'View', execute: () => useDiffStore.getState().disable() },
-  { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', icon: '◧', category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },
-  { id: 'action:toggle-right-panel', title: 'Toggle Right Panel', icon: '◨', category: 'View', execute: () => useUiStore.getState().toggleRightPanel() },
-  { id: 'action:appearance', title: 'Appearance\u2026', subtitle: 'Theme, mode, text size', icon: '🎨', category: 'View', execute: () => useUiStore.getState().openAppearanceDialog() },
-  { id: 'action:validate-architecture', title: 'Validate Architecture', subtitle: 'Check for anti-patterns and review hints', icon: 'ShieldCheck', category: 'View', execute: () => {
+  { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')) },
+  { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')) },
+  { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay() },
+  { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => useDiffStore.getState().disable() },
+  { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', shortcut: '⌘B', icon: PanelLeft, category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },
+  { id: 'action:toggle-right-panel', title: 'Toggle Right Panel', shortcut: '⇧⌘B', icon: PanelRight, category: 'View', execute: () => useUiStore.getState().toggleRightPanel() },
+  { id: 'action:appearance', title: 'Appearance\u2026', subtitle: 'Theme, mode, text size', icon: SwatchBook, category: 'View', execute: () => useUiStore.getState().openAppearanceDialog() },
+  { id: 'action:validate-architecture', title: 'Validate Architecture', subtitle: 'Check for anti-patterns and review hints', icon: ShieldCheck, category: 'View', execute: () => {
     useValidationStore.getState().runValidation();
     useUiStore.getState().openValidationPanel();
   } },
 ];
 
 const toolActions: ActionDef[] = [
-  { id: 'action:tool-select', title: 'Select Mode', subtitle: 'Default pointer tool', icon: '🔘', category: 'Tool', execute: () => useToolStore.getState().setMode('select') },
-  { id: 'action:tool-pan', title: 'Pan Mode', subtitle: 'Drag to pan the canvas', icon: '✋', category: 'Tool', execute: () => useToolStore.getState().setMode('pan') },
+  { id: 'action:tool-select', title: 'Select Mode', subtitle: 'Default pointer tool', icon: MousePointer2, category: 'Tool', execute: () => useToolStore.getState().setMode('select') },
+  { id: 'action:tool-pan', title: 'Pan Mode', subtitle: 'Drag to pan the canvas', icon: Hand, category: 'Tool', execute: () => useToolStore.getState().setMode('pan') },
 ];
 
 /** Actions on the git pins of the opened project. */
@@ -203,7 +238,7 @@ function pinActions(): ActionDef[] {
       id: `action:update-pin:${name}`,
       title: `Update pinned project (${name})`,
       subtitle: 'Move the pin to the latest commit',
-      icon: '⟳',
+      icon: RefreshCw,
       category,
       execute: () => void updatePinnedProject(name),
     })),
@@ -211,7 +246,7 @@ function pinActions(): ActionDef[] {
       ? [{
           id: 'action:view-base-on-github',
           title: `View base project on GitHub (${project.extends})`,
-          icon: '↗',
+          icon: ExternalLink,
           category,
           execute: () => viewBaseOnGitHub(),
         } satisfies ActionDef]
@@ -234,7 +269,7 @@ const NodeTypeProvider: PaletteProvider = {
         id: `nodetype:${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
         title: nodeDef.metadata.displayName ?? nodeDef.metadata.name,
         subtitle: `${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
-        icon: nodeDef.metadata.icon ?? '◻',
+        icon: nodeDef.metadata.icon ?? Square,
         category: 'Node types',
       }));
   },
@@ -270,7 +305,7 @@ const EntityProvider: PaletteProvider = {
         subtitle: entity.description
           ? `${entity.description} — ${entity.definedIn.join(', ')}`
           : entity.definedIn.join(', '),
-        icon: '⬡',
+        icon: Shapes,
         category: 'Entities',
       }));
   },
@@ -312,7 +347,7 @@ const ScopeProvider: PaletteProvider = {
           id: `scope:${canvasId}`,
           title: displayName,
           subtitle: canvasId === '__root__' ? 'Root scope' : canvasId,
-          icon: '⬜',
+          icon: Layers,
           category: 'Scopes',
         });
       }
@@ -379,7 +414,6 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onClose, initialInput = '', mode = 'default', onSelectSubsystemType }: CommandPaletteProps) {
   const [inputValue, setInputValue] = useState('');
-  const prefersReduced = useReducedMotion();
   const diffAvailable = useDiffStore((s) => s.available);
 
   // Remote search state
@@ -446,7 +480,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
               id: `community:${s.namespace}/${s.name}`,
               title: s.displayName ?? s.name,
               subtitle: `[community] ${s.namespace}/${s.name} v${s.latestVer}`,
-              icon: '⬡',
+              icon: Package,
               category: 'Community',
             }))
           );
@@ -532,12 +566,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     >
       {/* Click-outside backdrop — closes palette when clicking outside the content */}
       <div className="fixed inset-0 z-[-1]" onClick={onClose} />
-      <motion.div
-        className="w-full max-w-xl rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl overflow-hidden"
-        initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-      >
+      <div className="w-full max-w-xl rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl overflow-hidden">
         <VisuallyHidden.Root asChild>
           <h2>Command palette</h2>
         </VisuallyHidden.Root>
@@ -553,7 +582,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
           className="w-full border-b border-border bg-popover px-4 py-3 text-sm text-popover-foreground outline-none placeholder:text-muted-foreground"
         />
 
-        <Command.List className="max-h-80 overflow-y-auto p-1">
+        <Command.List className="max-h-96 overflow-y-auto p-1">
           {allGroups.length === 0 && !remoteLoading && (
             <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
               No results found.
@@ -571,24 +600,24 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
                   key={result.id}
                   value={result.id}
                   onSelect={() => handleSelect(provider, result)}
-                  className="flex cursor-pointer items-center gap-3 rounded px-3 py-2 text-sm text-popover-foreground aria-selected:bg-accent aria-selected:text-accent-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground hover:bg-accent/50"
+                  className="flex h-8 cursor-pointer items-center gap-2.5 rounded px-2 text-sm text-popover-foreground aria-selected:bg-accent aria-selected:text-accent-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground hover:bg-accent/50"
                 >
-                  {result.icon && (() => {
-                    const Icon = resolveIcon(result.icon);
-                    return (
-                      <span className="shrink-0 text-base text-muted-foreground" aria-hidden>
-                        {Icon ? <Icon className="h-4 w-4" /> : result.icon}
-                      </span>
-                    );
-                  })()}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{result.title}</span>
-                    {result.subtitle && (
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {result.subtitle}
-                      </span>
-                    )}
-                  </span>
+                  {typeof result.icon === 'string' ? (
+                    // Node-type icons render exactly as on the canvas node (emoji and letter glyphs included).
+                    <span className="flex size-4 shrink-0 items-center justify-center text-xs leading-none text-muted-foreground" aria-hidden>
+                      <NodeIcon icon={result.icon} fallback="□" className="size-4" />
+                    </span>
+                  ) : (
+                    (() => {
+                      const Icon = result.icon ?? Box;
+                      return <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />;
+                    })()
+                  )}
+                  <span className="max-w-[70%] shrink-0 truncate">{result.title}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{result.subtitle}</span>
+                  {result.shortcut && (
+                    <kbd className="ml-2 shrink-0 font-sans text-xs tracking-wide text-muted-foreground">{result.shortcut}</kbd>
+                  )}
                 </Command.Item>
               ))}
             </Command.Group>
@@ -604,7 +633,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
             {remoteError} — showing local types only
           </p>
         )}
-      </motion.div>
+      </div>
     </Command.Dialog>
   );
 }

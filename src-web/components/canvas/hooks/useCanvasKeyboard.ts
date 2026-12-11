@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useHistoryStore } from '@/store/historyStore';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useNavigationStore } from '@/store/navigationStore';
+import { useToolStore } from '@/store/toolStore';
 import { useFileStore } from '@/store/fileStore';
 import { listNodes } from '@/core/graph/query';
 
@@ -11,22 +12,55 @@ interface KeyboardOptions {
   onGoUp?: () => void;
 }
 
+/** Focus is where typing edits text: there, ⌘ shortcuts (⌘Z, ⌘C, ⌘V, ⌘A) act on the text too. */
+function isTextEntry(el: Element | null): boolean {
+  return (
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    (el instanceof HTMLElement && el.contentEditable === 'true')
+  );
+}
+
+/**
+ * Menus, dialogs and widgets drawn with ARIA roles (a checkbox is a button, a menu a div) that own their keys.
+ * Tabs are left out on purpose: a clicked tab keeps focus, and canvas keys must keep working after
+ * switching detail-panel tabs.
+ */
+const CONTROL_ROLES = [
+  'menu', 'menubar', 'menuitem', 'dialog', 'alertdialog', 'listbox', 'combobox',
+  'checkbox', 'switch', 'radio', 'slider', 'textbox', 'spinbutton',
+].map((role) => `[role="${role}"]`).join(',');
+
+/** Focus is in a form control: there, keys type text or pick options instead of driving the canvas. */
+function isFormControl(el: Element | null): boolean {
+  if (isTextEntry(el) || el instanceof HTMLSelectElement) return true;
+  if (!el?.closest(CONTROL_ROLES)) return false;
+  // Focus stays on a menubar trigger after its menu closes (an item picked, Escape); with no menu open, keys go back to the canvas.
+  return !(el.closest('[role="menubar"]') && el.getAttribute('aria-expanded') !== 'true');
+}
+
 export function useCanvasKeyboard(options?: KeyboardOptions) {
   const { onOpenPalette, onAutoLayout, onGoUp } = options ?? {};
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      // Skip all canvas shortcuts when focus is inside an input/textarea/contentEditable
+      // Already handled, e.g. the Escape that closed a menu or dialog.
+      if (e.defaultPrevented) return;
+
       const el = document.activeElement;
+      const mod = e.metaKey || e.ctrlKey;
+
+      // In a form control, bare keys (no ⌘/Ctrl) — N, V, H, Delete, Backspace, Escape — type,
+      // pick options or edit text; they never drive the canvas (Delete in a property dropdown
+      // must not delete the node being edited). Delete, Backspace and Escape stay with the
+      // control even with ⌘/Ctrl held. Text fields also keep the other ⌘ shortcuts (⌘Z undoes
+      // typing); other controls have no text to undo, so those still reach the canvas.
       if (
-        el instanceof HTMLInputElement ||
-        el instanceof HTMLTextAreaElement ||
-        (el instanceof HTMLElement && el.contentEditable === 'true')
+        isFormControl(el) &&
+        (!mod || isTextEntry(el) || e.key === 'Delete' || e.key === 'Backspace' || e.key === 'Escape')
       ) {
         return;
       }
-
-      const mod = e.metaKey || e.ctrlKey;
 
       // Undo — Cmd+Z
       if (mod && e.key === 'z' && !e.shiftKey) {
@@ -93,6 +127,13 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
           );
           return;
         }
+      }
+
+      // Tool modes — V (Select) and H (Pan), no modifier
+      if ((e.key === 'v' || e.key === 'V' || e.key === 'h' || e.key === 'H') && !mod && !e.shiftKey) {
+        e.preventDefault();
+        useToolStore.getState().setMode(e.key === 'v' || e.key === 'V' ? 'select' : 'pan');
+        return;
       }
 
       // Auto layout — Cmd+Shift+L

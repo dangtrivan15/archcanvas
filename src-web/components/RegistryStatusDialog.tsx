@@ -9,6 +9,7 @@ export function RegistryStatusDialog() {
   const builtinCount = useRegistryStore((s) => s.builtinCount);
   const projectLocalCount = useRegistryStore((s) => s.projectLocalCount);
   const remoteInstalledCount = useRegistryStore((s) => s.remoteInstalledCount);
+  const checkingForUpdates = useRegistryStore((s) => s.updatesCheckStatus === 'checking');
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()}>
@@ -22,7 +23,7 @@ export function RegistryStatusDialog() {
             {' types'}
           </DialogDescription>
         </DialogHeader>
-        <InstalledTab />
+        <InstalledTab checkingForUpdates={checkingForUpdates} />
       </DialogContent>
     </Dialog>
   );

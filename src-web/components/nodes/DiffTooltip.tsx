@@ -26,21 +26,21 @@ function PropertyDiffLine({ prop }: { prop: PropertyDiff }) {
   return (
     <div className="flex items-start gap-1 text-[10px] leading-tight">
       <span className="shrink-0 font-mono">
-        {prop.status === 'added' && <span className="text-green-400">+</span>}
-        {prop.status === 'removed' && <span className="text-red-400">−</span>}
-        {prop.status === 'modified' && <span className="text-yellow-400">~</span>}
+        {prop.status === 'added' && <span className="text-success-foreground">+</span>}
+        {prop.status === 'removed' && <span className="text-destructive">−</span>}
+        {prop.status === 'modified' && <span className="text-warning-foreground">~</span>}
       </span>
       <span className="font-semibold">{prop.key}:</span>
       {prop.status === 'modified' ? (
         <span>
-          <span className="text-red-400 line-through">{formatValue(prop.oldValue)}</span>
+          <span className="text-destructive line-through">{formatValue(prop.oldValue)}</span>
           {' → '}
-          <span className="text-green-400">{formatValue(prop.newValue)}</span>
+          <span className="text-success-foreground">{formatValue(prop.newValue)}</span>
         </span>
       ) : prop.status === 'added' ? (
-        <span className="text-green-400">{formatValue(prop.newValue)}</span>
+        <span className="text-success-foreground">{formatValue(prop.newValue)}</span>
       ) : (
-        <span className="text-red-400">{formatValue(prop.oldValue)}</span>
+        <span className="text-destructive">{formatValue(prop.oldValue)}</span>
       )}
     </div>
   );
@@ -61,7 +61,8 @@ export function DiffTooltip({ nodeId, children }: DiffTooltipProps) {
       </TooltipTrigger>
       <TooltipContent
         side="bottom"
-        className="max-w-xs bg-popover border border-border shadow-lg rounded-md p-2"
+        className="max-w-xs bg-popover text-popover-foreground border border-border shadow-lg rounded-md p-2"
+        arrowClassName="bg-popover fill-popover border-r border-b border-border"
       >
         <div className="text-[11px] font-semibold mb-1 text-popover-foreground">
           {nodeDiff.status === 'modified' ? 'Changed properties' : nodeDiff.status === 'added' ? 'New node' : 'Removed node'}

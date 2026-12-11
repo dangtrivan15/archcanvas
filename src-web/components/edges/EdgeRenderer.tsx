@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getBezierPath, EdgeLabelRenderer, type EdgeProps } from '@xyflow/react';
 import type { Edge as RFEdge } from '@xyflow/react';
 import type { CanvasEdgeData } from '../canvas/types';
 import { listEntries } from '@/types';
 import { useCanvasStore } from '../../store/canvasStore';
+import { observe, unobserve } from './offscreenPause';
 import './EdgeRenderer.css';
 
 type EdgeRendererProps = EdgeProps<RFEdge<CanvasEdgeData>>;
@@ -38,6 +39,15 @@ export function EdgeRenderer({
   const isHighlighted = highlightedEdgeIds.includes(id);
 
   const [isHovered, setIsHovered] = useState(false);
+
+  // Only async edges animate; off-screen ones are paused (offscreenPause.ts).
+  const pathRef = useRef<SVGPathElement>(null);
+  useEffect(() => {
+    const el = pathRef.current;
+    if (!el || styleCategory !== 'async') return;
+    observe(el);
+    return () => unobserve(el);
+  }, [styleCategory]);
 
   const classNames = [
     'react-flow__edge-path',
@@ -81,6 +91,7 @@ export function EdgeRenderer({
       )}
 
       <path
+        ref={pathRef}
         id={id}
         className={classNames}
         d={edgePath}

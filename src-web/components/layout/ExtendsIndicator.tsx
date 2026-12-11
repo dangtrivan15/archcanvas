@@ -59,7 +59,7 @@ export function ExtendsIndicator() {
         <button
           data-testid="extends-errors"
           onClick={openValidationPanel}
-          className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-500 font-medium hover:bg-red-500/25 transition-colors cursor-pointer"
+          className="rounded bg-destructive/10 px-1.5 py-0.5 text-destructive font-medium hover:ring-1 hover:ring-inset hover:ring-current transition-colors cursor-pointer"
         >
           {errors} combined view {errors === 1 ? 'error' : 'errors'}
         </button>
@@ -68,7 +68,7 @@ export function ExtendsIndicator() {
         <button
           data-testid="extends-warnings"
           onClick={openValidationPanel}
-          className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-500 font-medium hover:bg-amber-500/25 transition-colors cursor-pointer"
+          className="rounded bg-warning px-1.5 py-0.5 text-warning-foreground font-medium hover:ring-1 hover:ring-inset hover:ring-current transition-colors cursor-pointer"
         >
           {warnings} {errors > 0 ? '' : 'combined view '}{warnings === 1 ? 'warning' : 'warnings'}
         </button>

@@ -1,0 +1,109 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { useRegistryStore } from '@/store/registryStore';
+import { useUiStore } from '@/store/uiStore';
+import { checkForUpdatesFromMenu } from '@/components/layout/checkForUpdatesFromMenu';
+
+const installed = (n: number) =>
+  new Map(Array.from({ length: n }, (_, i) => [`acme/t${i}`, '1.0.0'] as const));
+
+/** The store's own update check, restored before each test because some tests replace it. */
+const realCheckForUpdates = useRegistryStore.getState().checkForUpdates;
+
+/** The registry's check-updates endpoint answers with these updates. */
+function registryAnswers(updates: Array<{ namespace: string; name: string; latestVersion: string }>) {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ updates }) }));
+}
+
+/** The registry can't be reached. */
+function registryUnreachable() {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+}
+
+describe('Registry › Check for Updates', () => {
+  beforeEach(() => {
+    useUiStore.setState({ showRegistryStatusDialog: false, notification: null } as never);
+    useRegistryStore.setState({
+      remoteInstalledVersions: new Map(),
+      availableUpdates: new Map(),
+      pinnedVersions: new Map(),
+      updatesCheckStatus: 'idle',
+      remoteStatus: 'online',
+      checkForUpdates: realCheckForUpdates,
+    } as never);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the dialog and says there is nothing to check when nothing is installed', async () => {
+    await checkForUpdatesFromMenu();
+    expect(useUiStore.getState().showRegistryStatusDialog).toBe(true);
+    expect(useUiStore.getState().notification).toEqual({
+      type: 'success',
+      message: 'No community node types are installed, so there is nothing to update.',
+    });
+  });
+
+  it('reports how many updates the check found', async () => {
+    useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
+    registryAnswers([{ namespace: 'acme', name: 't0', latestVersion: '1.1.0' }]);
+    await checkForUpdatesFromMenu();
+    expect(useUiStore.getState().notification).toEqual({ type: 'success', message: '1 update available.' });
+  });
+
+  it('says none were found when the check comes back empty', async () => {
+    useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
+    registryAnswers([]);
+    await checkForUpdatesFromMenu();
+    expect(useUiStore.getState().notification).toEqual({
+      type: 'success',
+      message: 'No updates found for your 2 community node types.',
+    });
+  });
+
+  it('says the registry could not be reached when the check fails, though the last ping said online', async () => {
+    useRegistryStore.setState({ remoteInstalledVersions: installed(1), remoteStatus: 'online' } as never);
+    registryUnreachable();
+    await checkForUpdatesFromMenu();
+    expect(useUiStore.getState().notification).toEqual({
+      type: 'error',
+      message: "Couldn't reach the community registry, so updates weren't checked.",
+    });
+  });
+
+  it('reports what the check found though the last ping said offline', async () => {
+    useRegistryStore.setState({ remoteInstalledVersions: installed(1), remoteStatus: 'offline' } as never);
+    registryAnswers([{ namespace: 'acme', name: 't0', latestVersion: '2.0.0' }]);
+    await checkForUpdatesFromMenu();
+    expect(useUiStore.getState().notification).toEqual({ type: 'success', message: '1 update available.' });
+
+    registryAnswers([]);
+    await checkForUpdatesFromMenu();
+    expect(useUiStore.getState().notification).toEqual({
+      type: 'success',
+      message: 'No updates found for your 1 community node type.',
+    });
+  });
+
+  it('leaves no message behind when the dialog is closed before the check finishes', async () => {
+    useRegistryStore.setState({ remoteInstalledVersions: installed(1) } as never);
+    let answer!: () => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            answer = () => resolve({ ok: true, json: async () => ({ updates: [] }) });
+          }),
+      ),
+    );
+
+    const check = checkForUpdatesFromMenu();
+    useUiStore.getState().closeRegistryStatusDialog();
+    answer();
+    await check;
+
+    expect(useUiStore.getState().notification).toBeNull();
+  });
+});

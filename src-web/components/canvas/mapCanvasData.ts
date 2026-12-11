@@ -232,6 +232,9 @@ export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNode
         isRef,
         diffStatus: 'removed',
       },
+      // Beneath live nodes: a ghost is opaque, and one without a saved position lands at {0,0},
+      // where it would otherwise cover a live node.
+      zIndex: -1,
       selectable: false,
       draggable: false,
       connectable: false,

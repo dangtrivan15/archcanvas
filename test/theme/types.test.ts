@@ -11,6 +11,8 @@ const REQUIRED_KEYS: (keyof ThemeTokens)[] = [
   'accent', 'accentForeground',
   'destructive', 'destructiveForeground',
   'warning', 'warningForeground', 'warningBorder',
+  'success', 'successForeground', 'successBorder',
+  'info', 'infoForeground', 'infoBorder',
   'nodeBg', 'nodeBorder', 'nodeShadow',
   'nodeSelectedBorder', 'nodeSelectedRing',
   'nodeRefBg', 'nodeRefBorder',

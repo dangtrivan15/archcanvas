@@ -1,6 +1,8 @@
+import { useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Sun, Moon, Monitor, Check } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { popIn, spring } from '@/lib/motion';
 import { useUiStore } from '@/store/uiStore';
 import type { SidebarWidthPreset } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
@@ -21,6 +23,10 @@ const DENSITY_OPTIONS = [
   { value: 'expanded' as const, label: 'Expanded' },
 ];
 
+/** Outer ring with a gap: never mistaken for the inner stroke that marks the selected option. */
+const OPTION_FOCUS =
+  'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card';
+
 const SIDEBAR_WIDTH_OPTIONS: { value: SidebarWidthPreset; label: string }[] = [
   { value: 'narrow', label: 'Narrow' },
   { value: 'standard', label: 'Standard' },
@@ -31,7 +37,8 @@ const SIDEBAR_WIDTH_OPTIONS: { value: SidebarWidthPreset; label: string }[] = [
 function PaletteSwatches({ palette, resolvedMode }: { palette: ThemePalette; resolvedMode: 'light' | 'dark' }) {
   const prefersReduced = useReducedMotion();
   const tokens = resolvedMode === 'dark' ? palette.dark : palette.light;
-  const colors = [tokens.primary, tokens.accent, tokens.edgeAsync, tokens.nodeSelectedBorder];
+  // `ring` is each palette's official accent; `primary` may be a darker shade kept for text contrast.
+  const colors = [tokens.ring, tokens.accent, tokens.edgeAsync, tokens.nodeSelectedBorder];
   return (
     <div className="flex gap-1.5 mt-1.5">
       {colors.map((color, i) => (
@@ -40,7 +47,7 @@ function PaletteSwatches({ palette, resolvedMode }: { palette: ThemePalette; res
           className="size-3.5 rounded-full border border-border/50"
           style={{ backgroundColor: color }}
           whileHover={prefersReduced ? undefined : { scale: 1.15 }}
-          transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+          transition={spring.snappy}
         />
       ))}
     </div>
@@ -71,9 +78,23 @@ export function AppearanceDialog() {
   const prefersReduced = useReducedMotion();
   const { toggleTheme } = useThemeToggler('ltr');
 
+  const profileGridRef = useRef<HTMLDivElement>(null);
+  const paletteGridRef = useRef<HTMLDivElement>(null);
+
+  // Start on the current choice, not the first card: focus on "Compact" read as selecting it.
+  const focusCurrentChoice = (event: Event) => {
+    const current =
+      profileGridRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ??
+      paletteGridRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (current) {
+      event.preventDefault();
+      current.focus();
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()}>
-      <DialogContent>
+      <DialogContent onOpenAutoFocus={focusCurrentChoice}>
         <DialogHeader>
           <DialogTitle>Appearance</DialogTitle>
         </DialogHeader>
@@ -81,7 +102,7 @@ export function AppearanceDialog() {
         {/* Layout Profile */}
         <div className="space-y-2">
           <p className="text-sm font-medium text-card-foreground">Layout Profile</p>
-          <div className="grid grid-cols-3 gap-2">
+          <div ref={profileGridRef} className="grid grid-cols-3 gap-2">
             {LAYOUT_PROFILE_IDS.map((profileId) => {
               const profile = LAYOUT_PROFILES[profileId];
               const isActive = settingsMatchProfile(profile, {
@@ -95,21 +116,19 @@ export function AppearanceDialog() {
                 <button
                   key={profileId}
                   data-profile={profileId}
+                  aria-pressed={isActive}
                   onClick={() => applyProfile(profileId)}
-                  className={`relative rounded-lg border p-3 text-left text-xs transition-colors hover:bg-accent/50 ${
+                  className={`relative rounded-lg border p-3 text-left text-xs transition-colors hover:bg-accent/50 ${OPTION_FOCUS} ${
                     isActive
-                      ? 'border-primary bg-accent/30'
+                      ? 'border-indicator bg-accent inset-ring inset-ring-indicator'
                       : 'border-border'
                   }`}
                 >
-                  <AnimatePresence>
+                  <AnimatePresence initial={false}>
                     {isActive && (
                       <motion.div
                         key="check"
-                        initial={prefersReduced ? false : { scale: 0 }}
-                        animate={{ scale: 1 }}
-                        exit={prefersReduced ? undefined : { scale: 0 }}
-                        transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                        {...popIn(prefersReduced)}
                         className="absolute top-2 right-2"
                       >
                         <Check className="size-3.5 text-primary" />
@@ -127,26 +146,24 @@ export function AppearanceDialog() {
         {/* Color Palette */}
         <div className="space-y-2">
           <p className="text-sm font-medium text-card-foreground">Color Palette</p>
-          <div className="grid grid-cols-3 gap-2">
+          <div ref={paletteGridRef} className="grid grid-cols-3 gap-2">
             {palettes.map((p) => (
               <button
                 key={p.id}
                 data-palette={p.id}
+                aria-pressed={currentPalette === p.id}
                 onClick={() => setPalette(p.id)}
-                className={`relative rounded-lg border p-3 text-left text-xs transition-colors hover:bg-accent/50 ${
+                className={`relative rounded-lg border p-3 text-left text-xs transition-colors hover:bg-accent/50 ${OPTION_FOCUS} ${
                   currentPalette === p.id
-                    ? 'border-primary bg-accent/30'
+                    ? 'border-indicator bg-accent inset-ring inset-ring-indicator'
                     : 'border-border'
                 }`}
               >
-                <AnimatePresence>
+                <AnimatePresence initial={false}>
                   {currentPalette === p.id && (
                     <motion.div
                       key="check"
-                      initial={prefersReduced ? false : { scale: 0 }}
-                      animate={{ scale: 1 }}
-                      exit={prefersReduced ? undefined : { scale: 0 }}
-                      transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                      {...popIn(prefersReduced)}
                       className="absolute top-2 right-2"
                     >
                       <Check className="size-3.5 text-primary" />
@@ -167,10 +184,11 @@ export function AppearanceDialog() {
             {MODE_OPTIONS.map(({ value, icon: Icon, label }) => (
               <button
                 key={value}
+                aria-pressed={currentMode === value}
                 onClick={() => toggleTheme(value)}
-                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition-colors ${OPTION_FOCUS} ${
                   currentMode === value
-                    ? 'border-primary text-card-foreground'
+                    ? 'border-indicator text-card-foreground inset-ring inset-ring-indicator'
                     : 'border-border text-muted-foreground hover:bg-accent/50'
                 }`}
               >
@@ -178,7 +196,7 @@ export function AppearanceDialog() {
                   <motion.div
                     layoutId={prefersReduced ? undefined : 'mode-indicator'}
                     className="absolute inset-0 rounded-md bg-accent/30"
-                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                    transition={spring.snappy}
                   />
                 )}
                 <Icon className="relative z-10 size-3.5" />
@@ -218,10 +236,11 @@ export function AppearanceDialog() {
               <button
                 key={value}
                 data-density={value}
+                aria-pressed={currentDensity === value}
                 onClick={() => setDensity(value)}
-                className={`relative flex flex-1 items-center justify-center rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                className={`relative flex flex-1 items-center justify-center rounded-md border px-3 py-2 text-xs font-medium transition-colors ${OPTION_FOCUS} ${
                   currentDensity === value
-                    ? 'border-primary text-card-foreground'
+                    ? 'border-indicator text-card-foreground inset-ring inset-ring-indicator'
                     : 'border-border text-muted-foreground hover:bg-accent/50'
                 }`}
               >
@@ -229,7 +248,7 @@ export function AppearanceDialog() {
                   <motion.div
                     layoutId={prefersReduced ? undefined : 'density-indicator'}
                     className="absolute inset-0 rounded-md bg-accent/30"
-                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                    transition={spring.snappy}
                   />
                 )}
                 <span className="relative z-10">{label}</span>
@@ -246,10 +265,11 @@ export function AppearanceDialog() {
               <button
                 key={value}
                 data-sidebar-width={value}
+                aria-pressed={currentSidebarWidth === value}
                 onClick={() => setSidebarWidth(value)}
-                className={`relative flex flex-1 items-center justify-center rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                className={`relative flex flex-1 items-center justify-center rounded-md border px-3 py-2 text-xs font-medium transition-colors ${OPTION_FOCUS} ${
                   currentSidebarWidth === value
-                    ? 'border-primary text-card-foreground'
+                    ? 'border-indicator text-card-foreground inset-ring inset-ring-indicator'
                     : 'border-border text-muted-foreground hover:bg-accent/50'
                 }`}
               >
@@ -257,7 +277,7 @@ export function AppearanceDialog() {
                   <motion.div
                     layoutId={prefersReduced ? undefined : 'sidebar-width-indicator'}
                     className="absolute inset-0 rounded-md bg-accent/30"
-                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                    transition={spring.snappy}
                   />
                 )}
                 <span className="relative z-10">{label}</span>

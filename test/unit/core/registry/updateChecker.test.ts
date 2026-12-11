@@ -29,37 +29,31 @@ describe('checkNodeDefUpdates', () => {
     expect(updates.has('alice/my-service')).toBe(false);
   });
 
-  it('returns empty map on network error (silent failure)', async () => {
+  it('rejects on network error, so the caller can tell the check did not run', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
 
     const locked = new Map([['community/my-node', '1.0.0']]);
-    const updates = await checkNodeDefUpdates(locked);
-
-    expect(updates.size).toBe(0);
+    await expect(checkNodeDefUpdates(locked)).rejects.toThrow('Failed to fetch');
   });
 
-  it('returns empty map on non-OK HTTP response (silent failure)', async () => {
+  it('rejects on non-OK HTTP response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: false,
       status: 503,
     }));
 
     const locked = new Map([['community/my-node', '1.0.0']]);
-    const updates = await checkNodeDefUpdates(locked);
-
-    expect(updates.size).toBe(0);
+    await expect(checkNodeDefUpdates(locked)).rejects.toThrow('503');
   });
 
-  it('returns empty map on unexpected response shape (silent failure)', async () => {
+  it('rejects on unexpected response shape', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ wrongField: [] }),
     }));
 
     const locked = new Map([['community/my-node', '1.0.0']]);
-    const updates = await checkNodeDefUpdates(locked);
-
-    expect(updates.size).toBe(0);
+    await expect(checkNodeDefUpdates(locked)).rejects.toThrow('unexpected shape');
   });
 
   it('returns empty map immediately for empty input without making a network call', async () => {
@@ -95,15 +89,13 @@ describe('checkNodeDefUpdates', () => {
     expect(updates.has('ns/same-version')).toBe(false);
   });
 
-  it('returns empty map when AbortSignal is aborted (cancellation treated as silent failure)', async () => {
+  it('rejects when AbortSignal is aborted', async () => {
     const abortError = new DOMException('Aborted', 'AbortError');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abortError));
 
     const locked = new Map([['community/my-node', '1.0.0']]);
     const controller = new AbortController();
-    const updates = await checkNodeDefUpdates(locked, controller.signal);
-
-    expect(updates.size).toBe(0);
+    await expect(checkNodeDefUpdates(locked, controller.signal)).rejects.toThrow('Aborted');
   });
 
   it('ignores server entries that are not in lockedVersions', async () => {

@@ -1,4 +1,6 @@
 import { AlertTriangle, Info, OctagonX, RefreshCw, ShieldCheck } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { duration, ease } from '@/lib/motion';
 import { useValidationStore } from '@/store/validationStore';
 import { revealNode } from '@/lib/revealNode';
 import { useFileStore } from '@/store/fileStore';
@@ -8,10 +10,10 @@ import type { Severity, ValidationFinding } from '@/core/validation';
 const SEVERITY_ORDER: Severity[] = ['error', 'critical', 'warning', 'info'];
 
 const SEVERITY_CONFIG: Record<Severity, { label: string; tint: string; icon: typeof AlertTriangle }> = {
-  error: { label: 'Errors', tint: 'bg-destructive/15 text-destructive', icon: OctagonX },
-  critical: { label: 'Critical', tint: 'bg-red-500/15 text-red-500', icon: AlertTriangle },
-  warning: { label: 'Warning', tint: 'bg-amber-500/15 text-amber-500', icon: AlertTriangle },
-  info: { label: 'Info', tint: 'bg-sky-500/15 text-sky-500', icon: Info },
+  error: { label: 'Errors', tint: 'bg-destructive/10 text-destructive', icon: OctagonX },
+  critical: { label: 'Critical', tint: 'bg-destructive/10 text-destructive', icon: AlertTriangle },
+  warning: { label: 'Warning', tint: 'bg-warning text-warning-foreground', icon: AlertTriangle },
+  info: { label: 'Info', tint: 'bg-info text-info-foreground', icon: Info },
 };
 
 function groupBySeverity(findings: ValidationFinding[]): Record<Severity, ValidationFinding[]> {
@@ -37,7 +39,7 @@ function FindingRow({ finding }: { finding: ValidationFinding }) {
         <div className="font-medium text-foreground">{finding.title}</div>
         <div className="mt-0.5 text-muted-foreground">{finding.message}</div>
         {finding.suggestion && (
-          <div className="mt-1 text-muted-foreground/80 italic">{finding.suggestion}</div>
+          <div className="mt-1 text-muted-foreground italic">{finding.suggestion}</div>
         )}
       </div>
     </div>
@@ -74,7 +76,7 @@ function CombinedViewSection() {
                   {issue.project}: {issue.message}
                 </div>
                 <div className="mt-0.5 break-all text-muted-foreground">{issue.file}</div>
-                <div className="mt-1 text-muted-foreground/80 italic">{issueAction(issue)}</div>
+                <div className="mt-1 text-muted-foreground italic">{issueAction(issue)}</div>
               </div>
             </div>
           );
@@ -87,6 +89,8 @@ function CombinedViewSection() {
 export function ValidationPanel() {
   const report = useValidationStore((s) => s.report);
   const status = useValidationStore((s) => s.status);
+  const prefersReduced = useReducedMotion();
+  const ranAt = report?.ranAt;
 
   const findings = report?.findings ?? [];
   const groups = groupBySeverity(findings);
@@ -97,18 +101,33 @@ export function ValidationPanel() {
     <div className="flex h-full flex-col" data-testid="validation-panel">
       <div className="flex items-center justify-between border-b border-border px-3 py-2">
         <h3 className="text-sm font-medium text-foreground">Validation</h3>
-        <button
-          onClick={() => useValidationStore.getState().runValidation()}
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-        >
-          <RefreshCw className={`size-3 ${status === 'running' ? 'animate-spin' : ''}`} />
-          Validate
-        </button>
+        <div className="flex items-center gap-2">
+          {ranAt !== undefined && (
+            // Re-keyed on every run: clicking Validate visibly re-checks even when the findings are unchanged.
+            <motion.span
+              key={ranAt}
+              data-testid="validation-ran-at"
+              className="text-[10px] text-muted-foreground"
+              initial={prefersReduced ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: duration.normal, ease: ease.out }}
+            >
+              Checked {new Date(ranAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </motion.span>
+          )}
+          <button
+            onClick={() => useValidationStore.getState().runValidation()}
+            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+          >
+            <RefreshCw className={`size-3 ${status === 'running' ? 'animate-spin' : ''}`} />
+            Validate
+          </button>
+        </div>
       </div>
       <div className="flex-1 overflow-y-auto">
         {!hasFindings && combinedCount === 0 ? (
           <div className="flex flex-col items-center gap-2 p-6 text-center text-xs text-muted-foreground">
-            <ShieldCheck className="size-8 text-emerald-500" />
+            <ShieldCheck className="size-8 text-success-foreground" />
             <p>No findings — architecture looks clean.</p>
           </div>
         ) : hasFindings ? (

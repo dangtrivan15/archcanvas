@@ -85,6 +85,24 @@
   animation: none;
 }
 
+/* Inherited (context) and removed (diff) edges carry no traffic: static dash. */
+.react-flow__edge-path.edge-inherited,
+.react-flow__edge-path.edge-diff-removed {
+  animation: none;
+}
+
+/* While the viewport moves or nodes are dragged, every animated async edge would
+   repaint each frame on top of the move itself: hold the dash still until it ends. */
+[data-viewport-moving] .react-flow__edge-path.edge-async,
+[data-nodes-dragging] .react-flow__edge-path.edge-async {
+  animation-play-state: paused;
+}
+
+/* Async edges outside the canvas (offscreenPause.ts) would still repaint each frame. */
+.react-flow__edge-path.edge-async[data-offscreen] {
+  animation-play-state: paused;
+}
+
 /* ------------------------------------------------------------------ */
 /* Selection & highlight halo — wide semi-transparent ring behind edge */
 /* ------------------------------------------------------------------ */

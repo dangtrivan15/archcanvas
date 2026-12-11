@@ -279,7 +279,8 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   showRegistryStatusDialog: false,
   openRegistryStatusDialog: () => set({ showRegistryStatusDialog: true }),
-  closeRegistryStatusDialog: () => set({ showRegistryStatusDialog: false }),
+  // The dialog's status line goes with it, so its message can't resurface in the Registry panel.
+  closeRegistryStatusDialog: () => set({ showRegistryStatusDialog: false, notification: null }),
   registryInitialTab: 'installed',
   setRegistryInitialTab: (tab) => set({ registryInitialTab: tab }),
   openRegistryPanel: (tab?: 'installed' | 'community') => {

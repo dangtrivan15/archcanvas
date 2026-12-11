@@ -7,8 +7,9 @@
 
 .arch-node {
   --_node-bg: var(--node-instance-bg, var(--color-node-bg));
+  --_node-border: var(--node-instance-border, var(--color-node-border));
   background-color: var(--_node-bg);
-  border: 1.5px solid var(--node-instance-border, var(--color-node-border));
+  border: 1.5px solid var(--_node-border);
   border-radius: 6px;
   padding: 8px 12px;
   min-width: var(--node-min-width-sm, 120px);
@@ -22,7 +23,7 @@
   position: relative;
   cursor: default;
   user-select: none;
-  transition: border-color 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
 /* ---------------------------------------------------------- */
@@ -31,7 +32,8 @@
 /* ---------------------------------------------------------- */
 
 .arch-node:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
-  border-color: color-mix(in srgb, var(--color-node-selected-border) 45%, var(--node-instance-border, var(--color-node-border)));
+  --_node-border: color-mix(in srgb, var(--color-node-selected-border) 45%, var(--node-instance-border, var(--color-node-border)));
+  border-color: var(--_node-border);
   box-shadow: 0 2px 8px 0 color-mix(in srgb, var(--color-node-shadow) 80%, transparent);
 }
 
@@ -40,23 +42,28 @@
 /* ---------------------------------------------------------- */
 
 .arch-node.selected {
-  border-color: var(--node-instance-border, var(--color-node-selected-border));
+  --_node-border: var(--node-instance-border, var(--color-node-selected-border));
+  border-color: var(--_node-border);
   box-shadow: 0 0 0 2px var(--color-node-selected-ring);
 }
 
 .arch-node.ref-node {
+  --_node-bg: var(--color-node-ref-bg);
+  --_node-border: var(--color-node-ref-border);
   border-style: dashed;
-  border-color: var(--color-node-ref-border);
-  background-color: var(--color-node-ref-bg);
+  border-color: var(--_node-border);
+  background-color: var(--_node-bg);
 }
 
 .arch-node.ref-node.selected {
-  border-color: var(--color-node-selected-border);
+  --_node-border: var(--color-node-selected-border);
+  border-color: var(--_node-border);
 }
 
 .arch-node.unknown-type {
   --_node-bg: var(--node-instance-bg, var(--color-warning));
-  border-color: var(--node-instance-border, var(--color-warning-border));
+  --_node-border: var(--node-instance-border, var(--color-warning-border));
+  border-color: var(--_node-border);
   background-color: var(--_node-bg);
 }
 
@@ -108,44 +115,84 @@
 }
 
 /* ---------------------------------------------------------- */
-/* Shared clip-path hover & selection glow                     */
-/* All shapes using clip-path need filter-based glow because   */
-/* box-shadow / border are clipped by clip-path.               */
+/* Clip-path shapes: outline drawn inside the polygon          */
+/* clip-path clips borders, box-shadows AND filters (filters   */
+/* apply before clipping), so these shapes stack three         */
+/* polygons instead, each inset by the one before it:          */
+/*   outline — the element's own background                    */
+/*   band    — ::before, an inner band: the fill colour at     */
+/*             rest, the outline colour on hover, the          */
+/*             selection ring colour when selected             */
+/*   fill    — ::after                                         */
+/* The diamond keeps its text unclipped, so its layers are     */
+/* ::before, the header's ::before and ::after (see below).    */
 /* ---------------------------------------------------------- */
 
-.node-shape-hexagon:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified),
-.node-shape-parallelogram:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified),
-.node-shape-trapezoid:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified),
-.node-shape-octagon:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified),
-.node-shape-pentagon:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified),
-.node-shape-arrow-right:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified),
-.node-shape-custom:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
-  box-shadow: none;
-  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--color-node-selected-border) 40%, transparent))
-          drop-shadow(0 0 4px color-mix(in srgb, var(--color-node-selected-ring) 30%, transparent));
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond) {
+  --_shape-stroke: 1.5px;
+  --_shape-band: 1px;
+  --_shape-band-bg: var(--_node-bg);
+  /* A box-shadow is a rectangle: never draw one around a polygon. */
+  box-shadow: none !important;
 }
 
-.node-shape-hexagon.selected,
-.node-shape-parallelogram.selected,
-.node-shape-trapezoid.selected,
-.node-shape-octagon.selected,
-.node-shape-pentagon.selected,
-.node-shape-arrow-right.selected,
-.node-shape-custom.selected {
-  box-shadow: none;
-  filter: drop-shadow(0 0 3px var(--color-node-selected-border))
-          drop-shadow(0 0 6px var(--color-node-selected-ring));
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom) {
+  background-color: var(--_node-border) !important;
+  isolation: isolate;
+  transition: background-color 150ms ease;
 }
 
-/* Diamond hover & selection — glow targets ::before so it follows the diamond shape */
-.node-shape-diamond:hover:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified)::before {
-  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--color-node-selected-border) 40%, transparent))
-          drop-shadow(0 0 4px color-mix(in srgb, var(--color-node-selected-ring) 30%, transparent));
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom)::before,
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom)::after {
+  content: '';
+  position: absolute;
+  clip-path: inherit;
+  z-index: -1;
 }
 
-.node-shape-diamond.selected::before {
-  filter: drop-shadow(0 0 3px var(--color-node-selected-border))
-          drop-shadow(0 0 6px var(--color-node-selected-ring));
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom)::before {
+  inset: var(--_shape-stroke);
+  background-color: var(--_shape-band-bg);
+  transition: background-color 150ms ease;
+}
+
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom)::after {
+  inset: calc(var(--_shape-stroke) + var(--_shape-band));
+  background-color: var(--_node-bg);
+}
+
+/* Hover: the band takes the outline colour, so the outline reads 1px
+   heavier. The rectangle's cue, a shadow lift, is clipped away here, and a
+   namespace colour wins over the hover tint. Only colours change, so the
+   cue fades in like every other hover. */
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond):hover:not(.selected):not(.diff-added):not(.diff-removed):not(.diff-modified) {
+  --_shape-band-bg: var(--_node-border);
+}
+
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond):is(.selected, .diff-added, .diff-removed, .diff-modified) {
+  --_shape-stroke: 2.5px;
+}
+
+/* Selected: the selection colour, plus the rectangle's selection ring drawn
+   inward as a wide band, so selection reads even where the namespace
+   outline already is the selection colour. */
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond).selected {
+  --_node-border: var(--color-node-selected-border);
+  --_shape-band: 3px;
+  --_shape-band-bg: color-mix(in srgb, var(--color-node-selected-border) 25%, var(--_node-bg));
 }
 
 /* ---------------------------------------------------------- */
@@ -240,7 +287,7 @@
 
 /* ---------------------------------------------------------- */
 /* Shape: diamond                                              */
-/* Clip-path lives on ::before so text is never clipped.       */
+/* Clip-path lives on the layers so text is never clipped.     */
 /* ---------------------------------------------------------- */
 
 .node-shape-diamond {
@@ -253,14 +300,35 @@
   isolation: isolate;
 }
 
-.node-shape-diamond::before {
+.node-shape-diamond::before,
+.node-shape-diamond > .arch-node-header::before,
+.node-shape-diamond::after {
   content: '';
   position: absolute;
-  inset: 0;
   clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
-  background-color: var(--_node-bg);
   z-index: -1;
-  transition: filter 150ms ease;
+}
+
+/* Outline layer */
+.node-shape-diamond::before {
+  inset: 0;
+  background-color: var(--_node-border);
+  transition: background-color 150ms ease;
+}
+
+/* Band layer. The diamond has only two pseudo-elements of its own, so the
+   header lends one. The header is not positioned, so this layer is placed
+   against the node box, and the header's overflow: hidden doesn't clip it. */
+.node-shape-diamond > .arch-node-header::before {
+  inset: var(--_shape-stroke);
+  background-color: var(--_shape-band-bg);
+  transition: background-color 150ms ease;
+}
+
+/* Fill layer */
+.node-shape-diamond::after {
+  inset: calc(var(--_shape-stroke) + var(--_shape-band));
+  background-color: var(--_node-bg);
 }
 
 /* Diamond — center-align header text for visual harmony */
@@ -272,16 +340,6 @@
 .node-shape-diamond .arch-node-badges {
   top: 50%;
   transform: translateY(-50%);
-}
-
-/* Diamond — suppress rectangular box-shadow in all states (hover, selected, diff).
-   Visual glow is handled by filter on ::before instead. */
-.node-shape-diamond:hover,
-.node-shape-diamond.selected,
-.node-shape-diamond.diff-added,
-.node-shape-diamond.diff-removed,
-.node-shape-diamond.diff-modified {
-  box-shadow: none;
 }
 
 /* ---------------------------------------------------------- */
@@ -312,11 +370,17 @@
 /* Shape: pentagon                                             */
 /* ---------------------------------------------------------- */
 
+/* The roof and the feet are fixed lengths, not percentages, and the padding
+   clears them: a taller node (a diff badge) or a wider one (a long name)
+   then can't push the corners of the content outside the polygon. */
 .node-shape-pentagon {
-  clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
+  --_pentagon-roof: 20px;
+  --_pentagon-foot: 20px;
+  clip-path: polygon(50% 0%, 100% var(--_pentagon-roof), calc(100% - var(--_pentagon-foot)) 100%,
+                     var(--_pentagon-foot) 100%, 0% var(--_pentagon-roof));
   border-radius: 0;
   border: none;
-  padding: 14px 22px;
+  padding: 22px 26px 14px;
   min-width: var(--node-min-width-md, 140px);
 }
 
@@ -392,55 +456,64 @@
 .arch-node[data-ns="compute"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-compute-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-compute-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-compute-border));
+  border-color: var(--_node-border);
 }
 
 .arch-node[data-ns="data"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-data-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-data-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-data-border));
+  border-color: var(--_node-border);
 }
 
 .arch-node[data-ns="messaging"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-messaging-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-messaging-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-messaging-border));
+  border-color: var(--_node-border);
 }
 
 .arch-node[data-ns="network"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-network-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-network-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-network-border));
+  border-color: var(--_node-border);
 }
 
 .arch-node[data-ns="client"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-client-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-client-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-client-border));
+  border-color: var(--_node-border);
 }
 
 .arch-node[data-ns="integration"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-integration-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-integration-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-integration-border));
+  border-color: var(--_node-border);
 }
 
 .arch-node[data-ns="security"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-security-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-security-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-security-border));
+  border-color: var(--_node-border);
 }
 
 .arch-node[data-ns="observability"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-observability-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-observability-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-observability-border));
+  border-color: var(--_node-border);
 }
 
 .arch-node[data-ns="ai"]:not(.selected):not(.unknown-type):not(.diff-added):not(.diff-removed):not(.diff-modified) {
   --_node-bg: var(--node-instance-bg, var(--color-ns-ai-bg));
   background-color: var(--_node-bg);
-  border-color: var(--node-instance-border, var(--color-ns-ai-border));
+  --_node-border: var(--node-instance-border, var(--color-ns-ai-border));
+  border-color: var(--_node-border);
 }
 
 /* Per-instance color override — applied via CSS custom properties
@@ -456,7 +529,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .arch-node,
-  .node-shape-container {
+  .arch-node::before,
+  .node-shape-container,
+  .node-shape-diamond > .arch-node-header::before {
     transition: none;
   }
 }
@@ -518,22 +593,26 @@
 .arch-node.diff-added {
   --_node-bg: var(--color-diff-added-bg);
   background-color: var(--_node-bg);
-  border-color: var(--color-diff-added-border);
+  --_node-border: var(--color-diff-added-border);
+  border-color: var(--_node-border);
   box-shadow: 0 0 0 2px var(--color-diff-added-ring);
 }
 
+/* Removed nodes fade their shape toward the canvas, not their text: the
+   text keeps full contrast against the faded fill. */
 .arch-node.diff-removed {
-  --_node-bg: var(--color-diff-removed-bg);
+  --_node-bg: color-mix(in srgb, var(--color-diff-removed-bg) 65%, var(--color-background));
   background-color: var(--_node-bg);
-  border-color: var(--color-diff-removed-border);
-  box-shadow: 0 0 0 2px var(--color-diff-removed-ring);
-  opacity: 0.65;
+  --_node-border: color-mix(in srgb, var(--color-diff-removed-border) 65%, var(--color-background));
+  border-color: var(--_node-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-diff-removed-ring) 65%, transparent);
 }
 
 .arch-node.diff-modified {
   --_node-bg: var(--color-diff-modified-bg);
   background-color: var(--_node-bg);
-  border-color: var(--color-diff-modified-border);
+  --_node-border: var(--color-diff-modified-border);
+  border-color: var(--_node-border);
   box-shadow: 0 0 0 2px var(--color-diff-modified-ring);
 }
 
@@ -600,7 +679,10 @@
   color: var(--color-muted-foreground);
 }
 
+/* The count is text: full foreground, since muted text on the muted tint
+   falls under 4.5:1 on several node fills. The icon badges stay muted. */
 .arch-node-badge-count {
+  color: var(--color-foreground);
   font-size: calc(0.5625rem * var(--node-text-scale, 1));
   font-weight: 600;
   min-width: 18px;
@@ -658,20 +740,22 @@
   align-self: flex-start;
 }
 
+/* Badge text uses the status text colours (4.5:1 on the badge); the diff
+   colours stay on the background and the border. */
 .diff-badge-added {
-  color: var(--color-diff-added-border);
+  color: var(--color-success-foreground);
   background-color: var(--color-diff-added-bg);
   border: 1px solid var(--color-diff-added-border);
 }
 
 .diff-badge-removed {
-  color: var(--color-diff-removed-border);
+  color: var(--color-destructive);
   background-color: var(--color-diff-removed-bg);
   border: 1px solid var(--color-diff-removed-border);
 }
 
 .diff-badge-modified {
-  color: var(--color-diff-modified-border);
+  color: var(--color-warning-foreground);
   background-color: var(--color-diff-modified-bg);
   border: 1px solid var(--color-diff-modified-border);
 }

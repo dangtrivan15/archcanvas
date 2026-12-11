@@ -22,6 +22,12 @@ export interface ThemeTokens {
   warning: string;
   warningForeground: string;
   warningBorder: string;
+  success: string;
+  successForeground: string;
+  successBorder: string;
+  info: string;
+  infoForeground: string;
+  infoBorder: string;
   // Canvas tokens
   nodeBg: string;
   nodeBorder: string;

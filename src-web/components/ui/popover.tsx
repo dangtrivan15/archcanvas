@@ -35,9 +35,6 @@ function PopoverContent({
         sideOffset={sideOffset}
         className={cn(
           "z-50 w-72 rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-none",
-          "origin-(--radix-popover-content-transform-origin)",
-          "scale-95 opacity-0 transition-[opacity,transform] duration-150 ease-out",
-          "data-[state=open]:scale-100 data-[state=open]:opacity-100",
           className
         )}
         {...props}

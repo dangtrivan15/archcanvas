@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import { duration, ease, spring } from '@/lib/motion';
 import type { ArchTemplate } from '@/core/templates/schema';
 import { TemplateGrid } from '@/components/templates/TemplateGrid';
 
@@ -22,7 +23,7 @@ export function TemplatePickerStep({ onBack, onSelect }: TemplatePickerStepProps
         className="text-center"
         initial={prefersReduced ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, delay: 0.05 }}
+        transition={{ duration: duration.moderate, ease: ease.out }}
       >
         <h1 className="text-3xl font-bold tracking-tight">Choose a Template</h1>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -32,9 +33,9 @@ export function TemplatePickerStep({ onBack, onSelect }: TemplatePickerStepProps
 
       <motion.div
         className="max-h-[50vh] overflow-y-auto rounded-lg border border-border bg-background p-4"
-        initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+        initial={prefersReduced ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, delay: 0.1 }}
+        transition={{ duration: duration.moderate, delay: 0.04, ease: ease.out }}
       >
         <TemplateGrid
           onSelect={setSelected}
@@ -47,14 +48,14 @@ export function TemplatePickerStep({ onBack, onSelect }: TemplatePickerStepProps
         className="flex justify-between"
         initial={prefersReduced ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, delay: 0.15 }}
+        transition={{ duration: duration.moderate, delay: 0.08, ease: ease.out }}
       >
         <motion.button
           type="button"
           onClick={onBack}
           className="rounded-md border border-border px-4 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
           whileHover={prefersReduced ? undefined : { x: -3 }}
-          transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+          transition={spring.snappy}
         >
           Back
         </motion.button>
@@ -64,6 +65,7 @@ export function TemplatePickerStep({ onBack, onSelect }: TemplatePickerStepProps
           disabled={!selected}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:cursor-not-allowed disabled:opacity-50"
           whileTap={prefersReduced ? undefined : { scale: 0.97 }}
+          transition={{ duration: duration.fast, ease: ease.out }}
         >
           Use Template
         </motion.button>

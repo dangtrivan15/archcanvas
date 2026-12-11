@@ -12,6 +12,7 @@ import { NodeColorPicker } from './NodeColorPicker';
 import { refusalText } from './refusalText';
 import { OriginLine } from './OriginLine';
 import { useDraft } from './useDraft';
+import { NodeIcon } from '@/components/nodes/NodeIcon';
 
 interface Props {
   node: InlineNode;
@@ -67,24 +68,26 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
               />
             ) : (
               <h3
-                className="font-medium text-sm cursor-pointer hover:text-blue-600 flex items-center gap-1.5"
+                className="font-medium text-sm cursor-pointer hover:text-primary flex items-center gap-1.5"
                 onClick={startEditingName}
               >
                 {nodeDef?.metadata.icon && (
-                  <span className="text-base" aria-hidden="true">{nodeDef.metadata.icon}</span>
+                  <span className="text-base" aria-hidden="true">
+                    <NodeIcon icon={nodeDef.metadata.icon} fallback="□" className="size-4" />
+                  </span>
                 )}
                 {node.displayName ?? node.id}
               </h3>
             )}
             <OriginLine origin={origin} />
             {refusal && (
-              <p role="alert" className="text-xs text-red-600 mt-0.5">
+              <p role="alert" className="text-xs text-destructive mt-0.5">
                 {refusal}
               </p>
             )}
-            <p className="text-xs text-gray-500 mt-0.5">{node.type}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{node.type}</p>
             {nodeDef && (
-              <p className="text-xs text-gray-400 mt-0.5">{nodeDef.metadata.displayName}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{nodeDef.metadata.displayName}</p>
             )}
           </div>
           <NodeColorPicker
@@ -104,19 +107,19 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
         <TabsList className="h-auto rounded-none border-b bg-transparent p-0 text-xs">
           <TabsTrigger
             value="properties"
-            className="rounded-none border-b-2 border-transparent px-3 py-1.5 text-xs capitalize shadow-none data-[state=active]:border-blue-500 data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+            className="rounded-none border-b-2 border-transparent px-3 py-1.5 text-xs capitalize shadow-none data-[state=active]:border-indicator data-[state=active]:bg-transparent data-[state=active]:shadow-none"
           >
             properties
           </TabsTrigger>
           <TabsTrigger
             value="notes"
-            className="rounded-none border-b-2 border-transparent px-3 py-1.5 text-xs capitalize shadow-none data-[state=active]:border-blue-500 data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+            className="rounded-none border-b-2 border-transparent px-3 py-1.5 text-xs capitalize shadow-none data-[state=active]:border-indicator data-[state=active]:bg-transparent data-[state=active]:shadow-none"
           >
             notes
           </TabsTrigger>
           <TabsTrigger
             value="code"
-            className="rounded-none border-b-2 border-transparent px-3 py-1.5 text-xs capitalize shadow-none data-[state=active]:border-blue-500 data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+            className="rounded-none border-b-2 border-transparent px-3 py-1.5 text-xs capitalize shadow-none data-[state=active]:border-indicator data-[state=active]:bg-transparent data-[state=active]:shadow-none"
           >
             code
           </TabsTrigger>

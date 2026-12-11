@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { gotoApp } from './e2e-helpers';
 
 test.describe('registry discoverability', () => {
@@ -52,4 +52,94 @@ test.describe('registry discoverability', () => {
     // Smart default with no installs = community tab
     await expect(page.getByTestId('tab-community')).toHaveAttribute('aria-selected', 'true');
   });
+
+  test('Check for Updates opens the registry dialog and says what it found', async ({ page }) => {
+    await page.getByRole('menubar').getByText('Registry').click();
+    await page.getByRole('menuitem', { name: 'Check for Updates' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Node Type Registry' });
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByText('No community node types are installed, so there is nothing to update.'),
+    ).toBeVisible();
+  });
+
+  test('Check for Updates says the registry could not be reached when the check fails, though the last ping said online', async ({ page }) => {
+    await page.route(CHECK_UPDATES_URL, (route) => route.abort('internetdisconnected'));
+    await seedOneInstalledType(page, 'online');
+    const dialog = await clickCheckForUpdates(page);
+    await expect(dialog.getByRole('status')).toHaveText(
+      "Couldn't reach the community registry, so updates weren't checked.",
+    );
+  });
+
+  test('Check for Updates reports what it found though the last ping said offline', async ({ page }) => {
+    await page.route(CHECK_UPDATES_URL, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ updates: [{ namespace: 'acme', name: 'widget', latestVersion: '2.0.0' }] }),
+      }),
+    );
+    await seedOneInstalledType(page, 'offline');
+    const dialog = await clickCheckForUpdates(page);
+    await expect(dialog.getByRole('status')).toHaveText('1 update available.');
+  });
+
+  test('Check for Updates says it is checking while the check runs', async ({ page }) => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(CHECK_UPDATES_URL, async (route) => {
+      await answered;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updates: [] }) });
+    });
+    await seedOneInstalledType(page, 'online');
+    const dialog = await clickCheckForUpdates(page);
+    await expect(dialog.getByRole('status')).toHaveText('Checking for updates…');
+    answer();
+    await expect(dialog.getByRole('status')).toHaveText('No updates found for your 1 community node type.');
+  });
+
+  test('closing the Check for Updates dialog takes its message with it', async ({ page }) => {
+    const message = 'No community node types are installed, so there is nothing to update.';
+    const dialog = await clickCheckForUpdates(page);
+    await expect(dialog.getByText(message)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole('button', { name: /Open Registry/ }).first().click();
+    await page.getByTestId('tab-installed').click();
+    await expect(page.getByText(/\d+ built-in/).first()).toBeVisible();
+    // A snapshot, not a retrying assertion: the banner would clear itself after 4 s anyway.
+    expect(await page.getByText(message).count()).toBe(0);
+  });
 });
+
+const CHECK_UPDATES_URL = 'https://registry.archcanvas.dev/api/v1/nodedefs/check-updates';
+
+/** Registry › Check for Updates, the way the user picks it; returns the dialog it opens. */
+async function clickCheckForUpdates(page: Page) {
+  await page.getByRole('menubar').getByText('Registry').click();
+  await page.getByRole('menuitem', { name: 'Check for Updates' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Node Type Registry' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/**
+ * One community node type counts as installed, and the last registry ping reads `remoteStatus`.
+ * Waits for startup to settle first, so the startup ping can't overwrite the seeded status.
+ */
+async function seedOneInstalledType(page: Page, remoteStatus: 'online' | 'offline') {
+  await page.waitForFunction(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const state = (window as any).__archcanvas_registryStore__?.getState();
+    return state?.status === 'ready' && state.remoteStatus === 'online';
+  });
+  await page.evaluate((status) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).__archcanvas_registryStore__.setState({
+      remoteInstalledVersions: new Map([['acme/widget', '1.0.0']]),
+      remoteStatus: status,
+    });
+  }, remoteStatus);
+}

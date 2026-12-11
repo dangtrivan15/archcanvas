@@ -15,7 +15,7 @@ import { useCanvasStore } from "@/store/canvasStore";
 import { useNavigationStore } from "@/store/navigationStore";
 import { useFileStore } from "@/store/fileStore";
 import { useUiStore } from "@/store/uiStore";
-import { useRegistryStore } from "@/store/registryStore";
+import { checkForUpdatesFromMenu } from "./checkForUpdatesFromMenu";
 
 export function TopMenubar() {
   const projectName = useFileStore((s) => s.project?.root.data.project?.name ?? null);
@@ -141,7 +141,7 @@ export function TopMenubar() {
           <MenubarItem onClick={() => useUiStore.getState().openRegistryPanel('community')}>
             Browse Community Registry
           </MenubarItem>
-          <MenubarItem onClick={() => useRegistryStore.getState().checkForUpdates()}>
+          <MenubarItem onClick={() => void checkForUpdatesFromMenu()}>
             Check for Updates
           </MenubarItem>
         </MenubarContent>

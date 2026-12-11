@@ -40,6 +40,8 @@ export function applyTheme(palette: ThemePalette, resolvedMode: 'light' | 'dark'
 
   const tokens = resolvedMode === 'dark' ? palette.dark : palette.light;
   const el = document.documentElement;
+  el.dataset.mode = resolvedMode;
+  el.style.colorScheme = resolvedMode;
 
   for (const [key, value] of Object.entries(tokens)) {
     el.style.setProperty(`--color-${camelToKebab(key)}`, value);

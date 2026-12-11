@@ -79,3 +79,41 @@ test.describe('Architecture Validation', () => {
     await expect(page.getByTestId('selection-count')).toContainText('1 selected');
   });
 });
+
+test.describe('Validation feedback', () => {
+  test('Validate acknowledges a re-run with unchanged findings, and an edit raises the issues chip', async ({ page }) => {
+    await gotoApp(page);
+
+    await page.keyboard.press('Meta+k');
+    await page.getByRole('option', { name: /Validate Architecture/i }).click();
+    const panel = page.getByTestId('validation-panel');
+    await expect(panel).toBeVisible();
+
+    // An empty canvas has no issues, so the findings stay the same across runs.
+    await expect(page.getByTestId('validation-indicator')).toHaveCount(0);
+    const ranAt = panel.getByTestId('validation-ran-at');
+    await expect(ranAt).toHaveText(/^Checked /);
+    const firstRun = (await ranAt.textContent())!;
+
+    // The label shows whole seconds: wait past one so the next run reads differently.
+    await page.waitForTimeout(1100);
+    await panel.getByRole('button', { name: 'Validate' }).click();
+    await expect(ranAt).toHaveText(/^Checked /);
+    await expect(ranAt).not.toHaveText(firstRun);
+    await expect(page.getByTestId('validation-indicator')).toHaveCount(0);
+
+    // A lone database (no replicas, no backup) raises a warning; auto-validate shows the chip.
+    await page.evaluate(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const graphStore = (window as any).__archcanvas_graphStore__;
+      graphStore.getState().addNode('__root__', {
+        id: 'db-orphan',
+        type: 'data/database',
+        displayName: 'Orphan DB',
+        args: { engine: 'PostgreSQL', replicas: 0 },
+      });
+    });
+    await expect(page.getByTestId('validation-indicator')).toBeVisible();
+    await expect(page.getByTestId('validation-indicator')).toHaveText(/\d+ architecture issues?/);
+  });
+});

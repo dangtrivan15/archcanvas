@@ -170,6 +170,37 @@ test.describe('subsystem creation', () => {
     });
     expect(edgeCount).toBeGreaterThanOrEqual(1);
   });
+
+  test('pressing Escape twice while leaving a subsystem keeps its saved view', async ({ page }) => {
+    await createSubsystem(page, 'Order Service', /Service compute\/service/);
+    await diveIntoSubsystem(page, 'Order Service');
+    await page.keyboard.press('Meta+k');
+    await page.getByRole('option', { name: /Function compute\/function/ }).click();
+    await page.waitForTimeout(200);
+    // Clear the selection, so Escape navigates instead of deselecting (below the breadcrumb, which overlays the pane's top-left).
+    await page.locator('[data-testid="main-canvas"] .react-flow__pane').click({ position: { x: 20, y: 80 } });
+    await page.waitForTimeout(700);
+
+    const viewport = page.locator('[data-testid="main-canvas"] .react-flow__viewport');
+    const read = () =>
+      viewport.evaluate((el) => {
+        const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+        return { x: m.e, y: m.f, zoom: m.a };
+      });
+    const before = await read();
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    await page.keyboard.press('Escape'); // pressed again while the zoom-out is still running
+    await page.waitForTimeout(1000);
+    expect(await getBreadcrumbText(page)).not.toContain('Order Service');
+
+    await diveIntoSubsystem(page, 'Order Service');
+    const after = await read();
+    expect(after.zoom).toBeCloseTo(before.zoom, 2);
+    expect(after.x).toBeCloseTo(before.x, 0);
+    expect(after.y).toBeCloseTo(before.y, 0);
+  });
 });
 
 // ==========================================================================

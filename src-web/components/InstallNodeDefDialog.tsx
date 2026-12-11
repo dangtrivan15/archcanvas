@@ -94,14 +94,14 @@ export function InstallNodeDefDialog() {
 
         {collidesWithBuiltin && displaySummary && (
           <div
-            className="rounded border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-500"
+            className="rounded border border-warning-border bg-warning p-3 text-xs text-warning-foreground"
             role="alert"
             data-testid="install-override-warning"
           >
             <p className="font-medium">
               Overrides built-in <span className="font-mono">{displaySummary.namespace}/{displaySummary.name}</span>
             </p>
-            <p className="mt-1 text-amber-500/80">
+            <p className="mt-1 text-warning-foreground">
               ArchCanvas ships a built-in <span className="font-mono">{displaySummary.namespace}/{displaySummary.name}</span>.
               Installing this community version will replace it on this canvas. The built-in remains available —
               uninstall the community version to restore it.

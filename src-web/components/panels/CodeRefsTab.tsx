@@ -3,7 +3,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { FileIcon } from 'lucide-react';
 import { useGraphStore } from '@/store/graphStore';
 import { CopyButton } from '@/components/ui/copy-button';
-import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
+import { duration, ease } from '@/lib/motion';
 import { isAppend, listEntries, withEntries, type Appendable } from '@/types';
 import { AppendCaption } from './AppendCaption';
 
@@ -40,15 +40,10 @@ export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
     <div className="space-y-1.5">
       {isAppend(field) && <AppendCaption />}
       {codeRefs.length === 0 && !showInput && (
-        <motion.p
-          className="text-xs text-gray-400"
-          {...withReducedMotion(prefersReduced, entrance.fadeUp)}
-        >
-          No code refs yet.
-        </motion.p>
+        <p className="text-xs text-muted-foreground">No code refs yet.</p>
       )}
 
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {codeRefs.map((ref, i) => (
           <motion.div
             key={ref}
@@ -56,25 +51,25 @@ export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
             initial={prefersReduced ? false : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReduced ? undefined : { opacity: 0, x: -20 }}
-            transition={{ duration: duration.normal, delay: Math.min(i * 0.03, 0.2), ease: ease.out }}
-            className="group flex items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-gray-50"
+            transition={{ duration: duration.normal, ease: ease.out }}
+            className="group flex items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent"
           >
-            <FileIcon className="shrink-0 text-gray-400" size={12} />
+            <FileIcon className="shrink-0 text-muted-foreground" size={12} />
 
-            <span className="flex-1 font-mono text-gray-700 truncate">
+            <span className="flex-1 font-mono text-foreground truncate">
               {ref}
             </span>
 
             <CopyButton
               content={ref}
               iconSize={10}
-              className="shrink-0 text-gray-400 hover:text-blue-600"
+              className="shrink-0 text-muted-foreground hover:text-primary"
               title="Copy path"
             />
 
             <button
               onClick={() => deleteRef(i)}
-              className="hidden group-hover:inline text-gray-400 hover:text-red-600 px-0.5"
+              className="hidden group-hover:inline text-muted-foreground hover:text-destructive px-0.5"
               title="Remove"
             >
               &times;
@@ -106,13 +101,13 @@ export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
             />
             <button
               onClick={addRef}
-              className="text-xs bg-blue-600 text-white rounded px-2 py-0.5 hover:bg-blue-700"
+              className="text-xs bg-primary text-primary-foreground rounded px-2 py-0.5 hover:bg-primary-hover"
             >
               Add
             </button>
             <button
               onClick={() => { setShowInput(false); setValue(''); }}
-              className="text-xs text-gray-500 hover:text-gray-700 px-1"
+              className="text-xs text-muted-foreground hover:text-foreground px-1"
             >
               Cancel
             </button>
@@ -123,7 +118,7 @@ export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
       {!showInput && (
         <button
           onClick={() => setShowInput(true)}
-          className="text-xs text-blue-600 hover:underline mt-1"
+          className="text-xs text-primary hover:underline mt-1"
         >
           + Add Code Ref
         </button>

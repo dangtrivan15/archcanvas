@@ -30,7 +30,8 @@ interface RegistryStoreState {
   lockfile: LockfileData | null;
 
   availableUpdates: Map<string, string>;
-  updatesCheckStatus: 'idle' | 'checking' | 'done';
+  /** 'error': the last update check couldn't reach the registry, so `availableUpdates` is from an earlier check. */
+  updatesCheckStatus: 'idle' | 'checking' | 'done' | 'error';
   pinnedVersions: Map<string, string>;
   remoteStatus: 'online' | 'offline' | 'checking' | 'unknown';
   communityTotalCount: number;
@@ -347,8 +348,14 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
     const { remoteInstalledVersions } = get();
     if (remoteInstalledVersions.size === 0) return;
     set({ updatesCheckStatus: 'checking' });
-    const updates = await checkNodeDefUpdates(remoteInstalledVersions, signal);
-    set({ availableUpdates: updates, updatesCheckStatus: 'done' });
+    try {
+      const updates = await checkNodeDefUpdates(remoteInstalledVersions, signal);
+      set({ availableUpdates: updates, updatesCheckStatus: 'done' });
+    } catch {
+      // Silent here: a failed check learns nothing, so the updates already known stay.
+      // Whoever asked for the check reads 'error' and says so.
+      set({ updatesCheckStatus: 'error' });
+    }
   },
 
   applyUpdate: async (fs: FileSystem, namespace: string, name: string) => {
@@ -403,3 +410,8 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
     return get().registry?.listByNamespace(namespace) ?? [];
   },
 }));
+
+// Expose for E2E tests
+if (typeof window !== 'undefined') {
+  (window as unknown as Record<string, unknown>).__archcanvas_registryStore__ = useRegistryStore;
+}

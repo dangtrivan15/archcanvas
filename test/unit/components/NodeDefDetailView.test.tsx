@@ -12,11 +12,28 @@ vi.mock('lucide-react', () => ({
   ChevronLeft: () => <span data-testid="icon-chevron-left" />,
   Copy: () => <span data-testid="icon-copy" />,
   Check: () => <span data-testid="icon-check" />,
+  CopyIcon: () => <span data-testid="icon-copy" />,
+  CheckIcon: () => <span data-testid="icon-check" />,
   X: () => <span data-testid="icon-x" />,
   XIcon: () => <span data-testid="icon-x" />,
   Trash2: () => <span data-testid="icon-trash" />,
   AlertTriangle: () => <span data-testid="icon-alert" />,
 }));
+
+// Pass-through Motion: happy-dom never finishes exit animations, so the copied
+// icon would otherwise stay mounted beside the copy icon.
+vi.mock('motion/react', () => {
+  const passThrough = (Tag: 'div' | 'span') =>
+    function MotionPassThrough({ children, ...props }: Record<string, unknown>) {
+      const { initial: _i, animate: _a, exit: _e, transition: _t, ...rest } = props;
+      return <Tag {...rest}>{children as React.ReactNode}</Tag>;
+    };
+  return {
+    motion: { div: passThrough('div'), span: passThrough('span') },
+    AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+    useReducedMotion: () => false,
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Store mocks

@@ -12,7 +12,7 @@ import { OriginLine } from './OriginLine';
 import { NotesTab } from './NotesTab';
 import { AppendCaption } from './AppendCaption';
 import { useDraft, type Draft } from './useDraft';
-import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
+import { duration, ease } from '@/lib/motion';
 
 interface Props {
   edge: Edge;
@@ -150,29 +150,24 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   const inputClass = 'w-full border rounded px-1 py-0.5 text-xs';
 
   return (
-    <motion.div
-      className="flex flex-col h-full"
-      initial={prefersReduced ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: duration.normal, ease: ease.out }}
-    >
+    <div className="flex flex-col h-full">
       {/* Header */}
       <div className="p-3 border-b">
         <h3 className="font-medium text-sm">
           <span className="font-mono">{endLabelOf(from, edge.from.port)}</span>
-          <span className="text-gray-400 mx-1">&rarr;</span>
+          <span className="text-muted-foreground mx-1">&rarr;</span>
           <span className="font-mono">{endLabelOf(to, edge.to.port)}</span>
         </h3>
         <OriginLine origin={origin} />
         {edge.protocol && (
-          <p className="text-xs text-gray-500 mt-0.5">{edge.protocol}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">{edge.protocol}</p>
         )}
       </div>
 
       <div className="flex-1 overflow-auto p-3 space-y-4">
         {/* Label */}
         <div className="text-xs">
-          <label className="block font-medium text-gray-700 mb-0.5">Label</label>
+          <label className="block font-medium text-foreground mb-0.5">Label</label>
           <input
             className={inputClass}
             value={label.value}
@@ -185,7 +180,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
 
         {/* Protocol */}
         <div className="text-xs">
-          <label className="block font-medium text-gray-700 mb-0.5">Protocol</label>
+          <label className="block font-medium text-foreground mb-0.5">Protocol</label>
           <input
             className={inputClass}
             value={protocol.value}
@@ -198,7 +193,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
 
         {/* Callback */}
         <div className="text-xs">
-          <label className="flex items-center gap-1.5 font-medium text-gray-700">
+          <label className="flex items-center gap-1.5 font-medium text-foreground">
             <input
               type="checkbox"
               checked={edge.callback === true}
@@ -212,32 +207,27 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
 
         {/* Entities */}
         <div className="text-xs">
-          <label className="block font-medium text-gray-700 mb-1">Entities</label>
+          <label className="block font-medium text-foreground mb-1">Entities</label>
           {isAppend(edge.entities) && <AppendCaption />}
           {entities.length === 0 && !showEntityInput && (
-            <motion.p
-              className="text-gray-400 mb-1"
-              {...withReducedMotion(prefersReduced, entrance.fadeUp)}
-            >
-              No entities.
-            </motion.p>
+            <p className="text-muted-foreground mb-1">No entities.</p>
           )}
           <div className="flex flex-wrap gap-1 mb-1">
-            <AnimatePresence>
+            <AnimatePresence initial={false}>
               {entities.map((name) => (
                 <motion.span
                   key={name}
-                  layout
-                  initial={prefersReduced ? false : { scale: 0.8, opacity: 0 }}
+                  layout={!prefersReduced}
+                  initial={prefersReduced ? false : { scale: 0.95, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
-                  exit={prefersReduced ? undefined : { scale: 0.8, opacity: 0 }}
+                  exit={prefersReduced ? undefined : { scale: 0.95, opacity: 0 }}
                   transition={{ duration: duration.normal, ease: ease.out }}
-                  className="inline-flex items-center gap-0.5 bg-purple-50 text-purple-700 rounded px-1.5 py-0.5 text-[10px]"
+                  className="inline-flex items-center gap-0.5 bg-accent text-accent-foreground rounded px-1.5 py-0.5 text-[10px]"
                 >
                   {name}
                   <button
                     onClick={() => removeEntity(name)}
-                    className="text-purple-400 hover:text-purple-700 ml-0.5 leading-none"
+                    className="text-muted-foreground hover:text-foreground ml-0.5 leading-none"
                     title="Remove entity"
                   >
                     &times;
@@ -260,7 +250,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
               {entityQuery.trim() && dropdownItems.length > 0 && (
                 <ul
                   role="listbox"
-                  className="absolute z-10 mt-0.5 w-full bg-white dark:bg-gray-800 border rounded shadow-md max-h-40 overflow-auto"
+                  className="absolute z-10 mt-0.5 w-full bg-popover text-popover-foreground border rounded shadow-md max-h-40 overflow-auto"
                 >
                   {dropdownItems.map((item, i) => (
                     <li
@@ -268,13 +258,13 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
                       role="option"
                       aria-selected={i === highlightIndex}
                       className={`px-2 py-1 cursor-pointer text-xs ${
-                        i === highlightIndex ? 'bg-blue-100 dark:bg-blue-900' : 'hover:bg-gray-100 dark:hover:bg-gray-700'
+                        i === highlightIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'
                       }`}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => selectItem(item)}
                     >
                       {item.type === 'create' ? (
-                        <span className="text-blue-600 dark:text-blue-400">
+                        <span className="text-primary">
                           {inPatch ? 'Use' : 'Create'} "{item.name}"
                         </span>
                       ) : (
@@ -288,7 +278,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
           ) : (
             <button
               onClick={() => setShowEntityInput(true)}
-              className="text-blue-600 hover:underline"
+              className="text-primary hover:underline"
             >
               + Add Entity
             </button>
@@ -297,10 +287,10 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
 
         {/* Notes */}
         <div className="text-xs">
-          <label className="block font-medium text-gray-700 mb-1">Notes</label>
+          <label className="block font-medium text-foreground mb-1">Notes</label>
           <NotesTab notes={edge.notes} canvasId={canvasId} from={edge.from} to={edge.to} />
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }

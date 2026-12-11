@@ -307,3 +307,16 @@ describe('uiStore registryInitialTab and openRegistryPanel', () => {
     expect(useUiStore.getState().rightPanelMode).toBe('registry');
   });
 });
+
+describe('uiStore registry status dialog', () => {
+  it('closing the dialog clears its status line, so the message never resurfaces in the Registry panel', () => {
+    useUiStore.getState().openRegistryStatusDialog();
+    useUiStore.getState().setNotification({
+      type: 'success',
+      message: 'No community node types are installed, so there is nothing to update.',
+    });
+    useUiStore.getState().closeRegistryStatusDialog();
+    expect(useUiStore.getState().showRegistryStatusDialog).toBe(false);
+    expect(useUiStore.getState().notification).toBeNull();
+  });
+});
