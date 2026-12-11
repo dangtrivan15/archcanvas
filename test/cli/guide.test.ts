@@ -122,6 +122,19 @@ describe('guide', () => {
     const missing = named.filter((id) => !new RegExp(`['"\`]${id}['"\`]`).test(all));
     expect(missing).toEqual([]);
   });
+
+  it('teaches the outline vocabulary and the vendor zone', () => {
+    const section = (from: string, to: string) =>
+      GUIDE_MARKDOWN.slice(GUIDE_MARKDOWN.indexOf(from), GUIDE_MARKDOWN.indexOf(to));
+    const s5 = section('## 5.', '## 6.');
+    const s6 = section('## 6.', '## 7.');
+    expect(s5).toContain('zone/vendor');
+    expect(s5).toContain('pipe');
+    expect(s5).toContain('carries messages');
+    expect(s6).toContain('zone/cloud-account');
+    expect(s6).toContain('zone/vendor');
+    expect(s6).toContain('availability zone');
+  });
 });
 
 /** The text of every .ts/.tsx file under a repo-relative folder. */

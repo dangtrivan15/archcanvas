@@ -101,12 +101,14 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - \`catalog\` resolves the \`extends\` chain like \`validate\` does, so \`main.yaml\` and every base must load.
 - A base whose type definitions have problems gives one \`file-invalid\` finding at info in the extending project, with \`project\` set, because types it defines may be missing, so \`unknown-node-type\` may follow. Run \`validate\` in that base to see the problems themselves.
 - Prefer a project-specific type over a generic one when it matches the domain.
+- Built-in outlines say the job. A box runs code, a cylinder keeps data, a pipe carries messages, a stadium is where requests come in, and a container holds other nodes. Custom types may use any outline the format allows, \`pipe\` included.
+- An outline never says where a thing runs or whose it is. That goes in zones. Put services you call but do not run inside a \`zone/vendor\` (section 6).
 
 ## 6. Zones and trust
 
 The canvas says what exists and what talks to what. Zones add where it runs and how far each place is trusted, so the CLI can find every edge that crosses a trust boundary and check that something guards it. Zones are optional; without them nothing changes.
 
-A zone is any node with \`contains\` or \`trust\`. Being a zone is a role, not a node type. The built-in \`zone/*\` types (\`zone/environment\`, \`zone/region\`, \`zone/network\`, \`zone/cluster\`, \`zone/namespace\`, \`zone/host\`) are ordinary container-shaped types, and any type can be a zone. Zones may sit on any canvas of any project.
+A zone is any node with \`contains\` or \`trust\`. Being a zone is a role, not a node type. The built-in \`zone/*\` types (\`zone/environment\`, \`zone/region\`, \`zone/network\`, \`zone/cluster\`, \`zone/namespace\`, \`zone/host\`, \`zone/cloud-account\`, \`zone/vendor\`) are ordinary container-shaped types, and any type can be a zone. \`zone/cloud-account\` and \`zone/vendor\` show a cloud mark: it means the things inside run on someone else's infrastructure. Zones may sit on any canvas of any project.
 
 ~~~yaml
 # main.yaml
@@ -191,7 +193,11 @@ Nothing else is admitted: not a sibling zone, not a parent zone, and not another
 - The zone's \`enforcedBy\` is what enforces the denial. Without it, \`validate\` reports \`access-rule-unenforced\` and lists the denied zones. A parent zone is listed only when nodes sit directly in it; a zone used only for grouping is not. The severity is the worst direction among the denied zones: \`up\` critical, \`lateral\` or \`unknown\` warning, \`down\` info. The direction is \`unknown\` when either zone has no trust level.
 - A lower-trust zone nested inside a higher-trust one, with no \`acceptsFrom\` above it, gives \`trust-zone-nested\` (warning). Prefer sibling zones; if you nest, add \`acceptsFrom\` on the outer zone.
 
-**External services.** Model the outside world as a lowest-trust zone such as \`internet\`, and put third-party nodes in it. Outbound calls then derive \`down\` crossings and inbound webhooks derive \`up\` crossings, which is the intended reading.
+**External services.** Put services you call but do not run in a \`zone/vendor\`, one zone per vendor or group of vendors.
+- Give the vendor zone your lowest trust level (such as \`internet\`). Or nest it, with no trust level of its own, inside your lowest-trust zone so it shares that level.
+- Do not leave a vendor zone at the top level without \`trust\` when the project sets \`default\`: it nests under the default zone and takes that zone's trust.
+- Outbound calls then derive \`down\` crossings and inbound webhooks derive \`up\` crossings, which is the intended reading.
+- Sibling vendor zones at the same lowest level are separate trust zones. An edge between two of them, or from one to a node in the \`internet\` zone, is a \`lateral\` crossing, and \`trust-crossing-unenforced\` (warning) says so until something guards it. A vendor zone nested without \`trust\` inside \`internet\` shares its trust zone and adds no crossings.
 
 **Coarse and fine edges.** Every drawn edge is its own crossing. For one path draw either the ref-node edge (\`api\` to \`agent-runtime\`) or the \`@agent-runtime/worker\` edge, not both, or the crossing is reported twice.
 
@@ -208,6 +214,8 @@ The format uses plain words. This table maps them to the vocabularies readers of
 | crossing | a data flow that crosses a trust boundary | traffic through a conduit | — | — |
 | enforcement (\`enforcedBy\`) | mitigation / control | countermeasure on a zone or conduit | policy enforcement point | — |
 | placement | — | assigning an asset to a zone | — | a container instance in a deployment node |
+
+A zone here is a place things run or an area with one trust level. It is not a cloud provider's availability zone (such as \`us-east-1a\`).
 
 "Crossing" and "placement" are our shorthand for these ideas. The finding ids spell them out (e.g. \`trust-crossing-unenforced\`).
 
