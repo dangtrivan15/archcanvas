@@ -30,9 +30,9 @@ spec: {}
 `;
 
 describe('loadBuiltins', () => {
-  it('loads all 38 built-in NodeDefs', () => {
+  it('loads all 40 built-in NodeDefs', () => {
     const map = loadBuiltins();
-    expect(map.size).toBe(38);
+    expect(map.size).toBe(40);
   });
 });
 

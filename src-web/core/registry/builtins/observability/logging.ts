@@ -6,13 +6,13 @@ export const loggingDef: NodeDef = {
   metadata: {
     name: 'logging',
     namespace: 'observability',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Logging',
     description:
       'Centralized log aggregation and search platform for collecting, storing, and querying application and infrastructure logs.',
     icon: 'FileText',
     tags: ['logging', 'logs', 'observability'],
-    shape: 'document',
+    shape: 'cylinder',
   },
   spec: {
     args: [

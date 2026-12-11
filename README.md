@@ -25,7 +25,7 @@ Most architecture tools weren't built for this world. They produce static diagra
 
 ### Visual Canvas
 - Interactive graph editor with pan, zoom, drag, and connect
-- 9 node shapes (rectangle, cylinder, hexagon, cloud, etc.) mapped to architectural concepts
+- Five built-in outlines that each mean one job (box runs code, cylinder keeps data, pipe carries messages, stadium takes requests, container holds other nodes); custom types can use more outlines
 - 3 edge protocols (sync, async, data flow) with labels and entity annotations
 - Nestable canvases — any node can contain child nodes, creating infinite depth
 - Cross-scope edges connecting nodes across different nesting levels

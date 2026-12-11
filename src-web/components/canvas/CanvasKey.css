@@ -1,0 +1,37 @@
+/* The canvas Key (CanvasKey.tsx). */
+
+/* ReactFlow's zoom controls sit bottom-left in a panel with a 15px margin, one
+   26px button wide. The Key shares their bottom edge and sits to their right,
+   with the same 15px gap. Its height stops short of the breadcrumb at the top. */
+.canvas-key {
+  left: calc(15px + 26px + 15px);
+  bottom: 15px;
+  max-height: calc(100% - 15px - 3.5rem);
+}
+
+/* An outline glyph is a real node outline (.arch-node plus its .node-shape-*
+   class) at a fixed small size, so the Key draws the canvas's own shapes.
+   An untinted node's border is too faint to read at this size, so the glyph
+   strokes in muted-foreground, which meets 4.5:1 on the popover. It never
+   takes the pointer, so no hover style applies. */
+.canvas-key-glyph {
+  --color-node-border: var(--color-muted-foreground);
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.canvas-key-glyph > .arch-node {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 26px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  transform: translate(-50%, -50%) scale(0.7);
+  transition: none;
+}

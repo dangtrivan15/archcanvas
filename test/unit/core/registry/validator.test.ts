@@ -112,6 +112,27 @@ spec: {}
     }
   });
 
+  it('parses a project-local YAML NodeDef with shape: pipe', () => {
+    const yaml = `
+kind: NodeDef
+apiVersion: v1
+metadata:
+  name: queue
+  namespace: custom
+  version: "1.0.0"
+  displayName: Queue
+  description: A message queue
+  icon: Box
+  shape: pipe
+spec: {}
+`;
+    const result = parseNodeDef(yaml);
+    expect('nodeDef' in result).toBe(true);
+    if ('nodeDef' in result) {
+      expect(result.nodeDef.metadata.shape).toBe('pipe');
+    }
+  });
+
   it('parses YAML with custom shape object', () => {
     const yaml = `
 kind: NodeDef

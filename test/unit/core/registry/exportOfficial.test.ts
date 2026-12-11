@@ -11,9 +11,9 @@ const argOf = (key: string, name: string) =>
   (byKey(key).blob as unknown as NodeDef).spec.args?.find((a) => a.name === name);
 
 describe('exportOfficialNodeDefs', () => {
-  it('exports all 38 built-ins including the six zone types', () => {
-    expect(entries).toHaveLength(38);
-    expect(entries.filter((e) => e.namespace === 'zone')).toHaveLength(6);
+  it('exports all 40 built-ins including the eight zone types', () => {
+    expect(entries).toHaveLength(40);
+    expect(entries.filter((e) => e.namespace === 'zone')).toHaveLength(8);
   });
 
   it('sorts by namespace, then name', () => {
@@ -75,7 +75,7 @@ describe('exportOfficialNodeDefs', () => {
   });
 
   it('the four fitted types have their new versions and arguments', () => {
-    expect(byKey('compute/function').version).toBe('1.1.0');
+    expect(byKey('compute/function').version).toBe('1.2.0');
     expect(argOf('compute/function', 'runtime')?.options).toEqual(
       expect.arrayContaining(['Browser', 'Shell']),
     );

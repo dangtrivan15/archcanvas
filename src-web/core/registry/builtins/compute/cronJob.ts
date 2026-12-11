@@ -6,13 +6,13 @@ export const cronJobDef: NodeDef = {
   metadata: {
     name: 'cron-job',
     namespace: 'compute',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Cron Job',
     description:
       'A scheduled task that runs on a cron schedule to perform periodic batch processing or maintenance.',
     icon: 'Clock',
     tags: ['scheduled', 'batch'],
-    shape: 'trapezoid',
+    shape: 'rectangle',
   },
   spec: {
     args: [

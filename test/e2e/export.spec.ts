@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
+import { legacyShapeFiles } from './helpers/legacyShapes';
 import { openMemoryProject } from './helpers/memoryProject';
 import { channelDiff, colorAt, type Rgb } from './helpers/pixels';
 
@@ -367,8 +368,11 @@ test.describe('Export Rendering (with edges)', () => {
 /* ------------------------------------------------------------------ */
 /*  Export Rendering of clip-path shapes                               */
 /*  Clip-path shapes paint their outline and fill in layers, some of   */
-/*  them pseudo-elements the exporter turns into real elements. The    */
-/*  exported SVG must paint each shape the way the canvas does.        */
+/*  them pseudo-elements the exporter turns into real elements, and    */
+/*  the pipe's end face is a pseudo-element too. The exported SVG must */
+/*  paint each shape the way the canvas does.                          */
+/*  No built-in type uses a clip-path outline any more, so those nodes */
+/*  use project-local types (`legacy/<shape>`).                        */
 /* ------------------------------------------------------------------ */
 
 test.describe('Export Rendering (clip-path shapes)', () => {
@@ -377,37 +381,46 @@ project:
   name: shapes
 nodes:
   - id: hex
-    type: integration/etl-pipeline
+    type: legacy/hexagon
     displayName: Hexagon
     position: { x: 0, y: 0 }
   - id: par
-    type: messaging/event-bus
+    type: legacy/parallelogram
     displayName: Parallelogram
     position: { x: 260, y: 0 }
   - id: dia
-    type: compute/function
+    type: legacy/diamond
     displayName: Diamond
     position: { x: 520, y: 0 }
+  - id: pq
+    type: messaging/message-queue
+    displayName: Pipe
+    position: { x: 780, y: 0 }
 `;
   const SHAPES = [
     { id: 'hex', shape: 'hexagon' },
     { id: 'par', shape: 'parallelogram' },
     { id: 'dia', shape: 'diamond' },
+    { id: 'pq', shape: 'pipe' },
   ];
   // Strokes are 1.5 CSS px: sample them at 4 device px per CSS px.
   test.use({ deviceScaleFactor: 4 });
 
   interface Sample {
     id: string;
-    part: 'outline' | 'fill';
+    part: 'outline' | 'fill' | 'face';
     x: number;
     y: number;
   }
 
   /**
    * Points inside each node, away from text: the middle of the top stroke
-   * (a flat edge on the hexagon and parallelogram, the tip on the diamond)
-   * and the fill just above the bottom edge.
+   * (a flat edge on the hexagon, parallelogram and pipe, the tip on the
+   * diamond) and the fill just above the bottom edge. On the pipe, also the
+   * end face's stroke where the face crosses the body: the face is a full
+   * ellipse whose right half lies on the body's own right end (where the
+   * edge handle also sits), so its left half is the only part of it no
+   * other layer paints.
    */
   async function samplePoints(page: import('@playwright/test').Page): Promise<Sample[]> {
     return page.evaluate((ids) => ids.flatMap((id) => {
@@ -415,10 +428,16 @@ nodes:
       const r = el.getBoundingClientRect();
       const zoom = r.width / el.offsetWidth;
       const x = r.left + r.width / 2;
-      return [
-        { id, part: 'outline' as const, x, y: r.top + 0.75 * zoom },
-        { id, part: 'fill' as const, x, y: r.bottom - 6 * zoom },
+      const points: Sample[] = [
+        { id, part: 'outline', x, y: r.top + 0.75 * zoom },
+        { id, part: 'fill', x, y: r.bottom - 6 * zoom },
       ];
+      if (el.classList.contains('node-shape-pipe')) {
+        // The face's right edge is the node's; its left edge is one face width in from there.
+        const faceLeft = r.right - parseFloat(getComputedStyle(el, '::after').width) * zoom;
+        points.push({ id, part: 'face', x: faceLeft + 0.75 * zoom, y: (r.top + r.bottom) / 2 });
+      }
+      return points;
     }), SHAPES.map((s) => s.id));
   }
 
@@ -429,13 +448,13 @@ nodes:
   }
 
   for (const mode of ['light', 'dark'] as const) {
-    test(`SVG export paints hexagon, diamond and parallelogram like the canvas (${mode})`, async ({ page }) => {
+    test(`SVG export paints hexagon, diamond, parallelogram and pipe like the canvas (${mode})`, async ({ page }) => {
       await page.addInitScript((m) => {
         localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: m, uiScale: 100 }));
       }, mode);
       await page.goto('/');
       await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-      await openMemoryProject(page, { '.archcanvas/main.yaml': SHAPES_PROJECT }, 'shapes');
+      await openMemoryProject(page, { ...legacyShapeFiles(), '.archcanvas/main.yaml': SHAPES_PROJECT }, 'shapes');
       const canvas = page.getByTestId('main-canvas');
       for (const { id, shape } of SHAPES) {
         await expect(canvas.locator(`.react-flow__node[data-id="${id}"] .node-shape-${shape}`)).toBeVisible();
@@ -445,9 +464,11 @@ nodes:
 
       const points = await samplePoints(page);
       const onCanvas = await colorsAt(page, points);
-      // The points really hit two different layers of each shape.
-      for (let i = 0; i < points.length; i += 2) {
-        expect(onCanvas[i], `${points[i].id}: outline and fill differ`).not.toEqual(onCanvas[i + 1]);
+      // The points really hit different layers of each shape: every stroke sample differs from the fill.
+      for (const [i, p] of points.entries()) {
+        if (p.part === 'fill') continue;
+        const fill = points.findIndex((q) => q.id === p.id && q.part === 'fill');
+        expect(onCanvas[i], `${p.id}: ${p.part} and fill differ`).not.toEqual(onCanvas[fill]);
       }
 
       await page.evaluate(() => {

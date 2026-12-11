@@ -14,7 +14,7 @@ import type { ContextMenuState } from "../shared/ContextMenu";
 import { CommandPalette } from "../shared/CommandPalette";
 import { DiffFilterBar } from "./DiffFilterBar";
 import { UnavailableCanvas } from "./UnavailableCanvas";
-import { ColorLegend } from "./ColorLegend";
+import { CanvasKey } from "./CanvasKey";
 import { CreateSubsystemDialog } from "@/components/CreateSubsystemDialog";
 import {
   AlertDialog,
@@ -552,7 +552,7 @@ export function Canvas() {
         <Controls />
       </ReactFlow>
 
-      <ColorLegend />
+      <CanvasKey />
 
       {contextMenu && (
         <ContextMenu

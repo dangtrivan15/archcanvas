@@ -702,7 +702,7 @@ describe('official copies in an extending project follow the newer-version rule'
       expect(c.doc.result.crossings[0]).toMatchObject({ enforced: true });
       const cat = await json(['catalog', '--root', root], tempGitHub(dir));
       const entry = cat.doc.result.types.find((t: any) => t.key === 'security/auth-provider');
-      expect(entry.version).toBe('1.1.0');
+      expect(entry.version).toBe('1.2.0');
       expect(entry.source).toBe('builtin');
     } finally {
       rmSync(dir, { recursive: true, force: true });

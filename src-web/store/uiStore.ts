@@ -120,8 +120,8 @@ interface UiState {
   pendingInstall: RemoteNodeDefSummary | null;
   openInstallNodeDefDialog: (summary: RemoteNodeDefSummary) => void;
   closeInstallNodeDefDialog: () => void;
-  showColorLegend: boolean;
-  toggleColorLegend: () => void;
+  showCanvasKey: boolean;
+  toggleCanvasKey: () => void;
   notification: NotificationState | null;
   setNotification(n: NotificationState): void;
   clearNotification(): void;
@@ -303,8 +303,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   openInstallNodeDefDialog: (summary) => set({ showInstallNodeDefDialog: true, pendingInstall: summary }),
   closeInstallNodeDefDialog: () => set({ showInstallNodeDefDialog: false, pendingInstall: null }),
 
-  showColorLegend: false,
-  toggleColorLegend: () => set((s) => ({ showColorLegend: !s.showColorLegend })),
+  showCanvasKey: false,
+  toggleCanvasKey: () => set((s) => ({ showCanvasKey: !s.showCanvasKey })),
 
   notification: null,
   setNotification: (n) => set({ notification: n }),

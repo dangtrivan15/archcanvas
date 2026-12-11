@@ -6,10 +6,10 @@ export const environmentZoneDef: NodeDef = {
   metadata: {
     name: 'environment',
     namespace: 'zone',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Environment',
     description: "A named stage or estate, such as production or a customer's own premises.",
-    icon: 'Cloud',
+    icon: 'Building2',
     shape: 'container',
   },
   spec: {

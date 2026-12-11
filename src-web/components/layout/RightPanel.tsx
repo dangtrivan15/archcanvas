@@ -25,7 +25,9 @@ export function RightPanel() {
   const selectedNodeIds = useCanvasStore((s) => s.selectedNodeIds);
   const selectedEdgeKeys = useCanvasStore((s) => s.selectedEdgeKeys);
   const canvas = useFileStore((s) => s.getCanvas(currentCanvasId));
-  const resolve = useRegistryStore((s) => s.resolve);
+  // The registry, not the store's stable `resolve`: a reload of the project's types replaces it,
+  // and the panel must then show the selected node's type as it now is.
+  const registry = useRegistryStore((s) => s.registry);
   const combined = useCombined(currentCanvasId);
 
   if (rightPanelCollapsed) {
@@ -124,7 +126,7 @@ export function RightPanel() {
     );
   } else if (selectedInlineNodes.length === 1) {
     const node = selectedInlineNodes[0];
-    const nodeDef = resolve(node.type);
+    const nodeDef = registry?.resolve(node.type);
     contentKey = `node-${node.id}`;
     content = (
       <NodeDetailPanel

@@ -6,13 +6,13 @@ export const monitoringDef: NodeDef = {
   metadata: {
     name: 'monitoring',
     namespace: 'observability',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Monitoring',
     description:
       'Metrics collection and alerting platform for tracking system health, performance, and SLA compliance.',
     icon: 'Activity',
     tags: ['monitoring', 'metrics', 'alerting'],
-    shape: 'pentagon',
+    shape: 'rectangle',
   },
   spec: {
     args: [

@@ -6,13 +6,13 @@ export const webhookDef: NodeDef = {
   metadata: {
     name: 'webhook',
     namespace: 'integration',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Webhook',
     description:
       'Event-driven callback endpoint that delivers or receives HTTP notifications.',
     icon: 'Webhook',
     tags: ['webhook', 'callback', 'event'],
-    shape: 'arrow-right',
+    shape: 'stadium',
   },
   spec: {
     args: [

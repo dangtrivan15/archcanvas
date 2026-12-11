@@ -13,6 +13,7 @@ export type PortDirection = z.infer<typeof PortDirection>;
 export const BuiltinShapeName = z.enum([
   'rectangle',
   'cylinder',
+  'pipe',
   'hexagon',
   'parallelogram',
   'cloud',

@@ -5,8 +5,8 @@ import { builtinNodeDefs } from '@/core/registry/builtins';
 import { loadBuiltins } from '@/core/registry/loader';
 
 describe('built-in NodeDefs', () => {
-  it('has exactly 38 built-in NodeDef objects (C3.2)', () => {
-    expect(builtinNodeDefs).toHaveLength(38);
+  it('has exactly 40 built-in NodeDef objects (C3.2)', () => {
+    expect(builtinNodeDefs).toHaveLength(40);
   });
 
   it('every built-in passes nodeDefSchema.parse() without error (C3.3)', () => {
@@ -22,9 +22,9 @@ describe('built-in NodeDefs', () => {
     }
   });
 
-  it('loadBuiltins returns all 38 NodeDefs', () => {
+  it('loadBuiltins returns all 40 NodeDefs', () => {
     const map = loadBuiltins();
-    expect(map.size).toBe(38);
+    expect(map.size).toBe(40);
   });
 
   it('every non-zone built-in has at least one port', () => {
@@ -81,14 +81,15 @@ describe('built-in NodeDefs', () => {
     }
   });
 
-  it('waf and auth-provider are tagged trust-enforcer at 1.1.0', () => {
+  it('waf and auth-provider are tagged trust-enforcer', () => {
+    const versions: Record<string, string> = { waf: '1.1.0', 'auth-provider': '1.2.0' };
     for (const name of ['waf', 'auth-provider']) {
       const def = builtinNodeDefs.find(
         (d) => d.metadata.namespace === 'security' && d.metadata.name === name,
       );
       expect(def, name).toBeDefined();
       expect(def!.metadata.tags).toContain('trust-enforcer');
-      expect(def!.metadata.version).toBe('1.1.0');
+      expect(def!.metadata.version).toBe(versions[name]);
     }
   });
 
@@ -102,18 +103,30 @@ describe('built-in NodeDefs', () => {
   });
 
   describe('zone/* types', () => {
-    const zoneNames = ['environment', 'region', 'network', 'cluster', 'namespace', 'host'];
+    const zoneNames = ['environment', 'region', 'network', 'cluster', 'namespace', 'host', 'cloud-account', 'vendor'];
     const zones = builtinNodeDefs.filter((d) => d.metadata.namespace === 'zone');
 
-    it('builtins include six zone/* types with no ports', () => {
+    it('builtins include eight zone/* types with no ports', () => {
       expect(zones.map((d) => d.metadata.name).sort()).toEqual([...zoneNames].sort());
       for (const def of zones) {
         expect(def.metadata).not.toHaveProperty('layer');
-        expect(def.metadata.version).toBe('1.0.0');
+        expect(def.metadata.version).toBe(def.metadata.name === 'environment' ? '1.1.0' : '1.0.0');
         expect(def.metadata.shape).toBe('container');
         expect(def.spec.ports ?? []).toHaveLength(0);
         expect(def.spec.ai?.context).toBeTruthy();
       }
+    });
+
+    it('the cloud mark is only on cloud-account and vendor', () => {
+      const icon = (n: string) => zones.find((d) => d.metadata.name === n)!.metadata.icon;
+      expect(icon('cloud-account')).toBe('Cloud');
+      expect(icon('vendor')).toBe('CloudCog');
+      expect(icon('environment')).toBe('Building2');
+      for (const d of zones.filter((z) => !['cloud-account', 'vendor'].includes(z.metadata.name)))
+        expect(d.metadata.icon).not.toMatch(/^Cloud/);
+      // Nor on any node type: the canvas Key defines the mark as a zone's.
+      for (const d of builtinNodeDefs.filter((b) => b.metadata.namespace !== 'zone'))
+        expect(d.metadata.icon, `${d.metadata.namespace}/${d.metadata.name}`).not.toMatch(/^Cloud/);
     });
 
     it('every zone icon resolves', () => {
@@ -121,5 +134,11 @@ describe('built-in NodeDefs', () => {
         expect(resolveIcon(def.metadata.icon), def.metadata.name).not.toBeNull();
       }
     });
+  });
+
+  it('every built-in icon resolves (an icon missing from iconMap draws a fallback glyph)', () => {
+    for (const def of builtinNodeDefs) {
+      expect(resolveIcon(def.metadata.icon), `${def.metadata.namespace}/${def.metadata.name}`).not.toBeNull();
+    }
   });
 });

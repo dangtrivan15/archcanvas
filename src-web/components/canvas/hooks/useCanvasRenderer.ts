@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
@@ -33,7 +33,11 @@ export function useCanvasRenderer(): {
 } {
   const canvasId = useNavigationStore((s) => s.currentCanvasId);
   const canvas = useFileStore((s) => s.getCanvas(canvasId));
-  const resolve = useRegistryStore((s) => s.resolve);
+  // The store's `resolve` never changes, so subscribing to it would map nodes only once. The
+  // registry object is replaced on every rebuild: a project's own types load after it opens, and
+  // the NodeDef watcher reloads them. Rebuilds are rare, so re-mapping on each one is cheap.
+  const registry = useRegistryStore((s) => s.registry);
+  const resolve = useCallback((type: string) => registry?.resolve(type), [registry]);
   // NOTE: selectedNodeIds is intentionally NOT subscribed here. Each
   // NodeRenderer subscribes to its own selection state directly from
   // canvasStore. This keeps the rfNodes array stable across selection

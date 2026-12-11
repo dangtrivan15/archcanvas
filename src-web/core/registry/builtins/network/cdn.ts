@@ -6,13 +6,13 @@ export const cdnDef: NodeDef = {
   metadata: {
     name: 'cdn',
     namespace: 'network',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'CDN',
     description:
       'Content delivery network that caches and serves content from edge locations close to end users.',
-    icon: 'Cloud',
+    icon: 'Earth',
     tags: ['cdn', 'edge', 'caching'],
-    shape: 'cloud',
+    shape: 'stadium',
   },
   spec: {
     args: [

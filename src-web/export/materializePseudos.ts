@@ -9,6 +9,7 @@
  *
  * This is critical for:
  *  - Cylinder shape caps (top/bottom ellipses via `::before` / `::after`)
+ *  - Pipe shape right end face (`::after`)
  *  - Document shape wavy bottom (via `::after`)
  */
 

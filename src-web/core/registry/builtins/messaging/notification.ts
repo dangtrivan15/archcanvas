@@ -6,13 +6,13 @@ export const notificationDef: NodeDef = {
   metadata: {
     name: 'notification',
     namespace: 'messaging',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Notification',
     description:
       'Multi-channel notification service for delivering alerts via email, SMS, push, or webhook.',
     icon: 'Bell',
     tags: ['alerts', 'notifications', 'push'],
-    shape: 'arrow-right',
+    shape: 'pipe',
   },
   spec: {
     args: [

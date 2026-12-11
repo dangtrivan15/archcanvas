@@ -32,7 +32,7 @@ const CONTROL_ROLES = [
 ].map((role) => `[role="${role}"]`).join(',');
 
 /** Focus is in a form control: there, keys type text or pick options instead of driving the canvas. */
-function isFormControl(el: Element | null): boolean {
+export function isFormControl(el: Element | null): boolean {
   if (isTextEntry(el) || el instanceof HTMLSelectElement) return true;
   if (!el?.closest(CONTROL_ROLES)) return false;
   // Focus stays on a menubar trigger after its menu closes (an item picked, Escape); with no menu open, keys go back to the canvas.

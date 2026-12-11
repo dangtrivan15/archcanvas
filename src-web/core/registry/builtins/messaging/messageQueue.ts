@@ -6,13 +6,13 @@ export const messageQueueDef: NodeDef = {
   metadata: {
     name: 'message-queue',
     namespace: 'messaging',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Message Queue',
     description:
       'Asynchronous message queue for decoupled point-to-point or pub/sub communication between services.',
     icon: 'MessageSquare',
     tags: ['async', 'messaging', 'queue'],
-    shape: 'parallelogram',
+    shape: 'pipe',
   },
   spec: {
     args: [

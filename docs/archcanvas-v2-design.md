@@ -453,17 +453,15 @@ variants:                          # quick-start presets
 
 #### Shapes
 
-| Shape | Typical Use |
+| Outline | Meaning |
 |-------|-------------|
-| `rectangle` | Services, functions, generic components |
-| `cylinder` | Databases, storage |
-| `hexagon` | Processors, transformers |
-| `parallelogram` | Message queues, streams |
-| `cloud` | External/third-party services |
-| `stadium` | Gateways, load balancers |
-| `document` | Config, schemas |
-| `badge` | Small utility nodes |
-| `container` | Canvas-ref nodes (subsystems) |
+| `rectangle` (the box) | Runs code: services, functions, workers |
+| `cylinder` | Keeps data: databases, caches, storage |
+| `pipe` | Carries messages: queues, streams, topics |
+| `stadium` | Where requests come in: gateways, webhooks, CDNs |
+| `container` | Holds other nodes: subsystems, zones |
+
+Other outlines are available to custom types: `hexagon`, `parallelogram`, `cloud`, `document`, `badge`, `diamond`, `trapezoid`, `octagon`, `pentagon`, `arrow-right`, `rounded-rect`, or a custom `clipPath`. Where a thing runs and whose it is go in zones, not outlines: `zone/vendor` and `zone/cloud-account` carry the cloud mark.
 
 ### Built-in NodeDefs
 
@@ -807,4 +805,4 @@ To be resolved during implementation:
 | Decision | Context |
 |----------|---------|
 | **Cross-scope reference syntax** | Decided: `@<ref-node-id>/<node-id>`, written in the parent canvas, reaches one level into a subsystem through its ref node. See Cross-Scope References. |
-| **NodeDef shape extensibility** | Current enum has 9 shapes. Community may want custom SVGs. Decide when building remote registry. |
+| **NodeDef shape extensibility** | Five built-in outlines plus extra outlines for custom types. Community may want custom SVGs. Decide when building remote registry. |
