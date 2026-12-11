@@ -10,7 +10,8 @@ import { LEGACY_SHAPES, legacyShapeFiles, openWithLocalTypes } from "../e2e/help
  *   - the outlines only custom types still use (hexagon, parallelogram, cloud, document, diamond),
  *     through project-local NodeDefs `legacy/<shape>` in an in-memory project's
  *     `.archcanvas/nodedefs/`, loaded the way the app loads a project's own types.
- * Plus a pipe with a long name, whose text must stay clear of the end face.
+ * Plus a pipe with a long name, and one with metadata badges: its text and its badges must stay
+ * clear of the end face.
  * Uses toHaveScreenshot() for pixel-level comparison against baselines; each baseline is named
  * after the outline it shows.
  *
@@ -54,6 +55,7 @@ entities:
 
 /**
  * Add a single node to the canvas via the store with a fixed position.
+ * `extra` holds any further node fields, such as notes or codeRefs.
  */
 async function addNodeViaStore(
   page: import("@playwright/test").Page,
@@ -61,18 +63,20 @@ async function addNodeViaStore(
   type: string,
   displayName: string,
   position: { x: number; y: number } = { x: 200, y: 200 },
+  extra: Record<string, unknown> = {},
 ) {
   await page.evaluate(
-    ({ nodeId, type, displayName, position }) => {
+    ({ nodeId, type, displayName, position, extra }) => {
       const graphStore = (window as any).__archcanvas_graphStore__;
       graphStore.getState().addNode("__root__", {
         id: nodeId,
         type,
         displayName,
         position,
+        ...extra,
       });
     },
-    { nodeId, type, displayName, position },
+    { nodeId, type, displayName, position, extra },
   );
   await page.waitForTimeout(300);
 }
@@ -137,6 +141,31 @@ test.describe("Node hover states — visual regression", () => {
     const node = nodeLocator(page, "pipe");
     await expect(node).toBeVisible();
     await expect(node).toHaveScreenshot("pipe-long-name.png");
+  });
+
+  test("pipe: the metadata badges stay clear of the end face", async ({ page }) => {
+    await addNodeViaStore(page, "test-pipe", "messaging/message-queue", "Orders", undefined, {
+      notes: [{ author: "ops", content: "Partitioned by customer id." }],
+      codeRefs: ["src/orders/queue.ts"],
+    });
+    const node = nodeLocator(page, "pipe");
+    await expect(node.locator(".arch-node-badge")).toHaveCount(2);
+
+    // The face (::after) is flush with the node's right edge. It takes no pointer events, so a
+    // hit-test would find a hidden badge anyway; compare the boxes instead.
+    const { badgesRight, faceLeft } = await node.evaluate((el: HTMLElement) => {
+      const r = el.getBoundingClientRect();
+      const zoom = r.width / el.offsetWidth;
+      return {
+        badgesRight: el.querySelector(".arch-node-badges")!.getBoundingClientRect().right,
+        faceLeft: r.right - parseFloat(getComputedStyle(el, "::after").width) * zoom,
+      };
+    });
+    expect(badgesRight).toBeLessThanOrEqual(faceLeft);
+
+    // Badges hidden under the face differ from this baseline in only ~50 pixels, under the
+    // suite's 1% allowance, so this one allows 10.
+    await expect(node).toHaveScreenshot("pipe-badges.png", { maxDiffPixels: 10 });
   });
 
   // -----------------------------------------------------------------------

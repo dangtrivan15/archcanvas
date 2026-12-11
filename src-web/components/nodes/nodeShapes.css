@@ -148,6 +148,13 @@
   z-index: 1;
 }
 
+/* The metadata badges sit top right, where the face would     */
+/* hide them. They end where the text does (the padding-right  */
+/* above), clear of the face.                                  */
+.node-shape-pipe .arch-node-badges {
+  right: 24px;
+}
+
 /* ---------------------------------------------------------- */
 /* Clip-path shapes: outline drawn inside the polygon          */
 /* clip-path clips borders, box-shadows AND filters (filters   */
