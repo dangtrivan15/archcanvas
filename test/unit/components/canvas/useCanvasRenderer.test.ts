@@ -21,6 +21,9 @@ import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useBaseStore } from '@/store/baseStore';
 import { useDiffStore } from '@/store/diffStore';
+import { useCanvasStore } from '@/store/canvasStore';
+import { createRegistry } from '@/core/registry/core';
+import { loadBuiltins } from '@/core/registry/loader';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { useCanvasRenderer } from '@/components/canvas/hooks/useCanvasRenderer';
@@ -121,6 +124,42 @@ describe('useCanvasRenderer', () => {
     const node = result.current.nodes[0];
 
     expect(node.data.nodeDef).toBeUndefined();
+  });
+
+  it("maps nodes again when the registry is rebuilt with the project's own types", async () => {
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Test' },
+        nodes: [{ id: 'q', type: 'local/queue', position: { x: 0, y: 0 } }],
+      },
+    });
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(result.current.nodes[0].data.nodeDef).toBeUndefined();
+
+    // What the registry store does once the project's NodeDefs have loaded (or reloaded).
+    const builtins = loadBuiltins();
+    const mq = builtins.get('messaging/message-queue')!;
+    const queue = { ...mq, metadata: { ...mq.metadata, namespace: 'local', name: 'queue' } };
+    act(() => {
+      useRegistryStore.setState({ registry: createRegistry(builtins, new Map([['local/queue', queue]])).registry });
+    });
+
+    expect(result.current.nodes[0].data.nodeDef?.metadata.shape).toBe('pipe');
+  });
+
+  it('keeps the node array as it was when the selection changes', async () => {
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Test' },
+        nodes: [{ id: 'api', type: 'compute/service', position: { x: 0, y: 0 } }],
+      },
+    });
+    const { result } = renderHook(() => useCanvasRenderer());
+    const first = result.current.nodes;
+
+    act(() => useCanvasStore.getState().selectNodes(['api']));
+
+    expect(result.current.nodes).toBe(first);
   });
 
   it('sets isRef=true for RefNodes, isRef=false for InlineNodes', async () => {

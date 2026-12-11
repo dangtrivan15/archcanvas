@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
-import { legacyShapeFiles, openWithLocalTypes } from './helpers/legacyShapes';
+import { legacyShapeFiles } from './helpers/legacyShapes';
+import { openMemoryProject } from './helpers/memoryProject';
 import { channelDiff, colorAt, type Rgb } from './helpers/pixels';
 
 /** Platform-aware modifier key: Meta on Mac, Control on Linux/Windows */
@@ -453,7 +454,7 @@ nodes:
       }, mode);
       await page.goto('/');
       await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-      await openWithLocalTypes(page, { ...legacyShapeFiles(), '.archcanvas/main.yaml': SHAPES_PROJECT }, 'shapes');
+      await openMemoryProject(page, { ...legacyShapeFiles(), '.archcanvas/main.yaml': SHAPES_PROJECT }, 'shapes');
       const canvas = page.getByTestId('main-canvas');
       for (const { id, shape } of SHAPES) {
         await expect(canvas.locator(`.react-flow__node[data-id="${id}"] .node-shape-${shape}`)).toBeVisible();

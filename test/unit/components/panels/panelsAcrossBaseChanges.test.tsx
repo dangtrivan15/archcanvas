@@ -118,7 +118,7 @@ describe('the edge panel across a change of the base', () => {
 
 describe('the name of a node whose type this project replaces, across a change of the base', () => {
   beforeEach(() => {
-    useRegistryStore.setState({ resolve: (t: string) => (t === 'compute/other' ? def : undefined) } as never);
+    useRegistryStore.setState({ registry: { resolve: (t: string) => (t === 'compute/other' ? def : undefined) } } as never);
     useCanvasStore.setState({ selectedNodeIds: new Set(['a']), selectedEdgeKeys: new Set() });
   });
 

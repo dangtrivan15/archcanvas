@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
-import { legacyShapeFiles, openWithLocalTypes } from './helpers/legacyShapes';
+import { legacyShapeFiles } from './helpers/legacyShapes';
+import { openMemoryProject } from './helpers/memoryProject';
 import { channelDiff, colorColumn, type Rgb } from './helpers/pixels';
 
 test.describe('UI polish regression tests', () => {
@@ -331,7 +332,7 @@ nodes:
     }, [palette, mode]);
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openWithLocalTypes(page, { ...TYPES, '.archcanvas/main.yaml': PROJECT }, 'shapes');
+    await openMemoryProject(page, { ...TYPES, '.archcanvas/main.yaml': PROJECT }, 'shapes');
     for (const [id, shape] of [['dia', 'diamond'], ['tra', 'trapezoid'], ['pen', 'pentagon'], ['hex', 'hexagon']]) {
       await expect(arch(page, id)).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
     }

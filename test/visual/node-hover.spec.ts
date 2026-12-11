@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { gotoApp } from "../e2e/e2e-helpers";
-import { LEGACY_SHAPES, legacyShapeFiles, openWithLocalTypes } from "../e2e/helpers/legacyShapes";
+import { LEGACY_SHAPES, legacyShapeFiles } from "../e2e/helpers/legacyShapes";
+import { openMemoryProject } from "../e2e/helpers/memoryProject";
 
 /**
  * Visual regression tests for node hover states.
@@ -231,7 +232,7 @@ test.describe("Node hover states — visual regression (custom-type outlines)", 
   test.beforeEach(async ({ page }) => {
     await page.goto("/");
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openWithLocalTypes(page, { ...legacyShapeFiles(), ".archcanvas/main.yaml": NO_NODES }, "legacy");
+    await openMemoryProject(page, { ...legacyShapeFiles(), ".archcanvas/main.yaml": NO_NODES }, "legacy");
   });
 
   shapeStateTests(LEGACY_SHAPE_NODES);

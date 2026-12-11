@@ -93,7 +93,7 @@ describe('panels on a combined canvas', () => {
 
   it('setting one arg on a replaced-type base node writes only that key', () => {
     open({ nodes: [{ id: 'api', type: 'compute/other' }] });
-    useRegistryStore.setState({ resolve: (t: string) => (t === 'compute/other' ? def : undefined) } as never);
+    useRegistryStore.setState({ registry: { resolve: (t: string) => (t === 'compute/other' ? def : undefined) } } as never);
     useCanvasStore.getState().selectNodes(['api']);
     render(<RightPanel />);
     // The base's args (port, host) are still shown on the replaced node.
