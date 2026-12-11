@@ -131,6 +131,8 @@ describe('guide', () => {
     expect(s5).toContain('zone/vendor');
     expect(s5).toContain('pipe');
     expect(s5).toContain('carries messages');
+    // The outline's name as the format spells it, not only the plain word.
+    expect(s5).toContain('A box (`rectangle`) runs code');
     expect(s6).toContain('zone/cloud-account');
     expect(s6).toContain('zone/vendor');
     expect(s6).toContain('availability zone');

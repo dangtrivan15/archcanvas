@@ -101,7 +101,7 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - \`catalog\` resolves the \`extends\` chain like \`validate\` does, so \`main.yaml\` and every base must load.
 - A base whose type definitions have problems gives one \`file-invalid\` finding at info in the extending project, with \`project\` set, because types it defines may be missing, so \`unknown-node-type\` may follow. Run \`validate\` in that base to see the problems themselves.
 - Prefer a project-specific type over a generic one when it matches the domain.
-- Built-in outlines say the job. A box runs code, a cylinder keeps data, a pipe carries messages, a stadium is where requests come in, and a container holds other nodes. Custom types may use any outline the format allows, \`pipe\` included.
+- Built-in outlines say the job. A box (\`rectangle\`) runs code, a cylinder keeps data, a pipe carries messages, a stadium is where requests come in, and a container holds other nodes. Custom types may use any outline the format allows, \`pipe\` included.
 - An outline never says where a thing runs or whose it is. That goes in zones. Put services you call but do not run inside a \`zone/vendor\` (section 6).
 
 ## 6. Zones and trust

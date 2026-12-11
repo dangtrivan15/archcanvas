@@ -155,14 +155,14 @@ test.describe('UI polish regression tests', () => {
     await gotoApp(page);
 
     const selectBg = page.getByRole('button', { name: 'Select (V)' }).locator('div.bg-accent');
-    const legendBtn = page.getByRole('button', { name: 'Key', exact: true });
+    const keyBtn = page.getByRole('button', { name: 'Key', exact: true });
 
-    await legendBtn.click();
+    await keyBtn.click();
     // Read once, without retrying: a highlight that flies in is translated right after the click.
-    const legendTransform = await legendBtn
+    const keyTransform = await keyBtn
       .locator('div.bg-accent')
       .evaluate((el) => getComputedStyle(el).transform);
-    expect(legendTransform).toBe('none');
+    expect(keyTransform).toBe('none');
 
     // Let any layout animation settle, then read Select's highlight once.
     await page.waitForTimeout(800);

@@ -1,5 +1,5 @@
 import { useEffect, useId, type ReactNode } from 'react';
-import { Cloud } from 'lucide-react';
+import { Cloud, CloudCog } from 'lucide-react';
 import { useUiStore } from '@/store/uiStore';
 import { BUILT_IN_NAMESPACES } from '@/core/namespaceColors';
 import { isFormControl } from './hooks/useCanvasKeyboard';
@@ -46,7 +46,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Row({ mark, children }: { mark: ReactNode; children: ReactNode }) {
   return (
     <li className="flex items-center gap-2">
-      <span aria-hidden="true" className="canvas-key-glyph flex items-center justify-center">
+      <span aria-hidden="true" className="canvas-key-glyph flex items-center justify-center gap-1">
         {mark}
       </span>
       <span className="text-popover-foreground">{children}</span>
@@ -55,7 +55,7 @@ function Row({ mark, children }: { mark: ReactNode; children: ReactNode }) {
 }
 
 /**
- * What the canvas's outlines, cloud mark and namespace colours mean. Toggled by
+ * What the canvas's outlines, cloud mark and namespace colors mean. Toggled by
  * the toolbar's Key item (uiStore.showCanvasKey). Rendered outside <ReactFlow>,
  * so an export never includes it.
  */
@@ -112,9 +112,18 @@ export function CanvasKey() {
           ))}
         </Section>
         <Section title="Cloud mark">
-          <Row mark={<Cloud className="h-4 w-4 text-popover-foreground" />}>{CLOUD_MARK}</Row>
+          <Row
+            mark={
+              <>
+                <Cloud className="h-4 w-4 text-popover-foreground" />
+                <CloudCog className="h-4 w-4 text-popover-foreground" />
+              </>
+            }
+          >
+            {CLOUD_MARK}
+          </Row>
         </Section>
-        <Section title="Namespace colours">
+        <Section title="Namespace colors">
           {BUILT_IN_NAMESPACES.map((ns) => (
             <Row
               key={ns}

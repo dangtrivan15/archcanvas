@@ -60,18 +60,19 @@ describe('CanvasKey', () => {
     ]);
   });
 
-  it('shows the cloud mark row', () => {
+  it('shows the cloud mark row with both cloud glyphs', () => {
     renderOpen();
     expect(rowsOf('Cloud mark')).toEqual([
       "On a zone: runs on someone else's infrastructure (cloud account, vendor)",
     ]);
     const row = within(screen.getByRole('list', { name: 'Cloud mark' })).getByRole('listitem');
     expect(row.querySelector('svg.lucide-cloud')).not.toBeNull();
+    expect(row.querySelector('svg.lucide-cloud-cog')).not.toBeNull();
   });
 
   it('lists the nine namespace labels', () => {
     renderOpen();
-    expect(rowsOf('Namespace colours')).toEqual([
+    expect(rowsOf('Namespace colors')).toEqual([
       'Compute',
       'Data',
       'Messaging',

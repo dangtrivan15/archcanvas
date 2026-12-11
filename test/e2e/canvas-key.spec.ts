@@ -44,7 +44,7 @@ test('it appears at full opacity on the first frame', async ({ page }) => {
   expect(style).toEqual({ opacity: '1', transform: 'none' });
 });
 
-test('it lists the outlines, the cloud mark and the colours', async ({ page }) => {
+test('it lists the outlines, the cloud mark and the colors', async ({ page }) => {
   await gotoApp(page);
   await keyButton(page).click();
   const key = canvasKey(page);
@@ -63,8 +63,9 @@ test('it lists the outlines, the cloud mark and the colours', async ({ page }) =
   const cloud = key.getByRole('list', { name: 'Cloud mark' }).getByRole('listitem');
   await expect(cloud).toHaveText(["On a zone: runs on someone else's infrastructure (cloud account, vendor)"]);
   await expect(cloud.locator('svg.lucide-cloud')).toBeVisible();
+  await expect(cloud.locator('svg.lucide-cloud-cog')).toBeVisible();
 
-  await expect(key.getByRole('list', { name: 'Namespace colours' }).getByRole('listitem')).toHaveText([
+  await expect(key.getByRole('list', { name: 'Namespace colors' }).getByRole('listitem')).toHaveText([
     'Compute',
     'Data',
     'Messaging',
@@ -133,7 +134,7 @@ test('on a short canvas the Key stays inside it', async ({ page }) => {
   expect(key.y).toBeGreaterThanOrEqual(area.y);
   expect(key.y + key.height).toBeLessThanOrEqual(area.y + area.height);
 
-  // Whatever doesn't fit scrolls: the last colour can still be reached, inside the Key.
+  // Whatever doesn't fit scrolls: the last color can still be reached, inside the Key.
   const last = canvasKey(page).getByText('AI', { exact: true });
   await last.scrollIntoViewIfNeeded();
   const row = await boxOf(last);
