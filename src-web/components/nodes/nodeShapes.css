@@ -118,7 +118,8 @@
 /* Shape: pipe (queue, topic, stream: carries messages)       */
 /* A horizontal cylinder. The body's own border-radius draws   */
 /* both ends; ::after is the right end face (a full ellipse    */
-/* whose right half sits on the body's right end).             */
+/* whose right half sits on the body's right end). Its left    */
+/* half, drawn over the body, is the depth cue.                */
 /* ---------------------------------------------------------- */
 
 .node-shape-pipe {
@@ -139,6 +140,12 @@
   background: inherit;
   border-radius: 50%;
   pointer-events: none;
+}
+
+/* The face is generated after the children, so it would paint */
+/* over the right-side handles; lift the handles above it.     */
+.node-shape-pipe .react-flow__handle {
+  z-index: 1;
 }
 
 /* ---------------------------------------------------------- */
