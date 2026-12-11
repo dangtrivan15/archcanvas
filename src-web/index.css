@@ -1,6 +1,8 @@
 @import "tailwindcss" source(".");
 @import "@xyflow/react/dist/style.css";
 
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
+
 @font-face {
   font-family: 'Inter';
   font-style: normal;
@@ -29,7 +31,7 @@
   --color-muted: #f0f0f5;
   --color-muted-foreground: #6b6b80;
   --color-border: #e0e0ea;
-  --color-input: #e0e0ea;
+  --color-input: #8d8d9f;
   --color-ring: #2563eb;
   --color-primary: #2563eb;
   --color-primary-foreground: #ffffff;
@@ -37,11 +39,17 @@
   --color-secondary-foreground: #1a1a2e;
   --color-accent: #eef2ff;
   --color-accent-foreground: #1a1a2e;
-  --color-destructive: #dc2626;
+  --color-destructive: #c82222;
   --color-destructive-foreground: #ffffff;
   --color-warning: #fef3c7;
   --color-warning-foreground: #92400e;
   --color-warning-border: #f59e0b;
+  --color-success: #dcfce7;
+  --color-success-foreground: #166534;
+  --color-success-border: #22c55e;
+  --color-info: #e0f2fe;
+  --color-info-foreground: #0369a1;
+  --color-info-border: #0ea5e9;
   --color-popover: #ffffff;
   --color-popover-foreground: #1a1a2e;
   --color-card: #ffffff;
@@ -75,6 +83,105 @@
   --animate-accordion-up: accordion-up 200ms ease-out;
   --animate-collapsible-down: collapsible-down 200ms ease-out;
   --animate-collapsible-up: collapsible-up 200ms ease-out;
+}
+
+/* Motion curves — keep in sync with `ease` in src-web/lib/motion.ts.
+   `static` keeps them emitted even when no utility class references them. */
+@theme static {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* Press feedback for clickable controls. Colours ease at 150 ms (R4); the
+   press scales to 0.97 over 160 ms and the release snaps back in 100 ms.
+   Uses the CSS `scale` property, so never combine with a Motion-driven
+   transform on the same element. */
+@utility pressable {
+  transition-property: color, background-color, border-color, box-shadow, scale;
+  transition-timing-function: ease, ease, ease, ease, var(--ease-out);
+  transition-duration: 150ms, 150ms, 150ms, 150ms, 100ms;
+
+  &:active:not(:disabled) {
+    scale: 0.97;
+    transition-duration: 150ms, 150ms, 150ms, 150ms, 160ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:active:not(:disabled) {
+      scale: none;
+    }
+  }
+}
+
+/* `pressable` for a control whose own box must keep its size: the control
+   keeps the colour transitions, and its icon (a direct `svg` child) takes the
+   press scale with the same timings. The left toolbar needs it: Motion
+   measures the sliding highlight inside each button, so scaling the button
+   would make the highlight land oversized. */
+@utility pressable-icon {
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-timing-function: ease;
+  transition-duration: 150ms;
+
+  & > svg {
+    transition-property: scale;
+    transition-timing-function: var(--ease-out);
+    transition-duration: 100ms;
+  }
+
+  /* Deeper than pressable's 0.97: only the 16px icon scales, so 0.9 gives the same ~1.6px of visible travel. */
+  &:active:not(:disabled) > svg {
+    scale: 0.9;
+    transition-duration: 160ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:active:not(:disabled) > svg {
+      scale: none;
+    }
+  }
+}
+
+/* Primary buttons darken on hover. A `/90` tint lets the surface show through, which lightens
+   the button in light themes and drops its text below 4.5:1; 10% black keeps it above in every
+   palette (test/theme/contrast.test.ts, "primary-hover"). */
+@theme inline {
+  --color-primary-hover: color-mix(in srgb, var(--color-primary) 90%, black);
+  /* Accent lines and selection marks (active tab underline, selected-card stroke, checked box).
+     They need only 3:1, so they keep each palette's official accent (`ring`), while `primary`
+     stays the darker shade that text and text-carrying buttons need for 4.5:1. */
+  --color-indicator: var(--color-ring);
+}
+
+/* Tailwind 4 defaults border-color to currentColor; bare `border` should use the theme. */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    border-color: var(--color-border);
+  }
+
+  /* Form controls, app-wide. The `input` token is at least 3:1 against background, card and
+     popover, so a field's edge is visible wherever it sits; `border-*` utilities still win. */
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select) {
+    border-color: var(--color-input);
+  }
+
+  ::placeholder {
+    color: var(--color-muted-foreground);
+    opacity: 1;
+  }
+
+  /* One focus style: a 2px ring in the `ring` colour (3:1 against every surface). Text fields
+     match :focus-visible on a click too; other controls show it on keyboard focus. A control with
+     `outline-none` opts out, so only use that where the control has another visible focus state. */
+  :where(input, textarea, select, [role="slider"]):focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -1px;
+  }
+
+  /* Controls without a text box keep the ring clear of their thumb or tick. */
+  :where(input:is([type="checkbox"], [type="radio"], [type="range"], [type="color"]), [role="slider"]):focus-visible {
+    outline-offset: 2px;
+  }
 }
 
 @keyframes accordion-down {

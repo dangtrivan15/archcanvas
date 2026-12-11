@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import { gotoApp } from './e2e-helpers';
+import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
+import { openMemoryProject } from './helpers/memoryProject';
+import { channelDiff, colorAt, type Rgb } from './helpers/pixels';
 
 /** Platform-aware modifier key: Meta on Mac, Control on Linux/Windows */
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -360,4 +362,125 @@ test.describe('Export Rendering (with edges)', () => {
     expect(content).toContain('Service');
     expect(content).toContain('Database');
   });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Export Rendering of clip-path shapes                               */
+/*  Clip-path shapes paint their outline and fill in layers, some of   */
+/*  them pseudo-elements the exporter turns into real elements. The    */
+/*  exported SVG must paint each shape the way the canvas does.        */
+/* ------------------------------------------------------------------ */
+
+test.describe('Export Rendering (clip-path shapes)', () => {
+  const SHAPES_PROJECT = `apiVersion: v1
+project:
+  name: shapes
+nodes:
+  - id: hex
+    type: integration/etl-pipeline
+    displayName: Hexagon
+    position: { x: 0, y: 0 }
+  - id: par
+    type: messaging/event-bus
+    displayName: Parallelogram
+    position: { x: 260, y: 0 }
+  - id: dia
+    type: compute/function
+    displayName: Diamond
+    position: { x: 520, y: 0 }
+`;
+  const SHAPES = [
+    { id: 'hex', shape: 'hexagon' },
+    { id: 'par', shape: 'parallelogram' },
+    { id: 'dia', shape: 'diamond' },
+  ];
+  // Strokes are 1.5 CSS px: sample them at 4 device px per CSS px.
+  test.use({ deviceScaleFactor: 4 });
+
+  interface Sample {
+    id: string;
+    part: 'outline' | 'fill';
+    x: number;
+    y: number;
+  }
+
+  /**
+   * Points inside each node, away from text: the middle of the top stroke
+   * (a flat edge on the hexagon and parallelogram, the tip on the diamond)
+   * and the fill just above the bottom edge.
+   */
+  async function samplePoints(page: import('@playwright/test').Page): Promise<Sample[]> {
+    return page.evaluate((ids) => ids.flatMap((id) => {
+      const el = document.querySelector(`.react-flow__node[data-id="${id}"] .arch-node`) as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const zoom = r.width / el.offsetWidth;
+      const x = r.left + r.width / 2;
+      return [
+        { id, part: 'outline' as const, x, y: r.top + 0.75 * zoom },
+        { id, part: 'fill' as const, x, y: r.bottom - 6 * zoom },
+      ];
+    }), SHAPES.map((s) => s.id));
+  }
+
+  async function colorsAt(page: import('@playwright/test').Page, points: Sample[]): Promise<Rgb[]> {
+    const colors: Rgb[] = [];
+    for (const p of points) colors.push(await colorAt(page, p.x, p.y));
+    return colors;
+  }
+
+  for (const mode of ['light', 'dark'] as const) {
+    test(`SVG export paints hexagon, diamond and parallelogram like the canvas (${mode})`, async ({ page }) => {
+      await page.addInitScript((m) => {
+        localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: m, uiScale: 100 }));
+      }, mode);
+      await page.goto('/');
+      await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+      await openMemoryProject(page, { '.archcanvas/main.yaml': SHAPES_PROJECT }, 'shapes');
+      const canvas = page.getByTestId('main-canvas');
+      for (const { id, shape } of SHAPES) {
+        await expect(canvas.locator(`.react-flow__node[data-id="${id}"] .node-shape-${shape}`)).toBeVisible();
+      }
+      await page.mouse.move(1, 1);
+      await waitForViewportToSettle(page);
+
+      const points = await samplePoints(page);
+      const onCanvas = await colorsAt(page, points);
+      // The points really hit two different layers of each shape.
+      for (let i = 0; i < points.length; i += 2) {
+        expect(onCanvas[i], `${points[i].id}: outline and fill differ`).not.toEqual(onCanvas[i + 1]);
+      }
+
+      await page.evaluate(() => {
+        (window as unknown as Record<string, unknown>).showSaveFilePicker = async () => {
+          throw new Error('E2E test: bypassing native file picker');
+        };
+      });
+      await page.keyboard.press(`${MOD}+Shift+e`);
+      const dialog = page.locator('[role="dialog"]');
+      await expect(dialog).toBeVisible();
+      const downloadPromise = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Export' }).click();
+      const svg = fs.readFileSync((await (await downloadPromise).path())!, 'utf-8');
+      await expect(dialog).not.toBeVisible();
+
+      // Lay the exported image exactly over the canvas it was taken from.
+      await page.evaluate(async (base64) => {
+        const viewport = document.querySelector('.react-flow__viewport') as HTMLElement;
+        const origin = (viewport.offsetParent as HTMLElement).getBoundingClientRect();
+        const img = document.createElement('img');
+        img.src = `data:image/svg+xml;base64,${base64}`;
+        Object.assign(img.style, {
+          position: 'fixed', left: `${origin.left + viewport.offsetLeft}px`, top: `${origin.top + viewport.offsetTop}px`,
+          zIndex: '2147483647', pointerEvents: 'none',
+        });
+        document.body.appendChild(img);
+        await img.decode();
+      }, Buffer.from(svg).toString('base64'));
+
+      const exported = await colorsAt(page, points);
+      for (const [i, p] of points.entries()) {
+        expect.soft(channelDiff(exported[i], onCanvas[i]), `${p.id} ${p.part}: export ${exported[i]} vs canvas ${onCanvas[i]}`).toBeLessThanOrEqual(8);
+      }
+    });
+  }
 });

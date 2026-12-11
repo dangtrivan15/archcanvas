@@ -79,6 +79,22 @@ describe('ValidationPanel', () => {
     expect(mockRunValidation).toHaveBeenCalled();
   });
 
+  it('shows when validation last ran, and updates it on every run even when the findings are unchanged', () => {
+    const ranAt = new Date(2026, 0, 1, 9, 5, 7).getTime();
+    const checked = (at: number) =>
+      `Checked ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+    const empty = { canvasId: '__root__', findings: [], summary: { error: 0, critical: 0, warning: 0, info: 0, total: 0 } };
+
+    setReport({ ...empty, ranAt });
+    const { rerender } = render(<ValidationPanel />);
+    expect(screen.getByTestId('validation-ran-at').textContent).toBe(checked(ranAt));
+
+    setReport({ ...empty, ranAt: ranAt + 1000 });
+    rerender(<ValidationPanel />);
+    expect(screen.getByTestId('validation-ran-at').textContent).toBe(checked(ranAt + 1000));
+    expect(checked(ranAt + 1000)).not.toBe(checked(ranAt));
+  });
+
   it('renders an Errors group when an error finding exists, and not otherwise', () => {
     const base = { canvasId: '__root__', ranAt: 0 };
     setReport({
@@ -191,7 +207,7 @@ describe('ValidationPanel: Combined view section', () => {
     const rows = screen.getAllByTestId('combined-issue');
     expect(rows.map((r) => r.getAttribute('data-severity'))).toEqual(['error', 'warning']);
     expect(rows[0].querySelector('span')!.className).toContain('text-destructive');
-    expect(rows[1].querySelector('span')!.className).toContain('text-amber-500');
+    expect(rows[1].querySelector('span')!.className).toContain('text-warning-foreground');
     expect(rows[1].textContent).toContain('stale entry');
   });
 

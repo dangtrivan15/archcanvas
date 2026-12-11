@@ -1,20 +1,21 @@
 /**
  * Reusable animated banner for error, warning, info, and success messages.
- * Animates height + opacity on enter/exit. Respects prefers-reduced-motion.
+ * Fades in and leaves instantly. Its height is never animated: banners sit in
+ * the column above the canvas, so a height tween would resize the canvas on
+ * every frame, and an exit animation would keep the canvas short while it
+ * re-fits. The fade stays under reduced motion (rule R6: no movement to drop).
  *
  * Replaces the inline banner pattern formerly duplicated across panels
  * (ProjectGate and others) with a single, consistent implementation.
  */
 
 import * as React from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
-import { bannerTransition } from '@/lib/motion';
 
 type BannerVariant = 'error' | 'warning' | 'info' | 'success';
 
 interface AnimatedBannerProps {
-  /** Controls visibility — when falsy the banner exit-animates out */
+  /** Controls visibility — when falsy the banner is removed at once */
   visible: boolean;
   /** Visual variant determines color scheme */
   variant?: BannerVariant;
@@ -27,14 +28,10 @@ interface AnimatedBannerProps {
 }
 
 const variantStyles: Record<BannerVariant, string> = {
-  error:
-    'border-red-800 bg-red-950/50 text-red-300',
-  warning:
-    'border-amber-800 bg-amber-950/50 text-amber-300',
-  info:
-    'border-blue-800 bg-blue-950/50 text-blue-300',
-  success:
-    'border-green-800 bg-green-950/50 text-green-300',
+  error: 'border-destructive/30 bg-destructive/10 text-foreground',
+  warning: 'border-warning-border bg-warning text-foreground',
+  info: 'border-info-border bg-info text-foreground',
+  success: 'border-success-border bg-success text-foreground',
 };
 
 export function AnimatedBanner({
@@ -44,28 +41,24 @@ export function AnimatedBanner({
   role: roleProp,
   className,
 }: AnimatedBannerProps) {
-  const prefersReduced = useReducedMotion();
   const defaultRole = variant === 'error' ? 'alert' : 'status';
 
+  if (!visible) return null;
+
   return (
-    <AnimatePresence>
-      {visible && (
-        <motion.div
-          key={`banner-${variant}`}
-          className={cn(
-            'overflow-hidden border-b px-3 py-1.5 text-xs',
-            variantStyles[variant],
-            className,
-          )}
-          role={roleProp ?? defaultRole}
-          initial={prefersReduced ? false : { height: 0, opacity: 0 }}
-          animate={{ height: 'auto', opacity: 1 }}
-          exit={prefersReduced ? undefined : { height: 0, opacity: 0 }}
-          transition={bannerTransition}
-        >
-          {children}
-        </motion.div>
+    <div
+      key={`banner-${variant}`}
+      className={cn(
+        'border-b px-3 py-1.5 text-xs',
+        // Fades in; height is never animated: the banners sit in the column above the
+        // canvas, and a height tween would resize the canvas every frame.
+        'transition-opacity duration-150 ease-out starting:opacity-0',
+        variantStyles[variant],
+        className,
       )}
-    </AnimatePresence>
+      role={roleProp ?? defaultRole}
+    >
+      {children}
+    </div>
   );
 }

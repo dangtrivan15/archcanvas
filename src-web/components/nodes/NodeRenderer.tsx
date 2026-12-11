@@ -6,7 +6,7 @@ import type { PortDef } from '@/types/nodeDefSchema';
 import { viewOf } from '@/store/combinedCanvas';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useDiffStore } from '@/store/diffStore';
-import { resolveIcon } from './iconMap';
+import { NodeIcon } from './NodeIcon';
 import { StickyNote, Code2 } from 'lucide-react';
 import { DiffTooltip } from './DiffTooltip';
 import { extractNamespace } from '@/core/namespaceColors';
@@ -55,7 +55,6 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   const isCustomShape = typeof rawShape === 'object' && rawShape !== null && 'clipPath' in rawShape;
   const shape = isCustomShape ? 'custom' : rawShape;
   const customClipPath = isCustomShape ? (rawShape as { clipPath: string }).clipPath : undefined;
-  const icon = nodeDef?.metadata.icon ?? (isRef ? '↗' : '□');
   const nodeType = !isRef && 'type' in node ? node.type : undefined;
 
   const ports: PortDef[] = nodeDef?.spec.ports ?? [];
@@ -120,14 +119,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
       {/* Header: icon + display name */}
       <div className="arch-node-header">
         <span className="arch-node-header-icon" aria-hidden="true">
-          {(() => {
-            const IconComponent = resolveIcon(nodeDef?.metadata.icon);
-            return IconComponent
-              // resolveIcon looks the component up in a static map; nothing is created here.
-              // eslint-disable-next-line react-hooks/static-components
-              ? <IconComponent className="h-4 w-4 inline-block" />
-              : icon;
-          })()}
+          <NodeIcon icon={nodeDef?.metadata.icon} fallback={isRef ? '↗' : '□'} className="h-4 w-4 inline-block" />
         </span>
         <span className="arch-node-header-name" title={displayName}>
           {displayName}

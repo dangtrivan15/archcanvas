@@ -50,6 +50,33 @@ test.describe('Theme System', () => {
     await page.locator('button[aria-label*="mode"], button[aria-label*="System"]').first().click();
   });
 
+  // Known limitation: Chromium sends every click during a view transition to <html>, even with
+  // `pointer-events: none` on `::view-transition`, so a second toggle within the 400 ms wipe is
+  // lost. Kept as fixme so it starts passing (and gets noticed) if the browser behaviour changes.
+  test.fixme('a second click during the theme wipe still lands', async ({ page }) => {
+    const toggleBtn = page.locator('button[aria-label*="mode"], button[aria-label*="System"]').first();
+    const labels = { light: 'Light mode', dark: 'Dark mode', system: 'System (auto)' } as const;
+    const cycle = ['light', 'dark', 'system'] as const;
+
+    const startLabel = await toggleBtn.getAttribute('aria-label');
+    const start = cycle.find((mode) => labels[mode] === startLabel);
+    if (!start) throw new Error(`unexpected theme button label: ${startLabel}`);
+    const expected = cycle[(cycle.indexOf(start) + 2) % cycle.length];
+
+    // Raw mouse clicks, as a user's: locator.click() waits until the button is the hit target,
+    // which would wait out the wipe and hide a click the wipe swallows.
+    const box = await toggleBtn.boundingBox();
+    if (!box) throw new Error('theme button has no bounding box');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(120);
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(800);
+
+    expect(await toggleBtn.getAttribute('aria-label')).toBe(labels[expected]);
+  });
+
   test('UI scale slider changes html font-size', async ({ page }) => {
     await page.click('text=View');
     await page.click('text=Appearance');
@@ -236,15 +263,26 @@ test.describe('Theme System', () => {
     await page.click('text=Appearance');
     await page.click('[data-profile="balanced"]');
 
-    // Verify Balanced card has active styling
+    // Verify Balanced card is marked as the selected profile
     const balancedCard = page.locator('[data-profile="balanced"]');
-    await expect(balancedCard).toHaveClass(/border-primary/);
+    await expect(balancedCard).toHaveAttribute('aria-pressed', 'true');
 
     // Change UI Scale
     const slider = page.locator('[data-testid="ui-scale-slider"]');
     await slider.fill('110');
 
-    // Verify Balanced card no longer has active styling
-    await expect(balancedCard).not.toHaveClass(/border-primary/);
+    // Verify Balanced card is no longer marked as selected
+    await expect(balancedCard).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('Appearance dialog opens with focus on the selected layout profile', async ({ page }) => {
+    await page.getByRole('menuitem', { name: 'View' }).click();
+    await page.getByRole('menuitem', { name: 'Appearance' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+
+    const balanced = page.locator('[data-profile="balanced"]');
+    await expect(balanced).toBeFocused();
+    await expect(balanced).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-profile="compact"]')).toHaveAttribute('aria-pressed', 'false');
   });
 });

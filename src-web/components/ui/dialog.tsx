@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { modalMotion } from "@/lib/motion"
 
 const DialogContext = React.createContext({ open: false })
 
@@ -68,7 +69,7 @@ function DialogContent({
 }: DialogPrimitive.DialogContentProps) {
   const { open } = React.useContext(DialogContext)
   const prefersReduced = useReducedMotion()
-  const duration = prefersReduced ? 0 : undefined
+  const m = modalMotion(prefersReduced)
 
   return (
     <AnimatePresence>
@@ -77,10 +78,7 @@ function DialogContent({
           <DialogPrimitive.Overlay forceMount asChild>
             <motion.div
               data-slot="dialog-overlay"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: duration ?? 0.15, ease: "easeOut" }}
+              {...m.overlay}
               className="fixed inset-0 z-50 bg-black/50"
             />
           </DialogPrimitive.Overlay>
@@ -91,13 +89,7 @@ function DialogContent({
             {...props}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{
-                duration: duration ?? 0.2,
-                ease: [0.16, 1, 0.3, 1],
-              }}
+              {...m.content}
               className={cn(
                 "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[28rem] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border border-border bg-card p-6 shadow-lg",
                 className

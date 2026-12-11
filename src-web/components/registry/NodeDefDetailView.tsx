@@ -14,7 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { ChevronLeft, Copy, Check, Trash2, AlertTriangle } from 'lucide-react';
+import { CopyButton } from '@/components/ui/copy-button';
+import { ChevronLeft, Trash2, AlertTriangle } from 'lucide-react';
 
 function compareSemVer(a: SemVer, b: SemVer): number {
   if (a.major !== b.major) return a.major - b.major;
@@ -41,7 +42,6 @@ export function NodeDefDetailView() {
   const uninstallRemoteNodeDef = useRegistryStore((s) => s.uninstallRemoteNodeDef);
   const fs = useFileStore((s) => s.fs);
 
-  const [copied, setCopied] = useState(false);
   const [uninstallOpen, setUninstallOpen] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
 
@@ -152,7 +152,7 @@ export function NodeDefDetailView() {
             openInstallNodeDefDialog({ ...nodedef, latestVer: viewedVersion });
           }}
           disabled={installDisabled}
-          className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-60 disabled:hover:bg-primary disabled:cursor-not-allowed"
+          className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover transition-colors disabled:opacity-60 disabled:hover:bg-primary disabled:cursor-not-allowed"
           data-testid="detail-install-btn"
         >
           {installLabel}
@@ -185,7 +185,7 @@ export function NodeDefDetailView() {
             </DialogDescription>
           </DialogHeader>
           {collidesWithBuiltin && (
-            <p className="flex items-start gap-1.5 text-xs text-amber-500">
+            <p className="flex items-start gap-1.5 text-xs text-warning-foreground">
               <AlertTriangle className="size-3 mt-0.5 shrink-0" />
               <span>This will restore the built-in version.</span>
             </p>
@@ -194,7 +194,7 @@ export function NodeDefDetailView() {
             <button
               onClick={() => setUninstallOpen(false)}
               disabled={uninstalling}
-              className="rounded border border-border px-3 py-1.5 text-xs font-medium text-card-foreground hover:bg-accent/50 transition-colors disabled:opacity-50"
+              className="rounded border border-border px-3 py-1.5 text-xs font-medium text-card-foreground hover:bg-accent/50 pressable disabled:opacity-50"
             >
               Cancel
             </button>
@@ -210,7 +210,7 @@ export function NodeDefDetailView() {
                 }
               }}
               disabled={uninstalling || !fs}
-              className="rounded bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
+              className="rounded bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 pressable disabled:opacity-50"
               data-testid="uninstall-confirm-btn"
             >
               {uninstalling ? 'Uninstalling…' : 'Uninstall'}
@@ -275,21 +275,14 @@ export function NodeDefDetailView() {
         <h4 className="text-xs font-semibold text-card-foreground uppercase tracking-wide">Install</h4>
         <div className="flex items-center gap-2 rounded bg-muted px-2 py-1.5">
           <code className="flex-1 text-xs font-mono truncate">{snippet}</code>
-          <button
-            onClick={() => {
-              navigator.clipboard.writeText(snippet).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
-              }).catch(() => {
-                // Clipboard API unavailable — snippet is already visible in the code block
-              });
-            }}
+          <CopyButton
+            content={snippet}
+            delay={2000}
+            iconSize={12}
             className="shrink-0 text-muted-foreground hover:text-foreground"
             aria-label="Copy install snippet"
             data-testid="detail-copy-btn"
-          >
-            {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
-          </button>
+          />
         </div>
       </div>
 

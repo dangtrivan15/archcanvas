@@ -258,6 +258,53 @@ describe('materializePseudos', () => {
     expect(afterSpan).toBe(clone.lastChild);
   });
 
+  it('gives every clone element its own pseudo-elements when several elements have them', () => {
+    // Mirrors the canvas: nodes whose shape is painted by ::before / ::after
+    // (clip-path fill, diamond outline + fill) next to and inside each other.
+    const original = createElement();
+    original.innerHTML = `
+      <div class="a"><span class="a-child"></span></div>
+      <div class="b"><div class="c"><span class="c-child"></span></div><span class="b-child"></span></div>
+      <div class="d"></div>
+      <div class="e"><span class="e-child"></span></div>
+    `;
+    const clone = original.cloneNode(true) as HTMLElement;
+    document.body.appendChild(clone);
+    elements.push(clone);
+
+    const q = (root: HTMLElement, sel: string) => root.querySelector(sel) as HTMLElement;
+    const pseudo = (cls: string, which: '::before' | '::after') => ({
+      element: q(original, `.${cls}`),
+      pseudo: which,
+      props: { content: '""', display: 'block', '--source': `${cls}${which}` },
+    });
+    mockGetComputedStyleForPseudos([
+      pseudo('a', '::before'),
+      pseudo('b', '::before'),
+      pseudo('b', '::after'),
+      pseudo('c', '::before'),
+      pseudo('e', '::after'),
+    ]);
+
+    materializePseudos(original, clone);
+
+    const spans = (cls: string) =>
+      [...q(clone, `.${cls}`).children]
+        .filter((el) => el.hasAttribute('data-pseudo'))
+        .map((el) => `${el.getAttribute('data-pseudo')} ${(el as HTMLElement).style.getPropertyValue('--source')}`);
+
+    expect(spans('a')).toEqual(['::before a::before']);
+    expect(spans('b')).toEqual(['::before b::before', '::after b::after']);
+    expect(spans('c')).toEqual(['::before c::before']);
+    expect(spans('d')).toEqual([]);
+    expect(spans('e')).toEqual(['::after e::after']);
+    // No pseudo-element lands on an element that has none.
+    for (const cls of ['a-child', 'b-child', 'c-child', 'e-child']) {
+      expect(spans(cls)).toEqual([]);
+    }
+    expect(clone.querySelectorAll('[data-pseudo]')).toHaveLength(5);
+  });
+
   it('resolves text content from pseudo-element', () => {
     const original = createElement();
     const clone = original.cloneNode(true) as HTMLElement;

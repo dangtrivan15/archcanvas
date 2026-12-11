@@ -16,9 +16,6 @@ vi.mock('motion/react', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useReducedMotion: () => false,
 }));
-vi.mock('@/components/ui/sliding-number', () => ({
-  SlidingNumber: ({ number }: { number: number }) => <span>{number}</span>,
-}));
 vi.mock('@/store/themeStore', () => ({
   useThemeStore: vi.fn((selector) => selector({ statusBarDensity: 'comfortable' })),
 }));

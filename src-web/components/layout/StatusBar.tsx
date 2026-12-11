@@ -14,10 +14,10 @@ import { useValidationStore } from "@/store/validationStore";
 import { useAuthStore } from '@/store/authStore';
 import { isKeycloakConfigured } from '@/core/auth/config';
 import { useThemeStore, type StatusBarDensity } from "@/store/themeStore";
-import { SlidingNumber } from "@/components/ui/sliding-number";
 import { ExtendsIndicator } from "@/components/layout/ExtendsIndicator";
 import { Layers, AlertTriangle, ArrowLeftRight } from "lucide-react";
 import { duration, ease } from "@/lib/motion";
+import { version } from '../../../package.json';
 
 /** Per-density visual configuration for the status bar. */
 const DENSITY_CONFIG: Record<StatusBarDensity, {
@@ -97,26 +97,18 @@ export function StatusBar() {
   return (
     <div
       data-testid="status-bar"
-      className={`flex items-center justify-between border-t border-border bg-background text-muted-foreground transition-[height] ${prefersReduced ? 'duration-0' : 'duration-200'} ${dc.height} ${dc.text} ${dc.px}`}
+      className={`flex items-center justify-between border-t border-border bg-background text-muted-foreground ${dc.height} ${dc.text} ${dc.px}`}
     >
       <div className={`flex items-center ${dc.gap}`}>
-        <span>ArchCanvas v0.1.0</span>
+        <span>ArchCanvas v{version}</span>
         {fileName && (
-          <span className="text-muted-foreground/60">{fileName}</span>
+          <span>{fileName}</span>
         )}
-        <AnimatePresence>
-          {isDirty && (
-            <motion.span
-              initial={prefersReduced ? false : { opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.8 }}
-              transition={{ duration: duration.normal, ease: ease.out }}
-              className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-500 font-medium"
-            >
-              Modified
-            </motion.span>
-          )}
-        </AnimatePresence>
+        {isDirty && (
+          <span className="rounded bg-warning px-1.5 py-0.5 text-warning-foreground font-medium">
+            Modified
+          </span>
+        )}
       </div>
       <div className={`flex items-center ${dc.gap}`}>
         {extendsBase && <ExtendsIndicator />}
@@ -124,7 +116,7 @@ export function StatusBar() {
           <button
             data-testid="disk-changes-indicator"
             onClick={() => navigateTo(otherDiskIds[0])}
-            className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-500 font-medium hover:bg-amber-500/25 transition-colors cursor-pointer"
+            className="rounded bg-warning px-1.5 py-0.5 text-warning-foreground font-medium hover:ring-1 hover:ring-inset hover:ring-current pressable cursor-pointer"
           >
             {otherDiskIds.length} {otherDiskIds.length === 1 ? 'file' : 'files'} changed on disk
           </button>
@@ -133,7 +125,7 @@ export function StatusBar() {
           <button
             data-testid="unloadable-files-indicator"
             onClick={() => navigateTo(unloadableIds[0])}
-            className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-500 font-medium hover:bg-red-500/25 transition-colors cursor-pointer"
+            className="rounded bg-destructive/10 px-1.5 py-0.5 text-destructive font-medium hover:ring-1 hover:ring-inset hover:ring-current pressable cursor-pointer"
           >
             {unloadableIds.length} {unloadableIds.length === 1 ? 'file' : 'files'} can&apos;t be loaded
           </button>
@@ -142,50 +134,46 @@ export function StatusBar() {
           {diffError && !diffEnabled && (
             <motion.span
               data-testid="diff-error"
-              initial={prefersReduced ? false : { opacity: 0, scale: 0.8 }}
+              initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.8 }}
+              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95 }}
               transition={{ duration: duration.normal, ease: ease.out }}
-              className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-500 font-medium cursor-help"
+              className="rounded bg-destructive/10 px-1.5 py-0.5 text-destructive font-medium cursor-help"
               title={diffError}
             >
               Diff failed
             </motion.span>
           )}
-          {diffEnabled && (
-            <motion.span
-              data-testid="diff-indicator"
-              initial={prefersReduced ? false : { opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.8 }}
-              transition={{ duration: duration.normal, ease: ease.out }}
-              className={`rounded px-1.5 py-0.5 font-medium ${diffError ? 'bg-red-500/15 text-red-500 cursor-help' : 'bg-emerald-500/15 text-emerald-500'}`}
-              title={diffError ?? undefined}
-            >
-              {diffLoading ? 'Diffing\u2026' : diffError ? 'Diff error' : (() => {
-                if (!diffSummary) return `Diff: ${diffBaseRef}`;
-                const total =
-                  diffSummary.nodesAdded + diffSummary.nodesRemoved + diffSummary.nodesModified +
-                  diffSummary.edgesAdded + diffSummary.edgesRemoved + diffSummary.edgesModified;
-                if (total === 0) return `No changes vs ${diffBaseRef}`;
-                const parts: string[] = [];
-                if (diffSummary.nodesAdded > 0) parts.push(`+${diffSummary.nodesAdded}`);
-                if (diffSummary.nodesRemoved > 0) parts.push(`−${diffSummary.nodesRemoved}`);
-                if (diffSummary.nodesModified > 0) parts.push(`~${diffSummary.nodesModified}`);
-                return `Diff: ${parts.join(' ')} vs ${diffBaseRef}`;
-              })()}
-            </motion.span>
-          )}
         </AnimatePresence>
+        {diffEnabled && (
+          <span
+            data-testid="diff-indicator"
+            className={`rounded px-1.5 py-0.5 font-medium ${diffError ? 'bg-destructive/10 text-destructive cursor-help' : 'bg-success text-success-foreground'}`}
+            title={diffError ?? undefined}
+          >
+            {diffLoading ? 'Diffing\u2026' : diffError ? 'Diff error' : (() => {
+              if (!diffSummary) return `Diff: ${diffBaseRef}`;
+              const total =
+                diffSummary.nodesAdded + diffSummary.nodesRemoved + diffSummary.nodesModified +
+                diffSummary.edgesAdded + diffSummary.edgesRemoved + diffSummary.edgesModified;
+              if (total === 0) return `No changes vs ${diffBaseRef}`;
+              const parts: string[] = [];
+              if (diffSummary.nodesAdded > 0) parts.push(`+${diffSummary.nodesAdded}`);
+              if (diffSummary.nodesRemoved > 0) parts.push(`−${diffSummary.nodesRemoved}`);
+              if (diffSummary.nodesModified > 0) parts.push(`~${diffSummary.nodesModified}`);
+              return `Diff: ${parts.join(' ')} vs ${diffBaseRef}`;
+            })()}
+          </span>
+        )}
         <AnimatePresence>
           {layoutError && (
             <motion.span
               data-testid="layout-error"
-              initial={prefersReduced ? false : { opacity: 0, scale: 0.8 }}
+              initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.8 }}
+              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95 }}
               transition={{ duration: duration.normal, ease: ease.out }}
-              className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-500 font-medium cursor-help"
+              className="rounded bg-destructive/10 px-1.5 py-0.5 text-destructive font-medium cursor-help"
               title={layoutError}
             >
               Layout failed
@@ -197,11 +185,11 @@ export function StatusBar() {
             <motion.button
               type="button"
               data-testid="pin-update-error"
-              initial={prefersReduced ? false : { opacity: 0, scale: 0.8 }}
+              initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.8 }}
+              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95 }}
               transition={{ duration: duration.normal, ease: ease.out }}
-              className="rounded bg-red-500/15 px-1.5 py-0.5 text-red-500 font-medium cursor-pointer"
+              className="rounded bg-destructive/10 px-1.5 py-0.5 text-destructive font-medium cursor-pointer"
               title={pinError}
               onClick={dismissPinError}
             >
@@ -209,64 +197,64 @@ export function StatusBar() {
             </motion.button>
           )}
         </AnimatePresence>
+        {selectionCount > 0 && (
+          <span
+            data-testid="selection-count"
+            className="rounded-full bg-info px-1.5 py-0.5 text-info-foreground font-medium"
+          >
+            {selectionCount} selected
+          </span>
+        )}
         <AnimatePresence>
-          {selectionCount > 0 && (
-            <motion.span
-              data-testid="selection-count"
-              initial={prefersReduced ? false : { opacity: 0, scale: 0.8 }}
+          {validationSummary && validationSummary.error + validationSummary.critical + validationSummary.warning > 0 && (
+            <motion.button
+              data-testid="validation-indicator"
+              onClick={openValidationPanel}
+              initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.8 }}
+              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95 }}
               transition={{ duration: duration.normal, ease: ease.out }}
-              className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-sky-500 font-medium"
+              className={`rounded px-1.5 py-0.5 font-medium pressable cursor-pointer ${
+                validationSummary.error + validationSummary.critical > 0
+                  ? 'bg-destructive/10 text-destructive hover:ring-1 hover:ring-inset hover:ring-current'
+                  : 'bg-warning text-warning-foreground hover:ring-1 hover:ring-inset hover:ring-current'
+              }`}
             >
-              {selectionCount} selected
-            </motion.span>
+              {validationSummary.error + validationSummary.critical + validationSummary.warning} architecture {validationSummary.error + validationSummary.critical + validationSummary.warning === 1 ? 'issue' : 'issues'}
+            </motion.button>
           )}
         </AnimatePresence>
-        {validationSummary && validationSummary.error + validationSummary.critical + validationSummary.warning > 0 && (
-          <button
-            data-testid="validation-indicator"
-            onClick={openValidationPanel}
-            className={`rounded px-1.5 py-0.5 font-medium transition-colors cursor-pointer ${
-              validationSummary.error + validationSummary.critical > 0
-                ? 'bg-red-500/15 text-red-500 hover:bg-red-500/25'
-                : 'bg-amber-500/15 text-amber-500 hover:bg-amber-500/25'
-            }`}
-          >
-            {validationSummary.error + validationSummary.critical + validationSummary.warning} architecture {validationSummary.error + validationSummary.critical + validationSummary.warning === 1 ? 'issue' : 'issues'}
-          </button>
-        )}
         <button
           data-testid="registry-indicator"
           onClick={() => openRegistryPanel()}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-accent/50 transition-colors cursor-pointer"
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-accent/50 pressable cursor-pointer"
           title={`${builtinCount} built-in${projectLocalCount > 0 ? ` + ${projectLocalCount} project` : ''} types`}
         >
           <Layers className="size-3" />
           <span
             data-testid="registry-status-dot"
             className={`inline-block w-2 h-2 rounded-full ${
-              remoteStatus === 'online' ? 'bg-green-500' :
-              remoteStatus === 'offline' ? 'bg-red-500' :
-              remoteStatus === 'checking' ? 'bg-yellow-400' :
-              'bg-gray-400'
+              remoteStatus === 'online' ? 'bg-success-foreground' :
+              remoteStatus === 'offline' ? 'bg-destructive' :
+              remoteStatus === 'checking' ? 'bg-warning-foreground' :
+              'bg-muted-foreground'
             }`}
           />
           <span>{builtinCount}{projectLocalCount > 0 && ` + ${projectLocalCount}`} types</span>
           {remoteStatus === 'online' && communityTotalCount > 0 && (
             <span>· {communityTotalCount} community</span>
           )}
-          {hasOverrides && <ArrowLeftRight className="size-3 text-amber-500" />}
-          {hasErrors && <AlertTriangle className="size-3 text-red-500" />}
+          {hasOverrides && <ArrowLeftRight className="size-3 text-warning-foreground" />}
+          {hasErrors && <AlertTriangle className="size-3 text-destructive" />}
           <AnimatePresence>
             {effectiveUpdateCount > 0 && (
               <motion.span
                 data-testid="nodedef-updates-badge"
-                initial={prefersReduced ? false : { opacity: 0, scale: 0.8 }}
+                initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={prefersReduced ? undefined : { opacity: 0, scale: 0.8 }}
+                exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95 }}
                 transition={{ duration: duration.normal, ease: ease.out }}
-                className="rounded bg-amber-500/15 px-1 py-0.5 text-amber-500 font-medium"
+                className="rounded bg-warning px-1 py-0.5 text-warning-foreground font-medium"
                 title="Community NodeDef updates available"
               >
                 Updates ({effectiveUpdateCount})
@@ -275,15 +263,15 @@ export function StatusBar() {
           </AnimatePresence>
         </button>
         {isAuthenticated && username && keycloakEnabled && (
-          <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-primary">
+          <span className="rounded bg-indicator/10 px-1.5 py-0.5 font-mono text-foreground">
             @{username}
           </span>
         )}
         {shown ? (
           <>
             <span>{scopeName}</span>
-            <span data-testid="node-count" data-count={nodeCount}><SlidingNumber number={nodeCount} /> {nodeCount === 1 ? 'node' : 'nodes'}</span>
-            <span data-testid="edge-count" data-count={edgeCount}><SlidingNumber number={edgeCount} /> {edgeCount === 1 ? 'edge' : 'edges'}</span>
+            <span data-testid="node-count" data-count={nodeCount}>{nodeCount} {nodeCount === 1 ? 'node' : 'nodes'}</span>
+            <span data-testid="edge-count" data-count={edgeCount}>{edgeCount} {edgeCount === 1 ? 'edge' : 'edges'}</span>
           </>
         ) : projectFilePath !== null ? (
           // The project is open, but the canvas on screen isn't loaded.

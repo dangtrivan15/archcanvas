@@ -90,6 +90,18 @@ describe('applyTheme', () => {
     applyTheme(archcanvas, 'dark', 150);
     expect(document.documentElement.style.fontSize).toBe('24px');
   });
+
+  it('marks html as dark (data-mode and color-scheme) so dark: follows the app', () => {
+    applyTheme(archcanvas, 'dark', 100);
+    expect(document.documentElement.dataset.mode).toBe('dark');
+    expect(document.documentElement.style.colorScheme).toBe('dark');
+  });
+
+  it('marks html as light (data-mode and color-scheme) so dark: follows the app', () => {
+    applyTheme(archcanvas, 'light', 100);
+    expect(document.documentElement.dataset.mode).toBe('light');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+  });
 });
 
 describe('subscribeToSystemMode', () => {

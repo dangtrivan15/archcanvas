@@ -90,9 +90,9 @@ export function ProjectGate() {
     prefersReduced
       ? {}
       : {
-          initial: { opacity: 0, y: 12 } as const,
+          initial: { opacity: 0, y: 8 } as const,
           animate: { opacity: 1, y: 0 } as const,
-          transition: { duration: duration.slow, delay, ease: ease.out },
+          transition: { duration: duration.moderate, delay, ease: ease.out },
         };
 
   return (
@@ -110,13 +110,13 @@ export function ProjectGate() {
           />
           <motion.h1
             className="text-3xl font-bold tracking-tight"
-            {...fadeUp(0.08)}
+            {...fadeUp(0.025)}
           >
             ArchCanvas
           </motion.h1>
           <motion.p
             className="text-sm text-muted-foreground"
-            {...fadeUp(0.16)}
+            {...fadeUp(0.05)}
           >
             Open a project folder to get started.
           </motion.p>
@@ -129,7 +129,7 @@ export function ProjectGate() {
           className="w-80 rounded-md border px-4 py-3 text-sm"
         >
           <p className="font-medium">Failed to load project</p>
-          <p className="mt-1 opacity-80">{error}</p>
+          <p className="mt-1">{error}</p>
         </AnimatedBanner>
 
         {/* Loading indicator */}
@@ -150,7 +150,7 @@ export function ProjectGate() {
         {pickerUnsupported ? (
           <motion.div
             className="w-80 rounded-md border px-4 py-4 text-sm text-foreground"
-            {...fadeUp(0.24)}
+            {...fadeUp(0.075)}
           >
             <p className="font-medium">This browser isn&apos;t supported</p>
             <p className="mt-1 text-muted-foreground">
@@ -160,7 +160,7 @@ export function ProjectGate() {
         ) : (
           <>
             {/* Action buttons */}
-            <motion.div className="flex flex-col gap-3" {...fadeUp(0.24)}>
+            <motion.div className="flex flex-col gap-3" {...fadeUp(0.075)}>
               <Shine enableOnHover color="white" opacity={0.15} duration={800}>
                 <button
                   className="w-64 rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:opacity-50"
@@ -168,7 +168,7 @@ export function ProjectGate() {
                   disabled={status === 'loading'}
                 >
                   <span>Open{'\u2026'}</span>
-                  <span className="ml-2 text-xs text-accent-foreground/60">
+                  <span className="ml-2 text-xs text-muted-foreground">
                     {'\u2318'}O
                   </span>
                 </button>
@@ -177,7 +177,7 @@ export function ProjectGate() {
 
             {/* Recent projects */}
             {recentProjects.length > 0 && (
-              <motion.div className="flex flex-col gap-1 w-64" {...fadeUp(0.32)}>
+              <motion.div className="flex flex-col gap-1 w-64" {...fadeUp(0.1)}>
                 <p className="text-xs text-muted-foreground mb-1">Recent</p>
                 {recentProjects.map((rp) => (
                   <button

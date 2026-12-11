@@ -1,15 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
-// Mock motion to avoid animation complexity in tests
-vi.mock('motion/react', () => ({
-  motion: {
-    div: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-  },
-  AnimatePresence: ({ children }: any) => <>{children}</>,
-  useReducedMotion: () => false,
-}));
-
 const allNodeDefs = [
   {
     kind: 'NodeDef',
@@ -174,6 +165,12 @@ describe('NodeTypeOverlay', () => {
 
     fireEvent.pointerDown(serviceItem!, { button: 0 });
     expect(onPin).toHaveBeenCalledWith(true);
+  });
+
+  it('gives each type its full display name as a title, for labels that truncate', () => {
+    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    const titles = screen.getAllByTestId('node-type-item').map((el) => el.getAttribute('title'));
+    expect(titles).toEqual(['Service', 'Function', 'Database', 'Cluster']);
   });
 
   it('shows pinned indicator when pinned', () => {

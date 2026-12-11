@@ -42,7 +42,7 @@ export function RegistryPanel() {
           onClick={() => setActiveTab('installed')}
           className={`px-4 py-2 text-xs font-medium transition-colors ${
             activeTab === 'installed'
-              ? 'border-b-2 border-primary text-foreground'
+              ? 'border-b-2 border-indicator text-foreground'
               : 'text-muted-foreground hover:text-foreground'
           }`}
           data-testid="tab-installed"
@@ -54,7 +54,7 @@ export function RegistryPanel() {
           onClick={() => setActiveTab('community')}
           className={`flex items-center gap-1.5 px-4 py-2 text-xs font-medium transition-colors ${
             activeTab === 'community'
-              ? 'border-b-2 border-primary text-foreground'
+              ? 'border-b-2 border-indicator text-foreground'
               : 'text-muted-foreground hover:text-foreground'
           }`}
           data-testid="tab-community"
@@ -65,15 +65,15 @@ export function RegistryPanel() {
             <span
               data-testid="registry-status-pill"
               className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-medium ${
-                remoteStatus === 'online' ? 'bg-green-500/15 text-green-600' :
-                remoteStatus === 'offline' ? 'bg-red-500/15 text-red-600' :
-                'bg-yellow-400/15 text-yellow-600'
+                remoteStatus === 'online' ? 'bg-success text-success-foreground' :
+                remoteStatus === 'offline' ? 'bg-destructive/10 text-destructive' :
+                'bg-warning text-warning-foreground'
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${
-                remoteStatus === 'online' ? 'bg-green-500' :
-                remoteStatus === 'offline' ? 'bg-red-500' :
-                'bg-yellow-400'
+                remoteStatus === 'online' ? 'bg-success-foreground' :
+                remoteStatus === 'offline' ? 'bg-destructive' :
+                'bg-warning-foreground'
               }`} />
               {remoteStatus === 'online' ? 'Online' : remoteStatus === 'offline' ? 'Offline' : 'Checking'}
             </span>

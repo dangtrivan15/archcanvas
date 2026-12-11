@@ -15,7 +15,7 @@ function Checkbox({
         "peer size-4 shrink-0 rounded-sm border border-input shadow-sm transition-colors",
         "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
         "disabled:cursor-not-allowed disabled:opacity-50",
-        "data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground",
+        "data-[state=checked]:border-indicator data-[state=checked]:bg-indicator data-[state=checked]:text-primary-foreground",
         className
       )}
       {...props}

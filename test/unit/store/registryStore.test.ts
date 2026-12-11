@@ -594,6 +594,21 @@ describe('registryStore', () => {
       expect(state.updatesCheckStatus).toBe('done');
     });
 
+    it('marks the check as failed, keeping the updates it already knew, when the registry cannot be reached', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+      useRegistryStore.setState({
+        remoteInstalledVersions: new Map([['community/kubernetes-deployment', '1.0.0']]),
+        availableUpdates: new Map([['community/kubernetes-deployment', '2.0.0']]),
+      });
+
+      await expect(useRegistryStore.getState().checkForUpdates()).resolves.toBeUndefined();
+
+      const state = useRegistryStore.getState();
+      expect(state.updatesCheckStatus).toBe('error');
+      expect(state.availableUpdates.get('community/kubernetes-deployment')).toBe('2.0.0');
+    });
+
     it('is a no-op when there are no remote entries installed', async () => {
       const fetchMock = vi.fn();
       vi.stubGlobal('fetch', fetchMock);

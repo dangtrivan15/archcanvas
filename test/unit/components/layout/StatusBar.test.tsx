@@ -6,6 +6,7 @@ import { usePinActionStore } from '@/store/pinActionStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useThemeStore } from '@/store/themeStore';
 import { useValidationStore } from '@/store/validationStore';
+import { version } from '../../../../package.json';
 
 // Mock motion/react — required for happy-dom test environment
 vi.mock('motion/react', () => ({
@@ -15,10 +16,6 @@ vi.mock('motion/react', () => ({
   },
   AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useReducedMotion: () => false,
-}));
-
-vi.mock('@/components/ui/sliding-number', () => ({
-  SlidingNumber: ({ number }: { number: number }) => <span>{number}</span>,
 }));
 
 vi.mock('@/store/themeStore', () => ({
@@ -374,20 +371,20 @@ describe('StatusBar validation indicator', () => {
     expect(screen.queryByTestId('validation-indicator')).toBeNull();
   });
 
-  it('shows the badge with combined critical+warning count, tinted amber when no critical findings', () => {
+  it('shows the badge with combined critical+warning count, tinted as a warning when no critical findings', () => {
     setSummary({ critical: 0, warning: 2, info: 0, total: 2 });
     render(<StatusBar />);
     const indicator = screen.getByTestId('validation-indicator');
     expect(indicator.textContent).toContain('2');
-    expect(indicator.className).toContain('amber');
+    expect(indicator.className).toContain('text-warning-foreground');
   });
 
-  it('tints the badge red when there is at least one critical finding', () => {
+  it('tints the badge as destructive when there is at least one critical finding', () => {
     setSummary({ critical: 1, warning: 1, info: 0, total: 2 });
     render(<StatusBar />);
     const indicator = screen.getByTestId('validation-indicator');
     expect(indicator.textContent).toContain('2');
-    expect(indicator.className).toContain('red');
+    expect(indicator.className).toContain('text-destructive');
   });
 
   it('calls openValidationPanel when clicked', () => {
@@ -420,7 +417,7 @@ describe('StatusBar registry remote status dot', () => {
     );
     render(<StatusBar />);
     const dot = screen.getByTestId('registry-status-dot');
-    expect(dot.className).toContain('bg-green-500');
+    expect(dot.className).toContain('bg-success-foreground');
   });
 
   it('shows red dot when remoteStatus is offline', () => {
@@ -438,7 +435,7 @@ describe('StatusBar registry remote status dot', () => {
     );
     render(<StatusBar />);
     const dot = screen.getByTestId('registry-status-dot');
-    expect(dot.className).toContain('bg-red-500');
+    expect(dot.className).toContain('bg-destructive');
   });
 
   it('shows yellow dot when remoteStatus is checking', () => {
@@ -456,7 +453,7 @@ describe('StatusBar registry remote status dot', () => {
     );
     render(<StatusBar />);
     const dot = screen.getByTestId('registry-status-dot');
-    expect(dot.className).toContain('bg-yellow-400');
+    expect(dot.className).toContain('bg-warning-foreground');
   });
 
   it('shows gray dot when remoteStatus is unknown', () => {
@@ -474,7 +471,7 @@ describe('StatusBar registry remote status dot', () => {
     );
     render(<StatusBar />);
     const dot = screen.getByTestId('registry-status-dot');
-    expect(dot.className).toContain('bg-gray-400');
+    expect(dot.className).toContain('bg-muted-foreground');
   });
 
   it('shows community count when online', () => {
@@ -511,5 +508,12 @@ describe('StatusBar registry remote status dot', () => {
     render(<StatusBar />);
     const indicator = screen.getByTestId('registry-indicator');
     expect(indicator.textContent).not.toContain('community');
+  });
+});
+
+describe('StatusBar version', () => {
+  it('shows the version from package.json', () => {
+    render(<StatusBar />);
+    expect(screen.getByText(`ArchCanvas v${version}`)).toBeTruthy();
   });
 });

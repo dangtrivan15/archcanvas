@@ -92,7 +92,7 @@ test.describe('Entity CRUD', () => {
     await page.waitForTimeout(100);
 
     // Verify entity pill appears
-    await expect(page.locator('.bg-purple-50', { hasText: 'Order' })).toBeVisible();
+    await expect(page.locator('.bg-accent', { hasText: 'Order' })).toBeVisible();
   });
 
   test('entity delete blocked when in use', async ({ page }) => {

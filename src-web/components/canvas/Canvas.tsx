@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, applyNodeChanges } from "@xyflow/react";
+import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, applyNodeChanges } from "@xyflow/react";
 import type { Node as RFNode, Edge as RFEdge, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
 import { useCanvasRenderer } from "./hooks/useCanvasRenderer";
 import { useCanvasKeyboard } from "./hooks/useCanvasKeyboard";
@@ -45,6 +45,8 @@ import { useHistoryStore } from "@/store/historyStore";
 import { setReactFlowInstance } from '@/lib/reactFlowRef';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
+import { viewportDuration } from '@/lib/motion';
+import { zoomAroundPoint } from './zoomAroundPoint';
 
 const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
@@ -112,11 +114,16 @@ export function Canvas() {
     if (pendingFitRef.current && changes.some((c) => c.type === 'dimensions')) {
       const pending = pendingFitRef.current;
       pendingFitRef.current = null;
-      if (pending.type === 'restoreViewport') {
-        reactFlow.setViewport(pending.viewport, { duration: 300 });
-      } else {
-        reactFlow.fitView({ duration: 300, padding: 0.1 });
-      }
+      // One frame later: in a frame where the canvas itself also resized (a banner above it
+      // left), ReactFlow learns the nodes' sizes before the canvas's, and the fit must use
+      // the canvas's final size.
+      requestAnimationFrame(() => {
+        if (pending.type === 'restoreViewport') {
+          reactFlow.setViewport(pending.viewport, { duration: viewportDuration(300) });
+        } else {
+          reactFlow.fitView({ duration: viewportDuration(300), padding: 0.1 });
+        }
+      });
     }
 
     // Commit final position to the engine only when drag ends (creates undo entry)
@@ -228,11 +235,14 @@ export function Canvas() {
       const pending = pendingFitRef.current;
       if (!pending) return;
       pendingFitRef.current = null;
-      if (pending.type === 'restoreViewport') {
-        reactFlow.setViewport(pending.viewport, { duration: 300 });
-      } else {
-        reactFlow.fitView({ duration: 300, padding: 0.1 });
-      }
+      // One frame later, as in onNodesChange: the canvas's own size must be current.
+      requestAnimationFrame(() => {
+        if (pending.type === 'restoreViewport') {
+          reactFlow.setViewport(pending.viewport, { duration: viewportDuration(300) });
+        } else {
+          reactFlow.fitView({ duration: viewportDuration(300), padding: 0.1 });
+        }
+      });
     }, 500);
 
     return () => clearTimeout(safetyTimer);
@@ -284,7 +294,7 @@ export function Canvas() {
     applyLayout(canvasId, positions);
 
     // Fit view after layout settles
-    requestAnimationFrame(() => reactFlow.fitView({ duration: 400, padding: 0.15 }));
+    requestAnimationFrame(() => reactFlow.fitView({ duration: viewportDuration(400), padding: 0.15 }));
   }, [reactFlow]);
 
   useCanvasKeyboard({ onOpenPalette: openPalette, onAutoLayout: handleAutoLayout, onGoUp: goUp });
@@ -294,7 +304,7 @@ export function Canvas() {
   // LeftToolbar buttons
   // -------------------------------------------------------------------------
   useEffect(() => {
-    const handleFitView = () => reactFlow.fitView({ duration: 300 });
+    const handleFitView = () => reactFlow.fitView({ duration: viewportDuration(300) });
     const handleLayout = () => void handleAutoLayout();
     const handleOpenPalette = (e: Event) => {
       const detail = (e as CustomEvent<{ prefix?: string; mode?: string }>).detail;
@@ -316,10 +326,35 @@ export function Canvas() {
   // ---------------------------------------------------------------------------
   const zoomTier = useCanvasStore((s) => s.zoomTier);
 
+  // The flowing dash on async edges repaints each frame: held still while the viewport
+  // moves or nodes drag (EdgeRenderer.css). Set on the DOM node, not in state, so a pan
+  // start does not re-render the canvas.
+  const canvasRootRef = useRef<HTMLDivElement>(null);
+  const setCanvasBusy = useCallback((flag: 'viewportMoving' | 'nodesDragging', on: boolean) => {
+    const el = canvasRootRef.current;
+    if (!el) return;
+    if (on) {
+      if (el.dataset[flag] !== 'true') el.dataset[flag] = 'true';
+    } else delete el.dataset[flag];
+  }, []);
+  // A single wheel event pans with a move start but no move end (ReactFlow only ends a
+  // scroll-pan from its second event on), so the flag also clears once the viewport has
+  // been still for a moment. Every move event re-arms that timer.
+  const moveSettleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onViewportMove = useCallback(() => {
+    setCanvasBusy('viewportMoving', true);
+    clearTimeout(moveSettleTimer.current);
+    moveSettleTimer.current = setTimeout(() => setCanvasBusy('viewportMoving', false), 200);
+  }, [setCanvasBusy]);
+  const onDragStart = useCallback(() => setCanvasBusy('nodesDragging', true), [setCanvasBusy]);
+  const onDragStop = useCallback(() => setCanvasBusy('nodesDragging', false), [setCanvasBusy]);
+
   const onMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
+    clearTimeout(moveSettleTimer.current);
+    setCanvasBusy('viewportMoving', false);
     const tier = zoomToTier(viewport.zoom);
     useCanvasStore.getState().setZoomTier(tier);
-  }, []);
+  }, [setCanvasBusy]);
 
   const {
     onNodeClick, onEdgeClick,
@@ -332,6 +367,28 @@ export function Canvas() {
       diveIn(node.id, node.position);
     }
   }, [diveIn]);
+
+  // Stands in for ReactFlow's double-click zoom (switched off below), whose
+  // fixed 250 ms d3 tween ignores reduced motion (R6). Same gesture: x2 around
+  // the cursor, x0.5 with Shift, on this canvas's empty pane only.
+  const rfStore = useStoreApi();
+  const onPaneDoubleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as Element;
+    // Not a node, edge or control, nor the pane of a subsystem preview inside a node.
+    if (!target.classList.contains('react-flow__pane') || target.closest('.react-flow') !== e.currentTarget) return;
+    if (e.ctrlKey) return; // d3-zoom's filter skips Ctrl-double-click as well
+    const { minZoom, maxZoom } = rfStore.getState();
+    const rect = target.getBoundingClientRect();
+    const next = zoomAroundPoint(
+      reactFlow.getViewport(),
+      { x: e.clientX - rect.left, y: e.clientY - rect.top },
+      e.shiftKey ? 0.5 : 2,
+      { minZoom, maxZoom },
+    );
+    // 'linear' keeps the point under the cursor in place for the whole tween;
+    // the default path lets it drift and come back.
+    void reactFlow.setViewport(next, { duration: viewportDuration(250), interpolate: 'linear' });
+  }, [reactFlow, rfStore]);
 
   // -------------------------------------------------------------------------
   // Context menu state
@@ -390,7 +447,7 @@ export function Canvas() {
   // -------------------------------------------------------------------------
 
   const handleCanvasFitView = useCallback(() => {
-    reactFlow.fitView({ duration: 300 });
+    reactFlow.fitView({ duration: viewportDuration(300) });
   }, [reactFlow]);
 
   const handleNodeEditProperties = useCallback((nodeId: string) => {
@@ -442,6 +499,7 @@ export function Canvas() {
 
   return (
     <div
+      ref={canvasRootRef}
       data-testid="main-canvas"
       className={`relative h-full w-full zoom-tier-${zoomTier}`}
     >
@@ -465,12 +523,20 @@ export function Canvas() {
         panOnScroll
         zoomOnScroll={false}
         zoomOnPinch
+        zoomOnDoubleClick={false}
+        onDoubleClick={onPaneDoubleClick}
         nodesDraggable={toolMode === 'select'}
         nodesConnectable={toolMode === 'select'}
         selectionOnDrag={toolMode === 'select'}
         onNodesChange={onNodesChange}
         onSelectionChange={onSelectionChange}
+        onMoveStart={onViewportMove}
+        onMove={onViewportMove}
         onMoveEnd={onMoveEnd}
+        onNodeDragStart={onDragStart}
+        onNodeDragStop={onDragStop}
+        onSelectionDragStart={onDragStart}
+        onSelectionDragStop={onDragStop}
         onNodeClick={onNodeClick}
         onNodeDoubleClick={onNodeDoubleClick}
         onEdgeClick={onEdgeClick}

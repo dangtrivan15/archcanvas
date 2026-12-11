@@ -1,6 +1,7 @@
 import { useNavigationStore } from '@/store/navigationStore';
 import { useCanvasStore } from '@/store/canvasStore';
 import { getReactFlowInstance } from '@/lib/reactFlowRef';
+import { viewportDuration } from '@/lib/motion';
 
 /**
  * Navigate to `canvasId` (if not already active), select `nodeId`, and zoom
@@ -15,7 +16,7 @@ export function revealNode(canvasId: string, nodeId: string): void {
   useCanvasStore.getState().selectNodes([nodeId]);
 
   const doFitView = () => {
-    getReactFlowInstance()?.fitView({ nodes: [{ id: nodeId }], duration: 400, padding: 0.3 });
+    getReactFlowInstance()?.fitView({ nodes: [{ id: nodeId }], duration: viewportDuration(400), padding: 0.3 });
   };
 
   // Defer a tick after navigation so React Flow has re-rendered the new

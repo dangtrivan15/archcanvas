@@ -1,33 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
-
-// ---------------------------------------------------------------------------
-// Mock motion/react to avoid animation runtime in tests
-// ---------------------------------------------------------------------------
-
-vi.mock('motion/react', () => ({
-  motion: {
-    div: ({
-      children,
-      ...props
-    }: Record<string, unknown> & { children?: React.ReactNode }) => {
-      // Filter out motion-specific props before forwarding to DOM
-      const {
-        initial: _i,
-        animate: _a,
-        exit: _e,
-        transition: _t,
-        ...domProps
-      } = props;
-      return <div {...domProps}>{children}</div>;
-    },
-  },
-  AnimatePresence: ({ children }: { children: React.ReactNode }) => (
-    <>{children}</>
-  ),
-  useReducedMotion: () => false,
-}));
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -86,9 +59,9 @@ describe('AnimatedBanner', () => {
       </AnimatedBanner>,
     );
     const banner = screen.getByRole('alert');
-    expect(banner.className).toContain('border-red-800');
-    expect(banner.className).toContain('bg-red-950/50');
-    expect(banner.className).toContain('text-red-300');
+    expect(banner.className).toContain('border-destructive/30');
+    expect(banner.className).toContain('bg-destructive/10');
+    expect(banner.className).toContain('text-foreground');
   });
 
   it('applies warning variant styling', () => {
@@ -98,8 +71,9 @@ describe('AnimatedBanner', () => {
       </AnimatedBanner>,
     );
     const banner = screen.getByRole('status');
-    expect(banner.className).toContain('border-amber-800');
-    expect(banner.className).toContain('text-amber-300');
+    expect(banner.className).toContain('border-warning-border');
+    expect(banner.className).toContain('bg-warning');
+    expect(banner.className).toContain('text-foreground');
   });
 
   it('applies success variant styling', () => {
@@ -109,8 +83,9 @@ describe('AnimatedBanner', () => {
       </AnimatedBanner>,
     );
     const banner = screen.getByRole('status');
-    expect(banner.className).toContain('border-green-800');
-    expect(banner.className).toContain('text-green-300');
+    expect(banner.className).toContain('border-success-border');
+    expect(banner.className).toContain('bg-success');
+    expect(banner.className).toContain('text-foreground');
   });
 
   it('allows role override', () => {

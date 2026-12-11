@@ -21,6 +21,7 @@ import {
   Monitor,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
+import { spring } from "@/lib/motion";
 import { useHistoryStore } from "@/store/historyStore";
 import { useToolStore } from "@/store/toolStore";
 import type { ToolMode } from "@/store/toolStore";
@@ -244,22 +245,24 @@ export function LeftToolbar() {
                   <button
                     aria-label={shortcut ? `${label} (${shortcut})` : label}
                     data-active={isActive ? "true" : undefined}
-                    className="relative flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                    className="relative flex items-center justify-center rounded-md text-muted-foreground pressable-icon hover:bg-accent hover:text-accent-foreground"
                     style={{ width: 'var(--toolbar-button-size, 36px)', height: 'var(--toolbar-button-size, 36px)' }}
                     onClick={onClick}
                     onMouseEnter={onMouseEnter}
                     onMouseLeave={onMouseLeave}
                   >
-                    {isActive && (
+                    {isActive && (mode ? (
                       <motion.div
-                        layoutId={prefersReduced ? undefined : "toolbar-indicator"}
+                        layoutId={prefersReduced ? undefined : "toolbar-mode-indicator"}
                         className="absolute inset-0 rounded-md bg-accent"
-                        transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                        transition={spring.snappy}
                       />
-                    )}
+                    ) : (
+                      <div className="absolute inset-0 rounded-md bg-accent" />
+                    ))}
                     <Icon className="relative z-10 h-4 w-4" style={isActive ? { color: 'var(--color-accent-foreground)' } : undefined} />
                     {badge !== undefined && badge > 0 && (
-                      <span className="absolute -top-1 -right-1 z-20 flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white">
+                      <span className="absolute -top-1 -right-1 z-20 flex h-4 w-4 items-center justify-center rounded-full bg-warning text-[9px] font-bold text-warning-foreground ring-1 ring-warning-border">
                         {badge}
                       </span>
                     )}

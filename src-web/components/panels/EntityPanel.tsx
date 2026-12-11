@@ -55,7 +55,7 @@ function CreateEntityForm({
       initial={prefersReduced ? false : { height: 0, opacity: 0 }}
       animate={{ height: 'auto', opacity: 1 }}
       transition={{ duration: duration.moderate, ease: ease.out }}
-      className="overflow-hidden border-b border-gray-200 dark:border-gray-700"
+      className="overflow-hidden border-b border-border"
     >
       <div
         className="p-3 space-y-2"
@@ -66,14 +66,14 @@ function CreateEntityForm({
           value={name}
           onChange={(e) => { setName(e.target.value); setError(null); }}
           placeholder="Entity name"
-          className="w-full px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800"
+          className="w-full px-2 py-1 text-sm border border-input rounded bg-background"
           autoFocus
         />
         <textarea
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Description (optional)"
-          className="w-full px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 resize-none"
+          className="w-full px-2 py-1 text-sm border border-input rounded bg-background resize-none"
           rows={2}
         />
         <input
@@ -81,21 +81,21 @@ function CreateEntityForm({
           value={codeRefsInput}
           onChange={(e) => setCodeRefsInput(e.target.value)}
           placeholder="Code refs (comma-separated, optional)"
-          className="w-full px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800"
+          className="w-full px-2 py-1 text-sm border border-input rounded bg-background"
         />
         {error && (
-          <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
+          <p className="text-xs text-destructive">{error}</p>
         )}
         <div className="flex gap-2">
           <button
             onClick={handleCreate}
-            className="text-xs bg-blue-600 text-white rounded px-3 py-1 hover:bg-blue-700"
+            className="text-xs bg-primary text-primary-foreground rounded px-3 py-1 hover:bg-primary-hover"
           >
             Create
           </button>
           <button
             onClick={onClose}
-            className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 px-2 py-1"
+            className="text-xs text-muted-foreground hover:text-foreground px-2 py-1"
           >
             Cancel
           </button>
@@ -164,22 +164,22 @@ function EntityRow({
   };
 
   return (
-    <div className="border-b border-gray-200 dark:border-gray-700">
+    <div className="border-b border-border">
       <button
         onClick={onToggle}
-        className="w-full px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center justify-between"
+        className="w-full px-3 py-2 text-left hover:bg-accent flex items-center justify-between"
       >
         <div className="min-w-0">
           <span className="text-sm font-medium">{entity.name}</span>
           <OriginLine origin={origin} />
           {entity.description && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{entity.description}</p>
+            <p className="text-xs text-muted-foreground truncate">{entity.description}</p>
           )}
         </div>
         <motion.span
-          className="text-xs text-gray-400 ml-2 inline-block"
+          className="text-xs text-muted-foreground ml-2 inline-block"
           animate={{ rotate: expanded ? 90 : 0 }}
-          transition={prefersReduced ? { duration: 0 } : { duration: duration.moderate, ease: ease.out }}
+          transition={prefersReduced ? { duration: 0 } : { duration: duration.moderate, ease: ease.inOut }}
         >
           {'\u25B8'}
         </motion.span>
@@ -196,14 +196,14 @@ function EntityRow({
             <div className="flex gap-1 justify-end">
               <button
                 onClick={handleEdit}
-                className="text-xs text-gray-500 hover:text-blue-600 px-1"
+                className="text-xs text-muted-foreground hover:text-primary px-1"
                 title="Edit entity"
               >
                 Edit
               </button>
               <button
                 onClick={() => setConfirmDelete(true)}
-                className="text-xs text-gray-500 hover:text-red-600 px-1"
+                className="text-xs text-muted-foreground hover:text-destructive px-1"
                 title="Delete entity"
               >
                 Delete
@@ -212,18 +212,18 @@ function EntityRow({
 
             {/* Delete confirmation */}
             {confirmDelete && (
-              <div className="bg-red-50 dark:bg-red-900/20 rounded p-2 space-y-1">
-                <p className="text-xs text-red-700 dark:text-red-300">Delete &ldquo;{entity.name}&rdquo;?</p>
+              <div className="bg-destructive/10 rounded p-2 space-y-1">
+                <p className="text-xs text-destructive">Delete &ldquo;{entity.name}&rdquo;?</p>
                 <div className="flex gap-2">
                   <button
                     onClick={handleDelete}
-                    className="text-xs bg-red-600 text-white rounded px-2 py-0.5 hover:bg-red-700"
+                    className="text-xs bg-destructive text-destructive-foreground rounded px-2 py-0.5 hover:bg-destructive/90"
                   >
                     Confirm
                   </button>
                   <button
                     onClick={() => setConfirmDelete(false)}
-                    className="text-xs text-gray-500 hover:text-gray-700"
+                    className="text-xs text-muted-foreground hover:text-foreground"
                   >
                     Cancel
                   </button>
@@ -233,46 +233,46 @@ function EntityRow({
 
             {/* Delete error */}
             {deleteError && (
-              <p className="text-xs text-red-600 dark:text-red-400">{deleteError}</p>
+              <p className="text-xs text-destructive">{deleteError}</p>
             )}
 
             {/* Edit mode */}
             {isEditing ? (
               <div className="space-y-2">
                 <div>
-                  <span className="text-xs font-medium text-gray-500">Name</span>
-                  <p className="text-xs text-gray-700 dark:text-gray-300 font-medium">{entity.name}</p>
+                  <span className="text-xs font-medium text-muted-foreground">Name</span>
+                  <p className="text-xs text-foreground font-medium">{entity.name}</p>
                 </div>
                 <div>
-                  <span className="text-xs font-medium text-gray-500">Description</span>
+                  <span className="text-xs font-medium text-muted-foreground">Description</span>
                   <textarea
                     value={editDescription.value}
                     onChange={(e) => editDescription.set(e.target.value)}
-                    className="w-full px-2 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 resize-none"
+                    className="w-full px-2 py-1 text-xs border border-input rounded bg-background resize-none"
                     rows={2}
                   />
                 </div>
                 <div>
-                  <span className="text-xs font-medium text-gray-500">Code refs</span>
+                  <span className="text-xs font-medium text-muted-foreground">Code refs</span>
                   {isAppend(entity.codeRefs) && <AppendCaption />}
                   <input
                     type="text"
                     value={editCodeRefs.value}
                     onChange={(e) => editCodeRefs.set(e.target.value)}
-                    className="w-full px-2 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800"
+                    className="w-full px-2 py-1 text-xs border border-input rounded bg-background"
                     placeholder="Comma-separated paths"
                   />
                 </div>
                 <div className="flex gap-2">
                   <button
                     onClick={handleSave}
-                    className="text-xs bg-blue-600 text-white rounded px-2 py-0.5 hover:bg-blue-700"
+                    className="text-xs bg-primary text-primary-foreground rounded px-2 py-0.5 hover:bg-primary-hover"
                   >
                     Save
                   </button>
                   <button
                     onClick={() => setIsEditing(false)}
-                    className="text-xs text-gray-500 hover:text-gray-700"
+                    className="text-xs text-muted-foreground hover:text-foreground"
                   >
                     Cancel
                   </button>
@@ -285,28 +285,28 @@ function EntityRow({
                     initial={prefersReduced ? false : { opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ duration: duration.normal, delay: 0.1, ease: ease.out }}
-                    className="text-xs text-gray-600 dark:text-gray-300"
+                    className="text-xs text-muted-foreground"
                   >
                     {entity.description}
                   </motion.p>
                 )}
                 {codeRefs.length > 0 && (
                   <div>
-                    <span className="text-xs font-medium text-gray-500">Code refs:</span>
+                    <span className="text-xs font-medium text-muted-foreground">Code refs:</span>
                     {isAppend(entity.codeRefs) && <AppendCaption />}
                     <ul className="ml-2">
                       {codeRefs.map((ref) => (
-                        <li key={ref} className="text-xs text-gray-500 font-mono">{ref}</li>
+                        <li key={ref} className="text-xs text-muted-foreground font-mono">{ref}</li>
                       ))}
                     </ul>
                   </div>
                 )}
                 {usages.length > 0 && (
                   <div>
-                    <span className="text-xs font-medium text-gray-500">Used in:</span>
+                    <span className="text-xs font-medium text-muted-foreground">Used in:</span>
                     <ul className="ml-2">
                       {usages.map((usage: EntityUsage) => (
-                        <li key={usage.canvasId} className="text-xs text-gray-500">
+                        <li key={usage.canvasId} className="text-xs text-muted-foreground">
                           {usage.canvasDisplayName} ({usage.edges.length} edge{usage.edges.length !== 1 ? 's' : ''})
                         </li>
                       ))}
@@ -314,7 +314,7 @@ function EntityRow({
                   </div>
                 )}
                 {usages.length === 0 && (
-                  <p className="text-xs text-gray-400 italic">Not referenced on any edges</p>
+                  <p className="text-xs text-muted-foreground italic">Not referenced on any edges</p>
                 )}
               </>
             )}
@@ -348,17 +348,17 @@ export function EntityPanel() {
   const prefersReduced = useReducedMotion();
 
   if (!project) {
-    return <div className="p-4 text-sm text-gray-500">No project loaded</div>;
+    return <div className="p-4 text-sm text-muted-foreground">No project loaded</div>;
   }
 
   return (
     <div className="flex flex-col h-full">
-      <div className="p-3 border-b border-gray-200 dark:border-gray-700">
+      <div className="p-3 border-b border-border">
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold">Entities</h3>
           <button
             onClick={() => setShowCreateForm(true)}
-            className="text-xs text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+            className="text-xs text-primary hover:underline"
           >
             + New Entity
           </button>
@@ -368,7 +368,7 @@ export function EntityPanel() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter entities..."
-          className="w-full px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800"
+          className="w-full px-2 py-1 text-sm border border-input rounded bg-background"
         />
       </div>
       {showCreateForm && (
@@ -380,7 +380,7 @@ export function EntityPanel() {
       <div className="flex-1 overflow-auto">
         {filtered.length === 0 ? (
           <motion.div
-            className="p-4 text-sm text-gray-500"
+            className="p-4 text-sm text-muted-foreground"
             {...withReducedMotion(prefersReduced, entrance.fadeUp)}
           >
             No entities in this scope

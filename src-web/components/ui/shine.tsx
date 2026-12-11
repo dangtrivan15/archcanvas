@@ -5,6 +5,7 @@
 
 import * as React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import { ease } from '@/lib/motion';
 
 interface ShineProps extends React.ComponentProps<'div'> {
   /** Shine color */
@@ -95,7 +96,7 @@ export function Shine({
         }}
         transition={{
           duration: duration / 1000,
-          ease: [0.4, 0, 0.2, 1],
+          ease: ease.inOut,
           delay: currentDelay / 1000,
         }}
         style={{

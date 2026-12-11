@@ -1,5 +1,5 @@
 import { enablePatches } from 'immer';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import { ReactFlowProvider } from "@xyflow/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -135,20 +135,23 @@ export function App() {
     useUiStore.getState().setLeftPanelRef(leftPanelRef);
     useUiStore.getState().setRightPanelRef(rightPanelRef);
 
-    // Restore persisted panel collapse states after a short delay
-    // (panel refs need time to initialize their imperative handles)
-    const timer = setTimeout(() => {
-      const { leftPanelCollapsed, rightPanelCollapsed } = useUiStore.getState();
-      if (leftPanelCollapsed) leftPanelRef.current?.collapse();
-      if (rightPanelCollapsed) rightPanelRef.current?.collapse();
-    }, 0);
-
     return () => {
-      clearTimeout(timer);
       useUiStore.getState().setLeftPanelRef(null);
       useUiStore.getState().setRightPanelRef(null);
     };
   }, []);
+
+  // The panels mount only once a project is open, after the gate. Their saved collapse
+  // state is applied as they mount, before the first paint, so the canvas never changes
+  // width after it has been framed. This runs before the panels' first onResize, which
+  // would otherwise record them as expanded.
+  const workspaceShown = !!fs && status !== 'needs_onboarding' && status !== 'error' && status !== 'loading';
+  useLayoutEffect(() => {
+    if (!workspaceShown) return;
+    const { leftPanelCollapsed, rightPanelCollapsed } = useUiStore.getState();
+    if (leftPanelCollapsed) leftPanelRef.current?.collapse();
+    if (rightPanelCollapsed) rightPanelRef.current?.collapse();
+  }, [workspaceShown]);
 
   // Sidebar width preset — read from store for dynamic panel sizing
   const sidebarWidthPreset = useUiStore((s) => s.sidebarWidthPreset);

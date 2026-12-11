@@ -38,6 +38,22 @@ export async function gotoApp(page: Page, path: string = '/'): Promise<void> {
 }
 
 /**
+ * Wait until the canvas viewport stops moving. Opening a project frames it
+ * with a short viewport tween, so pixel reads taken right away can land on
+ * a moving canvas.
+ */
+export async function waitForViewportToSettle(page: Page): Promise<void> {
+  const transform = () =>
+    page.evaluate(() => getComputedStyle(document.querySelector('.react-flow__viewport')!).transform);
+  for (let tries = 0; tries < 40; tries++) {
+    const before = await transform();
+    await page.waitForTimeout(250);
+    if (before === (await transform())) return;
+  }
+  throw new Error('canvas viewport kept moving');
+}
+
+/**
  * Reset to an empty project via the store (replaces the old
  * File > Open… menu click which now opens a native dialog).
  */

@@ -7,7 +7,7 @@ import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { asSentence } from '@/storage/errorText';
 
 const BUTTON =
-  'ml-2 rounded border border-current px-1.5 py-0.5 font-medium hover:bg-white/10 cursor-pointer';
+  'ml-2 rounded border border-current px-1.5 py-0.5 font-medium hover:bg-foreground/10 cursor-pointer';
 
 /** Shown over the canvas when the subsystem on screen has no loaded file: deleted, broken, or never found. */
 export function UnavailableCanvas() {

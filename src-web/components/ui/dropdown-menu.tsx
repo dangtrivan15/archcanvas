@@ -36,9 +36,6 @@ function DropdownMenuContent({
         sideOffset={sideOffset}
         className={cn(
           "z-50 min-w-[8rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md",
-          "origin-(--radix-dropdown-menu-content-transform-origin)",
-          "scale-95 opacity-0 transition-[opacity,transform] duration-150 ease-out",
-          "data-[state=open]:scale-100 data-[state=open]:opacity-100",
           className
         )}
         {...props}
@@ -235,9 +232,6 @@ function DropdownMenuSubContent({
       data-slot="dropdown-menu-sub-content"
       className={cn(
         "z-50 min-w-[8rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-lg",
-        "origin-(--radix-dropdown-menu-content-transform-origin)",
-        "scale-95 opacity-0 transition-[opacity,transform] duration-150 ease-out",
-        "data-[state=open]:scale-100 data-[state=open]:opacity-100",
         className
       )}
       {...props}

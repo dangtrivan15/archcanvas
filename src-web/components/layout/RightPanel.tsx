@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Slide } from '@/components/ui/slide';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
@@ -18,7 +17,6 @@ import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
 import { RegistryPanel } from '@/components/registry/RegistryPanel';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
-import { duration, ease } from '@/lib/motion';
 
 export function RightPanel() {
   const rightPanelCollapsed = useUiStore((s) => s.rightPanelCollapsed);
@@ -156,14 +154,8 @@ export function RightPanel() {
 
   return (
     <ScrollArea className="h-full overflow-hidden">
-      <Slide
-        motionKey={contentKey}
-        direction="right"
-        offset={12}
-        transition={{ duration: duration.fast, ease: ease.out }}
-      >
-        {content}
-      </Slide>
+      {/* Keyed so a new selection always mounts fresh panel state. No transition: selection is constant. */}
+      <div key={contentKey}>{content}</div>
     </ScrollArea>
   );
 }

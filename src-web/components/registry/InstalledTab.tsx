@@ -21,7 +21,8 @@ import { isKeycloakConfigured } from '@/core/auth/config';
 import { AuthStatusSection } from '@/components/auth/AuthStatusSection';
 import { RefreshCw, AlertTriangle, ArrowLeftRight, Layers, Trash2 } from 'lucide-react';
 
-export function InstalledTab() {
+/** `checkingForUpdates`: an update check is running, so the status line says so until its result arrives. */
+export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdates?: boolean }) {
   const builtinCount = useRegistryStore((s) => s.builtinCount);
   const projectLocalCount = useRegistryStore((s) => s.projectLocalCount);
   const projectLocalKeys = useRegistryStore((s) => s.projectLocalKeys);
@@ -81,12 +82,16 @@ export function InstalledTab() {
   return (
     <>
       <AuthStatusSection />
-      {notification && (
+      {checkingForUpdates ? (
+        <div className="mx-3 mt-2 rounded bg-muted px-3 py-2 text-xs text-muted-foreground" role="status">
+          Checking for updates…
+        </div>
+      ) : notification && (
         <div
           className={`mx-3 mt-2 rounded px-3 py-2 text-xs ${
             notification.type === 'success'
-              ? 'bg-emerald-500/15 text-emerald-400'
-              : 'bg-destructive/15 text-destructive'
+              ? 'bg-success text-success-foreground'
+              : 'bg-destructive/10 text-destructive'
           }`}
           role="status"
         >
@@ -96,26 +101,26 @@ export function InstalledTab() {
 
       {/* Summary badges */}
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-500">
+        <span className="inline-flex items-center gap-1 rounded bg-info px-2 py-0.5 text-xs font-medium text-info-foreground">
           <Layers className="size-3" /> {builtinCount} built-in
         </span>
         {projectLocalCount > 0 && (
-          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-500">
+          <span className="inline-flex items-center gap-1 rounded bg-success px-2 py-0.5 text-xs font-medium text-success-foreground">
             {projectLocalCount} project-local
           </span>
         )}
         {overrides.length > 0 && (
-          <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-500">
+          <span className="inline-flex items-center gap-1 rounded bg-warning px-2 py-0.5 text-xs font-medium text-warning-foreground">
             <ArrowLeftRight className="size-3" /> {overrides.length} override{overrides.length > 1 ? 's' : ''}
           </span>
         )}
         {remoteInstalledCount > 0 && (
-          <span className="inline-flex items-center gap-1 rounded bg-violet-500/15 px-2 py-0.5 text-xs font-medium text-violet-500">
+          <span className="inline-flex items-center gap-1 rounded bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">
             {remoteInstalledCount} community
           </span>
         )}
         {loadErrors.length > 0 && (
-          <span className="inline-flex items-center gap-1 rounded bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-500">
+          <span className="inline-flex items-center gap-1 rounded bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
             <AlertTriangle className="size-3" /> {loadErrors.length} error{loadErrors.length > 1 ? 's' : ''}
           </span>
         )}
@@ -124,10 +129,10 @@ export function InstalledTab() {
       {/* Errors section */}
       {loadErrors.length > 0 && (
         <div className="space-y-1">
-          <p className="text-sm font-medium text-red-500">Validation Errors</p>
+          <p className="text-sm font-medium text-destructive">Validation Errors</p>
           {loadErrors.map((err, i) => (
-            <div key={i} className="flex items-start gap-2 rounded border border-red-500/20 bg-red-500/5 p-2 text-xs">
-              <AlertTriangle className="size-3 mt-0.5 shrink-0 text-red-500" />
+            <div key={i} className="flex items-start gap-2 rounded border border-destructive/30 bg-destructive/5 p-2 text-xs">
+              <AlertTriangle className="size-3 mt-0.5 shrink-0 text-destructive" />
               <div>
                 <span className="font-medium text-card-foreground">{err.file}</span>
                 <p className="text-muted-foreground">{err.message}</p>
@@ -142,7 +147,7 @@ export function InstalledTab() {
         <div className="space-y-1">
           <p className="text-sm font-medium text-card-foreground">Project-Local Types</p>
           {isAuthenticated && keycloakEnabled && (
-            <p className="px-2 pb-1 text-[10px] text-muted-foreground/60">
+            <p className="px-2 pb-1 text-[10px] text-muted-foreground">
               Right-click a NodeDef to publish it to the community registry
             </p>
           )}
@@ -160,7 +165,7 @@ export function InstalledTab() {
                     <span className="text-muted-foreground">{def.metadata.displayName}</span>
                   </div>
                   {isOverride && (
-                    <span className="inline-flex items-center gap-1 text-amber-500" title="Overrides built-in type">
+                    <span className="inline-flex items-center gap-1 text-warning-foreground" title="Overrides built-in type">
                       <ArrowLeftRight className="size-3" /> override
                     </span>
                   )}
@@ -213,7 +218,7 @@ export function InstalledTab() {
                   </div>
                   <div className="flex items-center gap-2">
                     {hasUpdate && (
-                      <span className="text-amber-500 font-mono">
+                      <span className="text-warning-foreground font-mono">
                         v{entry?.version} → v{latestVer}
                       </span>
                     )}
@@ -236,7 +241,7 @@ export function InstalledTab() {
                               setApplyingKey(null);
                             }
                           }}
-                          className="rounded px-1.5 py-0.5 text-xs font-medium bg-sky-500/15 text-sky-500 hover:bg-sky-500/25 disabled:opacity-50"
+                          className="rounded px-1.5 py-0.5 text-xs font-medium border border-primary text-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50"
                         >
                           {isApplying ? 'Updating…' : 'Update'}
                         </button>
@@ -291,7 +296,7 @@ export function InstalledTab() {
                   <button
                     onClick={() => setUninstallTarget(null)}
                     disabled={uninstalling}
-                    className="rounded border border-border px-3 py-1.5 text-xs font-medium text-card-foreground hover:bg-accent/50 transition-colors disabled:opacity-50"
+                    className="rounded border border-border px-3 py-1.5 text-xs font-medium text-card-foreground hover:bg-accent/50 pressable disabled:opacity-50"
                   >
                     Cancel
                   </button>
@@ -310,7 +315,7 @@ export function InstalledTab() {
                       }
                     }}
                     disabled={uninstalling || !fs}
-                    className="rounded bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
+                    className="rounded bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 pressable disabled:opacity-50"
                     data-testid="uninstall-confirm-btn"
                   >
                     {uninstalling ? 'Uninstalling…' : 'Uninstall'}

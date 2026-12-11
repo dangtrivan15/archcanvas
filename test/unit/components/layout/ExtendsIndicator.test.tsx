@@ -48,8 +48,8 @@ describe('ExtendsIndicator (status bar)', () => {
     expect(screen.getByTestId('extends-errors').textContent).toBe('1 combined view error');
     const warnings = screen.getByTestId('extends-warnings');
     expect(warnings.textContent).toBe('2 warnings');
-    expect(warnings.className).toContain('text-amber-500');
-    expect(warnings.className).not.toContain('text-red-500');
+    expect(warnings.className).toContain('text-warning-foreground');
+    expect(warnings.className).not.toContain('text-destructive');
   });
 
   it('warnings alone are not shown as errors', () => {

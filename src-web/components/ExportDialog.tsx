@@ -5,6 +5,7 @@ import { Download, FileCode, FileText, Check } from 'lucide-react';
 import { useUiStore } from '@/store/uiStore';
 import { exportAndSave, ExportError } from '@/export';
 import type { ExportFormat } from '@/export';
+import { popIn } from '@/lib/motion';
 
 const FORMAT_OPTIONS: Array<{ value: ExportFormat; icon: typeof FileCode; label: string; description: string }> = [
   { value: 'svg', icon: FileCode, label: 'SVG', description: 'Vector image' },
@@ -61,18 +62,15 @@ export function ExportDialog() {
                 onClick={() => { setFormat(value); setError(null); }}
                 className={`relative flex flex-col items-center gap-1.5 rounded-lg border p-3 text-xs transition-colors hover:bg-accent/50 ${
                   format === value
-                    ? 'border-primary bg-accent/30'
+                    ? 'border-indicator bg-accent/30'
                     : 'border-border'
                 }`}
               >
-                <AnimatePresence>
+                <AnimatePresence initial={false}>
                   {format === value && (
                     <motion.div
                       key="check"
-                      initial={prefersReduced ? false : { scale: 0 }}
-                      animate={{ scale: 1 }}
-                      exit={prefersReduced ? undefined : { scale: 0 }}
-                      transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                      {...popIn(prefersReduced)}
                       className="absolute top-2 right-2"
                     >
                       <Check className="size-3.5 text-primary" />
@@ -99,7 +97,7 @@ export function ExportDialog() {
           <button
             onClick={handleExport}
             disabled={exporting}
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none"
+            className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground pressable hover:bg-primary-hover disabled:opacity-50 disabled:pointer-events-none"
           >
             <Download className="size-4" />
             {exporting ? 'Exporting\u2026' : 'Export'}

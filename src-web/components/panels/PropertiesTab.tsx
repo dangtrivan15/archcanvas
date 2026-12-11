@@ -1,12 +1,14 @@
-import { motion, useReducedMotion } from 'motion/react';
 import type { InlineNode } from '@/types';
 import type { ArgDef, NodeDef } from '@/types/nodeDefSchema';
 import type { PropertyValue } from '@/types/schema';
 import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { refusalText } from './refusalText';
 import { useGraphStore } from '@/store/graphStore';
 import { Checkbox } from '@/components/ui/checkbox';
-import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
+
+// Border, placeholder and focus ring come from the form-control base style in index.css.
+const controlClass = 'rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground';
 
 interface Props {
   node: InlineNode;
@@ -15,7 +17,6 @@ interface Props {
 }
 
 export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
-  const prefersReduced = useReducedMotion();
   const args = node.args ?? {};
 
   const [refusal, setRefusal] = useState<string | undefined>();
@@ -33,19 +34,19 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
   if (!nodeDef) {
     return (
       <div className="space-y-2">
-        <p className="text-xs text-amber-600">Unknown node type — raw args editor</p>
+        <p className="text-xs text-warning-foreground">Unknown node type — raw args editor</p>
         {refusal && (
-          <p role="alert" className="text-xs text-red-600">
+          <p role="alert" className="text-xs text-destructive">
             {refusal}
           </p>
         )}
         {Object.entries(args).map(([key, val]) => (
           <div key={key} className="flex items-center gap-2 text-xs">
-            <span className="font-mono text-gray-600 w-24 truncate">{key}</span>
+            <span className="font-mono text-muted-foreground w-24 truncate">{key}</span>
             <input
               value={String(val ?? '')}
               onChange={(e) => updateArg(key, e.target.value)}
-              className="flex-1 border rounded px-1 py-0.5"
+              className={`flex-1 ${controlClass}`}
             />
           </div>
         ))}
@@ -59,35 +60,24 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
   return (
     <div className="space-y-3">
       {refusal && (
-        <p role="alert" className="text-xs text-red-600">
+        <p role="alert" className="text-xs text-destructive">
           {refusal}
         </p>
       )}
-      {specArgs.map((arg, index) => (
-        <motion.div
-          key={arg.name}
-          className="text-xs"
-          initial={prefersReduced ? false : { opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: duration.normal, delay: Math.min(index * 0.03, 0.2), ease: ease.out }}
-        >
-          <label className="block font-medium text-gray-700 mb-0.5">
+      {specArgs.map((arg) => (
+        <div key={arg.name} className="text-xs">
+          <label className="block font-medium text-foreground mb-0.5">
             {arg.name}
-            {arg.required ? <span className="text-red-500 ml-0.5">*</span> : ''}
+            {arg.required ? <span className="text-destructive ml-0.5">*</span> : ''}
           </label>
           {renderArgInput(arg, args[arg.name], (val) => updateArg(arg.name, val))}
           {arg.description && (
-            <p className="text-gray-400 mt-0.5">{arg.description}</p>
+            <p className="text-muted-foreground mt-0.5">{arg.description}</p>
           )}
-        </motion.div>
+        </div>
       ))}
       {specArgs.length === 0 && (
-        <motion.p
-          className="text-xs text-gray-400"
-          {...withReducedMotion(prefersReduced, entrance.fadeUp)}
-        >
-          No configurable properties
-        </motion.p>
+        <p className="text-xs text-muted-foreground">No configurable properties</p>
       )}
     </div>
   );
@@ -98,7 +88,7 @@ function renderArgInput(
   value: PropertyValue | undefined,
   onChange: (val: PropertyValue) => void,
 ) {
-  const inputClass = 'w-full border rounded px-1 py-0.5 text-xs';
+  const inputClass = `w-full ${controlClass}`;
 
   switch (arg.type) {
     case 'boolean':
@@ -122,17 +112,23 @@ function renderArgInput(
 
     case 'enum':
       return (
-        <select
-          value={String(value ?? arg.default ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-          className={inputClass}
-        >
-          {(arg.options ?? []).map((opt) => (
-            <option key={opt} value={opt}>
-              {opt}
-            </option>
-          ))}
-        </select>
+        <div className="relative">
+          <select
+            value={String(value ?? arg.default ?? '')}
+            onChange={(e) => onChange(e.target.value)}
+            className={`${inputClass} appearance-none pr-6`}
+          >
+            {(arg.options ?? []).map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            aria-hidden
+            className="pointer-events-none absolute right-1.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+        </div>
       );
 
     case 'duration':

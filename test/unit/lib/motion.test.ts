@@ -1,10 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   duration,
   ease,
   spring,
   entrance,
-  bannerTransition,
+  modalMotion,
+  modalTransition,
+  popIn,
+  prefersReducedMotion,
+  reducedFade,
+  viewportDuration,
   withReducedMotion,
 } from '@/lib/motion';
 
@@ -14,7 +21,6 @@ describe('motion constants', () => {
       expect(duration.fast).toBe(0.12);
       expect(duration.normal).toBe(0.15);
       expect(duration.moderate).toBe(0.2);
-      expect(duration.slow).toBe(0.35);
     });
 
     it('all durations are positive numbers', () => {
@@ -26,35 +32,24 @@ describe('motion constants', () => {
   });
 
   describe('ease', () => {
-    it('exports easeOut string', () => {
-      expect(ease.out).toBe('easeOut');
+    it('out is the strong ease-out curve', () => {
+      expect(ease.out).toEqual([0.23, 1, 0.32, 1]);
     });
 
-    it('exports outExpo as a 4-element bezier array', () => {
-      expect(ease.outExpo).toHaveLength(4);
-      expect(ease.outExpo).toEqual([0.16, 1, 0.3, 1]);
+    it('inOut is the strong ease-in-out curve', () => {
+      expect(ease.inOut).toEqual([0.77, 0, 0.175, 1]);
     });
 
-    it('exports standard as a 4-element bezier array', () => {
-      expect(ease.standard).toHaveLength(4);
-      expect(ease.standard).toEqual([0.4, 0, 0.2, 1]);
+    it('matches the CSS --ease-out / --ease-in-out tokens', () => {
+      const css = readFileSync(resolve(__dirname, '../../../src-web/index.css'), 'utf8');
+      expect(css).toContain(`--ease-out: cubic-bezier(${ease.out.join(', ')});`);
+      expect(css).toContain(`--ease-in-out: cubic-bezier(${ease.inOut.join(', ')});`);
     });
   });
 
   describe('spring', () => {
-    it('snappy has expected spring config', () => {
-      expect(spring.snappy).toEqual({
-        type: 'spring',
-        stiffness: 500,
-        damping: 30,
-      });
-    });
-
-    it('smooth has expected spring config', () => {
-      expect(spring.smooth.type).toBe('spring');
-      expect(spring.smooth.stiffness).toBe(300);
-      expect(spring.smooth.damping).toBe(30);
-      expect(spring.smooth.bounce).toBe(0);
+    it('snappy is a no-overshoot spring', () => {
+      expect(spring.snappy).toEqual({ type: 'spring', duration: 0.25, bounce: 0 });
     });
   });
 
@@ -63,29 +58,25 @@ describe('motion constants', () => {
       expect(entrance.fadeUp.initial).toEqual({ opacity: 0, y: 8 });
       expect(entrance.fadeUp.animate).toEqual({ opacity: 1, y: 0 });
     });
-
-    it('fade has initial with opacity only', () => {
-      expect(entrance.fade.initial).toEqual({ opacity: 0 });
-      expect(entrance.fade.animate).toEqual({ opacity: 1 });
-    });
-
-    it('slideInRight has initial with x offset', () => {
-      expect(entrance.slideInRight.initial).toEqual({ opacity: 0, x: 12 });
-      expect(entrance.slideInRight.animate).toEqual({ opacity: 1, x: 0 });
-    });
-
-    it('slideInLeft has initial with negative x offset', () => {
-      expect(entrance.slideInLeft.initial).toEqual({ opacity: 0, x: -12 });
-      expect(entrance.slideInLeft.animate).toEqual({ opacity: 1, x: 0 });
-    });
   });
 
-  describe('bannerTransition', () => {
-    it('uses normal duration and easeOut', () => {
-      expect(bannerTransition).toEqual({
-        duration: duration.normal,
-        ease: ease.out,
-      });
+  describe('modalMotion', () => {
+    it('enters in 200 ms and exits in 150 ms with the strong ease-out', () => {
+      const m = modalMotion(false);
+      expect(m.content.initial).toEqual({ opacity: 0, scale: 0.95 });
+      expect(m.content.animate.transition).toEqual(modalTransition.enter);
+      expect(m.content.exit.transition).toEqual(modalTransition.exit);
+      expect(m.overlay.initial).toEqual({ opacity: 0 });
+      expect(modalTransition.enter).toEqual({ duration: 0.2, ease: [0.23, 1, 0.32, 1] });
+      expect(modalTransition.exit).toEqual({ duration: 0.15, ease: [0.23, 1, 0.32, 1] });
+    });
+
+    it('only fades, over 150 ms, under reduced motion', () => {
+      const m = modalMotion(true);
+      expect(m.content.initial).toEqual({ opacity: 0 });
+      expect(m.content.animate).toEqual({ opacity: 1, transition: reducedFade });
+      expect(m.overlay.exit).toEqual({ opacity: 0, transition: reducedFade });
+      expect(reducedFade).toEqual({ duration: 0.15, ease: [0.23, 1, 0.32, 1] });
     });
   });
 });
@@ -100,11 +91,17 @@ describe('withReducedMotion', () => {
     expect(result.transition).toEqual(preset.transition);
   });
 
-  it('returns static values when prefersReduced is true', () => {
+  it('keeps only a 150 ms fade when prefersReduced is true', () => {
     const result = withReducedMotion(true, preset);
-    expect(result.initial).toBe(false);
-    expect(result.animate).toEqual(preset.animate);
+    expect(result.initial).toEqual({ opacity: 0 });
+    expect(result.animate).toEqual({ opacity: 1 });
     expect(result.exit).toBeUndefined();
+    expect(result.transition).toEqual({ duration: 0.15, ease: [0.23, 1, 0.32, 1] });
+  });
+
+  it('skips the entrance under reduced motion when the preset does not fade', () => {
+    const result = withReducedMotion(true, { initial: { y: 8 }, animate: { y: 0 }, transition: { duration: 0.2 } });
+    expect(result.initial).toBe(false);
     expect(result.transition).toEqual({ duration: 0 });
   });
 
@@ -112,5 +109,51 @@ describe('withReducedMotion', () => {
     const result = withReducedMotion(null, preset);
     expect(result.initial).toEqual(preset.initial);
     expect(result.transition).toEqual(preset.transition);
+  });
+});
+
+describe('popIn', () => {
+  it('never starts from scale 0', () => {
+    const p = popIn(false);
+    expect(p.initial).toEqual({ opacity: 0, scale: 0.9 });
+    expect(p.transition).toEqual({ duration: 0.15, ease: [0.23, 1, 0.32, 1] });
+    expect(p.exit).toEqual({ opacity: 0, scale: 0.9, transition: { duration: 0.12, ease: [0.23, 1, 0.32, 1] } });
+  });
+
+  it('keeps only the fade under reduced motion', () => {
+    const p = popIn(true);
+    expect(p.initial).toEqual({ opacity: 0 });
+    expect(p.exit).toEqual({ opacity: 0 });
+  });
+});
+
+describe('prefersReducedMotion / viewportDuration', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const stubReducedMotion = (reduce: boolean) =>
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(prefers-reduced-motion: reduce)' ? reduce : false,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    );
+
+  it('passes the tween duration through normally', () => {
+    stubReducedMotion(false);
+    expect(prefersReducedMotion()).toBe(false);
+    expect(viewportDuration(300)).toBe(300);
+  });
+
+  it('makes viewport tweens instant under reduced motion', () => {
+    stubReducedMotion(true);
+    expect(prefersReducedMotion()).toBe(true);
+    expect(viewportDuration(400)).toBe(0);
   });
 });

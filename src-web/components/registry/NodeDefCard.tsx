@@ -49,12 +49,12 @@ export function NodeDefCard({ item, onSelect }: NodeDefCardProps) {
       </div>
       <div className="ml-2 shrink-0">
         {installedVer !== undefined ? (
-          <span className="inline-flex items-center rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-500"
+          <span className="inline-flex items-center rounded bg-success px-1.5 py-0.5 text-xs font-medium text-success-foreground"
             data-testid={`installed-badge-${key}`}>
             Installed v{installedVer}
           </span>
         ) : (
-          <span className="inline-flex items-center rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-medium text-sky-500">
+          <span className="inline-flex items-center rounded border border-primary px-1.5 py-0.5 text-xs font-medium text-primary">
             Install
           </span>
         )}

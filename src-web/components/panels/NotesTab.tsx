@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { isAppend, listEntries, withEntries, type Appendable, type EdgeEndpoint, type Note } from '@/types';
 import { useGraphStore } from '@/store/graphStore';
-import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
+import { duration, ease } from '@/lib/motion';
 import { AppendCaption } from './AppendCaption';
 
 /** `notes` is the field as the file holds it; in a patch file it may be `{ append: [...] }`. */
@@ -111,15 +111,10 @@ export function NotesTab(props: Props) {
     <div className="space-y-2">
       {isAppend(props.notes) && <AppendCaption />}
       {notes.length === 0 && !showForm && !isEditing && (
-        <motion.p
-          className="text-xs text-gray-400"
-          {...withReducedMotion(prefersReduced, entrance.fadeUp)}
-        >
-          No notes yet.
-        </motion.p>
+        <p className="text-xs text-muted-foreground">No notes yet.</p>
       )}
 
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {notes.map((note, i) => (
           <motion.div
             key={note.id ?? `legacy-${i}`}
@@ -140,35 +135,32 @@ export function NotesTab(props: Props) {
             ) : (
               <>
                 <div className="flex items-center justify-between">
-                  <span className="font-medium text-gray-700">{note.author}</span>
+                  <span className="font-medium text-foreground">{note.author}</span>
                   <span className="hidden group-hover:flex gap-1">
                     <button
                       onClick={() => startEdit(i)}
-                      className="text-gray-400 hover:text-blue-600 px-1"
+                      className="text-muted-foreground hover:text-primary px-1"
                     >
                       Edit
                     </button>
                     <button
                       onClick={() => deleteNote(i)}
-                      className="text-gray-400 hover:text-red-600 px-1"
+                      className="text-muted-foreground hover:text-destructive px-1"
                     >
                       Delete
                     </button>
                   </span>
                 </div>
-                <p className="text-gray-700 whitespace-pre-wrap">{note.content}</p>
+                <p className="text-foreground whitespace-pre-wrap">{note.content}</p>
                 {(note.tags ?? []).length > 0 && (
                   <div className="flex flex-wrap gap-1 mt-1">
                     {(note.tags ?? []).map((tag) => (
-                      <motion.span
+                      <span
                         key={tag}
-                        initial={prefersReduced ? false : { scale: 0.8, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        transition={{ duration: duration.normal, ease: ease.out }}
-                        className="bg-blue-50 text-blue-700 rounded px-1.5 py-0.5 text-[10px]"
+                        className="bg-accent text-accent-foreground rounded px-1.5 py-0.5 text-[10px]"
                       >
                         {tag}
-                      </motion.span>
+                      </span>
                     ))}
                   </div>
                 )}
@@ -201,7 +193,7 @@ export function NotesTab(props: Props) {
       {!showForm && !isEditing && (
         <button
           onClick={() => setShowForm(true)}
-          className="text-xs text-blue-600 hover:underline mt-1"
+          className="text-xs text-primary hover:underline mt-1"
         >
           + Add Note
         </button>
@@ -222,7 +214,7 @@ function NoteForm({ form, onChange, onSave, onCancel }: NoteFormProps) {
   return (
     <div className="space-y-1.5">
       <div>
-        <label className="text-gray-500">Author</label>
+        <label className="text-muted-foreground">Author</label>
         <input
           className={inputClass}
           placeholder="anonymous"
@@ -231,7 +223,7 @@ function NoteForm({ form, onChange, onSave, onCancel }: NoteFormProps) {
         />
       </div>
       <div>
-        <label className="text-gray-500">Content</label>
+        <label className="text-muted-foreground">Content</label>
         <textarea
           className={`${inputClass} resize-none h-16`}
           placeholder="Note content..."
@@ -240,7 +232,7 @@ function NoteForm({ form, onChange, onSave, onCancel }: NoteFormProps) {
         />
       </div>
       <div>
-        <label className="text-gray-500">Tags (comma-separated)</label>
+        <label className="text-muted-foreground">Tags (comma-separated)</label>
         <input
           className={inputClass}
           placeholder="e.g. todo, revisit"
@@ -251,13 +243,13 @@ function NoteForm({ form, onChange, onSave, onCancel }: NoteFormProps) {
       <div className="flex gap-2 pt-0.5">
         <button
           onClick={onSave}
-          className="text-xs bg-blue-600 text-white rounded px-2 py-0.5 hover:bg-blue-700"
+          className="text-xs bg-primary text-primary-foreground rounded px-2 py-0.5 hover:bg-primary-hover"
         >
           Save
         </button>
         <button
           onClick={onCancel}
-          className="text-xs text-gray-500 hover:text-gray-700 px-2 py-0.5"
+          className="text-xs text-muted-foreground hover:text-foreground px-2 py-0.5"
         >
           Cancel
         </button>

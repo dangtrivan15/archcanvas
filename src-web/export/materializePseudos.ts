@@ -18,9 +18,13 @@ const PSEUDO_SELECTORS = ['::before', '::after'] as const;
  * Walk the original and cloned trees in parallel. For every element that has
  * a visible `::before` or `::after` pseudo-element, insert a real `<span>`
  * into the clone with the pseudo-element's computed styles.
+ *
+ * Every original/clone pair is collected before the first span is inserted:
+ * an inserted span is itself an element, so a walk that inserts as it goes
+ * pairs every later original element with the clone element before its twin.
  */
 export function materializePseudos(original: HTMLElement, clone: HTMLElement): void {
-  materializeForElement(original, clone);
+  const pairs: Array<[HTMLElement, HTMLElement]> = [[original, clone]];
 
   const origWalker = document.createTreeWalker(original, NodeFilter.SHOW_ELEMENT);
   const cloneWalker = document.createTreeWalker(clone, NodeFilter.SHOW_ELEMENT);
@@ -29,9 +33,13 @@ export function materializePseudos(original: HTMLElement, clone: HTMLElement): v
   let cloneNode = cloneWalker.nextNode() as HTMLElement | null;
 
   while (origNode && cloneNode) {
-    materializeForElement(origNode, cloneNode);
+    pairs.push([origNode, cloneNode]);
     origNode = origWalker.nextNode() as HTMLElement | null;
     cloneNode = cloneWalker.nextNode() as HTMLElement | null;
+  }
+
+  for (const [origEl, cloneEl] of pairs) {
+    materializeForElement(origEl, cloneEl);
   }
 }
 

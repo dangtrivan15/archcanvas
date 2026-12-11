@@ -453,6 +453,26 @@ describe('CommandPalette', () => {
     expect(editGroup.textContent).not.toContain('Redo');
   });
 
+  it('> prefix with a shortcut: finds the action bound to it', async () => {
+    renderPalette(true);
+    await setQuery('>⌘s');
+    expect(screen.getByTestId('cmdk-group-File').textContent).toContain('Save');
+  });
+
+  // --- Row content ---
+
+  it('an action row shows its shortcut as a keycap and a line icon, never an emoji', () => {
+    renderPalette(true);
+    const save = screen.getAllByTestId('cmdk-item').find((el) => el.dataset.value === 'action:save')!;
+    expect(save.textContent).toContain('⌘S');
+    expect(save.querySelector('kbd')?.textContent).toBe('⌘S');
+    expect(save.querySelector('svg')).not.toBeNull();
+    const withEmoji = Array.from(save.querySelectorAll('*')).filter((el) =>
+      /\p{Extended_Pictographic}/u.test(el.textContent ?? ''),
+    );
+    expect(withEmoji).toEqual([]);
+  });
+
   // --- Prefix filtering: @ Nodes ---
 
   it('@ prefix: shows only Nodes group', async () => {

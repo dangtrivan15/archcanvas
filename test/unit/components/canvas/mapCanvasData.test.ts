@@ -157,6 +157,17 @@ describe('mapRemovedNodes', () => {
     expect(result).toEqual([]);
   });
 
+  it('draws removed ghosts beneath live nodes so they never cover one', () => {
+    // A ghost is opaque (its text must meet 4.5:1), and one without a saved position lands at
+    // {0,0}, where a live node may sit; drawn on top it would hide that live node entirely.
+    const baseCanvas = makeCanvas({ nodes: [{ id: 'old-node', type: 'compute/service' }] } as any);
+    const currentCanvas = makeCanvas({ nodes: [] } as any);
+    const diff = diffCanvas(baseCanvas, currentCanvas, 'test');
+
+    const [ghost] = mapRemovedNodes({ diff, baseCanvas, resolve: () => undefined });
+    expect(ghost.zIndex).toBeLessThan(0);
+  });
+
   it('creates ghost nodes for removed items', () => {
     const baseCanvas = makeCanvas({
       nodes: [

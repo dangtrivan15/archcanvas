@@ -30,10 +30,14 @@ function TooltipTrigger({
 
 function TooltipContent({
   className,
+  arrowClassName,
   sideOffset = 0,
   children,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+}: React.ComponentProps<typeof TooltipPrimitive.Content> & {
+  /** Classes for the arrow; a tooltip that changes its surface passes the same surface here. */
+  arrowClassName?: string
+}) {
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
@@ -41,16 +45,17 @@ function TooltipContent({
         sideOffset={sideOffset}
         className={cn(
           "z-50 w-fit rounded-md bg-foreground px-3 py-1.5 text-xs text-balance text-background",
-          "origin-(--radix-tooltip-content-transform-origin)",
-          "scale-95 opacity-0 transition-[opacity,transform] duration-150 ease-out",
-          "data-[state=delayed-open]:scale-100 data-[state=delayed-open]:opacity-100",
-          "data-[state=instant-open]:scale-100 data-[state=instant-open]:opacity-100",
           className
         )}
         {...props}
       >
         {children}
-        <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground" />
+        <TooltipPrimitive.Arrow
+          className={cn(
+            "z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground",
+            arrowClassName
+          )}
+        />
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   )

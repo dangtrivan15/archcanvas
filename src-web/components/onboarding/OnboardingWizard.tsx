@@ -5,8 +5,17 @@ import { InitMethodStep } from './InitMethodStep';
 import { AgentSetupStep } from './AgentSetupStep';
 import { TemplatePickerStep } from './TemplatePickerStep';
 import type { ArchTemplate } from '@/core/templates/schema';
+import { duration, ease } from '@/lib/motion';
 
 type WizardStep = 'init-method' | 'agent-setup' | 'template-picker';
+
+// Forward (+1) enters from the right and leaves to the left; Back (−1) mirrors it.
+// Functions of `custom`, so a step that is already leaving follows the latest direction.
+const stepVariants = {
+  enter: (dir: number) => ({ x: 50 * dir, opacity: 0 }),
+  center: { x: 0, opacity: 1 },
+  exit: (dir: number) => ({ x: -50 * dir, opacity: 0 }),
+};
 
 export function OnboardingWizard() {
   const [step, setStep] = useState<WizardStep>('init-method');
@@ -27,17 +36,18 @@ export function OnboardingWizard() {
     useFileStore.getState().completeOnboarding('template', template);
   }
 
-  const xOffset = prefersReduced ? 0 : 50 * direction;
-
   return (
-    <div className="flex h-screen flex-col items-center justify-center bg-background text-foreground">
-      <AnimatePresence custom={direction}>
+    <div className="relative flex h-screen flex-col items-center justify-center bg-background text-foreground">
+      {/* popLayout takes the leaving step out of layout: the two steps never stack. */}
+      <AnimatePresence custom={direction} mode="popLayout">
         <motion.div
           key={step}
-          initial={prefersReduced ? false : { x: xOffset, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          exit={prefersReduced ? undefined : { x: -xOffset, opacity: 0 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          custom={direction}
+          variants={stepVariants}
+          initial={prefersReduced ? false : 'enter'}
+          animate="center"
+          exit={prefersReduced ? undefined : 'exit'}
+          transition={{ duration: duration.moderate, ease: ease.out }}
         >
           {step === 'init-method' && (
             <InitMethodStep

@@ -35,7 +35,7 @@ function ResizableHandle({
       )}
       {...props}
     >
-      <div className="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-primary opacity-0 transition-opacity duration-150 group-hover:opacity-30 aria-[orientation=horizontal]:inset-x-0 aria-[orientation=horizontal]:inset-y-auto aria-[orientation=horizontal]:top-1/2 aria-[orientation=horizontal]:h-[2px] aria-[orientation=horizontal]:w-full aria-[orientation=horizontal]:-translate-y-1/2 aria-[orientation=horizontal]:translate-x-0" />
+      <div className="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-indicator opacity-0 transition-opacity duration-150 group-hover:opacity-30 aria-[orientation=horizontal]:inset-x-0 aria-[orientation=horizontal]:inset-y-auto aria-[orientation=horizontal]:top-1/2 aria-[orientation=horizontal]:h-[2px] aria-[orientation=horizontal]:w-full aria-[orientation=horizontal]:-translate-y-1/2 aria-[orientation=horizontal]:translate-x-0" />
     </ResizablePrimitive.Separator>
   )
 }

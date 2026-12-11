@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { deriveId } from '@/lib/deriveId';
+import { duration, ease, modalMotion } from '@/lib/motion';
 import { isFlatYamlName } from '@/core/refName';
 import { useFileStore } from '@/store/fileStore';
 import { useGraphStore } from '@/store/graphStore';
@@ -23,7 +24,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
   const [error, setError] = useState<string | null>(null);
 
   const prefersReduced = useReducedMotion();
-  const duration = prefersReduced ? 0 : undefined;
+  const m = modalMotion(prefersReduced);
 
   // Auto-derive ID and filename from name (unless user has overridden)
   const derivedId = useMemo(() => deriveId(name), [name]);
@@ -131,10 +132,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
             <Dialog.Overlay forceMount asChild>
               <motion.div
                 className="fixed inset-0 z-50 bg-black/40"
-                initial={prefersReduced ? false : { opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={prefersReduced ? undefined : { opacity: 0 }}
-                transition={{ duration: duration ?? 0.15, ease: 'easeOut' }}
+                {...m.overlay}
               />
             </Dialog.Overlay>
             <Dialog.Content
@@ -144,10 +142,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
             >
               <motion.div
                 className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-popover p-6 shadow-2xl"
-                initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95 }}
-                transition={{ duration: duration ?? 0.2, ease: [0.16, 1, 0.3, 1] }}
+                {...m.content}
               >
                 <Dialog.Title className="text-lg font-semibold text-popover-foreground">
                   Create Subsystem
@@ -167,7 +162,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
                       value={name}
                       onChange={(e) => handleNameChange(e.target.value)}
                       placeholder="e.g., Order Service"
-                      className="w-full rounded border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
+                      className="w-full rounded border border-input bg-background px-3 py-2 text-sm text-foreground"
                       autoFocus
                     />
                   </div>
@@ -182,7 +177,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
                       value={effectiveId}
                       onChange={(e) => handleIdChange(e.target.value)}
                       placeholder="auto-derived from name"
-                      className="w-full rounded border border-border bg-background px-3 py-2 text-sm text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
+                      className="w-full rounded border border-input bg-background px-3 py-2 text-sm text-muted-foreground"
                     />
                   </div>
 
@@ -196,7 +191,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
                       value={effectiveFile}
                       onChange={(e) => handleFileChange(e.target.value)}
                       placeholder="auto-derived from name"
-                      className="w-full rounded border border-border bg-background px-3 py-2 text-sm text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
+                      className="w-full rounded border border-input bg-background px-3 py-2 text-sm text-muted-foreground"
                     />
                   </div>
 
@@ -209,7 +204,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
                         initial={prefersReduced ? false : { opacity: 0, y: -8 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={prefersReduced ? undefined : { opacity: 0, y: -8 }}
-                        transition={{ duration: 0.15 }}
+                        transition={{ duration: duration.normal, ease: ease.out }}
                       >
                         {error}
                       </motion.p>
@@ -219,19 +214,18 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
 
                 <div className="mt-6 flex justify-end gap-2">
                   <button
-                    className="rounded px-4 py-2 text-sm text-muted-foreground hover:bg-accent"
+                    className="pressable rounded px-4 py-2 text-sm text-muted-foreground hover:bg-accent"
                     onClick={() => handleOpenChange(false)}
                   >
                     Cancel
                   </button>
-                  <motion.button
+                  <button
                     data-testid="subsystem-create-btn"
-                    className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground hover:bg-primary/90"
+                    className="pressable rounded bg-primary px-4 py-2 text-sm text-primary-foreground hover:bg-primary-hover"
                     onClick={handleSubmit}
-                    whileTap={prefersReduced ? undefined : { scale: 0.97 }}
                   >
                     Create
-                  </motion.button>
+                  </button>
                 </div>
               </motion.div>
             </Dialog.Content>
