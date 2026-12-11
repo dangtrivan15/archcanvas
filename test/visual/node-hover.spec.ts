@@ -1,34 +1,56 @@
 import { test, expect } from "@playwright/test";
 import { gotoApp } from "../e2e/e2e-helpers";
+import { LEGACY_SHAPES, legacyShapeFiles, openWithLocalTypes } from "../e2e/helpers/legacyShapes";
 
 /**
  * Visual regression tests for node hover states.
  *
- * Covers all 9 shapes in default, hover, and selected states.
- * Uses toHaveScreenshot() for pixel-level comparison against baselines.
+ * Covers every outline in default, hover, and selected states:
+ *   - the outlines built-in types use (rectangle, cylinder, pipe, stadium), and the container;
+ *   - the outlines only custom types still use (hexagon, parallelogram, cloud, document, diamond),
+ *     through project-local NodeDefs `legacy/<shape>` in an in-memory project's
+ *     `.archcanvas/nodedefs/`, loaded the way the app loads a project's own types.
+ * Plus a pipe with a long name, whose text must stay clear of the end face.
+ * Uses toHaveScreenshot() for pixel-level comparison against baselines; each baseline is named
+ * after the outline it shows.
  *
- * All nodes are added via the store with explicit positions for deterministic rendering.
+ * All nodes are added via the store with explicit positions, at zoom 1, for deterministic
+ * rendering. (A project opened with nodes would be framed to fit, at a zoom that depends on
+ * every node on it.)
  *
  * Baseline management:
  *   npm run test:visual-update   — regenerate snapshots
  *   npm run test:visual          — compare against baselines
  */
 
-// Shape → node type mapping. Each node is placed at a fixed position.
-const SHAPE_NODES: Array<{
+interface ShapeNode {
   shape: string;
   type: string;
   displayName: string;
-}> = [
+}
+
+// Outlines of built-in types. Each node is placed at a fixed position.
+const BUILT_IN_SHAPE_NODES: ShapeNode[] = [
   { shape: "rectangle", type: "compute/service", displayName: "Service" },
   { shape: "cylinder", type: "data/database", displayName: "Database" },
-  { shape: "hexagon", type: "messaging/stream-processor", displayName: "Stream Processor" },
-  { shape: "parallelogram", type: "messaging/message-queue", displayName: "Message Queue" },
-  { shape: "cloud", type: "network/cdn", displayName: "CDN" },
+  { shape: "pipe", type: "messaging/message-queue", displayName: "Message Queue" },
   { shape: "stadium", type: "network/api-gateway", displayName: "API Gateway" },
-  { shape: "document", type: "observability/logging", displayName: "Logging" },
-  { shape: "diamond", type: "compute/function", displayName: "Transform" },
 ];
+
+// Outlines only custom types use: one project-local type per outline.
+const LEGACY_SHAPE_NODES: ShapeNode[] = LEGACY_SHAPES.map((shape) => ({
+  shape,
+  type: `legacy/${shape}`,
+  displayName: shape[0].toUpperCase() + shape.slice(1),
+}));
+
+/** The project the legacy types live in. It holds an entity, as a project with nothing in it opens onboarding. */
+const NO_NODES = `apiVersion: v1
+project:
+  name: legacy
+entities:
+  - name: Outline
+`;
 
 /**
  * Add a single node to the canvas via the store with a fixed position.
@@ -62,16 +84,9 @@ function nodeLocator(page: import("@playwright/test").Page, shape: string) {
   return page.locator(`.react-flow__node .node-shape-${shape}`);
 }
 
-test.describe("Node hover states — visual regression", () => {
-  test.beforeEach(async ({ page }) => {
-    await gotoApp(page);
-  });
-
-  // -----------------------------------------------------------------------
-  // All shapes: default, hover, selected states
-  // -----------------------------------------------------------------------
-
-  for (const { shape, type, displayName } of SHAPE_NODES) {
+/** The default, hover and selected screenshots of each node. */
+function shapeStateTests(nodes: ShapeNode[]) {
+  for (const { shape, type, displayName } of nodes) {
     test(`${shape}: default state`, async ({ page }) => {
       await addNodeViaStore(page, `test-${shape}`, type, displayName);
       const node = nodeLocator(page, shape);
@@ -104,6 +119,25 @@ test.describe("Node hover states — visual regression", () => {
       await expect(node).toHaveScreenshot(`${shape}-selected.png`);
     });
   }
+}
+
+test.describe("Node hover states — visual regression", () => {
+  test.beforeEach(async ({ page }) => {
+    await gotoApp(page);
+  });
+
+  // -----------------------------------------------------------------------
+  // Outlines of built-in types: default, hover, selected states
+  // -----------------------------------------------------------------------
+
+  shapeStateTests(BUILT_IN_SHAPE_NODES);
+
+  test("pipe: a long name stays clear of the end face", async ({ page }) => {
+    await addNodeViaStore(page, "test-pipe", "messaging/message-queue", "Order events dead-letter queue (retries)");
+    const node = nodeLocator(page, "pipe");
+    await expect(node).toBeVisible();
+    await expect(node).toHaveScreenshot("pipe-long-name.png");
+  });
 
   // -----------------------------------------------------------------------
   // Container shape — uses shape: container
@@ -158,4 +192,18 @@ test.describe("Node hover states — visual regression", () => {
     await expect(rectangle).toHaveScreenshot("multi-rectangle-hover.png");
     await expect(cylinder).toHaveScreenshot("multi-cylinder-default.png");
   });
+});
+
+// -------------------------------------------------------------------------
+// Outlines only custom types use: project-local NodeDefs
+// -------------------------------------------------------------------------
+
+test.describe("Node hover states — visual regression (custom-type outlines)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/");
+    await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+    await openWithLocalTypes(page, { ...legacyShapeFiles(), ".archcanvas/main.yaml": NO_NODES }, "legacy");
+  });
+
+  shapeStateTests(LEGACY_SHAPE_NODES);
 });

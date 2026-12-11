@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
-import { openMemoryProject } from './helpers/memoryProject';
+import { legacyShapeFiles, openWithLocalTypes } from './helpers/legacyShapes';
 import { channelDiff, colorColumn, type Rgb } from './helpers/pixels';
 
 test.describe('UI polish regression tests', () => {
@@ -276,24 +276,31 @@ test.describe('clip-path node shapes', () => {
   // Strokes are 1.5 CSS px: read them at 4 device px per CSS px.
   test.use({ deviceScaleFactor: 4 });
 
+  // No built-in type uses a clip-path outline any more: these are project-local types. The
+  // diamond and the trapezoid are in the compute namespace, whose outline colour the hover and
+  // selection test needs.
+  const TYPES = {
+    ...legacyShapeFiles('compute', ['diamond', 'trapezoid']),
+    ...legacyShapeFiles('legacy', ['pentagon', 'hexagon']),
+  };
   const PROJECT = `apiVersion: v1
 project:
   name: shapes
 nodes:
   - id: dia
-    type: compute/function
+    type: compute/diamond
     displayName: Resize
     position: { x: 0, y: 0 }
   - id: tra
-    type: compute/cron-job
+    type: compute/trapezoid
     displayName: Nightly
     position: { x: 260, y: 0 }
   - id: pen
-    type: observability/monitoring
+    type: legacy/pentagon
     displayName: Monitor
     position: { x: 520, y: 0 }
   - id: hex
-    type: integration/etl-pipeline
+    type: legacy/hexagon
     displayName: Pipeline
     position: { x: 780, y: 0 }
 `;
@@ -303,15 +310,15 @@ project:
   name: shapes
 nodes:
   - id: dia
-    type: compute/function
+    type: compute/diamond
     displayName: Resize
     position: { x: 0, y: 0 }
   - id: tra
-    type: compute/cron-job
+    type: compute/trapezoid
     displayName: Hourly
     position: { x: 260, y: 0 }
   - id: gone
-    type: compute/function
+    type: compute/diamond
     displayName: Gone
     position: { x: 0, y: 200 }
 `;
@@ -324,8 +331,10 @@ nodes:
     }, [palette, mode]);
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openMemoryProject(page, { '.archcanvas/main.yaml': PROJECT }, 'shapes');
-    await expect(arch(page, 'hex')).toBeVisible();
+    await openWithLocalTypes(page, { ...TYPES, '.archcanvas/main.yaml': PROJECT }, 'shapes');
+    for (const [id, shape] of [['dia', 'diamond'], ['tra', 'trapezoid'], ['pen', 'pentagon'], ['hex', 'hexagon']]) {
+      await expect(arch(page, id)).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
+    }
     await page.mouse.move(1, 1);
     await waitForViewportToSettle(page);
   }
