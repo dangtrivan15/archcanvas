@@ -154,7 +154,7 @@ test.describe('UI polish regression tests', () => {
     await gotoApp(page);
 
     const selectBg = page.getByRole('button', { name: 'Select (V)' }).locator('div.bg-accent');
-    const legendBtn = page.getByRole('button', { name: 'Color Legend', exact: true });
+    const legendBtn = page.getByRole('button', { name: 'Key', exact: true });
 
     await legendBtn.click();
     // Read once, without retrying: a highlight that flies in is translated right after the click.

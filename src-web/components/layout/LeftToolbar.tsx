@@ -15,7 +15,7 @@ import {
   LayoutGrid,
   Library,
   GitCompareArrows,
-  Palette,
+  Shapes,
   Sun,
   Moon,
   Monitor,
@@ -43,7 +43,7 @@ export function LeftToolbar() {
   const diffEnabled = useDiffStore((s) => s.enabled);
   const diffAvailable = useDiffStore((s) => s.available);
   const fs = useFileStore((s) => s.fs);
-  const colorLegendVisible = useUiStore((s) => s.showColorLegend);
+  const canvasKeyVisible = useUiStore((s) => s.showCanvasKey);
   const themeMode = useThemeStore((s) => s.mode);
   const resolvedMode = useThemeStore((s) => s.getResolvedMode());
   const themeIcon = themeMode === 'system' ? Monitor : resolvedMode === 'dark' ? Moon : Sun;
@@ -212,11 +212,11 @@ export function LeftToolbar() {
         ]
       : []),
     {
-      icon: Palette,
-      label: "Color Legend",
+      icon: Shapes,
+      label: "Key",
       shortcut: '',
-      active: colorLegendVisible,
-      onClick: () => useUiStore.getState().toggleColorLegend(),
+      active: canvasKeyVisible,
+      onClick: () => useUiStore.getState().toggleCanvasKey(),
     },
     {
       icon: themeIcon,
