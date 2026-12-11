@@ -5,6 +5,8 @@ import { networkZoneDef } from './network';
 import { clusterZoneDef } from './cluster';
 import { namespaceZoneDef } from './namespace';
 import { hostZoneDef } from './host';
+import { cloudAccountZoneDef } from './cloudAccount';
+import { vendorZoneDef } from './vendor';
 
 export const zoneDefs: NodeDef[] = [
   environmentZoneDef,
@@ -13,4 +15,6 @@ export const zoneDefs: NodeDef[] = [
   clusterZoneDef,
   namespaceZoneDef,
   hostZoneDef,
+  cloudAccountZoneDef,
+  vendorZoneDef,
 ];

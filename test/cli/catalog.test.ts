@@ -100,7 +100,7 @@ describe('catalog', () => {
   it('entries carry no layer field and zone types are listed', async () => {
     const { doc } = await catalogJson();
     expect(doc.result.types.some((t: any) => 'layer' in t)).toBe(false);
-    expect(doc.result.types.filter((t: any) => t.key.startsWith('zone/'))).toHaveLength(6);
+    expect(doc.result.types.filter((t: any) => t.key.startsWith('zone/'))).toHaveLength(8);
   });
 
   it('maps args and ports from the definition', async () => {
