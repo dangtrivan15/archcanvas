@@ -10,7 +10,7 @@ export const cdnDef: NodeDef = {
     displayName: 'CDN',
     description:
       'Content delivery network that caches and serves content from edge locations close to end users.',
-    icon: 'Cloud',
+    icon: 'Earth',
     tags: ['cdn', 'edge', 'caching'],
     shape: 'stadium',
   },

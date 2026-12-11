@@ -124,6 +124,9 @@ describe('built-in NodeDefs', () => {
       expect(icon('environment')).toBe('Building2');
       for (const d of zones.filter((z) => !['cloud-account', 'vendor'].includes(z.metadata.name)))
         expect(d.metadata.icon).not.toMatch(/^Cloud/);
+      // Nor on any node type: the canvas Key defines the mark as a zone's.
+      for (const d of builtinNodeDefs.filter((b) => b.metadata.namespace !== 'zone'))
+        expect(d.metadata.icon, `${d.metadata.namespace}/${d.metadata.name}`).not.toMatch(/^Cloud/);
     });
 
     it('every zone icon resolves', () => {
@@ -131,5 +134,11 @@ describe('built-in NodeDefs', () => {
         expect(resolveIcon(def.metadata.icon), def.metadata.name).not.toBeNull();
       }
     });
+  });
+
+  it('every built-in icon resolves (an icon missing from iconMap draws a fallback glyph)', () => {
+    for (const def of builtinNodeDefs) {
+      expect(resolveIcon(def.metadata.icon), `${def.metadata.namespace}/${def.metadata.name}`).not.toBeNull();
+    }
   });
 });
