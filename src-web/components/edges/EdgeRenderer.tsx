@@ -40,7 +40,7 @@ export function EdgeRenderer({
 
   const [isHovered, setIsHovered] = useState(false);
 
-  // Only async edges animate; off-screen ones are paused (offscreenPause.ts).
+  // Async edges flow while hovered or selected (EdgeRenderer.css); off-screen ones are paused (offscreenPause.ts).
   const pathRef = useRef<SVGPathElement>(null);
   useEffect(() => {
     const el = pathRef.current;

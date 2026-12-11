@@ -2,8 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 import { waitForViewportToSettle } from './e2e-helpers';
 import { openMemoryProject } from './helpers/memoryProject';
 
-// The flowing dash on async edges repaints every frame, so it is held still while the
-// canvas is busy or the edge is out of view, and it never runs on edges with no traffic.
+// The dash on an async edge flows only on the edge being looked at (hovered or selected): a
+// flowing dash repaints every frame, and one on screen costs as much as many. Even then it is
+// held still while the canvas is busy or the edge is out of view, never runs on edges with no
+// traffic, and never runs under reduced motion.
 
 const node = (id: string, x: number, y: number) =>
   `  - id: ${id}\n    type: compute/service\n    displayName: Service ${id}\n    position: { x: ${x}, y: ${y} }`;
@@ -25,80 +27,164 @@ async function open(page: Page, main: string, edgeCount: number) {
 }
 
 // null while ReactFlow briefly unmounts the edge (it re-measures a node after a drag).
-const playState = (page: Page, edgeId: string) =>
+const dash = (page: Page, edgeId: string) =>
   page.evaluate((id) => {
     const path = document.getElementById(id);
-    return path ? getComputedStyle(path).animationPlayState : null;
+    if (!path) return null;
+    const style = getComputedStyle(path);
+    return { name: style.animationName, state: style.animationPlayState };
   }, edgeId);
+const FLOWING = { name: 'dash-flow', state: 'running' };
+const STILL = { name: 'none', state: 'running' };
+
+/** A point a third of the way along the edge's drawn path, in page coordinates. */
+async function pointOn(page: Page, edgeId: string): Promise<{ x: number; y: number }> {
+  return page.evaluate((id) => {
+    const group = [...document.querySelectorAll('.react-flow__edge')].find((g) => g.getAttribute('data-id') === id);
+    const path = group?.querySelector('path.edge-interaction-zone') as SVGPathElement | null;
+    if (!path) throw new Error(`no edge ${id}`);
+    const p = path.getPointAtLength(path.getTotalLength() / 3);
+    const m = path.getScreenCTM()!;
+    return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+  }, edgeId);
+}
+
+/** An empty spot on the pane, below the row of nodes. */
+async function emptyPane(page: Page): Promise<{ x: number; y: number }> {
+  const pane = (await page.locator('[data-testid="main-canvas"] .react-flow__pane').boundingBox())!;
+  return { x: pane.x + pane.width / 2, y: pane.y + pane.height - 40 };
+}
 
 const canvas = (page: Page) => page.getByTestId('main-canvas');
 
+async function select(page: Page, edgeId: string) {
+  const { x, y } = await pointOn(page, edgeId);
+  await page.mouse.click(x, y);
+  const away = await emptyPane(page);
+  await page.mouse.move(away.x, away.y);
+  await expect(page.locator(`[id="${edgeId}"]`)).toHaveClass(/edge-selected/);
+  // The detail panel opens and the canvas refits; the dash is held still until that settles.
+  await waitForViewportToSettle(page);
+  await expect(canvas(page)).not.toHaveAttribute('data-viewport-moving');
+}
+
 test.describe('Async edge dash', () => {
+  test('is still at rest and flows only on the edge that is hovered or selected', async ({ page }) => {
+    await open(page, THREE_IN_A_ROW, 2);
+    expect(await dash(page, 'n0→n1')).toEqual(STILL);
+    expect(await dash(page, 'n1→n2')).toEqual(STILL);
+
+    // Near the line (inside its wider hover zone), then across the drawn dash itself:
+    // the edge stays hovered the whole way.
+    const on = await pointOn(page, 'n0→n1');
+    await page.mouse.move(on.x, on.y - 8);
+    await expect.poll(() => dash(page, 'n0→n1')).toEqual(FLOWING);
+    expect(await dash(page, 'n1→n2')).toEqual(STILL);
+    for (const dy of [-4, 0, 4, 0]) {
+      await page.mouse.move(on.x, on.y + dy);
+      expect(await dash(page, 'n0→n1')).toEqual(FLOWING);
+    }
+
+    const away = await emptyPane(page);
+    await page.mouse.move(away.x, away.y);
+    await expect.poll(() => dash(page, 'n0→n1')).toEqual(STILL);
+
+    await select(page, 'n1→n2');
+    expect(await dash(page, 'n1→n2')).toEqual(FLOWING);
+    expect(await dash(page, 'n0→n1')).toEqual(STILL);
+
+    // A click on the empty pane clears the selection.
+    await page.mouse.click(away.x, away.y);
+    await expect.poll(() => dash(page, 'n1→n2')).toEqual(STILL);
+  });
+
   test('pauses while the viewport moves and runs again once it stops', async ({ page }) => {
     await open(page, THREE_IN_A_ROW, 2);
     const edge = 'n0→n1';
-    expect(await playState(page, edge)).toBe('running');
+    await select(page, edge);
+    expect(await dash(page, edge)).toEqual(FLOWING);
 
-    const pane = (await page.locator('[data-testid="main-canvas"] .react-flow__pane').boundingBox())!;
-    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height - 40);
     // One wheel event pans the canvas (panOnScroll).
     await page.mouse.wheel(0, 120);
-    expect(await playState(page, edge)).toBe('paused');
+    expect(await dash(page, edge)).toEqual({ name: 'dash-flow', state: 'paused' });
 
     await page.waitForTimeout(600);
-    expect(await playState(page, edge)).toBe('running');
+    expect(await dash(page, edge)).toEqual(FLOWING);
     await expect(canvas(page)).not.toHaveAttribute('data-viewport-moving');
   });
 
   test('pauses while a node is dragged and runs again on release', async ({ page }) => {
     await open(page, THREE_IN_A_ROW, 2);
     const edge = 'n1→n2';
-    const box = (await page.locator('.react-flow__node[data-id="n1"]').boundingBox())!;
+    await select(page, edge);
+    const box = (await page.locator('.react-flow__node[data-id="n0"]').boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 50, box.y + box.height / 2, { steps: 5 });
-    expect(await playState(page, edge)).toBe('paused');
+    await page.mouse.move(box.x + box.width / 2 - 50, box.y + box.height / 2, { steps: 5 });
+    expect((await dash(page, edge))?.state).toBe('paused');
 
     await page.mouse.up();
-    await expect.poll(() => playState(page, edge)).toBe('running');
+    await expect.poll(async () => (await dash(page, edge))?.state).toBe('running');
     await expect(canvas(page)).not.toHaveAttribute('data-nodes-dragging');
   });
 
-  test('is static on inherited, diff-removed and callback edges', async ({ page }) => {
+  test('never flows on inherited, diff-removed or callback edges, or under reduced motion', async ({ page }) => {
     // EdgeRenderer.css is global once the canvas has mounted.
     await open(page, THREE_IN_A_ROW, 2);
-    const names = await page.evaluate(() => {
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      const classes = {
-        inherited: 'react-flow__edge-path edge-async edge-inherited',
-        removed: 'react-flow__edge-path edge-async edge-diff-removed',
-        callback: 'react-flow__edge-path edge-async edge-callback',
-        control: 'react-flow__edge-path edge-async',
-      };
-      const paths = Object.entries(classes).map(([key, cls]) => {
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('class', cls);
-        path.setAttribute('d', 'M0 0 L100 0');
-        svg.appendChild(path);
-        return [key, path] as const;
+    const names = () =>
+      page.evaluate(() => {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const base = 'react-flow__edge-path edge-async';
+        const classes = {
+          inherited: `${base} edge-selected edge-inherited`,
+          removed: `${base} edge-selected edge-diff-removed`,
+          callback: `${base} edge-selected edge-callback`,
+          hoveredCallback: `${base} edge-hovered edge-callback`,
+          rest: base,
+          hovered: `${base} edge-hovered`,
+          selected: `${base} edge-selected`,
+        };
+        const paths = Object.entries(classes).map(([key, cls]) => {
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.setAttribute('class', cls);
+          path.setAttribute('d', 'M0 0 L100 0');
+          svg.appendChild(path);
+          return [key, path] as const;
+        });
+        document.body.appendChild(svg);
+        const result = Object.fromEntries(paths.map(([key, path]) => [key, getComputedStyle(path).animationName]));
+        svg.remove();
+        return result;
       });
-      document.body.appendChild(svg);
-      const result = Object.fromEntries(paths.map(([key, path]) => [key, getComputedStyle(path).animationName]));
-      svg.remove();
-      return result;
+
+    expect(await names()).toEqual({
+      inherited: 'none', removed: 'none', callback: 'none', hoveredCallback: 'none',
+      rest: 'none', hovered: 'dash-flow', selected: 'dash-flow',
     });
-    expect(names).toEqual({ inherited: 'none', removed: 'none', callback: 'none', control: 'dash-flow' });
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await names()).toEqual({
+      inherited: 'none', removed: 'none', callback: 'none', hoveredCallback: 'none',
+      rest: 'none', hovered: 'none', selected: 'none',
+    });
   });
 
-  test('pauses an edge that is outside the canvas', async ({ page }) => {
+  test('pauses a selected edge once it is outside the canvas', async ({ page }) => {
     // One edge by a corner, one far away from it.
     const main = project(
       [node('a', 0, 0), node('b', 260, 0), node('c', 900, 500), node('d', 1160, 500)],
       [kafka('a', 'b'), kafka('c', 'd')],
     );
     await open(page, main, 2);
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')));
-    await waitForViewportToSettle(page);
+    const fit = async () => {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')));
+      await waitForViewportToSettle(page);
+    };
+    await fit();
+    await select(page, 'c→d');
+    // The detail panel narrowed the canvas; fit again so both edges are in view.
+    await fit();
+    await expect.poll(() => dash(page, 'c→d')).toEqual(FLOWING);
 
     // Zoom in to 2x around node a (Ctrl+wheel is a pinch zoom).
     const a = (await page.locator('.react-flow__node[data-id="a"]').boundingBox())!;
@@ -115,11 +201,10 @@ test.describe('Async edge dash', () => {
     await waitForViewportToSettle(page);
 
     const far = page.locator('[id="c→d"]');
+    await expect(far).toHaveClass(/edge-selected/);
     await expect(far).toHaveAttribute('data-offscreen');
-    expect(await playState(page, 'c→d')).toBe('paused');
+    expect(await dash(page, 'c→d')).toEqual({ name: 'dash-flow', state: 'paused' });
 
-    const near = page.locator('[id="a→b"]');
-    await expect(near).not.toHaveAttribute('data-offscreen');
-    expect(await playState(page, 'a→b')).toBe('running');
+    await expect(page.locator('[id="a→b"]')).not.toHaveAttribute('data-offscreen');
   });
 });

@@ -5,13 +5,12 @@
   fill: none;
 }
 
-/* Async protocol: dashed line with animation, indigo color */
+/* Async protocol: dashed line. The dash flows only on the edge being looked at (below). */
 .edge-async {
   stroke: var(--color-edge-async);
   stroke-width: 2px;
   stroke-dasharray: 5, 5;
   fill: none;
-  animation: dash-flow 1s linear infinite;
 }
 
 /* Default protocol: solid line, gray, thin */
@@ -30,10 +29,23 @@
   }
 }
 
-/* Reduced motion: freeze async edge animation, keep static dashed pattern */
+/* The dash flows only on the async edge that is hovered or selected. A flowing dash makes the
+   browser repaint the canvas every frame, and one on screen costs as much as many, so an edge
+   at rest stays still: the dash alone already reads as async. Edges with no traffic never flow.
+   Longhands, not the `animation` shorthand: the shorthand would reset the play state that the
+   pause rules below set with lower specificity. */
+@media (prefers-reduced-motion: no-preference) {
+  .react-flow__edge-path.edge-async:is(.edge-hovered, .edge-selected):not(.edge-callback, .edge-inherited, .edge-diff-removed) {
+    animation-name: dash-flow;
+    animation-duration: 1s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+}
+
+/* Reduced motion: a longer static dash */
 @media (prefers-reduced-motion: reduce) {
   .edge-async {
-    animation: none;
     stroke-dasharray: 8, 4;
   }
 }
@@ -77,28 +89,21 @@
   opacity: 0.6;
 }
 
-/* Callback edges (reply to a request going the other way): dotted and static.
+/* Callback edges (reply to a request going the other way): dotted.
    Placed after .edge-async and .edge-inherited with higher specificity, so it
    wins over both; .edge-diff-removed is declared later and still wins. */
 .react-flow__edge-path.edge-callback {
   stroke-dasharray: 2, 4;
-  animation: none;
 }
 
-/* Inherited (context) and removed (diff) edges carry no traffic: static dash. */
-.react-flow__edge-path.edge-inherited,
-.react-flow__edge-path.edge-diff-removed {
-  animation: none;
-}
-
-/* While the viewport moves or nodes are dragged, every animated async edge would
-   repaint each frame on top of the move itself: hold the dash still until it ends. */
+/* While the viewport moves or nodes are dragged, a flowing dash would repaint
+   each frame on top of the move itself: hold it still until the move ends. */
 [data-viewport-moving] .react-flow__edge-path.edge-async,
 [data-nodes-dragging] .react-flow__edge-path.edge-async {
   animation-play-state: paused;
 }
 
-/* Async edges outside the canvas (offscreenPause.ts) would still repaint each frame. */
+/* A selected async edge panned out of the canvas (offscreenPause.ts) would still repaint each frame. */
 .react-flow__edge-path.edge-async[data-offscreen] {
   animation-play-state: paused;
 }
@@ -123,6 +128,12 @@
   stroke-width: 20px;
   fill: none;
   pointer-events: stroke;
+}
+
+/* The drawn line lies inside its zone but on top of it. Let the pointer through, or crossing
+   the line would leave the zone and drop the hover; clicks still reach the edge via the zone. */
+.edge-interaction-zone + .react-flow__edge-path {
+  pointer-events: none;
 }
 
 /* ------------------------------------------------------------------ */

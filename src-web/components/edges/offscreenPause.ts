@@ -1,9 +1,10 @@
 /**
  * Pauses the flowing dash of async edges that are outside the canvas.
  *
- * Chromium keeps restyling and repainting an animated SVG stroke even when it
- * is scrolled or zoomed out of view, so every async edge costs main-thread
- * time on every frame. One shared IntersectionObserver marks a path that is
+ * Only a hovered or selected async edge flows, but a selected one can be
+ * panned or zoomed out of view, and Chromium keeps restyling and repainting an
+ * animated SVG stroke there, costing main-thread time on every frame. One
+ * shared IntersectionObserver marks a path that is
  * outside the canvas (plus a 100 px margin) with `data-offscreen`, and
  * EdgeRenderer.css pauses the animation on it. Edges stay mounted: SVG export,
  * e2e specs and reveal logic read the full DOM.
