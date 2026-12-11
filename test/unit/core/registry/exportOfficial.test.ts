@@ -75,7 +75,7 @@ describe('exportOfficialNodeDefs', () => {
   });
 
   it('the four fitted types have their new versions and arguments', () => {
-    expect(byKey('compute/function').version).toBe('1.1.0');
+    expect(byKey('compute/function').version).toBe('1.2.0');
     expect(argOf('compute/function', 'runtime')?.options).toEqual(
       expect.arrayContaining(['Browser', 'Shell']),
     );

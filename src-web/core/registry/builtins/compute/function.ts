@@ -6,13 +6,13 @@ export const functionDef: NodeDef = {
   metadata: {
     name: 'function',
     namespace: 'compute',
-    version: '1.1.0',
+    version: '1.2.0',
     displayName: 'Function',
     description:
       'A serverless function that runs on-demand in response to HTTP requests or events.',
     icon: 'Zap',
     tags: ['serverless', 'lambda'],
-    shape: 'diamond',
+    shape: 'rectangle',
   },
   spec: {
     args: [

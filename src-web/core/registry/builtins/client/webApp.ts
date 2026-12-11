@@ -6,13 +6,13 @@ export const webAppDef: NodeDef = {
   metadata: {
     name: 'web-app',
     namespace: 'client',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Web Application',
     description:
       'A browser-based web application serving a user interface over HTTP.',
     icon: 'Monitor',
     tags: ['frontend', 'web', 'spa'],
-    shape: 'rounded-rect',
+    shape: 'rectangle',
   },
   spec: {
     args: [

@@ -6,13 +6,13 @@ export const cliDef: NodeDef = {
   metadata: {
     name: 'cli',
     namespace: 'client',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'CLI Tool',
     description:
       'A command-line interface tool for terminal-based interaction and automation.',
     icon: 'Terminal',
     tags: ['cli', 'terminal', 'tool'],
-    shape: 'arrow-right',
+    shape: 'rectangle',
   },
   spec: {
     args: [

@@ -6,13 +6,13 @@ export const llmProviderDef: NodeDef = {
   metadata: {
     name: 'llm-provider',
     namespace: 'ai',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'LLM Provider',
     description:
       'Large language model provider for text generation and completion tasks',
     icon: 'Brain',
     tags: ['ai', 'llm', 'language-model'],
-    shape: 'cloud',
+    shape: 'rectangle',
   },
   spec: {
     args: [

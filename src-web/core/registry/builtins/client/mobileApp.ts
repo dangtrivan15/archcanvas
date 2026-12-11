@@ -6,13 +6,13 @@ export const mobileAppDef: NodeDef = {
   metadata: {
     name: 'mobile-app',
     namespace: 'client',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Mobile Application',
     description:
       'A native or cross-platform mobile application for iOS and Android devices.',
     icon: 'Smartphone',
     tags: ['mobile', 'app'],
-    shape: 'rounded-rect',
+    shape: 'rectangle',
   },
   spec: {
     args: [

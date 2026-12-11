@@ -6,13 +6,13 @@ export const ragPipelineDef: NodeDef = {
   metadata: {
     name: 'rag-pipeline',
     namespace: 'ai',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'RAG Pipeline',
     description:
       'Retrieval-augmented generation pipeline for grounding LLM responses in source documents',
     icon: 'Layers',
     tags: ['ai', 'rag', 'retrieval'],
-    shape: 'hexagon',
+    shape: 'rectangle',
   },
   spec: {
     args: [

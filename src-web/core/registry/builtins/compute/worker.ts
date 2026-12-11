@@ -6,13 +6,13 @@ export const workerDef: NodeDef = {
   metadata: {
     name: 'worker',
     namespace: 'compute',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Worker',
     description:
       'A background worker that processes tasks asynchronously from queues or event streams.',
     icon: 'Cog',
     tags: ['background', 'async'],
-    shape: 'octagon',
+    shape: 'rectangle',
   },
   spec: {
     args: [

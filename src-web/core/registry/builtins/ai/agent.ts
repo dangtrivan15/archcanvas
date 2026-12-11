@@ -6,13 +6,13 @@ export const agentDef: NodeDef = {
   metadata: {
     name: 'agent',
     namespace: 'ai',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Agent',
     description:
       'Autonomous AI agent capable of multi-step reasoning and tool use',
     icon: 'Bot',
     tags: ['ai', 'agent', 'autonomous'],
-    shape: 'hexagon',
+    shape: 'rectangle',
   },
   spec: {
     args: [
