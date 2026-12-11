@@ -6,13 +6,13 @@ export const streamProcessorDef: NodeDef = {
   metadata: {
     name: 'stream-processor',
     namespace: 'messaging',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Stream Processor',
     description:
       'Real-time stream processing engine for continuous data transformation and aggregation.',
     icon: 'GitBranch',
     tags: ['streaming', 'realtime'],
-    shape: 'hexagon',
+    shape: 'rectangle',
   },
   spec: {
     args: [

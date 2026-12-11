@@ -6,13 +6,13 @@ export const thirdPartyApiDef: NodeDef = {
   metadata: {
     name: 'third-party-api',
     namespace: 'integration',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Third-Party API',
     description:
       'External API integration point for consuming or exposing services via REST or GraphQL.',
     icon: 'ExternalLink',
     tags: ['external', 'api', 'integration'],
-    shape: 'cloud',
+    shape: 'rectangle',
   },
   spec: {
     args: [

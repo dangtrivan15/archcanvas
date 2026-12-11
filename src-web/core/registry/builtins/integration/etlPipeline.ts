@@ -6,13 +6,13 @@ export const etlPipelineDef: NodeDef = {
   metadata: {
     name: 'etl-pipeline',
     namespace: 'integration',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'ETL Pipeline',
     description:
       'Extract-Transform-Load pipeline that moves and reshapes data between sources and sinks.',
     icon: 'ArrowRightLeft',
     tags: ['etl', 'data-pipeline', 'transform'],
-    shape: 'hexagon',
+    shape: 'rectangle',
   },
   spec: {
     args: [

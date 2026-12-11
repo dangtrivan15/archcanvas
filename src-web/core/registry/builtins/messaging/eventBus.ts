@@ -6,13 +6,13 @@ export const eventBusDef: NodeDef = {
   metadata: {
     name: 'event-bus',
     namespace: 'messaging',
-    version: '1.0.0',
+    version: '1.1.0',
     displayName: 'Event Bus',
     description:
       'Central event bus for publishing and subscribing to domain events across services.',
     icon: 'Radio',
     tags: ['events', 'pubsub'],
-    shape: 'parallelogram',
+    shape: 'pipe',
   },
   spec: {
     args: [
