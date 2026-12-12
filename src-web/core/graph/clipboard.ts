@@ -1,4 +1,5 @@
 import type { Canvas, Node, Edge } from '@/types';
+import { listEntries, type Appendable } from '@/types';
 
 // ---------------------------------------------------------------------------
 // Clipboard payload — the unit of data that lives in the clipboard store
@@ -75,6 +76,16 @@ export function deserializeForPaste(
   const nodes: Node[] = payload.nodes.map((original) => {
     const clone = structuredClone(original);
     clone.id = idMap.get(original.id)!;
+
+    // A pasted zone lists only the members pasted with it; the originals stay where they are.
+    const zone = clone as { contains?: unknown };
+    if (zone.contains != null) {
+      const kept = listEntries(zone.contains as Appendable<string>)
+        .filter((id) => idMap.has(id))
+        .map((id) => idMap.get(id)!);
+      if (kept.length > 0) zone.contains = kept;
+      else delete zone.contains;
+    }
 
     if (clone.position) {
       clone.position = {
