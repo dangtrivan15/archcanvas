@@ -42,7 +42,6 @@ import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes } from "./layout
 import { usePlacementStore } from "@/store/placementStore";
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
-import { useHistoryStore } from "@/store/historyStore";
 import { setReactFlowInstance } from '@/lib/reactFlowRef';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
@@ -50,7 +49,11 @@ import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
 import { FRAME_NODE_TYPE, isMeasuredNode, keepUnchangedNodes } from './mapCanvasData';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
-import type { Size } from '@/core/frames/types';
+import { getFrameModel } from '@/store/frameModel';
+import { commitMoves, describeChanges, dropOutcome } from '@/store/frameWrites';
+import { useZoneDialogStore } from '@/store/zoneDialogStore';
+import type { MembershipChange, Point, Size } from '@/core/frames/types';
+import { ZoneMoveDialog } from './ZoneMoveDialog';
 
 const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer, [FRAME_NODE_TYPE]: ZoneFrameRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
@@ -58,6 +61,18 @@ const edgeTypes = { archEdge: EdgeRenderer };
 const idsWhere = (nodes: RFNode<CanvasNodeData>[], test: (n: RFNode<CanvasNodeData>) => boolean): ReadonlySet<string> =>
   new Set(nodes.filter(test).map((n) => n.id));
 const isFrameNode = (n: RFNode<CanvasNodeData>) => n.type === FRAME_NODE_TYPE;
+
+/** `nodes` with each id in `held` at its held spot; the array itself when every one is already there. */
+function placeAt(nodes: RFNode<CanvasNodeData>[], held: ReadonlyMap<string, Point>): RFNode<CanvasNodeData>[] {
+  let moved = false;
+  const out = nodes.map((n) => {
+    const p = held.get(n.id);
+    if (!p || (n.position.x === p.x && n.position.y === p.y)) return n;
+    moved = true;
+    return { ...n, position: { x: p.x, y: p.y } };
+  });
+  return moved ? out : nodes;
+}
 
 export function Canvas() {
   const { nodes: storeNodes, edges, placementPending, autoPlacedCount } = useCanvasRenderer();
@@ -76,6 +91,8 @@ export function Canvas() {
   const prevStoreNodesRef = useRef(storeNodes);
   const frameIdsRef = useRef(idsWhere(storeNodes, isFrameNode));
   const measuredIdsRef = useRef(idsWhere(storeNodes, isMeasuredNode));
+  // Where dropped nodes stay while the zone dialog asks about them; nothing is written until it is answered.
+  const heldRef = useRef<ReadonlyMap<string, Point> | null>(null);
 
   useEffect(() => {
     const prev = prevStoreNodesRef.current;
@@ -84,8 +101,61 @@ export function Canvas() {
     measuredIdsRef.current = idsWhere(storeNodes, isMeasuredNode);
     // A node object ReactFlow hasn't seen loses `measured` and is hidden and measured again; a size
     // update re-lays only frames and pushed nodes, so every other node keeps ReactFlow's copy.
-    setRfNodes((local) => keepUnchangedNodes(prev, storeNodes, local));
+    const held = heldRef.current;
+    setRfNodes((local) => {
+      const kept = keepUnchangedNodes(prev, storeNodes, local);
+      return held ? placeAt(kept, held) : kept;
+    });
   }, [storeNodes]);
+
+  // Every node back where the store has it. A dragged node's local copy keeps its dropped spot even
+  // though its store object never changed, so positions come from the store, not the keep rule.
+  // ReactFlow's copies are kept otherwise: they carry `measured` and the selection.
+  const restore = useCallback(() => {
+    heldRef.current = null;
+    setRfNodes((local) => {
+      const byId = new Map(local.map((n) => [n.id, n]));
+      return prevStoreNodesRef.current.map((stored) => {
+        const mine = byId.get(stored.id);
+        if (!mine) return stored;
+        const { x, y } = stored.position;
+        return mine.position.x === x && mine.position.y === y ? mine : { ...mine, position: stored.position };
+      });
+    });
+  }, []);
+
+  /**
+   * Writes a finished drag. A drop that changes zone membership asks first; until it's answered the
+   * nodes stay at `held` (by default where they were dropped) and nothing is written. Anything short
+   * of "Move", or a write that changes nothing, puts them back.
+   */
+  const finishDrop = useCallback(
+    async (canvasId: string, dragged: ReadonlyMap<string, Point>, held: ReadonlyMap<string, Point> = dragged) => {
+      const commit = (positions: ReadonlyMap<string, Point>, changes?: readonly MembershipChange[]) => {
+        const before = useFileStore.getState().getCanvas(canvasId)?.data;
+        const result = commitMoves(canvasId, positions, changes);
+        if (!result.ok || useFileStore.getState().getCanvas(canvasId)?.data === before) restore();
+      };
+      const model = getFrameModel(canvasId);
+      if (!model) return commit(dragged);
+      const outcome = dropOutcome(canvasId, model, dragged);
+      if (outcome.refused) return restore();
+      if (outcome.changes.length === 0) return commit(outcome.positions);
+
+      heldRef.current = held;
+      const answer = await useZoneDialogStore.getState().ask({
+        kind: 'move',
+        title: 'Change zone membership?',
+        rows: describeChanges(canvasId, model, outcome.changes),
+        confirmLabel: 'Move',
+        declineLabel: 'Cancel',
+      });
+      if (answer !== 'confirm') return restore();
+      heldRef.current = null;
+      commit(outcome.positions, outcome.changes);
+    },
+    [restore],
+  );
 
   // -------------------------------------------------------------------------
   // ReactFlow instance — needed by onNodesChange, auto-fit, auto-layout, etc.
@@ -160,21 +230,16 @@ export function Canvas() {
       });
     }
 
-    // Commit final position to the engine only when drag ends (creates undo entry)
-    // Skip ghost nodes — they are render-only and never saved
-    // (a multi-node drag ends with one change per node: one undo step)
-    const hs = useHistoryStore.getState();
-    hs.beginBatch();
-    try {
-      for (const change of changes) {
-        if (change.type === 'position' && change.position && !change.dragging && !change.id.startsWith(GHOST_NODE_PREFIX)) {
-          useGraphStore.getState().updateNodePosition(canvasId, change.id, change.position);
-        }
+    // A drag is written only when it ends; a multi-node drag ends with one change per node, written
+    // together. Ghost nodes are render-only and never saved.
+    const drops = new Map<string, Point>();
+    for (const change of changes) {
+      if (change.type === 'position' && change.position && !change.dragging && !change.id.startsWith(GHOST_NODE_PREFIX)) {
+        drops.set(change.id, change.position);
       }
-    } finally {
-      hs.commitBatch();
     }
-  }, [reactFlow]);
+    if (drops.size > 0) void finishDrop(canvasId, drops);
+  }, [reactFlow, finishDrop]);
 
   // ---------------------------------------------------------------------------
   // Rubber-band selection sync: ReactFlow → Zustand (one-directional).
@@ -641,6 +706,8 @@ export function Canvas() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ZoneMoveDialog />
     </div>
   );
 }

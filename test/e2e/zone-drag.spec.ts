@@ -1,0 +1,162 @@
+import { expect, type Page } from '@playwright/test';
+import { parse } from 'yaml';
+import { test } from './helpers/githubRoute';
+import {
+  ZONES,
+  boxOf,
+  centre,
+  containsOf,
+  dirtyCount,
+  drag,
+  label,
+  node,
+  openExtending,
+  openZones,
+  positionOf,
+  readMain,
+  rootNodes,
+  save,
+  translate,
+  writeMain,
+  zoneDialog,
+} from './helpers/zoneProject';
+
+/** Internal's empty middle: below API, above Team's frame. */
+async function gap(page: Page) {
+  const api = await boxOf(page, 'api');
+  const team = await boxOf(page, 'team');
+  return { x: centre(api).x, y: (api.y + api.height + team.y) / 2 };
+}
+
+const dropLooseInGap = async (page: Page) => drag(page, centre(await boxOf(page, 'loose')), await gap(page));
+const alertDialogs = (page: Page) => page.getByRole('alertdialog');
+
+test('a drop into a zone asks once; Move is one undo step; Redo re-applies it without asking', async ({ page }) => {
+  await openZones(page);
+  await dropLooseInGap(page);
+  await expect(zoneDialog(page).getByTestId('zone-dialog-row')).toHaveText([
+    'Loose: No zone → Internal · trust: none → internal',
+  ]);
+  await zoneDialog(page).getByRole('button', { name: 'Move' }).click();
+  await expect.poll(() => containsOf(page, 'internal')).toEqual(['api', 'team', 'loose']);
+  await expect(alertDialogs(page)).toHaveCount(0);
+  const moved = await rootNodes(page);
+
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => containsOf(page, 'internal')).toEqual(['api', 'team']);
+  expect(await positionOf(page, 'loose')).toEqual({ x: 0, y: 600 });
+  expect(await dirtyCount(page)).toBe(0);
+
+  await page.keyboard.press('Meta+Shift+z');
+  await expect.poll(() => rootNodes(page)).toEqual(moved);
+  await expect(alertDialogs(page)).toHaveCount(0);
+});
+
+test('Cancel and Escape put the node back and leave the canvas clean', async ({ page }) => {
+  await openZones(page);
+  const start = await translate(page, 'loose');
+  for (const close of ['Cancel', 'Escape'] as const) {
+    await dropLooseInGap(page);
+    await expect(zoneDialog(page)).toBeVisible();
+    // Held where it was dropped while the dialog asks.
+    expect(await translate(page, 'loose')).not.toEqual(start);
+    if (close === 'Cancel') {
+      await zoneDialog(page).getByRole('button', { name: 'Cancel' }).click();
+    } else {
+      // Radix drops Escape until one re-render after the dialog mounts; the page is idle only after it (export.spec.ts).
+      await page.evaluate(() => new Promise((resolve) => requestIdleCallback(() => resolve(null))));
+      await page.keyboard.press('Escape');
+    }
+
+    await expect(alertDialogs(page), close).toHaveCount(0);
+    await expect.poll(() => translate(page, 'loose'), close).toEqual(start);
+    expect(await dirtyCount(page), close).toBe(0);
+    expect(await containsOf(page, 'internal'), close).toEqual(['api', 'team']);
+  }
+});
+
+test('a multi-select drag gives one dialog', async ({ page }) => {
+  await openZones(page);
+  // A box round both, started in Public's bottom padding (its top band is the label). A modifier click
+  // would depend on the host: ReactFlow reads the user agent, which the test device sets to Windows,
+  // while ControlOrMeta follows the host.
+  const web = await boxOf(page, 'web');
+  const web2 = await boxOf(page, 'web2');
+  await drag(page, { x: web2.x + web2.width + 8, y: web2.y + web2.height + 8 }, { x: web.x - 8, y: web.y - 8 });
+  for (const id of ['web', 'web2']) await expect(node(page, id).locator('.arch-node')).toHaveClass(/\bselected\b/);
+  const publicBox = await boxOf(page, 'public');
+  const internalBox = await boxOf(page, 'internal');
+  const from = centre(await boxOf(page, 'web'));
+  await drag(page, from, { x: (publicBox.x + publicBox.width + internalBox.x) / 2, y: from.y });
+
+  await expect(alertDialogs(page)).toHaveCount(1);
+  const rows = await zoneDialog(page).getByTestId('zone-dialog-row').allTextContents();
+  expect(rows.sort()).toEqual([
+    'Web 2: Public → No zone · trust: public → none',
+    'Web: Public → No zone · trust: public → none',
+  ]);
+  await zoneDialog(page).getByRole('button', { name: 'Move' }).click();
+  await expect.poll(async () => (await containsOf(page, 'public')) ?? []).toEqual([]);
+});
+
+test('nudging a member outward while it still overlaps its frame changes nothing', async ({ page }) => {
+  await openZones(page);
+  const frame = await boxOf(page, 'public');
+  const web = await boxOf(page, 'web');
+  const from = centre(web);
+  // The centre leaves the frame through its left side; the right half of the node is still on it.
+  await drag(page, from, { x: frame.x - web.width / 4, y: from.y });
+
+  await expect.poll(() => dirtyCount(page)).toBe(1);
+  await expect(alertDialogs(page)).toHaveCount(0);
+  expect(await containsOf(page, 'public')).toEqual(['web', 'web2']);
+  const now = await boxOf(page, 'web');
+  expect(now.x + now.width).toBeGreaterThan(frame.x);
+  expect(centre(now).x).toBeLessThan(frame.x);
+});
+
+test('a zone dropped into its own child snaps back with no dialog', async ({ page }) => {
+  await openZones(page);
+  const before = await boxOf(page, 'internal');
+  const into = centre(await boxOf(page, 'team'));
+  const from = centre((await label(page, 'internal').boundingBox())!);
+  await drag(page, from, { x: from.x + into.x - centre(before).x, y: from.y + into.y - centre(before).y });
+
+  await expect(alertDialogs(page)).toHaveCount(0);
+  await expect.poll(() => boxOf(page, 'internal')).toEqual(before);
+  expect(await dirtyCount(page)).toBe(0);
+});
+
+test('in an extending project, Move appends to the base zone in the patch', async ({ page }) => {
+  await openExtending(page);
+  const api = await boxOf(page, 'api');
+  const core = await boxOf(page, 'core');
+  await drag(page, centre(await boxOf(page, 'cache')), {
+    x: centre(api).x,
+    y: (api.y + api.height + core.y + core.height) / 2,
+  });
+
+  await expect(zoneDialog(page).getByTestId('zone-dialog-row')).toHaveText([
+    'Cache: No zone → Core · trust: none → internal',
+  ]);
+  await zoneDialog(page).getByRole('button', { name: 'Move' }).click();
+  await expect.poll(() => containsOf(page, 'core')).toEqual({ append: ['cache'] });
+
+  await save(page);
+  const saved = parse(await readMain(page)) as { nodes: { id: string; contains?: unknown }[] };
+  expect(saved.nodes.find((n) => n.id === 'core')?.contains).toEqual({ append: ['cache'] });
+});
+
+test('a disk write while the dialog is open closes it and writes nothing from the drop', async ({ page }) => {
+  await openZones(page);
+  const start = await translate(page, 'loose');
+  await dropLooseInGap(page);
+  await expect(zoneDialog(page)).toBeVisible();
+
+  await writeMain(page, ZONES.replace('displayName: API,', 'displayName: API v2,'));
+  await expect(zoneDialog(page)).toBeHidden({ timeout: 6_000 });
+  await expect(node(page, 'api')).toContainText('API v2');
+  await expect.poll(() => translate(page, 'loose')).toEqual(start);
+  expect(await dirtyCount(page)).toBe(0);
+  expect(await containsOf(page, 'internal')).toEqual(['api', 'team']);
+});
