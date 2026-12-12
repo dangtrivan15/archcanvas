@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildLayoutInput, layoutGroupsOf } from '@/components/canvas/layoutInput';
+import { buildLayoutInput, framedZonesOf, layoutGroupsOf } from '@/components/canvas/layoutInput';
+import { frameModelOf } from '../../core/frames/frameModelFixture';
 import { placeUnpositioned } from '@/core/layout/placement';
 import type { FrameModel, FrameZone } from '@/core/frames/types';
 import type { Canvas } from '@/types';
@@ -48,6 +49,21 @@ describe('buildLayoutInput', () => {
     expect(Object.keys(input.groups![0])).toEqual(['id', 'members']);
     expect(buildLayoutInput(zoned, '__root__', [{}], []).groups).toBeUndefined();
     expect('groups' in buildLayoutInput(zoned, '__root__', [{}], [], [])).toBe(false);
+  });
+
+  it('carries the zones drawn round members that are on the canvas, and nothing when there are none', () => {
+    const zoned = { nodes: [{ id: 'z', type: 'zone/network' }, { id: 'a', type: 'compute/service' }] } as Canvas;
+    expect(buildLayoutInput(zoned, '__root__', [{}], [], [], ['z', 'gone']).framed).toEqual(['z']);
+    expect('framed' in buildLayoutInput(zoned, '__root__', [{}], [], [], [])).toBe(false);
+    expect('framed' in buildLayoutInput(zoned, '__root__', [{}], [], [], ['gone'])).toBe(false);
+  });
+});
+
+describe('framedZonesOf', () => {
+  it('every frame zone with members, in the model', () => {
+    const model = frameModelOf({ z1: { members: ['c'] }, z2: { members: ['c'] }, e: { members: [] } }, ['c']);
+    expect(framedZonesOf(model)).toEqual(['z1', 'z2']);
+    expect(framedZonesOf(undefined)).toEqual([]);
   });
 });
 

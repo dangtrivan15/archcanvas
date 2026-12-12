@@ -19,7 +19,7 @@ import { isBaseNode } from '@/core/graph/combined';
 import { isBaseOwnedEntry, isPatchCanvas } from '@/storage/patchCanvases';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
 import { extractInheritedEdges } from '../inheritedEdges';
-import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, layoutGroupsOf, layoutView } from '../layoutInput';
+import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, framedZonesOf, layoutGroupsOf, layoutView } from '../layoutInput';
 import {
   mapCanvasNodes,
   mapCanvasEdges,
@@ -80,6 +80,7 @@ export function useCanvasRenderer(): {
   const hasFrames = (frameModel?.frames.size ?? 0) > 0;
   // Placement lays zones out round their members, and never places a zone that has any.
   const groups = useMemo(() => layoutGroupsOf(frameModel), [frameModel]);
+  const framed = useMemo(() => framedZonesOf(frameModel), [frameModel]);
   // A zone that has just lost its last member stays where its frame was, rather than jumping to an
   // old stored spot or to a placement below everything. Shown like a push, so the next write saves it.
   const emptied = useMemo(() => {
@@ -120,8 +121,8 @@ export function useCanvasRenderer(): {
     for (const n of combined.canvas.nodes ?? []) if (!n.position && baseNodeIds?.has(n.id)) free.add(n.id);
     for (const [id, d] of combined.diff.nodes) if (d.status === 'removed') free.add(id);
     if (!(baseOfCanvas.nodes ?? []).some((n) => !n.position && free.has(n.id))) return null;
-    return buildLayoutInput(baseOfCanvas, canvasId, breadcrumb, parentEdges, groups);
-  }, [combined, baseOfCanvas, baseNodeIds, canvasId, breadcrumb, parentEdges, groups]);
+    return buildLayoutInput(baseOfCanvas, canvasId, breadcrumb, parentEdges, groups, framed);
+  }, [combined, baseOfCanvas, baseNodeIds, canvasId, breadcrumb, parentEdges, groups, framed]);
   const stage1Key = useMemo(() => (stage1Input ? placementKey(stage1Input) : null), [stage1Input]);
   const stage1Result = usePlacementStore((s) => s.results.get(stage1Id));
   const stage1Current = stage1Key === null || stage1Result?.key === stage1Key;
@@ -133,11 +134,11 @@ export function useCanvasRenderer(): {
   // Stage 2 waits for stage 1, or it would treat the base's positionless nodes as its own.
   const layoutInput = useMemo(() => {
     if (!shown) return null;
-    if (!combined) return buildLayoutInput(shown, canvasId, breadcrumb, parentEdges, groups);
+    if (!combined) return buildLayoutInput(shown, canvasId, breadcrumb, parentEdges, groups, framed);
     if (!stage1Current) return null;
     const stage2 = atSpots(layoutView(combined, stage1Result?.positions), emptied);
-    return buildLayoutInput(stage2, canvasId, breadcrumb, parentEdges, groups);
-  }, [shown, emptied, combined, stage1Current, stage1Result, canvasId, breadcrumb, parentEdges, groups]);
+    return buildLayoutInput(stage2, canvasId, breadcrumb, parentEdges, groups, framed);
+  }, [shown, emptied, combined, stage1Current, stage1Result, canvasId, breadcrumb, parentEdges, groups, framed]);
   const key = useMemo(() => (layoutInput ? placementKey(layoutInput) : null), [layoutInput]);
   const result = usePlacementStore((s) => s.results.get(canvasId));
 

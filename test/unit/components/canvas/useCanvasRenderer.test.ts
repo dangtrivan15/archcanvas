@@ -919,6 +919,7 @@ describe('useCanvasRenderer: a zone with members waiting for placement', () => {
     const { result } = renderHook(() => useCanvasRenderer());
     await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
     expect((pendingRuns[0].input as { groups?: unknown }).groups).toEqual([{ id: 'core', members: ['api', 'cache'] }]);
+    expect((pendingRuns[0].input as { framed?: unknown }).framed).toEqual(['core']);
     await act(async () => {
       pendingRuns[0].resolve(new Map([['cache', { x: 280, y: 0 }]]));
     });

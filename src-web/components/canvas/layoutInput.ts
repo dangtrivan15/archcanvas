@@ -16,7 +16,8 @@ export const GHOST_NODE_PREFIX = '__ghost__';
  *   node list and would make ELK throw, so they collapse to the ref-node.
  * - In a child canvas, inherited edges become ghost nodes and edges.
  * - Zones (`layoutGroupsOf`) are kept only as far as they and their members are nodes of this
- *   canvas, and only when any are left, so a canvas without zones keeps its input and key.
+ *   canvas, and only when any are left, so a canvas without zones keeps its input and key. So are
+ *   the zones drawn round members (`framedZonesOf`).
  */
 export function buildLayoutInput(
   canvas: Canvas,
@@ -24,6 +25,7 @@ export function buildLayoutInput(
   breadcrumb: readonly unknown[],
   parentEdges: Edge[],
   groups: readonly LayoutGroup[] = [],
+  framed: readonly string[] = [],
 ): PlacementInput {
   const ghostNodes: GhostLayoutNode[] = [];
   const ghostEdges: GhostLayoutEdge[] = [];
@@ -62,12 +64,20 @@ export function buildLayoutInput(
     ...(parent !== undefined && onCanvas.has(parent) && { parent }),
   }));
 
+  const framedHere = framed.filter((id) => nodeIds.has(id));
+
   return {
     canvas: { ...canvas, edges },
     ghostNodes,
     ghostEdges: ghostEdges.filter((e) => known.has(e.source) && known.has(e.target)),
     ...(kept.length > 0 && { groups: kept }),
+    ...(framedHere.length > 0 && { framed: framedHere }),
   };
+}
+
+/** The zones a canvas draws round members (`PlacementInput.framed`), from its frame model. */
+export function framedZonesOf(model: FrameModel | undefined): string[] {
+  return model ? [...model.frames.values()].filter((z) => z.members.length > 0).map((z) => z.id) : [];
 }
 
 /**

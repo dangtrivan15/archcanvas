@@ -21,6 +21,16 @@ function makeCanvas(nodes: NodeSpec[], edges: Array<[string, string]> = []): Can
 }
 
 describe('placementKey', () => {
+  it('a canvas without zones keeps the key it had before zones were frames', () => {
+    const mixed = makeCanvas(['a', { id: 'b', x: 0, y: 0 }], [['a', 'b']]);
+    expect(placementKey({ canvas: mixed })).toBe(
+      '{"mode":"mixed","nodes":[["a",200,100]],"edges":[],"ghostNodes":[],"ghostEdges":[],"anchor":[0,220]}',
+    );
+    expect(placementKey({ canvas: makeCanvas(['a', 'b']) })).toBe(
+      '{"mode":"full","nodes":[["a",200,100],["b",200,100]],"edges":[],"ghostNodes":[],"ghostEdges":[],"anchor":null}',
+    );
+  });
+
   it('returns null when every node has a position', () => {
     const canvas = makeCanvas([{ id: 'a', x: 0, y: 0 }]);
     expect(placementKey({ canvas })).toBeNull();
@@ -191,6 +201,29 @@ describe('zones', () => {
     const m = placed.get('m')!;
     expect(Math.abs(e.x - m.x - (alone.get('e')!.x - alone.get('m')!.x))).toBeLessThanOrEqual(1);
     expect(Math.abs(e.y - m.y - (alone.get('e')!.y - alone.get('m')!.y))).toBeLessThanOrEqual(1);
+  });
+
+  it('a zone the frame model draws round members laid out in another zone is never placed nor laid out', async () => {
+    // c is listed by z1 and z2, neither inside the other, so it is laid out in z1 alone and z2 holds nothing ELK lays out.
+    const groups = [{ id: 'z1', members: ['c'] }, { id: 'z2', members: [] }];
+    const c = { id: 'c', x: 0, y: 0 };
+    const canvas = makeCanvas(['z1', 'z2', c, 'n'], [['n', 'z2']]);
+    const framed = ['z1', 'z2'];
+    // Judged by the groups alone, z2 is an empty zone and gets a block spot, which the next write would pin.
+    expect((await placeUnpositioned({ canvas, groups })).has('z2')).toBe(true);
+
+    expect([...(await placeUnpositioned({ canvas, groups, framed })).keys()]).toEqual(['n']);
+    expect([...gridPlacement({ canvas, groups, framed }).keys()]).toEqual(['n']);
+    // What ELK sees is the canvas without it.
+    expect(placementKey({ canvas, groups, framed })).toBe(
+      placementKey({ canvas: makeCanvas(['z1', c, 'n']), groups: [groups[0]] }),
+    );
+
+    const full = makeCanvas(['z1', 'z2', 'c', 'n'], [['n', 'z2'], ['n', 'c']]);
+    expect([...(await placeUnpositioned({ canvas: full, groups, framed })).keys()].sort()).toEqual(['c', 'n']);
+    expect(placementKey({ canvas: full, groups, framed })).toBe(
+      placementKey({ canvas: makeCanvas(['z1', 'c', 'n'], [['n', 'c']]), groups: [groups[0]] }),
+    );
   });
 
   it('the grid fallback follows the same split', () => {

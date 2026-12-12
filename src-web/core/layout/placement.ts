@@ -20,6 +20,12 @@ export interface PlacementInput {
   ghostEdges?: GhostLayoutEdge[];
   /** The canvas's zones. A zone with anything laid out in it is drawn round its members, so it is never placed. */
   groups?: LayoutGroup[];
+  /**
+   * Every zone the canvas draws round members. A zone whose only members are laid out in another
+   * zone (a node two zones list goes in the first) holds nothing in `groups`, yet is drawn round
+   * them, so it is never placed nor laid out either.
+   */
+  framed?: string[];
 }
 
 type Placed = Map<string, Point>;
@@ -101,12 +107,26 @@ function spotBeside(anchor: Box, size: Size, obstacles: readonly Box[]): Point {
   return at;
 }
 
+/** `canvas` without the nodes in `drop` and their edges; `canvas` itself when there are none. */
+function without(canvas: Canvas, drop: ReadonlySet<string>): Canvas {
+  if (drop.size === 0) return canvas;
+  return {
+    ...canvas,
+    nodes: (canvas.nodes ?? []).filter((n) => !drop.has(n.id)),
+    edges: (canvas.edges ?? []).filter((e) => !drop.has(e.from.node) && !drop.has(e.to.node)),
+  };
+}
+
 function buildPlan(input: PlacementInput): Plan | null {
   const nodes = input.canvas.nodes ?? [];
-  const groups = input.groups ?? [];
   const ids = new Set(nodes.map((n) => n.id));
-  const up = groupTree(groups, ids);
-  const framed = new Set(up.values());
+  const up = groupTree(input.groups ?? [], ids);
+  const holding = new Set(up.values());
+  // Zones drawn round members that are all laid out in other zones: never placed, and ELK never sees them.
+  const elsewhere = new Set((input.framed ?? []).filter((id) => ids.has(id) && !holding.has(id)));
+  const canvas = without(input.canvas, elsewhere);
+  const groups = elsewhere.size > 0 ? (input.groups ?? []).filter((g) => !elsewhere.has(g.id)) : (input.groups ?? []);
+  const framed = new Set([...holding, ...elsewhere]);
   const groupIds = new Set(groups.map((g) => g.id));
   const sizeOf = (n: Node): Size => {
     const empty = groupIds.has(n.id) && !framed.has(n.id);
@@ -121,7 +141,7 @@ function buildPlan(input: PlacementInput): Plan | null {
 
   // A framed zone's own position is ignored (its frame is drawn round its members).
   if (nodes.every((n) => framed.has(n.id) || !isPositioned(n))) {
-    return { mode: 'full', canvas: input.canvas, place: need, groups, anchor: { x: 0, y: 0 }, beside: [], sizeOf };
+    return { mode: 'full', canvas, place: need, groups, anchor: { x: 0, y: 0 }, beside: [], sizeOf };
   }
 
   const positioned = nodes.filter((n) => isPositioned(n) && !framed.has(n.id));
@@ -180,7 +200,7 @@ function buildPlan(input: PlacementInput): Plan | null {
   const zoneIds = new Set(blockGroups.map((g) => g.id));
   const blockNodes = nodes.filter((n) => placeIds.has(n.id) || zoneIds.has(n.id));
   const blockIds = new Set(blockNodes.map((n) => n.id));
-  const edges = (input.canvas.edges ?? []).filter((e) => blockIds.has(e.from.node) && blockIds.has(e.to.node));
+  const edges = (canvas.edges ?? []).filter((e) => blockIds.has(e.from.node) && blockIds.has(e.to.node));
 
   // Top-left of the block: under everything positioned or placed beside a zone, aligned to the left edge.
   let minX = Infinity;
