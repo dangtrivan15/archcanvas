@@ -14,14 +14,16 @@ const REQ: ZoneDialogRequest = {
   declineLabel: 'Cancel',
 };
 
-/** Shows REQ and returns its answer. */
-function ask() {
+/** Shows `req` and returns its answer. */
+function ask(req = REQ) {
   let answer!: Promise<ZoneDialogAnswer>;
   act(() => {
-    answer = useZoneDialogStore.getState().ask(REQ);
+    answer = useZoneDialogStore.getState().ask(req);
   });
   return answer;
 }
+
+const rowTexts = () => screen.queryAllByTestId('zone-dialog-row').map((li) => li.textContent);
 
 describe('ZoneMoveDialog', () => {
   beforeEach(() => {
@@ -57,5 +59,31 @@ describe('ZoneMoveDialog', () => {
     });
     await expect(cancelled).resolves.toBe('decline');
     expect(useZoneDialogStore.getState().pending).toBeNull();
+  });
+
+  it('a request asked while the last dialog is still closing gets its own dialog and its own answer', async () => {
+    const next: ZoneDialogRequest = { ...REQ, rows: [{ nodeId: 'team', nodeName: 'Team', fromName: 'Internal', toName: 'Public' }] };
+    render(<ZoneMoveDialog />);
+    const first = ask();
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    });
+    // Still on screen, animating out, when the next drop asks.
+    expect(rowTexts()).toEqual(REQ.rows.map(zoneRowText));
+    const second = ask(next);
+    await expect(first).resolves.toBe('decline');
+
+    let settled: ZoneDialogAnswer | undefined;
+    void second.then((a) => (settled = a));
+    // Well past the closing animation.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(settled).toBeUndefined();
+    expect(rowTexts()).toEqual(next.rows.map(zoneRowText));
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    });
+    await expect(second).resolves.toBe('confirm');
   });
 });
