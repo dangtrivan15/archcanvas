@@ -20,6 +20,7 @@ import {
   translate,
   writeMain,
   zoneDialog,
+  type Point,
 } from './helpers/zoneProject';
 
 const dropLooseInGap = async (page: Page) => drag(page, centre(await boxOf(page, 'loose')), await internalGap(page));
@@ -109,21 +110,34 @@ test('nudging a member outward while it still overlaps its frame changes nothing
   expect(centre(now).x).toBeLessThan(frame.x);
 });
 
-test('a zone dropped into its own child snaps back with no dialog', async ({ page }) => {
+test("a zone dragged so its centre lands on its own child's old spot just moves, members and all", async ({ page }) => {
   await openZones(page);
   const before = await boxOf(page, 'internal');
-  const dbBefore = await translate(page, 'db');
+  const start = { api: (await positionOf(page, 'api')) as Point, db: (await positionOf(page, 'db')) as Point };
+  const dbShown = await translate(page, 'db');
   const into = centre(await boxOf(page, 'team'));
   const from = centre((await label(page, 'internal').boundingBox())!);
   await drag(page, from, { x: from.x + into.x - centre(before).x, y: from.y + into.y - centre(before).y }, async () => {
     // The frame and its members really are on the move.
     expect(await boxOf(page, 'internal')).not.toEqual(before);
-    expect(await translate(page, 'db')).not.toEqual(dbBefore);
+    expect(await translate(page, 'db')).not.toEqual(dbShown);
   });
 
+  // Team travels with Internal, so where Team was is no drop target: no dialog, no snap back.
+  await expect.poll(() => positionOf(page, 'api')).not.toEqual(start.api);
   await expect(alertDialogs(page)).toHaveCount(0);
+  const api = (await positionOf(page, 'api')) as Point;
+  const db = (await positionOf(page, 'db')) as Point;
+  expect(api.y - start.api.y).toBeGreaterThan(100);
+  expect(Math.abs(db.x - start.db.x - (api.x - start.api.x))).toBeLessThan(0.01);
+  expect(Math.abs(db.y - start.db.y - (api.y - start.api.y))).toBeLessThan(0.01);
+  expect(await containsOf(page, 'internal')).toEqual(['api', 'team']);
+  expect(await containsOf(page, 'team')).toEqual(['db']);
+
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => positionOf(page, 'api')).toEqual(start.api);
+  expect(await positionOf(page, 'db')).toEqual(start.db);
   await expect.poll(() => boxOf(page, 'internal')).toEqual(before);
-  expect(await translate(page, 'db')).toEqual(dbBefore);
   expect(await dirtyCount(page)).toBe(0);
 });
 

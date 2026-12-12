@@ -276,8 +276,17 @@ describe('dropOutcome', () => {
       changes: [{ nodeId: 'loose', to: 'internal' }],
       refused: false,
     });
-    // Internal's frame dropped with its centre on Team's: a zone into its own child.
-    expect(dropOutcome(ROOT, model(), P(['internal', { x: 552, y: 132 }])).refused).toBe(true);
+  });
+
+  it("a frame dragged so its centre lands on its own child's old spot is an ordinary move: its members go with it", () => {
+    open(Z());
+    // Internal's frame (552,-36) 216 × 496 dropped 168 lower: its centre lands on Team's old centre (660,380).
+    // Team travels with it, so Team's old rectangle is no target and nothing is refused.
+    expect(dropOutcome(ROOT, model(), P(['internal', { x: 552, y: 132 }]))).toEqual({
+      positions: P(['internal', { x: 552, y: 132 }], ['api', { x: 600, y: 168 }], ['db', { x: 600, y: 528 }]),
+      changes: [],
+      refused: false,
+    });
   });
 
   it('reads each node where it is drawn: a pushed spot, else its position, else its auto-placed spot', () => {

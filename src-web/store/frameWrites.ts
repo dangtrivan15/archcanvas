@@ -57,16 +57,19 @@ export function frameMemberIds(model: FrameModel, zoneId: string): string[] {
   return out;
 }
 
+const plus = (p: Point, delta: Point): Point => ({ x: p.x + delta.x, y: p.y + delta.y });
+
 /** Each of `points` moved by `delta`. */
 export function movedBy(points: Iterable<[string, Point]>, delta: Point): Map<string, Point> {
-  return new Map([...points].map(([id, p]) => [id, { x: p.x + delta.x, y: p.y + delta.y }]));
+  return new Map([...points].map(([id, p]) => [id, plus(p, delta)]));
 }
 
 /**
  * What a drag that ended at `dragged` writes, judged against the frames as they were drawn before
- * it. A dragged frame takes its members along by its own move; they travel with it, so only the
- * dragged ids are judged for membership. `refused`: a zone dropped into its own descendant, so
- * nothing may be written.
+ * it. A dragged frame takes its members along by its own move. They are judged where they land too:
+ * travelling with their zone they keep their membership, and a descendant is never a drop target,
+ * so a frame drag never lands in its own child. `refused`: a zone dropped into its own descendant
+ * (only a drag that leaves the descendant behind), so nothing may be written.
  */
 export function dropOutcome(
   canvasId: string,
@@ -84,12 +87,16 @@ export function dropOutcome(
     dropped.set(id, { x: p.x, y: p.y, width, height });
     if (!rect || !model.frames.get(id)?.members.length) continue;
 
-    // A member dragged itself is written where it was dropped; one not drawn has nowhere to move from.
-    const along = frameMemberIds(model, id).flatMap((m): [string, Point][] => {
+    // A member dragged itself is judged and written where it was dropped; one not drawn has nowhere
+    // to move from. A zone with members has no position of its own, only its rectangle.
+    const delta = { x: p.x - rect.x, y: p.y - rect.y };
+    for (const m of frameMemberIds(model, id)) {
+      if (dragged.has(m)) continue;
+      const box = rects.get(m) ?? boxes.get(m);
+      if (box) dropped.set(m, { ...box, ...plus(box, delta) });
       const from = boxes.get(m) ?? zoneOrigins.get(m);
-      return from && !dragged.has(m) ? [[m, from]] : [];
-    });
-    for (const [m, q] of movedBy(along, { x: p.x - rect.x, y: p.y - rect.y })) positions.set(m, q);
+      if (from) positions.set(m, plus(from, delta));
+    }
   }
   return { positions, ...membershipAfterDrop(model, rects, dropped) };
 }
