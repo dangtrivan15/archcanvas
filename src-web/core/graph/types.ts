@@ -28,6 +28,8 @@ export type EngineError =
   | { code: 'INVALID_FILE_NAME'; fileName: string }
   | { code: 'FILE_NAME_TAKEN'; fileName: string }
   | { code: 'BASE_NODE_POSITION'; nodeId: string }
+  /** A patch file only appends to a base zone's contains; it never replaces or deletes the base's list. */
+  | { code: 'BASE_CONTAINS_REPLACE'; nodeId: string }
   /** A patch file can't remove one key of a base node's `args` while keeping the others. */
   | { code: 'BASE_ARG_REMOVAL'; nodeId: string; arg: string }
   /** The parent patch already points this subsystem at a file that did not load, so no new patch file is made for it. */

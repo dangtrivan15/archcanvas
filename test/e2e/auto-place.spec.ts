@@ -223,3 +223,44 @@ test('an agent edit re-places an unarranged canvas', async ({ page }) => {
   // The reload applied (no conflict was raised, which would have kept the old edges) and the canvas is clean.
   expect(await dirtyCount(page)).toBe(0);
 });
+
+// core lists api and db, and cache too when `extra`; only core and cache have no position.
+const ZONED = (extra: boolean) => `apiVersion: v1
+project:
+  name: place
+nodes:
+  - { id: core, type: zone/network, displayName: Core, contains: [api, db${extra ? ', cache' : ''}] }
+  - { id: api, type: compute/service, position: { x: 0, y: 0 } }
+  - { id: db, type: data/database, position: { x: 300, y: 0 } }
+  - { id: web, type: client/web-app, position: { x: 0, y: 300 } }
+${extra ? '  - { id: cache, type: data/cache }\n' : ''}`;
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** A node's box in flow units, so a running fitView can't skew it: the wrapper's translate and its own size. */
+const flowBox = (page: Page, id: string): Promise<Box> =>
+  page.getByTestId('main-canvas').locator(`.react-flow__node[data-id="${id}"]`).evaluate((el) => {
+    const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+    const h = el as HTMLElement;
+    return { x: m.e, y: m.f, width: h.offsetWidth, height: h.offsetHeight };
+  });
+
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const within = (a: Box, b: Box) =>
+  a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+
+test('an agent adds a positionless node to a zone: it is drawn inside the frame and the canvas stays clean', async ({ page }) => {
+  await openProject(page, ZONED(false), 'api');
+  await writeFile(page, MAIN, ZONED(true));
+  await expect(node(page, 'cache')).toBeVisible();
+
+  await expect.poll(async () => within(await flowBox(page, 'cache'), await flowBox(page, 'core'))).toBe(true);
+  const [cache, db, web, core] = await Promise.all(['cache', 'db', 'web', 'core'].map((id) => flowBox(page, id)));
+  // Beside the zone, not in the block below everything at x = 0.
+  expect(cache.x).toBeGreaterThanOrEqual(db.x + db.width);
+  expect(overlaps(web, core)).toBe(false);
+
+  expect(await dirtyCount(page)).toBe(0);
+  expect(await readDisk(page, MAIN)).toBe(ZONED(true));
+});

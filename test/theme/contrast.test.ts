@@ -154,6 +154,8 @@ const CANVAS_PAIRS: Pair[] = [
   { name: 'destructive on diff-removed badge ("− Removed")', min: TEXT, fg: token('destructive'), bg: token('diffRemovedBg') },
   { name: 'selected outline against the canvas', min: NON_TEXT, fg: token('nodeSelectedBorder'), bg: token('background') },
   { name: 'selected outline against the selected node fill', min: NON_TEXT, fg: token('nodeSelectedBorder'), bg: token('nodeBg') },
+  { name: 'frame-strong (trust boundary line) against the canvas', min: NON_TEXT, fg: token('frameStrong'), bg: token('background') },
+  { name: 'frame-label (zone name) on the canvas', min: TEXT, fg: token('frameLabel'), bg: token('background') },
 ];
 
 describe('contrast helpers', () => {
@@ -210,5 +212,18 @@ describe('canvas contrast (WCAG 2)', () => {
         });
       }
     }
+  }
+});
+
+// zoneFrame.css: the thin line is decorative (no WCAG floor), but it must still be seen and stay fainter than the heavy one.
+const FAINT_MIN = 1.5;
+describe('frame lines', () => {
+  for (const palette of palettes) for (const mode of ['light', 'dark'] as const) {
+    const t = palette[mode];
+    it(`${palette.name} ${mode}: the thin line is seen (≥ ${FAINT_MIN}) and fainter than the heavy line`, () => {
+      const faint = contrast(hexToRgb(t.frameFaint), hexToRgb(t.background));
+      expect(faint).toBeGreaterThanOrEqual(FAINT_MIN);
+      expect(faint).toBeLessThan(contrast(hexToRgb(t.frameStrong), hexToRgb(t.background)));
+    });
   }
 });

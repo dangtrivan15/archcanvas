@@ -19,6 +19,21 @@ export interface NodeBadges {
 /** Text-based child summary grouped by namespace (for RefNodes only). */
 export type ChildSummary = string | undefined;
 
+export interface FrameNodeData {
+  /** The zone sets `trust` itself: drawn with the heavy line. */
+  setsTrust: boolean;
+  /** Its own trust level, when setsTrust. */
+  trust?: string;
+  /** Frame rectangle width in canvas units. */
+  width: number;
+  /** Frame rectangle height in canvas units. */
+  height: number;
+  /** The zone belongs to a base the user can't edit: the label shows not-allowed. */
+  locked?: boolean;
+  /** A removed zone, drawn as an inert frame where its members were (the diff's ghost). */
+  ghost?: boolean;
+}
+
 export interface CanvasNodeData extends Record<string, unknown> {
   node: Node;
   nodeDef: NodeDef | undefined;
@@ -31,6 +46,8 @@ export interface CanvasNodeData extends Record<string, unknown> {
   badges?: NodeBadges;
   /** Namespace-grouped child summary string (RefNodes only) */
   childSummary?: ChildSummary;
+  /** Set on 'archZoneFrame' nodes only: what the frame draws and its size. */
+  frame?: FrameNodeData;
 }
 
 export interface CanvasEdgeData extends Record<string, unknown> {

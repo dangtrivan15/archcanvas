@@ -40,12 +40,18 @@ import { useBaseStore } from './baseStore';
 import { getCombined } from './combinedCanvas';
 import { isBaseNode } from '@/core/graph/combined';
 import type { Canvas } from '@/types';
+import type { MembershipChange, Point } from '@/core/frames/types';
 
 interface GraphStoreState {
   addNode(canvasId: string, node: Node): EngineResult;
   removeNode(canvasId: string, nodeId: string): EngineResult;
   updateNode(canvasId: string, nodeId: string, updates: InlineNodeUpdates): EngineResult;
   updateNodePosition(canvasId: string, nodeId: string, position: Position): EngineResult;
+  /**
+   * Changes which zones list which nodes and where those nodes sit, as one undo step
+   * (it joins a batch the caller has open). Nothing is written when any part is refused.
+   */
+  setMembership(canvasId: string, changes: readonly MembershipChange[], positions: ReadonlyMap<string, Point>): EngineResult;
   addEdge(canvasId: string, edge: Edge): EngineResult;
   removeEdge(canvasId: string, ref: EdgeRef): EngineResult;
   updateEdge(canvasId: string, ref: EdgeRef, updates: EdgeUpdates): EngineResult;
@@ -248,6 +254,73 @@ function resolveEdit(
   return { data: resolved.data, ctx: patchCtx(canvasId, resolved.data) };
 }
 
+/** Whether the base owns node `nodeId` of `canvasId`: its position, and which zone lists it, are not this project's to write. */
+function isBaseOwned(canvasId: string, nodeId: string): boolean {
+  const combined = getCombined(canvasId);
+  const project = useFileStore.getState().project;
+  const entry = useFileStore.getState().getCanvas(canvasId)?.data.nodes?.find((n) => n.id === nodeId);
+  return combined ? isBaseNode(combined, nodeId) : !!project && !!entry && isBaseOwnedEntry(project, canvasId, entry);
+}
+
+/**
+ * Each zone `changes` touches with the list it ends up with, in first-touched order.
+ * Lists start from `view`'s; in change order a node leaves `from` and joins `to` unless
+ * already listed. A zone that loses its last member keeps `contains: []`, so it stays a zone.
+ */
+function membershipLists(view: Canvas, changes: readonly MembershipChange[]): [zoneId: string, contains: string[]][] {
+  const lists = new Map<string, string[]>();
+  const listOf = (zoneId: string) => {
+    if (!lists.has(zoneId)) {
+      const zone = (view.nodes ?? []).find((n) => n.id === zoneId) as { contains?: unknown } | undefined;
+      lists.set(zoneId, Array.isArray(zone?.contains) ? [...zone.contains] : []);
+    }
+    return lists.get(zoneId)!;
+  };
+  for (const { nodeId, from, to } of changes) {
+    if (from !== undefined) {
+      const list = listOf(from);
+      const at = list.indexOf(nodeId);
+      if (at !== -1) list.splice(at, 1);
+    }
+    if (to !== undefined) {
+      const list = listOf(to);
+      if (!list.includes(nodeId)) list.push(nodeId);
+    }
+  }
+  return [...lists];
+}
+
+/** The first reason `changes` and `positions` can't be written to `canvasId`, or null. `hasCtx`: edits land in a patch file over `view`. */
+function refuseMembership(
+  canvasId: string,
+  view: Canvas,
+  changes: readonly MembershipChange[],
+  positions: ReadonlyMap<string, Point>,
+  dryRun: (zoneId: string, contains: string[]) => EngineResult,
+  hasCtx: boolean,
+): EngineResult | null {
+  const shown = new Set((view.nodes ?? []).map((n) => n.id));
+  const missing = (id: string): EngineResult => ({ ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: id } });
+  const named = changes.flatMap(({ nodeId, from, to }) => [nodeId, from, to].filter((id): id is string => id !== undefined));
+  for (const id of [...named, ...positions.keys()]) if (!shown.has(id)) return missing(id);
+
+  for (const id of [...changes.map((ch) => ch.nodeId), ...positions.keys()]) {
+    if (isBaseOwned(canvasId, id)) return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId: id } };
+  }
+
+  const lists = membershipLists(view, changes);
+  if (!hasCtx) {
+    for (const [zoneId] of lists) {
+      if (isBaseOwned(canvasId, zoneId)) return { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId: zoneId } };
+    }
+  }
+  for (const [zoneId, contains] of lists) {
+    const result = dryRun(zoneId, contains);
+    if (!result.ok) return result;
+  }
+  return null;
+}
+
 function applyResult(canvasId: string, result: EngineResult): EngineResult {
   if (result.ok) {
     useFileStore.getState().updateCanvasData(canvasId, result.data);
@@ -280,6 +353,10 @@ function withPins(
     }
   }
   if (skipNodeId !== undefined) pins.delete(skipNodeId);
+  // A pushed spot pictures the positions before this write. Kept, a later write in the same
+  // batch would put a node this one moves (the moved node included) back on its stale spot.
+  // The renderer publishes fresh pushes once the batch lands.
+  usePlacementStore.getState().setPushed(canvasId, new Map());
   if (pins.size === 0) return op();
 
   const hs = useHistoryStore.getState();
@@ -295,6 +372,21 @@ function withPins(
   } finally {
     hs.commitBatch();
   }
+}
+
+/**
+ * Moves node `nodeId` to `position`. The base owns the layout of its own nodes: nothing is
+ * written, pins included. Before the base is ready, a patch entry without `add: true` is one of them.
+ */
+function moveNode(canvasId: string, nodeId: string, position: Position): EngineResult {
+  if (isBaseOwned(canvasId, nodeId)) {
+    return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId } };
+  }
+  return withPins(canvasId, () => {
+    const resolved = resolveCanvas(canvasId);
+    if (resolved.error) return resolved.error;
+    return applyResult(canvasId, engineUpdateNodePosition(resolved.data, nodeId, position));
+  }, nodeId);
 }
 
 export const useGraphStore = create<GraphStoreState>(() => ({
@@ -329,23 +421,46 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     return applyResult(canvasId, result);
   },
 
-  updateNodePosition(canvasId, nodeId, position) {
-    // The base owns the layout of its own nodes: nothing is written, pins included. Before
-    // the base is ready, a patch entry without `add: true` is one of them.
-    const combined = getCombined(canvasId);
-    const project = useFileStore.getState().project;
-    const entry = useFileStore.getState().getCanvas(canvasId)?.data.nodes?.find((n) => n.id === nodeId);
-    const baseOwned = combined
-      ? isBaseNode(combined, nodeId)
-      : !!project && !!entry && isBaseOwnedEntry(project, canvasId, entry);
-    if (baseOwned) {
-      return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId } };
+  updateNodePosition: moveNode,
+
+  setMembership(canvasId, changes, positions) {
+    const dry = (ctx: PatchCtx | undefined, data: Canvas) => (zoneId: string, contains: string[]) =>
+      ctx ? patchUpdateNode(ctx, zoneId, { contains }) : engineUpdateNode(data, zoneId, { contains }, getRegistry());
+    // Checked before ensureOwnPatch creates anything, then again on the real target.
+    const target = resolveEdit(canvasId, (ctx) =>
+      refuseMembership(canvasId, ctx.combined.canvas, changes, positions, dry(ctx, ctx.patch), true));
+    if (target.error) return target.error;
+    const view = target.ctx?.combined.canvas ?? target.data;
+    const refused = refuseMembership(canvasId, view, changes, positions, dry(target.ctx, target.data), !!target.ctx);
+    if (refused) return refused;
+
+    const writes = membershipLists(view, changes).filter(([zoneId, contains]) => {
+      const zone = (view.nodes ?? []).find((n) => n.id === zoneId) as { contains?: string[] } | undefined;
+      return JSON.stringify(zone?.contains ?? []) !== JSON.stringify(contains);
+    });
+    if (writes.length === 0 && positions.size === 0) {
+      return { ok: true, data: target.data, patches: [], inversePatches: [], warnings: [] };
     }
-    return withPins(canvasId, () => {
-      const resolved = resolveCanvas(canvasId);
-      if (resolved.error) return resolved.error;
-      return applyResult(canvasId, engineUpdateNodePosition(resolved.data, nodeId, position));
-    }, nodeId);
+
+    const hs = useHistoryStore.getState();
+    hs.beginBatch();
+    try {
+      let last: EngineResult = { ok: true, data: target.data, patches: [], inversePatches: [], warnings: [] };
+      for (const [zoneId, contains] of writes) {
+        // Each write changes the combined view, so the data and the context are read again.
+        const current = useFileStore.getState().getCanvas(canvasId)!.data;
+        const ctx = patchCtx(canvasId, current);
+        last = applyResult(canvasId, dry(ctx, current)(zoneId, contains));
+        if (!last.ok) return last;
+      }
+      for (const [nodeId, position] of positions) {
+        last = moveNode(canvasId, nodeId, position);
+        if (!last.ok) return last;
+      }
+      return last;
+    } finally {
+      hs.commitBatch();
+    }
   },
 
   addEdge(canvasId, edge) {

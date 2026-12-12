@@ -7,6 +7,7 @@ import { useCanvasInteractions } from "./hooks/useCanvasInteractions";
 import { useCanvasNavigation } from "./hooks/useCanvasNavigation";
 import { NodeRenderer } from "../nodes/NodeRenderer";
 import { GhostNodeRenderer } from "../nodes/GhostNodeRenderer";
+import { ZoneFrameRenderer } from "../nodes/ZoneFrameRenderer";
 import { EdgeRenderer } from "../edges/EdgeRenderer";
 import { Breadcrumb } from "../shared/Breadcrumb";
 import { ContextMenu } from "../shared/ContextMenu";
@@ -33,23 +34,57 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
+import { useDiskSyncStore } from "@/store/diskSyncStore";
 import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
 import { computeLayout } from "@/core/layout/elk";
-import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes } from "./layoutInput";
+import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes, layoutGroupsOf } from "./layoutInput";
 import { usePlacementStore } from "@/store/placementStore";
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
-import { useHistoryStore } from "@/store/historyStore";
 import { setReactFlowInstance } from '@/lib/reactFlowRef';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
+import { FRAME_NODE_TYPE, isMeasuredNode, keepUnchangedNodes } from './mapCanvasData';
+import { useNodeSizeStore } from '@/store/nodeSizeStore';
+import { getFrameModel } from '@/store/frameModel';
+import { commitMoves, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
+import { frameMemberIds } from '@/core/frames/model';
+import { useZoneDialogStore } from '@/store/zoneDialogStore';
+import type { MembershipChange, Point, Size } from '@/core/frames/types';
+import { ZoneMoveDialog } from './ZoneMoveDialog';
 
-const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer };
+const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer, [FRAME_NODE_TYPE]: ZoneFrameRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
+
+/**
+ * A drag that holds a frame. ReactFlow moves only the nodes it drags; the frame's members (nested
+ * frames included) follow the node under the pointer from where the store has them.
+ */
+interface Follow {
+  anchorId: string;
+  anchorStart: Point;
+  origins: Map<string, Point>;
+}
+
+const idsWhere = (nodes: RFNode<CanvasNodeData>[], test: (n: RFNode<CanvasNodeData>) => boolean): ReadonlySet<string> =>
+  new Set(nodes.filter(test).map((n) => n.id));
+const isFrameNode = (n: RFNode<CanvasNodeData>) => n.type === FRAME_NODE_TYPE;
+
+/** `nodes` with each id in `held` at its held spot; the array itself when every one is already there. */
+function placeAt(nodes: RFNode<CanvasNodeData>[], held: ReadonlyMap<string, Point>): RFNode<CanvasNodeData>[] {
+  let moved = false;
+  const out = nodes.map((n) => {
+    const p = held.get(n.id);
+    if (!p || (n.position.x === p.x && n.position.y === p.y)) return n;
+    moved = true;
+    return { ...n, position: { x: p.x, y: p.y } };
+  });
+  return moved ? out : nodes;
+}
 
 export function Canvas() {
   const { nodes: storeNodes, edges, placementPending, autoPlacedCount } = useCanvasRenderer();
@@ -63,10 +98,82 @@ export function Canvas() {
   // it changes, and apply drag changes locally for smooth visual feedback.
   // ---------------------------------------------------------------------------
   const [rfNodes, setRfNodes] = useState<RFNode<CanvasNodeData>[]>(storeNodes);
+  // The store nodes the last sync saw, and which of them are frames (hidden ones included) and
+  // which are the canvas's own measured nodes. Read by onNodesChange.
+  const prevStoreNodesRef = useRef(storeNodes);
+  const frameIdsRef = useRef(idsWhere(storeNodes, isFrameNode));
+  const measuredIdsRef = useRef(idsWhere(storeNodes, isMeasuredNode));
+  // Where dropped nodes stay while the zone dialog asks about them; nothing is written until it is answered.
+  const heldRef = useRef<ReadonlyMap<string, Point> | null>(null);
+  const followRef = useRef<Follow | null>(null);
 
   useEffect(() => {
-    setRfNodes(storeNodes);
+    const prev = prevStoreNodesRef.current;
+    prevStoreNodesRef.current = storeNodes;
+    frameIdsRef.current = idsWhere(storeNodes, isFrameNode);
+    measuredIdsRef.current = idsWhere(storeNodes, isMeasuredNode);
+    // A node object ReactFlow hasn't seen loses `measured` and is hidden and measured again; a size
+    // update re-lays only frames and pushed nodes, so every other node keeps ReactFlow's copy.
+    const held = heldRef.current;
+    setRfNodes((local) => {
+      const kept = keepUnchangedNodes(prev, storeNodes, local);
+      return held ? placeAt(kept, held) : kept;
+    });
   }, [storeNodes]);
+
+  // Every node back where the store has it. A dragged node's local copy keeps its dropped spot even
+  // though its store object never changed, so positions come from the store, not the keep rule.
+  // ReactFlow's copies are kept otherwise: they carry `measured` and the selection. `released`: the
+  // hold this drop set, cleared only if no later drop has replaced it.
+  const restore = useCallback((released?: ReadonlyMap<string, Point>) => {
+    if (heldRef.current === released) heldRef.current = null;
+    const held = heldRef.current;
+    setRfNodes((local) => {
+      const byId = new Map(local.map((n) => [n.id, n]));
+      const back = prevStoreNodesRef.current.map((stored) => {
+        const mine = byId.get(stored.id);
+        if (!mine) return stored;
+        const { x, y } = stored.position;
+        return mine.position.x === x && mine.position.y === y ? mine : { ...mine, position: stored.position };
+      });
+      return held ? placeAt(back, held) : back;
+    });
+  }, []);
+
+  /**
+   * Writes a finished drag. A drop that changes zone membership asks first; until it's answered the
+   * nodes stay at `held` (by default where they were dropped) and nothing is written. Anything short
+   * of "Move", or a write that changes nothing, puts them back.
+   */
+  const finishDrop = useCallback(
+    async (canvasId: string, dragged: ReadonlyMap<string, Point>, held: ReadonlyMap<string, Point> = dragged) => {
+      const commit = (positions: ReadonlyMap<string, Point>, changes?: readonly MembershipChange[]) => {
+        const before = useFileStore.getState().getCanvas(canvasId)?.data;
+        const result = commitMoves(canvasId, positions, changes);
+        if (!result.ok || useFileStore.getState().getCanvas(canvasId)?.data === before) restore();
+      };
+      const model = getFrameModel(canvasId);
+      // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
+      // first would only promise a move that can't be made.
+      if (!model || useDiskSyncStore.getState().readOnly.has(canvasId)) return commit(dragged);
+      const outcome = dropOutcome(canvasId, model, dragged);
+      if (outcome.refused) return restore();
+      if (outcome.changes.length === 0) return commit(outcome.positions);
+
+      heldRef.current = held;
+      const answer = await useZoneDialogStore.getState().ask({
+        kind: 'move',
+        title: 'Change zone membership?',
+        rows: describeChanges(canvasId, model, outcome.changes),
+        confirmLabel: 'Move',
+        declineLabel: 'Cancel',
+      });
+      if (answer !== 'confirm') return restore(held);
+      heldRef.current = null;
+      commit(outcome.positions, outcome.changes);
+    },
+    [restore],
+  );
 
   // -------------------------------------------------------------------------
   // ReactFlow instance — needed by onNodesChange, auto-fit, auto-layout, etc.
@@ -105,13 +212,37 @@ export function Canvas() {
   const pendingFitRef = useRef<{ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | null>(null);
 
   const onNodesChange = useCallback((changes: NodeChange<RFNode<CanvasNodeData>>[]) => {
+    // Worked out here, not in the updater: the drag end below clears the ref before React runs it.
+    const follow = followRef.current;
+    const anchor = follow ? changes.find((c) => c.type === 'position' && c.id === follow.anchorId) : undefined;
+    const to = anchor?.type === 'position' ? anchor.position : undefined;
+    const along =
+      follow && to ? movedBy(follow.origins, { x: to.x - follow.anchorStart.x, y: to.y - follow.anchorStart.y }) : undefined;
     // Apply ALL changes locally so ReactFlow can render smooth drag movement
-    setRfNodes((nds) => applyNodeChanges(changes, nds));
+    setRfNodes((nds) => {
+      const next = applyNodeChanges(changes, nds);
+      return along ? placeAt(next, along) : next;
+    });
+
+    // Frames are drawn round these sizes. A frame's own size, or a ghost's, never feeds back.
+    const canvasId = useNavigationStore.getState().currentCanvasId;
+    const measured: [string, Size][] = [];
+    let frameMeasured = false;
+    for (const c of changes) {
+      if (c.type !== 'dimensions') continue;
+      if (frameIdsRef.current.has(c.id)) frameMeasured = true;
+      else if (c.dimensions && measuredIdsRef.current.has(c.id)) measured.push([c.id, c.dimensions]);
+    }
+    if (measured.length > 0) useNodeSizeStore.getState().record(canvasId, measured);
 
     // When ReactFlow reports dimension changes, nodes have been measured in the
     // DOM with real width/height. If a fitView/restoreViewport action is pending,
-    // execute it now — this is the earliest safe moment.
-    if (pendingFitRef.current && changes.some((c) => c.type === 'dimensions')) {
+    // execute it now — this is the earliest safe moment. On a canvas with frames
+    // that is once a frame has been measured: frames are laid out only after
+    // their members' sizes, and the fit counts measured nodes only.
+    const measuredForFit =
+      frameIdsRef.current.size > 0 ? frameMeasured : changes.some((c) => c.type === 'dimensions');
+    if (pendingFitRef.current && measuredForFit) {
       const pending = pendingFitRef.current;
       pendingFitRef.current = null;
       // One frame later: in a frame where the canvas itself also resized (a banner above it
@@ -126,22 +257,20 @@ export function Canvas() {
       });
     }
 
-    // Commit final position to the engine only when drag ends (creates undo entry)
-    // Skip ghost nodes — they are render-only and never saved
-    // (a multi-node drag ends with one change per node: one undo step)
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    const hs = useHistoryStore.getState();
-    hs.beginBatch();
-    try {
-      for (const change of changes) {
-        if (change.type === 'position' && change.position && !change.dragging && !change.id.startsWith(GHOST_NODE_PREFIX)) {
-          useGraphStore.getState().updateNodePosition(canvasId, change.id, change.position);
-        }
+    // A drag is written only when it ends; a multi-node drag ends with one change per node, written
+    // together. Ghost nodes are render-only and never saved.
+    const drops = new Map<string, Point>();
+    for (const change of changes) {
+      if (change.type === 'position' && change.position && !change.dragging && !change.id.startsWith(GHOST_NODE_PREFIX)) {
+        drops.set(change.id, change.position);
       }
-    } finally {
-      hs.commitBatch();
     }
-  }, [reactFlow]);
+    if (drops.size > 0) {
+      followRef.current = null;
+      // Frame members are held and written where they followed to, not only the dragged nodes.
+      void finishDrop(canvasId, drops, along ? new Map([...along, ...drops]) : drops);
+    }
+  }, [reactFlow, finishDrop]);
 
   // ---------------------------------------------------------------------------
   // Rubber-band selection sync: ReactFlow → Zustand (one-directional).
@@ -222,12 +351,15 @@ export function Canvas() {
       autoPlacedCount > 0 && autoPlacedCount === realCount,
     );
 
-    if (action.type === 'skip') return;
-    hasFittedRef.current = true;
-
-    // Store the pending action — it will be executed when onNodesChange
-    // reports 'dimensions' events (confirming real DOM measurements).
-    pendingFitRef.current = action;
+    if (action.type !== 'skip') {
+      hasFittedRef.current = true;
+      // Store the pending action — it will be executed when onNodesChange
+      // reports 'dimensions' events (confirming real DOM measurements).
+      pendingFitRef.current = action;
+    }
+    // A fit still waiting re-arms the timer: frames are laid out in a later store
+    // update than the one that set the fit, which cleared the first timer.
+    if (!pendingFitRef.current) return;
 
     // Safety timeout: if dimensions are already cached and ReactFlow does
     // not emit new dimension changes, execute the pending action anyway.
@@ -269,6 +401,7 @@ export function Canvas() {
           canvasId,
           navState.breadcrumb,
           navState.parentEdges,
+          layoutGroupsOf(getFrameModel(canvasId)),
         );
       } else if (patch) {
         positions = await layoutAddedEntries(
@@ -281,7 +414,13 @@ export function Canvas() {
         );
       } else {
         const input = buildLayoutInput(loaded.data, canvasId, navState.breadcrumb, navState.parentEdges);
-        positions = (await computeLayout(input.canvas, { ghostNodes: input.ghostNodes, ghostEdges: input.ghostEdges })).positions;
+        // Measured sizes go only with zones, so a canvas without them lays out as placement does.
+        const groups = layoutGroupsOf(getFrameModel(canvasId));
+        positions = (await computeLayout(input.canvas, {
+          ghostNodes: input.ghostNodes,
+          ghostEdges: input.ghostEdges,
+          ...(groups.length > 0 ? { groups, sizes: useNodeSizeStore.getState().sizes.get(canvasId) } : {}),
+        })).positions;
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -348,6 +487,34 @@ export function Canvas() {
   }, [setCanvasBusy]);
   const onDragStart = useCallback(() => setCanvasBusy('nodesDragging', true), [setCanvasBusy]);
   const onDragStop = useCallback(() => setCanvasBusy('nodesDragging', false), [setCanvasBusy]);
+
+  // Members aren't selected to make them follow: ReactFlow has collected what it drags before this
+  // runs, and the user's selection would change. A selection drag calls this one too.
+  const onNodeDragStart = useCallback(
+    (_e: React.MouseEvent, node: RFNode<CanvasNodeData>, nodes: RFNode<CanvasNodeData>[]) => {
+      onDragStart();
+      followRef.current = null;
+      const model = getFrameModel(useNavigationStore.getState().currentCanvasId);
+      if (!model) return;
+      const dragged = new Set(nodes.map((n) => n.id));
+      const stored = new Map(prevStoreNodesRef.current.map((n) => [n.id, n.position]));
+      const origins = new Map<string, Point>();
+      for (const id of dragged) {
+        if (!model.frames.get(id)?.members.length) continue;
+        for (const m of frameMemberIds(model, id)) {
+          const at = stored.get(m);
+          if (at && !dragged.has(m)) origins.set(m, at);
+        }
+      }
+      if (origins.size > 0) followRef.current = { anchorId: node.id, anchorStart: node.position, origins };
+    },
+    [onDragStart],
+  );
+  // A drag that moved nothing ends without a position change.
+  const onNodeDragStop = useCallback(() => {
+    followRef.current = null;
+    onDragStop();
+  }, [onDragStop]);
 
   const onMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
     clearTimeout(moveSettleTimer.current);
@@ -533,8 +700,8 @@ export function Canvas() {
         onMoveStart={onViewportMove}
         onMove={onViewportMove}
         onMoveEnd={onMoveEnd}
-        onNodeDragStart={onDragStart}
-        onNodeDragStop={onDragStop}
+        onNodeDragStart={onNodeDragStart}
+        onNodeDragStop={onNodeDragStop}
         onSelectionDragStart={onDragStart}
         onSelectionDragStop={onDragStop}
         onNodeClick={onNodeClick}
@@ -605,6 +772,8 @@ export function Canvas() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ZoneMoveDialog />
     </div>
   );
 }

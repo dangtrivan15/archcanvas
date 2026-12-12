@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { buildLayoutInput } from '@/components/canvas/layoutInput';
+import { buildLayoutInput, framedZonesOf, layoutGroupsOf } from '@/components/canvas/layoutInput';
+import { frameModelOf } from '../../core/frames/frameModelFixture';
 import { placeUnpositioned } from '@/core/layout/placement';
+import type { FrameModel, FrameZone } from '@/core/frames/types';
 import type { Canvas } from '@/types';
 
 const canvas: Canvas = {
@@ -35,6 +37,33 @@ describe('buildLayoutInput', () => {
     const input = buildLayoutInput(canvas, '__root__', [{}], []);
     const positions = await placeUnpositioned(input);
     expect([...positions.keys()].sort()).toEqual(['a', 'b']);
+  });
+
+  it('buildLayoutInput keeps only groups and members on the canvas', () => {
+    const zoned = { nodes: [{ id: 'z', type: 'zone/network' }, { id: 'a', type: 'compute/service' }] } as Canvas;
+    const input = buildLayoutInput(zoned, '__root__', [{}], [], [
+      { id: 'z', members: ['a', 'gone'], parent: 'nope' },
+      { id: 'other', members: ['a'] },
+    ]);
+    expect(input.groups).toEqual([{ id: 'z', members: ['a'] }]);
+    expect(Object.keys(input.groups![0])).toEqual(['id', 'members']);
+    expect(buildLayoutInput(zoned, '__root__', [{}], []).groups).toBeUndefined();
+    expect('groups' in buildLayoutInput(zoned, '__root__', [{}], [], [])).toBe(false);
+  });
+
+  it('carries the zones drawn round members that are on the canvas, and nothing when there are none', () => {
+    const zoned = { nodes: [{ id: 'z', type: 'zone/network' }, { id: 'a', type: 'compute/service' }] } as Canvas;
+    expect(buildLayoutInput(zoned, '__root__', [{}], [], [], ['z', 'gone']).framed).toEqual(['z']);
+    expect('framed' in buildLayoutInput(zoned, '__root__', [{}], [], [], [])).toBe(false);
+    expect('framed' in buildLayoutInput(zoned, '__root__', [{}], [], [], ['gone'])).toBe(false);
+  });
+});
+
+describe('framedZonesOf', () => {
+  it('every frame zone with members, in the model', () => {
+    const model = frameModelOf({ z1: { members: ['c'] }, z2: { members: ['c'] }, e: { members: [] } }, ['c']);
+    expect(framedZonesOf(model)).toEqual(['z1', 'z2']);
+    expect(framedZonesOf(undefined)).toEqual([]);
   });
 });
 
@@ -73,6 +102,31 @@ describe('layoutAddedNodes', () => {
     expect([...out.keys()].sort()).toEqual(['a1', 'a2']);
     const b2 = (await placeUnpositioned(buildLayoutInput(base, '__root__', [{}], []))).get('b2')!;
     for (const p of out.values()) expect(p.y).toBeGreaterThan(Math.max(0, b2.y));
+  });
+
+  it('places an added member of a base zone beside its base members', async () => {
+    const { layoutAddedNodes } = await import('@/components/canvas/layoutInput');
+    const c = {
+      canvas: {
+        nodes: [
+          { id: 'bz', type: 'zone/network', contains: ['b1', 'a2'] },
+          { id: 'b1', type: 'compute/service', position: pos(0, 0) },
+          { id: 'a1', type: 'compute/service', position: pos(5000, 5000) },
+          { id: 'a2', type: 'compute/service' },
+        ],
+        edges: [],
+      },
+      provenance: {
+        nodes: new Map([
+          ['bz', { origin: 'base' }], ['b1', { origin: 'base' }],
+          ['a1', { origin: 'added' }], ['a2', { origin: 'added' }],
+        ]),
+        edges: new Map(), entities: new Map(),
+      },
+      issues: [], diff: { nodes: new Map(), edges: new Map() },
+    } as never;
+    const out = await layoutAddedNodes(c, undefined, '__root__', [{}], [], [{ id: 'bz', members: ['b1', 'a2'] }]);
+    expect(Object.fromEntries(out)).toEqual({ a1: { x: 0, y: 220 }, a2: { x: 280, y: 0 } });
   });
 });
 
@@ -121,5 +175,50 @@ describe('layoutAddedEntries (the view shown before the base is ready)', () => {
     const out = await layoutAddedEntries(canvas, isBase, drawn, '__root__', [{}], []);
     expect([...out.keys()].sort()).toEqual(['a1', 'a2']);
     for (const p of out.values()) expect(p.y).toBeGreaterThan(400);
+  });
+});
+
+describe('layoutGroupsOf', () => {
+  const zone = (id: string, members: string[], depth: number, parent?: string): FrameZone =>
+    ({ id, displayName: id, members, depth, parent, setsTrust: false });
+  const model: FrameModel = {
+    frames: new Map([
+      ['z1', zone('z1', ['a', 'z2', 'x', 'k'], 0)],
+      ['z2', zone('z2', ['b', 'x'], 1, 'z1')],
+      ['z3', zone('z3', ['k', 'c'], 0)],
+    ]),
+    order: ['z2', 'z1', 'z3'],
+    memberOf: new Map([['a', ['z1']], ['z2', ['z1']], ['x', ['z1', 'z2']], ['k', ['z1', 'z3']], ['b', ['z2']], ['c', ['z3']]]),
+    conflicts: new Set(['k']),
+  };
+
+  it('is empty without a frame model', () => {
+    expect(layoutGroupsOf(undefined)).toEqual([]);
+  });
+
+  it('lists each node once, in its innermost zone, a conflict under its first, nesting only through parent', () => {
+    expect(layoutGroupsOf(model)).toEqual([
+      { id: 'z1', members: ['a', 'k'] },
+      { id: 'z2', members: ['b', 'x'], parent: 'z1' },
+      { id: 'z3', members: ['c'] },
+    ]);
+  });
+
+  it('puts a conflict node under its first zone even when a later one is deeper', () => {
+    const deeper: FrameModel = {
+      frames: new Map([
+        ['z3', zone('z3', ['k'], 0)],
+        ['z1', zone('z1', ['z2'], 0)],
+        ['z2', zone('z2', ['k'], 1, 'z1')],
+      ]),
+      order: ['z2', 'z3', 'z1'],
+      memberOf: new Map([['k', ['z3', 'z2']], ['z2', ['z1']]]),
+      conflicts: new Set(['k']),
+    };
+    expect(layoutGroupsOf(deeper)).toEqual([
+      { id: 'z3', members: ['k'] },
+      { id: 'z1', members: [] },
+      { id: 'z2', members: [], parent: 'z1' },
+    ]);
   });
 });

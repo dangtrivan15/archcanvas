@@ -65,7 +65,7 @@ export function removeNode(
 /** List fields may stay `{ append }` in an extending project's patch file (see `withEntries`). */
 export type InlineNodeUpdates = Partial<
   Pick<InlineNode, 'displayName' | 'description' | 'args' | 'position' | 'color'>
-> & { codeRefs?: Appendable<string>; notes?: Appendable<Note> };
+> & { codeRefs?: Appendable<string>; notes?: Appendable<Note>; contains?: Appendable<string> };
 
 export function updateNode(
   canvas: Canvas,

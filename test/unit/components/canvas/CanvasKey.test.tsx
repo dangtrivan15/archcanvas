@@ -60,6 +60,19 @@ describe('CanvasKey', () => {
     ]);
   });
 
+  it('runs its sections Outlines, Zones, Cloud mark, Namespace colors', () => {
+    renderOpen();
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Outlines', 'Zones', 'Cloud mark', 'Namespace colors']);
+  });
+
+  it('draws the two frame lines with the real frame classes', () => {
+    renderOpen();
+    expect(rowsOf('Zones')).toEqual(['Trust boundary: sets a trust level', 'Zone: groups']);
+    const glyphs = within(screen.getByRole('list', { name: 'Zones' })).getAllByRole('listitem')
+      .map((row) => row.querySelector('[aria-hidden="true"] .zone-frame')?.className);
+    expect(glyphs).toEqual(['zone-frame zone-frame-trust', 'zone-frame zone-frame-group']);
+  });
+
   it('shows the cloud mark row with both cloud glyphs', () => {
     renderOpen();
     expect(rowsOf('Cloud mark')).toEqual([

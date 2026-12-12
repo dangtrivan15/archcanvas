@@ -5,6 +5,7 @@ import {
   generateNodeId,
   type ClipboardPayload,
 } from '@/core/graph/clipboard';
+import { isZoneNode, type Node } from '@/types';
 import { makeCanvas, makeNode, makeRefNode, makeEdge } from './helpers';
 
 // =====================================================================
@@ -319,5 +320,33 @@ describe('unknown keys', () => {
     const { nodes } = deserializeForPaste(payload);
     expect((nodes[0] as Record<string, unknown>)['x-extra']).toEqual({ keep: true });
     expect((nodes[0].position as Record<string, unknown>)['x-extra']).toBe(2);
+  });
+});
+
+describe('copied zones', () => {
+  const dmz = makeNode({ id: 'dmz', type: 'zone/network', trust: 'dmz', contains: ['web', 'api', 'db'] });
+  const paste = (...nodes: Node[]) => deserializeForPaste({ nodes, edges: [], sourceCanvasId: 'root' });
+
+  it('a zone copied with some members keeps only those, at their new ids, in list order', () => {
+    const { nodes, idMap } = paste(makeNode({ id: 'api' }), dmz, makeNode({ id: 'web' }));
+    expect(nodes[1].contains).toEqual([idMap.get('web'), idMap.get('api')]);
+    expect(nodes[1].trust).toBe('dmz');
+  });
+  it('a zone copied alone is an empty zone and keeps trust', () => {
+    const { nodes } = paste(dmz);
+    expect(nodes[0].contains).toEqual([]);
+    expect(nodes[0]).toMatchObject({ type: 'zone/network', trust: 'dmz' });
+  });
+  it('a zone of a custom type copied alone is still a zone', () => {
+    const { nodes } = paste(makeNode({ id: 'team', type: 'acme/team', contains: ['web'] }));
+    expect(nodes[0].contains).toEqual([]);
+    expect(isZoneNode(nodes[0])).toBe(true);
+  });
+  it('a node with no contains gets none', () => {
+    expect(paste(makeNode({ id: 'web' })).nodes[0]).not.toHaveProperty('contains');
+  });
+  it('the payload keeps the original list', () => {
+    paste(dmz);
+    expect(dmz.contains).toEqual(['web', 'api', 'db']);
   });
 });

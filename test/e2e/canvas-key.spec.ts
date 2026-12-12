@@ -78,6 +78,32 @@ test('it lists the outlines, the cloud mark and the colors', async ({ page }) =>
   ]);
 });
 
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+for (const mode of ['light', 'dark'] as const) {
+  test(`the Zones rows draw the heavy and the thin frame line (${mode})`, async ({ page }) => {
+    await page.addInitScript((m) => {
+      localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: m, uiScale: 100 }));
+    }, mode);
+    await gotoApp(page);
+    await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
+    await keyButton(page).click();
+    const zones = canvasKey(page).getByRole('list', { name: 'Zones' });
+    await expect(zones.getByRole('listitem')).toHaveText(['Trust boundary: sets a trust level', 'Zone: groups']);
+    const line = (kind: 'trust' | 'group') => zones.locator(`.zone-frame.zone-frame-${kind}`).evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, color: s.borderTopColor };
+    });
+    const token = (name: string) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+    const heavy = await line('trust');
+    const thin = await line('group');
+    expect([heavy.style, thin.style]).toEqual(['solid', 'solid']);
+    expect(thin.width).toBeGreaterThanOrEqual(1);
+    expect(heavy.width).toBeGreaterThan(thin.width);
+    expect(heavy.color).toBe(rgb(await token('--color-frame-strong')));
+    expect(thin.color).toBe(rgb(await token('--color-frame-faint')));
+  });
+}
+
 test('Escape closes it, and a second click closes it', async ({ page }) => {
   await gotoApp(page);
 

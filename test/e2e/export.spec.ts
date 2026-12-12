@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
 import { legacyShapeFiles } from './helpers/legacyShapes';
@@ -7,6 +7,39 @@ import { channelDiff, colorAt, type Rgb } from './helpers/pixels';
 
 /** Platform-aware modifier key: Meta on Mac, Control on Linux/Windows */
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+/** Export the canvas as SVG through the dialog, and return the file's text. */
+async function exportSvgText(page: Page): Promise<string> {
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).showSaveFilePicker = async () => {
+      throw new Error('E2E test: bypassing native file picker');
+    };
+  });
+  await page.keyboard.press(`${MOD}+Shift+e`);
+  const dialog = page.locator('[role="dialog"]');
+  await expect(dialog).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export' }).click();
+  const svg = fs.readFileSync((await (await downloadPromise).path())!, 'utf-8');
+  await expect(dialog).not.toBeVisible();
+  return svg;
+}
+
+/** Lay the exported image exactly over the canvas it was taken from. */
+async function overlayExport(page: Page, svg: string): Promise<void> {
+  await page.evaluate(async (base64) => {
+    const viewport = document.querySelector('.react-flow__viewport') as HTMLElement;
+    const origin = (viewport.offsetParent as HTMLElement).getBoundingClientRect();
+    const img = document.createElement('img');
+    img.src = `data:image/svg+xml;base64,${base64}`;
+    Object.assign(img.style, {
+      position: 'fixed', left: `${origin.left + viewport.offsetLeft}px`, top: `${origin.top + viewport.offsetTop}px`,
+      zIndex: '2147483647', pointerEvents: 'none',
+    });
+    document.body.appendChild(img);
+    await img.decode();
+  }, Buffer.from(svg).toString('base64'));
+}
 
 test.describe('Export Dialog', () => {
   test.beforeEach(async ({ page }) => {
@@ -471,37 +504,104 @@ nodes:
         expect(onCanvas[i], `${p.id}: ${p.part} and fill differ`).not.toEqual(onCanvas[fill]);
       }
 
-      await page.evaluate(() => {
-        (window as unknown as Record<string, unknown>).showSaveFilePicker = async () => {
-          throw new Error('E2E test: bypassing native file picker');
-        };
-      });
-      await page.keyboard.press(`${MOD}+Shift+e`);
-      const dialog = page.locator('[role="dialog"]');
-      await expect(dialog).toBeVisible();
-      const downloadPromise = page.waitForEvent('download');
-      await dialog.getByRole('button', { name: 'Export' }).click();
-      const svg = fs.readFileSync((await (await downloadPromise).path())!, 'utf-8');
-      await expect(dialog).not.toBeVisible();
-
-      // Lay the exported image exactly over the canvas it was taken from.
-      await page.evaluate(async (base64) => {
-        const viewport = document.querySelector('.react-flow__viewport') as HTMLElement;
-        const origin = (viewport.offsetParent as HTMLElement).getBoundingClientRect();
-        const img = document.createElement('img');
-        img.src = `data:image/svg+xml;base64,${base64}`;
-        Object.assign(img.style, {
-          position: 'fixed', left: `${origin.left + viewport.offsetLeft}px`, top: `${origin.top + viewport.offsetTop}px`,
-          zIndex: '2147483647', pointerEvents: 'none',
-        });
-        document.body.appendChild(img);
-        await img.decode();
-      }, Buffer.from(svg).toString('base64'));
+      const svg = await exportSvgText(page);
+      await overlayExport(page, svg);
 
       const exported = await colorsAt(page, points);
       for (const [i, p] of points.entries()) {
         expect.soft(channelDiff(exported[i], onCanvas[i]), `${p.id} ${p.part}: export ${exported[i]} vs canvas ${onCanvas[i]}`).toBeLessThanOrEqual(8);
       }
+    });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/*  Export Rendering of zone frames                                    */
+/*  A zone is drawn as a frame: `.zone-frame`'s own border is the      */
+/*  line, heavy in the strong frame colour for a zone that sets        */
+/*  `trust`, thin in the faint one otherwise. The export must paint    */
+/*  both lines as the canvas does, and leave out the chrome label      */
+/*  ("Outside frames: …") beside the breadcrumb.                       */
+/* ------------------------------------------------------------------ */
+
+test.describe('Export Rendering (zone frames)', () => {
+  // `payments` is nested, so no trustless zone sits at the top level under `default`.
+  // `cli` is listed by no zone, so the "Outside frames" label shows.
+  const FRAMES_PROJECT = `apiVersion: v1
+project: { name: frames }
+trustLevels: [internal]
+default: cluster
+nodes:
+  - { id: cluster, type: zone/cluster, displayName: Cluster, trust: internal, contains: [api, payments], position: { x: 0, y: 0 } }
+  - { id: payments, type: zone/vendor, displayName: Payments vendor, contains: [stripe], position: { x: 300, y: 60 } }
+  - { id: api, type: compute/service, displayName: Orders API, position: { x: 40, y: 60 } }
+  - { id: stripe, type: compute/service, displayName: Card payments, position: { x: 320, y: 60 } }
+  - { id: cli, type: client/cli, displayName: Operator CLI, position: { x: 160, y: 300 } }
+`;
+  // The thin line is 1 CSS px: sample it at 4 device px per CSS px.
+  test.use({ deviceScaleFactor: 4 });
+
+  /** A theme colour token, which the theme sets as `#rrggbb`. */
+  function tokenRgb(page: Page, name: string): Promise<Rgb> {
+    return page.evaluate((n) => {
+      const value = getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value);
+      if (!hex) throw new Error(`${n} is "${value}", not #rrggbb`);
+      return [parseInt(hex[1], 16), parseInt(hex[2], 16), parseInt(hex[3], 16)] as Rgb;
+    }, name);
+  }
+
+  /**
+   * The middle of a frame's bottom line, halfway along: clear of the label and tag (top),
+   * the handles (sides, mid-height) and the rounded corners. `line` is the border width in CSS px.
+   */
+  function linePoint(page: Page, id: string): Promise<{ x: number; y: number; line: number }> {
+    return page.evaluate((zoneId) => {
+      const el = document.querySelector(`.react-flow__node[data-id="${zoneId}"] .zone-frame`) as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const zoom = r.width / el.offsetWidth;
+      const line = parseFloat(getComputedStyle(el).borderBottomWidth);
+      return { x: r.left + r.width / 2, y: r.bottom - (line / 2) * zoom, line };
+    }, id);
+  }
+
+  for (const mode of ['light', 'dark'] as const) {
+    test(`SVG export paints the heavy and the thin frame line like the canvas (${mode})`, async ({ page }) => {
+      await page.addInitScript((m) => {
+        localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: m, uiScale: 100 }));
+      }, mode);
+      await page.goto('/');
+      await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+      await openMemoryProject(page, { '.archcanvas/main.yaml': FRAMES_PROJECT }, 'frames');
+      const canvas = page.getByTestId('main-canvas');
+      await expect(canvas.locator('.react-flow__node[data-id="cluster"] .zone-frame-trust')).toBeVisible();
+      await expect(canvas.locator('.react-flow__node[data-id="payments"] .zone-frame-group')).toBeVisible();
+      await expect(page.getByText(/Outside frames/).first()).toBeVisible();
+      await page.mouse.move(1, 1);
+      await waitForViewportToSettle(page);
+
+      const strong = await tokenRgb(page, '--color-frame-strong');
+      const faint = await tokenRgb(page, '--color-frame-faint');
+      // The two lines are told apart by colour as well as width.
+      expect(channelDiff(strong, faint)).toBeGreaterThan(8);
+      const heavyAt = await linePoint(page, 'cluster');
+      const thinAt = await linePoint(page, 'payments');
+      expect(heavyAt.line).toBeGreaterThan(thinAt.line);
+
+      const heavy = await colorAt(page, heavyAt.x, heavyAt.y);
+      const thin = await colorAt(page, thinAt.x, thinAt.y);
+      expect.soft(channelDiff(heavy, strong), `heavy (cluster) on canvas: ${heavy} vs ${strong}`).toBeLessThanOrEqual(8);
+      expect.soft(channelDiff(thin, faint), `thin (payments) on canvas: ${thin} vs ${faint}`).toBeLessThanOrEqual(8);
+
+      const svg = await exportSvgText(page);
+      expect(svg).toContain('Cluster');
+      expect(svg).not.toContain('Outside frames');
+
+      await overlayExport(page, svg);
+      const heavyExported = await colorAt(page, heavyAt.x, heavyAt.y);
+      const thinExported = await colorAt(page, thinAt.x, thinAt.y);
+      expect.soft(channelDiff(heavyExported, strong), `heavy (cluster) in export: ${heavyExported} vs ${strong}`).toBeLessThanOrEqual(8);
+      expect.soft(channelDiff(thinExported, faint), `thin (payments) in export: ${thinExported} vs ${faint}`).toBeLessThanOrEqual(8);
     });
   }
 });

@@ -380,9 +380,9 @@ describe('copies of auto-placed nodes', () => {
     expect(copy.position).toMatchObject({ x: 40, y: 50 });
   }
 
-  it('duplicate gives the copy the source position plus the offset, pins the rest, one undo step', () => {
+  it('duplicate gives the copy the source position plus the offset, pins the rest, one undo step', async () => {
     const before = useHistoryStore.getState().undoStack.length;
-    useCanvasStore.getState().duplicateSelection(id);
+    await useCanvasStore.getState().duplicateSelection(id);
     expectPinnedCopy();
     expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
     useHistoryStore.getState().undo();
@@ -390,10 +390,10 @@ describe('copies of auto-placed nodes', () => {
     expect(nodesNow().every((n) => n.position === undefined)).toBe(true);
   });
 
-  it('copy then paste behaves the same', () => {
+  it('copy then paste behaves the same', async () => {
     const before = useHistoryStore.getState().undoStack.length;
     useCanvasStore.getState().copySelection(id);
-    useCanvasStore.getState().pasteFromClipboard(id);
+    await useCanvasStore.getState().pasteFromClipboard(id);
     expectPinnedCopy();
     expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
   });

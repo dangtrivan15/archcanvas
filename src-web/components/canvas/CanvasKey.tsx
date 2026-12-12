@@ -4,6 +4,7 @@ import { useUiStore } from '@/store/uiStore';
 import { BUILT_IN_NAMESPACES } from '@/core/namespaceColors';
 import { isFormControl } from './hooks/useCanvasKeyboard';
 import '../nodes/nodeShapes.css';
+import '../nodes/zoneFrame.css';
 import './CanvasKey.css';
 
 /** The built-in outlines, each with the job it stands for. */
@@ -13,6 +14,12 @@ const OUTLINES = [
   { shape: 'pipe', meaning: 'Carries messages' },
   { shape: 'stadium', meaning: 'Where requests come in' },
   { shape: 'container', meaning: 'Holds other nodes' },
+] as const;
+
+/** The two frame lines, each drawn with the canvas's own frame class. */
+const ZONE_LINES = [
+  { kind: 'trust', meaning: 'Trust boundary: sets a trust level' },
+  { kind: 'group', meaning: 'Zone: groups' },
 ] as const;
 
 const CLOUD_MARK = "On a zone: runs on someone else's infrastructure (cloud account, vendor)";
@@ -55,7 +62,7 @@ function Row({ mark, children }: { mark: ReactNode; children: ReactNode }) {
 }
 
 /**
- * What the canvas's outlines, cloud mark and namespace colors mean. Toggled by
+ * What the canvas's outlines, frame lines, cloud mark and namespace colors mean. Toggled by
  * the toolbar's Key item (uiStore.showCanvasKey). Rendered outside <ReactFlow>,
  * so an export never includes it.
  */
@@ -107,6 +114,13 @@ export function CanvasKey() {
         <Section title="Outlines">
           {OUTLINES.map(({ shape, meaning }) => (
             <Row key={shape} mark={<span className={`arch-node node-shape-${shape}`} />}>
+              {meaning}
+            </Row>
+          ))}
+        </Section>
+        <Section title="Zones">
+          {ZONE_LINES.map(({ kind, meaning }) => (
+            <Row key={kind} mark={<span className={`zone-frame zone-frame-${kind}`} />}>
               {meaning}
             </Row>
           ))}

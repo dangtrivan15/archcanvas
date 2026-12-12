@@ -73,6 +73,14 @@ export const frontendSpaTemplate: ArchTemplate = {
         args: { provider: 'AWS S3' },
         position: { x: 100, y: 450 },
       },
+      {
+        id: 'auth0',
+        type: 'zone/vendor',
+        displayName: 'Auth0',
+        description: 'Hosted login and token service run by Auth0',
+        contains: ['auth'],
+        position: { x: 76, y: 264 },
+      },
     ],
     entities: [
       { name: 'User', description: 'Authenticated application user' },

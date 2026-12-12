@@ -1,7 +1,8 @@
 import type { Canvas, Edge, Node } from '@/types';
 import { placeUnpositioned, type PlacementInput } from '@/core/layout/placement';
 import { isBaseNode, type Combined } from '@/core/graph/combined';
-import type { GhostLayoutEdge, GhostLayoutNode } from '@/core/layout/elk';
+import type { GhostLayoutEdge, GhostLayoutNode, LayoutGroup } from '@/core/layout/elk';
+import type { FrameModel } from '@/core/frames/types';
 import { extractInheritedEdges } from './inheritedEdges';
 import { remapCrossScopeEdgesForLayout } from './layoutEdges';
 
@@ -14,12 +15,17 @@ export const GHOST_NODE_PREFIX = '__ghost__';
  * - Cross-scope endpoints (`@refNode/child`) don't exist in the canvas's own
  *   node list and would make ELK throw, so they collapse to the ref-node.
  * - In a child canvas, inherited edges become ghost nodes and edges.
+ * - Zones (`layoutGroupsOf`) are kept only as far as they and their members are nodes of this
+ *   canvas, and only when any are left, so a canvas without zones keeps its input and key. So are
+ *   the zones drawn round members (`framedZonesOf`).
  */
 export function buildLayoutInput(
   canvas: Canvas,
   canvasId: string,
   breadcrumb: readonly unknown[],
   parentEdges: Edge[],
+  groups: readonly LayoutGroup[] = [],
+  framed: readonly string[] = [],
 ): PlacementInput {
   const ghostNodes: GhostLayoutNode[] = [];
   const ghostEdges: GhostLayoutEdge[] = [];
@@ -41,17 +47,61 @@ export function buildLayoutInput(
   }
 
   // An edge to a node the canvas does not hold would make ELK throw for the whole canvas.
-  const known = new Set<string>((canvas.nodes ?? []).map((n) => n.id));
+  const nodeIds = new Set<string>((canvas.nodes ?? []).map((n) => n.id));
+  const known = new Set<string>(nodeIds);
   for (const g of ghostNodes) known.add(g.id);
   const edges = remapCrossScopeEdgesForLayout(canvas.edges ?? []).filter(
     (e) => known.has(e.from.node) && known.has(e.to.node),
   );
 
+  const onCanvas = new Map<string, LayoutGroup>();
+  for (const g of groups) {
+    if (!onCanvas.has(g.id) && nodeIds.has(g.id)) onCanvas.set(g.id, g);
+  }
+  const kept = [...onCanvas.values()].map(({ id, members, parent }): LayoutGroup => ({
+    id,
+    members: members.filter((m) => nodeIds.has(m)),
+    ...(parent !== undefined && onCanvas.has(parent) && { parent }),
+  }));
+
+  const framedHere = framed.filter((id) => nodeIds.has(id));
+
   return {
     canvas: { ...canvas, edges },
     ghostNodes,
     ghostEdges: ghostEdges.filter((e) => known.has(e.source) && known.has(e.target)),
+    ...(kept.length > 0 && { groups: kept }),
+    ...(framedHere.length > 0 && { framed: framedHere }),
   };
+}
+
+/** The zones a canvas draws round members (`PlacementInput.framed`), from its frame model. */
+export function framedZonesOf(model: FrameModel | undefined): string[] {
+  return model ? [...model.frames.values()].filter((z) => z.members.length > 0).map((z) => z.id) : [];
+}
+
+/**
+ * The zones Auto Layout lays out as boxes: one per frame, in the model's order. A frame lists the
+ * zones nested in it, and two frames can list one node, but ELK needs a tree. So each node goes in
+ * one zone, its innermost (a node two unrelated zones list, in the first), and a nested zone is
+ * placed only through `parent`.
+ */
+export function layoutGroupsOf(model: FrameModel | undefined): LayoutGroup[] {
+  if (!model) return [];
+  const home = (id: string): string | undefined => {
+    const zones = model.memberOf.get(id) ?? [];
+    if (model.conflicts.has(id)) return zones[0];
+    let inner: string | undefined;
+    for (const z of zones) {
+      if (inner === undefined || (model.frames.get(z)?.depth ?? 0) > (model.frames.get(inner)?.depth ?? 0)) inner = z;
+    }
+    return inner;
+  };
+  return [...model.frames.values()].map((zone) => ({
+    id: zone.id,
+    members: zone.members.filter((id) => !model.frames.has(id) && home(id) === zone.id),
+    parent: zone.parent,
+  }));
 }
 
 type Positions = ReadonlyMap<string, { x: number; y: number }>;
@@ -93,7 +143,9 @@ export function layoutView(
 
 /**
  * Auto Layout of a combined canvas: positions for the nodes this project added
- * and no others, as one block below the base. The base's layout is never touched.
+ * and no others, as one block below the base. An added member of a zone whose
+ * base members have positions goes beside them instead. The base's layout is
+ * never touched.
  */
 export async function layoutAddedNodes(
   combined: Combined,
@@ -101,13 +153,14 @@ export async function layoutAddedNodes(
   canvasId: string,
   breadcrumb: readonly unknown[],
   parentEdges: Edge[],
+  groups: readonly LayoutGroup[] = [],
 ): Promise<Map<string, { x: number; y: number }>> {
   const needsBase = (combined.canvas.nodes ?? []).some((n) => isBaseNode(combined, n.id) && !n.position);
   const baseAlone = needsBase && baseCanvas
-    ? await placeUnpositioned(buildLayoutInput(baseCanvas, canvasId, breadcrumb, parentEdges))
+    ? await placeUnpositioned(buildLayoutInput(baseCanvas, canvasId, breadcrumb, parentEdges, groups))
     : undefined;
   const view = layoutView(combined, baseAlone, true);
-  const placed = await placeUnpositioned(buildLayoutInput(view, canvasId, breadcrumb, parentEdges));
+  const placed = await placeUnpositioned(buildLayoutInput(view, canvasId, breadcrumb, parentEdges, groups));
   const out = new Map<string, { x: number; y: number }>();
   for (const [id, p] of placed) {
     if (!isBaseNode(combined, id)) out.set(id, p);

@@ -159,7 +159,7 @@ describe('patch canvases never pin entries that enrich a base node', () => {
       displayed: new Map([[ROOT_CANVAS_KEY, new Map([['api', { x: 1, y: 1 }]])]]),
     });
     useCanvasStore.getState().selectNodes(['api']);
-    useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
+    await useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
     const nodes = data(ROOT_CANVAS_KEY).nodes!;
     expect(nodes.length).toBeGreaterThan(3);
     expect(nodes.every((n) => n.position === undefined)).toBe(true);

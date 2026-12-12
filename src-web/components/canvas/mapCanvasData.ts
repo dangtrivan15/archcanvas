@@ -1,5 +1,5 @@
 import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
-import { hasNodeType, listEntries, type Canvas, type InlineNode } from '@/types';
+import { hasNodeType, listEntries, isAppend, type Canvas, type InlineNode } from '@/types';
 import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types';
 import { PROTOCOL_STYLES } from './types';
 import type { CanvasDiff } from '@/core/diff/types';
@@ -7,6 +7,11 @@ import { edgeKey } from '@/core/diff/engine';
 import { edgeRefKey } from '@/core/graph/engine';
 import type { ArgDef } from '@/types/nodeDefSchema';
 import { extractNamespace } from '@/core/namespaceColors';
+import type { Box, FrameModel, Point, Size } from '@/core/frames/types';
+import { EMPTY_FRAME, UNMEASURED_NODE, frameRects } from '@/core/frames/geometry';
+import { resolvePushes } from '@/core/frames/push';
+import { buildFrameModel, frameMemberIds } from '@/core/frames/model';
+import { ROOT_CANVAS_KEY, MAIN_CANVAS_FILE, type LoadedCanvas } from '@/storage/fileResolver';
 
 // ---------------------------------------------------------------------------
 // Helpers for computing derived node data
@@ -93,18 +98,24 @@ interface MapNodesOptions {
   diff?: CanvasDiff;
   /**
    * Auto-placed positions for nodes without a `position`. When given, a node
-   * with neither is omitted (it is still waiting); when absent, such a node
-   * falls back to (0,0).
+   * with neither is omitted (it is still waiting), except a frame with members;
+   * when absent, such a node falls back to (0,0).
    */
   placed?: ReadonlyMap<string, { x: number; y: number }>;
   /** Nodes the user cannot move (the base's own, in a combined canvas). */
   fixedNodeIds?: ReadonlySet<string>;
+  /** The canvas's frames. Without it (an extending project before its base is ready) zones are drawn as nodes. */
+  frames?: FrameModel;
 }
 
+export const FRAME_NODE_TYPE = 'archZoneFrame';
+
 export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] {
-  const { canvas, resolve, canvasesRef, diff, placed, fixedNodeIds } = opts;
+  const { canvas, resolve, canvasesRef, diff, placed, fixedNodeIds, frames } = opts;
   const rawNodes = canvas?.nodes ?? [];
-  const drawn = placed ? rawNodes.filter((n) => n.position || placed.has(n.id)) : rawNodes;
+  // A zone with members is never placed: its frame is drawn round them once they are.
+  const framed = (id: string) => (frames?.frames.get(id)?.members.length ?? 0) > 0;
+  const drawn = placed ? rawNodes.filter((n) => n.position || placed.has(n.id) || framed(n.id)) : rawNodes;
   return drawn.map((node) => {
     const isRef = 'ref' in node;
     const nodeType = isRef ? undefined : (node as { type?: string }).type;
@@ -127,16 +138,160 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
       badges,
       childSummary,
     };
-    const rfNode: RFNode<CanvasNodeData> = {
-      id: node.id,
-      type: 'archNode',
-      position: node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 },
-      data,
-    };
+    const position = node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 };
+    const zone = frames?.frames.get(node.id);
+    if (frames && zone) {
+      // A base node never moves: not the zone itself (its membership is the base's, so a drop into
+      // another frame could only be refused), nor anything its frame is drawn round.
+      const locked =
+        !!fixedNodeIds?.has(node.id) || frameMemberIds(frames, node.id).some((m) => fixedNodeIds?.has(m));
+      // Hidden until `placeFrames` gives it a rectangle: its own position is not where it's drawn.
+      return {
+        id: node.id,
+        type: FRAME_NODE_TYPE,
+        position,
+        // Below 0 even with the 1000 ReactFlow adds on selection; outer frames beneath inner ones.
+        zIndex: -2000 + zone.depth,
+        hidden: true,
+        // Only the label: a press on the body reaches the canvas beneath, and one on the line its handles.
+        dragHandle: '.zone-frame-label',
+        ...(locked && { draggable: false }),
+        // ReactFlow's wrapper sets `pointerEvents: 'all'` inline, then spreads `node.style`; only
+        // this lets clicks, box selection and drops through the body to the canvas beneath.
+        style: { pointerEvents: 'none' },
+        data: {
+          ...data,
+          frame: {
+            setsTrust: zone.setsTrust,
+            trust: zone.setsTrust ? zone.trust : undefined,
+            ...EMPTY_FRAME,
+            ...(locked && { locked: true }),
+          },
+        },
+      };
+    }
+    const rfNode: RFNode<CanvasNodeData> = { id: node.id, type: 'archNode', position, data };
     if (fixedNodeIds?.has(node.id)) rfNode.draggable = false;
 
     return rfNode;
   });
+}
+
+export interface FrameLayout {
+  /** Rectangle of each frame that has one. */
+  rects: Map<string, Box>;
+  /** Where nodes are drawn pushed out of frames they aren't members of, and an empty frame's pushed origin. */
+  pushed: Map<string, Point>;
+}
+
+/**
+ * Frame rectangles and screen pushes for `nodes` as `mapCanvasNodes` drew them. A member's box is
+ * its drawn position plus its measured size (the node minimum until measured). Pushes come out of
+ * this and are never read back in, so a push can't feed itself. Undefined while a canvas with
+ * nodes has no recorded size yet: frames drawn from estimates alone would jump once measured.
+ * `fixed`: nodes a push may not move (the base's own).
+ */
+export function layoutFrames(
+  model: FrameModel,
+  nodes: readonly RFNode<CanvasNodeData>[],
+  sizes: ReadonlyMap<string, Size> | undefined,
+  fixed?: ReadonlySet<string>,
+): FrameLayout | undefined {
+  const boxes = new Map<string, Box>();
+  const origins = new Map<string, Point>();
+  for (const n of nodes) {
+    const zone = model.frames.get(n.id);
+    if (zone) {
+      // A zone's own position counts only while it lists no members: one with members is drawn round them.
+      if (zone.members.length === 0) origins.set(n.id, n.position);
+    } else {
+      boxes.set(n.id, { ...n.position, ...(sizes?.get(n.id) ?? UNMEASURED_NODE) });
+    }
+  }
+  if (!sizes && boxes.size > 0) return undefined;
+
+  const pushed = resolvePushes(model, boxes, origins, fixed);
+  for (const [id, p] of pushed) {
+    const b = boxes.get(id);
+    if (b) boxes.set(id, { ...b, ...p });
+    else if (origins.has(id)) origins.set(id, p);
+  }
+  const rects = frameRects(model, boxes, origins);
+  for (const id of pushed.keys()) {
+    if ((model.frames.get(id)?.members.length ?? 0) > 0) pushed.delete(id);
+  }
+  return { rects, pushed };
+}
+
+/**
+ * The node `placeFrames` last made from each node it was given. A re-layout that leaves a frame's
+ * rectangle or a pushed node's spot as it was hands back that same object, so ReactFlow keeps its
+ * own copy of it: a drag in progress, `measured` and the selection.
+ */
+const lastPlaced = new WeakMap<RFNode<CanvasNodeData>, RFNode<CanvasNodeData>>();
+
+/** `nodes` with frames at their rectangles and pushed nodes at their spots; every other object kept. */
+export function placeFrames(
+  nodes: RFNode<CanvasNodeData>[],
+  layout: FrameLayout | undefined,
+): RFNode<CanvasNodeData>[] {
+  if (!layout) return nodes;
+  let changed = false;
+  const out = nodes.map((n) => {
+    const next = placed(n, layout);
+    if (next !== n) changed = true;
+    return next;
+  });
+  return changed ? out : nodes;
+}
+
+function placed(n: RFNode<CanvasNodeData>, layout: FrameLayout): RFNode<CanvasNodeData> {
+  const last = lastPlaced.get(n);
+  let next: RFNode<CanvasNodeData>;
+  if (n.type === FRAME_NODE_TYPE) {
+    const rect = layout.rects.get(n.id);
+    if (!rect || !n.data.frame) return n;
+    const { x, y, width, height } = rect;
+    if (last && last.position.x === x && last.position.y === y && last.width === width && last.height === height) {
+      return last;
+    }
+    next = {
+      ...n,
+      hidden: false,
+      position: { x, y },
+      width,
+      height,
+      data: { ...n.data, frame: { ...n.data.frame, width, height } },
+    };
+  } else {
+    const spot = layout.pushed.get(n.id);
+    if (!spot) return n;
+    if (last && last.position.x === spot.x && last.position.y === spot.y) return last;
+    next = { ...n, position: spot };
+  }
+  lastPlaced.set(n, next);
+  return next;
+}
+
+/** A node drawn for the canvas's own content: not a frame, an inherited-edge end or a removed ghost. */
+export function isMeasuredNode(n: RFNode<CanvasNodeData>): boolean {
+  return n.type === 'archNode' && n.data.diffStatus !== 'removed';
+}
+
+/**
+ * `nextStore` with each node whose store object is the same as in `prevStore` replaced by
+ * ReactFlow's local copy of it. The local copy carries `measured`; a node object ReactFlow hasn't
+ * seen is rebuilt without it, hidden and measured again. Returns `local` itself when nothing changed.
+ */
+export function keepUnchangedNodes<T extends { id: string }>(
+  prevStore: readonly T[],
+  nextStore: readonly T[],
+  local: T[],
+): T[] {
+  const prevById = new Map(prevStore.map((n) => [n.id, n]));
+  const localById = new Map(local.map((n) => [n.id, n]));
+  const out = nextStore.map((n) => (prevById.get(n.id) === n ? (localById.get(n.id) ?? n) : n));
+  return out.length === local.length && out.every((n, i) => n === local[i]) ? local : out;
 }
 
 interface MapEdgesOptions {
@@ -196,6 +351,37 @@ interface MapRemovedNodesOptions {
   resolve: (type: string) => import('@/types/nodeDefSchema').NodeDef | undefined;
   /** Where a ghost of a node with no saved position is drawn: where the base places it. */
   placed?: ReadonlyMap<string, { x: number; y: number }>;
+  /** The live canvas draws zones as frames, so a removed zone is drawn as a ghost frame too. */
+  drawFrames?: boolean;
+  /** This canvas's measured node sizes (the node minimum for a node not in it). */
+  sizes?: ReadonlyMap<string, Size>;
+}
+
+/**
+ * Frame model and rectangles of the base canvas alone: a ghost needs only its members, its nesting
+ * on this canvas and whether it sets trust. Undefined when the base writes `contains` as `{ append }`,
+ * as the overlay functions only take plain lists.
+ */
+function ghostFrames(
+  baseCanvas: Canvas,
+  placed: ReadonlyMap<string, Point> | undefined,
+  sizes: ReadonlyMap<string, Size> | undefined,
+): { model: FrameModel; rects: Map<string, Box> } | undefined {
+  const nodes = baseCanvas.nodes ?? [];
+  if (nodes.some((n) => 'contains' in n && isAppend(n.contains))) return undefined;
+  const root: LoadedCanvas = { filePath: MAIN_CANVAS_FILE, data: baseCanvas };
+  const model = buildFrameModel(
+    { root, canvases: new Map([[ROOT_CANVAS_KEY, root]]), byFile: new Map([[MAIN_CANVAS_FILE, root]]), errors: [] },
+    ROOT_CANVAS_KEY,
+  );
+  const boxes = new Map<string, Box>();
+  const origins = new Map<string, Point>();
+  for (const n of nodes) {
+    const p = n.position ?? placed?.get(n.id);
+    if (model.frames.has(n.id)) origins.set(n.id, p ?? { x: 0, y: 0 });
+    else if (p) boxes.set(n.id, { ...p, ...(sizes?.get(n.id) ?? UNMEASURED_NODE) });
+  }
+  return { model, rects: frameRects(model, boxes, origins) };
 }
 
 /**
@@ -205,8 +391,9 @@ interface MapRemovedNodesOptions {
  * dashed border, etc.).
  */
 export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNodeData>[] {
-  const { diff, baseCanvas, resolve, placed } = opts;
+  const { diff, baseCanvas, resolve, placed, drawFrames, sizes } = opts;
   if (!diff || !baseCanvas) return [];
+  const framed = drawFrames ? ghostFrames(baseCanvas, placed, sizes) : undefined;
 
   const baseNodeMap = new Map(
     (baseCanvas.nodes ?? []).map((n) => [n.id, n]),
@@ -221,6 +408,38 @@ export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNode
 
     const isRef = 'ref' in baseNode;
     const nodeDef = hasNodeType(baseNode) ? resolve(baseNode.type) : undefined;
+
+    const zone = framed?.model.frames.get(nodeId);
+    const rect = framed?.rects.get(nodeId);
+    if (zone && rect) {
+      // Beneath every live frame; `style` overrides the pointer-events ReactFlow sets on the wrapper.
+      ghosts.push({
+        id: nodeId,
+        type: FRAME_NODE_TYPE,
+        position: { x: rect.x, y: rect.y },
+        width: rect.width,
+        height: rect.height,
+        zIndex: -3000 + zone.depth,
+        selectable: false,
+        draggable: false,
+        connectable: false,
+        style: { pointerEvents: 'none' },
+        data: {
+          node: baseNode,
+          nodeDef,
+          isRef: false,
+          diffStatus: 'removed',
+          frame: {
+            setsTrust: zone.setsTrust,
+            trust: zone.setsTrust ? zone.trust : undefined,
+            width: rect.width,
+            height: rect.height,
+            ghost: true,
+          },
+        },
+      });
+      continue;
+    }
 
     ghosts.push({
       id: nodeId,
