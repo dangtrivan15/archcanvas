@@ -82,6 +82,18 @@ describe('ZoneFrameRenderer', () => {
     const lastStrip = [...root.querySelectorAll('.zone-frame-hit')].at(-1)!;
     expect(lastStrip.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+  it('puts inbound ports on the left as targets and outbound ports on the right as sources, replacing the defaults', () => {
+    const def: NodeDef = { ...environmentZoneDef, spec: { ...environmentZoneDef.spec, ports: [
+      { name: 'in1', direction: 'inbound', protocol: ['http'] },
+      { name: 'out1', direction: 'outbound', protocol: ['http'] },
+      { name: 'in2', direction: 'inbound', protocol: ['http'] },
+    ] } };
+    zone({}, def);
+    const targets = screen.getAllByTestId('handle-target');
+    const sources = screen.getAllByTestId('handle-source');
+    expect(targets.map((h) => [h.dataset.handleId, h.dataset.handlePosition, h.dataset.handleTitle])).toEqual([['in1', 'left', 'in1'], ['in2', 'left', 'in2']]);
+    expect(sources.map((h) => [h.dataset.handleId, h.dataset.handlePosition, h.dataset.handleTitle])).toEqual([['out1', 'right', 'out1']]);
+  });
   it('draws a selected zone in the selection style', () => {
     selected.add('prod');
     expect(zone().classList).toContain('selected');
