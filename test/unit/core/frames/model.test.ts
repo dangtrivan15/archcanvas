@@ -157,6 +157,43 @@ describe('buildFrameModel', () => {
     expect(m.label).toBeUndefined();
   });
 
+  it('outside: on the root, the default zone even when every node is framed; none without a default', async () => {
+    const framed = await modelOf(
+      main(
+        [
+          zone('operator', { displayName: 'Operator', trust: 'internal' }),
+          zone('edge', { displayName: 'Edge', trust: 'public', contains: ['web'] }),
+          svc('web'),
+        ],
+        { trustLevels: ['public', 'internal'], default: 'operator' },
+      ),
+    );
+    expect(framed.label).toBeUndefined();
+    expect(framed.outside).toEqual({ zoneName: 'Operator', trust: 'internal' });
+
+    const withLoose = await modelOf(
+      main([zone('operator', { displayName: 'Operator', trust: 'internal' }), svc('loose')], { trustLevels: ['internal'], default: 'operator' }),
+    );
+    expect(withLoose.outside).toEqual({ zoneName: 'Operator', trust: 'internal' });
+    expect(withLoose.label).toEqual({ kind: 'outside-frames', zoneName: 'Operator', trust: 'internal' });
+
+    expect((await modelOf(TRUST)).outside).toBeUndefined();
+  });
+
+  it("outside: on a subsystem canvas, the ref node's zone, as the in-zone label names it", async () => {
+    const files = {
+      ...main([zone('cluster', { displayName: 'Cluster', trust: 'internal', contains: ['sub'] }), ref], { trustLevels: ['internal'] }),
+      ...sub([zone('inner', { contains: ['w'] }), svc('w')]),
+    };
+    const s = await modelOf(files, 'sub');
+    expect(s.outside).toEqual({ zoneName: 'Cluster', trust: 'internal' });
+    expect(s.label).toEqual({ kind: 'in-zone', zoneName: 'Cluster', trust: 'internal' });
+
+    const loose = await modelOf({ ...main([ref]), ...sub([zone('inner', { contains: ['w'] }), svc('w')]) }, 'sub');
+    expect(loose.outside).toBeUndefined();
+    expect(loose.label).toBeUndefined();
+  });
+
   it('an unknown canvas id gives an empty model', async () => {
     const m = await modelOf(TRUST, 'nope');
     expect(m.frames.size).toBe(0);

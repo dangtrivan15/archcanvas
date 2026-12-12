@@ -232,6 +232,21 @@ describe('describeChanges', () => {
     expect(row.toName).toBe('No zone');
     expect(row.trustAfter).toBeUndefined();
   });
+
+  it('"no frame" names the root default zone even when every root node is framed', () => {
+    const operator = { id: 'operator', type: 'zone/network', displayName: 'Operator', trust: 'internal', contains: ['loose'] };
+    open(Z({ default: 'operator' }, [operator]));
+    expect(model().label).toBeUndefined();
+    expect(describeChanges(ROOT, model(), [{ nodeId: 'web', from: 'public' }])).toEqual([
+      { nodeId: 'web', nodeName: 'Web', fromName: 'Public', toName: 'Operator', trustBefore: 'public', trustAfter: 'internal' },
+    ]);
+    expect(describeChanges(ROOT, model(), [{ nodeId: 'loose', from: 'operator', to: 'team' }])[0]).toMatchObject({
+      fromName: 'Operator',
+      toName: 'Team',
+      trustBefore: 'internal',
+      trustAfter: 'internal',
+    });
+  });
 });
 
 describe('dropOutcome', () => {

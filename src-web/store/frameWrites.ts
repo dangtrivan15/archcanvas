@@ -101,12 +101,12 @@ export function describeChanges(
     const n = nodes.get(id);
     return (n && 'displayName' in n && n.displayName) || id;
   };
-  // Outside every frame a node is in the zone the canvas label names (the root's `default`, or the
-  // zone round this subsystem), when there is one.
+  // Outside every frame a node is still in a zone when the canvas has one for it (the root's
+  // `default`, or the zone round this subsystem).
   const zoneName = (id: string | undefined) =>
-    id === undefined ? (model.label?.zoneName ?? 'No zone') : (model.frames.get(id)?.displayName ?? id);
+    id === undefined ? (model.outside?.zoneName ?? 'No zone') : (model.frames.get(id)?.displayName ?? id);
   const trustIn = (id: string | undefined) =>
-    id === undefined ? model.label?.trust : model.frames.get(id)?.effectiveTrust;
+    id === undefined ? model.outside?.trust : model.frames.get(id)?.effectiveTrust;
 
   return changes.map(({ nodeId, from, to }) => {
     const zone = model.frames.get(nodeId);

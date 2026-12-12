@@ -4,7 +4,7 @@ import { resolvePlacements } from '@/core/overlay/placement';
 import { canvasNameOf } from '@/core/overlay/address';
 import { ROOT_CANVAS_KEY, type ResolvedProject } from '@/storage/fileResolver';
 import { isZoneNode, type Node } from '@/types';
-import type { FrameModel, FrameZone, ZoneLabel } from './types';
+import type { FrameModel, FrameZone, OutsideZone } from './types';
 
 const nameOfNode = (n: Node): string | undefined => ('displayName' in n ? n.displayName : undefined);
 const typeOf = (n: Node): string | undefined => ('type' in n && typeof n.type === 'string' ? n.type : undefined);
@@ -142,23 +142,30 @@ export function buildFrameModel(project: ResolvedProject, canvasId: string): Fra
     const childName = entry?.childCanvas ? index.canvases.get(entry.childCanvas)?.loaded.data.displayName : undefined;
     return childName ?? (entry && nameOfNode(entry.node)) ?? z.id;
   };
-  const labelFor = (z: ZoneEntry, kind: ZoneLabel['kind']): ZoneLabel => {
-    const label: ZoneLabel = { kind, zoneName: nameOf(z) };
+  const outsideOf = (z: ZoneEntry): OutsideZone => {
+    const outside: OutsideZone = { zoneName: nameOf(z) };
     const trust = tree.trustZoneOf(z.path)?.trust;
-    if (trust !== undefined) label.trust = trust;
-    return label;
+    if (trust !== undefined) outside.trust = trust;
+    return outside;
   };
 
   if (canvasId === ROOT_CANVAS_KEY) {
-    const defaulted = nodes.some((n) => placements.get(addressOf(n.id))?.via === 'default');
     const z = tree.defaultPath === undefined ? undefined : tree.byPath.get(tree.defaultPath);
-    if (defaulted && z) model.label = labelFor(z, 'outside-frames');
+    if (z) {
+      model.outside = outsideOf(z);
+      // The label explains nodes on screen, so it shows only while one of them is in `default`.
+      const defaulted = nodes.some((n) => placements.get(addressOf(n.id))?.via === 'default');
+      if (defaulted) model.label = { kind: 'outside-frames', ...model.outside };
+    }
   } else {
     const parents = index.canvases.get(canvas)?.parents ?? [];
     const p = parents.find((e) => e.refNodeId === canvasId) ?? parents[0];
     const path = p && placements.get(`${p.canvas}:${p.refNodeId}`)?.zone;
     const z = path === undefined ? undefined : tree.byPath.get(path);
-    if (z) model.label = labelFor(z, 'in-zone');
+    if (z) {
+      model.outside = outsideOf(z);
+      model.label = { kind: 'in-zone', ...model.outside };
+    }
   }
   return model;
 }
