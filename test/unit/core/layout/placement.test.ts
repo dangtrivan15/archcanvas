@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeLayout } from '@/core/layout/elk';
-import { gridPlacement, placeUnpositioned, placementKey } from '@/core/layout/placement';
+import { framedGroupIds, gridPlacement, placeUnpositioned, placementKey } from '@/core/layout/placement';
 import type { Canvas } from '@/types';
 
 type NodeSpec = string | { id: string; x: number; y: number; width?: number; height?: number };
@@ -100,6 +100,104 @@ describe('placeUnpositioned', () => {
   it('is deterministic', async () => {
     const input = { canvas: makeCanvas(['a', 'b', 'c', 'd'], [['a', 'b'], ['a', 'c'], ['c', 'd']]) };
     expect(await placeUnpositioned(input)).toEqual(await placeUnpositioned(input));
+  });
+});
+
+describe('zones', () => {
+  // At the 200×100 default, a and b span (0,0)–(500,100).
+  const a = { id: 'a', x: 0, y: 0 };
+  const b = { id: 'b', x: 300, y: 0 };
+  const z = (...m: string[]) => [{ id: 'z', members: m }];
+
+  it("a positionless member lands right of its zone's members; a non-member goes to the block", async () => {
+    const placed = await placeUnpositioned({ canvas: makeCanvas(['z', a, b, 'n', 'm']), groups: z('a', 'b', 'n') });
+    expect(placed.get('n')).toEqual({ x: 580, y: 0 });
+    expect(placed.get('m')).toEqual({ x: 0, y: 220 });
+    expect(placed.has('z')).toBe(false);
+  });
+
+  it('two such members land together', async () => {
+    const placed = await placeUnpositioned({
+      canvas: makeCanvas(['z', a, b, 'n1', 'n2']),
+      groups: z('a', 'b', 'n1', 'n2'),
+    });
+    expect(placed.get('n1')).toEqual({ x: 580, y: 0 });
+    expect(placed.get('n2')).toEqual({ x: 860, y: 0 });
+  });
+
+  it('goes below when the right is taken', async () => {
+    const placed = await placeUnpositioned({
+      canvas: makeCanvas(['z', a, b, { id: 'q', x: 600, y: 0 }, 'n']),
+      groups: z('a', 'b', 'n'),
+    });
+    expect(placed.get('n')).toEqual({ x: 0, y: 180 });
+  });
+
+  it('slides right past whatever blocks both spots', async () => {
+    const placed = await placeUnpositioned({
+      canvas: makeCanvas(['z', a, b, { id: 'q', x: 600, y: 0 }, { id: 'r', x: 0, y: 200 }, 'n']),
+      groups: z('a', 'b', 'n'),
+    });
+    expect(placed.get('n')).toEqual({ x: 880, y: 0 });
+  });
+
+  it('a member of a nested zone without positioned members goes beside the enclosing zone', async () => {
+    const placed = await placeUnpositioned({
+      canvas: makeCanvas(['z1', 'z2', a, 'n']),
+      groups: [{ id: 'z1', members: ['a'] }, { id: 'z2', members: ['n'], parent: 'z1' }],
+    });
+    expect(placed.get('n')).toEqual({ x: 280, y: 0 });
+    expect(placed.has('z1')).toBe(false);
+    expect(placed.has('z2')).toBe(false);
+  });
+
+  it('a zone is framed when anything on the canvas is laid out in it, a member zone included', () => {
+    const groups = [{ id: 'z1', members: ['x'] }, { id: 'z2', members: ['a'], parent: 'z1' }, { id: 'z3', members: [] }];
+    expect(framedGroupIds(groups, new Set(['z1', 'z2', 'z3', 'a', 'x']))).toEqual(new Set(['z1', 'z2']));
+    expect(framedGroupIds(groups, new Set(['z1', 'z2', 'z3']))).toEqual(new Set(['z1']));
+  });
+
+  it('a zone with members needs no position', () => {
+    expect(placementKey({ canvas: makeCanvas(['z', a, b]), groups: z('a', 'b') })).toBeNull();
+  });
+
+  it('the key changes when contains changes', () => {
+    const mixed = makeCanvas(['z', a, 'n']);
+    expect(placementKey({ canvas: mixed, groups: z('a') })).not.toBe(placementKey({ canvas: mixed, groups: z('a', 'n') }));
+    const full = makeCanvas(['z', 'a', 'b']);
+    expect(placementKey({ canvas: full, groups: z('a') })).not.toBe(placementKey({ canvas: full, groups: z('a', 'b') }));
+  });
+
+  it('full mode lays the compound graph out', async () => {
+    const canvas = makeCanvas(['out', 'z', 'a', 'b'], [['out', 'a']]);
+    const groups = z('a', 'b');
+    const expected = await computeLayout(canvas, { groups });
+    const placed = await placeUnpositioned({ canvas, groups });
+    expect([...placed.keys()].sort()).toEqual(['a', 'b', 'out']);
+    for (const id of ['a', 'b', 'out']) {
+      const p = expected.positions.get(id)!;
+      expect(placed.get(id), id).toEqual({ x: Math.round(p.x), y: Math.round(p.y) });
+    }
+  });
+
+  it('the block lays a positionless empty zone out inside its parent, at its frame size', async () => {
+    const canvas = makeCanvas(['y', 'e', 'm', { id: 'p', x: 0, y: 0 }]);
+    const groups = [{ id: 'y', members: ['m'] }, { id: 'e', members: [], parent: 'y' }];
+    const placed = await placeUnpositioned({ canvas, groups });
+    expect([...placed.keys()].sort()).toEqual(['e', 'm']);
+    // The block is ELK's compound layout of y round m and e, moved as one piece.
+    const alone = (await computeLayout(makeCanvas(['y', 'e', 'm']), { groups })).positions;
+    const e = placed.get('e')!;
+    const m = placed.get('m')!;
+    expect(Math.abs(e.x - m.x - (alone.get('e')!.x - alone.get('m')!.x))).toBeLessThanOrEqual(1);
+    expect(Math.abs(e.y - m.y - (alone.get('e')!.y - alone.get('m')!.y))).toBeLessThanOrEqual(1);
+  });
+
+  it('the grid fallback follows the same split', () => {
+    const placed = gridPlacement({ canvas: makeCanvas(['z', a, b, 'n', 'm']), groups: z('a', 'b', 'n') });
+    expect(placed.get('n')).toEqual({ x: 580, y: 0 });
+    expect(placed.get('m')).toEqual({ x: 0, y: 220 });
+    expect(placed.has('z')).toBe(false);
   });
 });
 
