@@ -81,6 +81,7 @@ test('a multi-select drag gives one dialog', async ({ page }) => {
   await drag(page, { x: web2.x + web2.width + 8, y: web2.y + web2.height + 8 }, { x: web.x - 8, y: web.y - 8 });
   for (const id of ['web', 'web2']) await expect(node(page, id).locator('.arch-node')).toHaveClass(/\bselected\b/);
   const publicBox = await boxOf(page, 'public');
+  const publicCorner = await translate(page, 'public');
   const internalBox = await boxOf(page, 'internal');
   const from = centre(await boxOf(page, 'web'));
   await drag(page, from, { x: (publicBox.x + publicBox.width + internalBox.x) / 2, y: from.y });
@@ -102,7 +103,10 @@ test('a multi-select drag gives one dialog', async ({ page }) => {
       return !!now && near(now.x, publicBox.x) && near(now.y, publicBox.y) && now.height < publicBox.height;
     })
     .toBe(true);
-  expect(await positionOf(page, 'public')).toBeUndefined();
+  // Saved there with the move, so a save and reopen finds it in the same place.
+  const stored = (await positionOf(page, 'public')) as Point | undefined;
+  expect(stored).toBeDefined();
+  expect(near(stored!.x, publicCorner.x) && near(stored!.y, publicCorner.y)).toBe(true);
 
   // One Undo restores membership, positions and the frame.
   await page.keyboard.press('Meta+z');

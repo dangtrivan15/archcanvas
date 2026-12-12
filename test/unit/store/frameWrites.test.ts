@@ -176,6 +176,35 @@ describe('commitMoves', () => {
     expect(usePlacementStore.getState().pushed.get(ROOT)).toEqual(pushed);
   });
 
+  it("a Move that empties a zone writes the zone at its frame's old corner, in the same undo step", () => {
+    const out = P(['web', { x: 380, y: 0 }], ['web2', { x: 380, y: 160 }]);
+    const leave = [{ nodeId: 'web', from: 'public' }, { nodeId: 'web2', from: 'public' }];
+    // Unmeasured, web (0,0) and web2 (0,160) make Public's frame start at (-24,-36).
+    open(Z());
+    expect(commitMoves(ROOT, out, leave).ok).toBe(true);
+    expect(nodeOf('public')!.contains).toEqual([]);
+    expect(pos('public')).toEqual({ x: -24, y: -36 });
+    expect(undoDepth()).toBe(1);
+    useHistoryStore.getState().undo();
+    expect(nodeOf('public')!.contains).toEqual(['web', 'web2']);
+    expect(nodeOf('public')).not.toHaveProperty('position');
+    expect(pos('web')).toEqual({ x: 0, y: 0 });
+
+    // A position stored before zones were frames is replaced, and Undo brings it back.
+    useHistoryStore.getState().clear();
+    open(c({ trustLevels: TRUST, nodes: ZONES.map((n) => (n.id === 'public' ? { ...n, position: { x: 900, y: 900 } } : n)) }));
+    expect(commitMoves(ROOT, out, leave).ok).toBe(true);
+    expect(pos('public')).toEqual({ x: -24, y: -36 });
+    useHistoryStore.getState().undo();
+    expect(pos('public')).toEqual({ x: 900, y: 900 });
+
+    // A zone that keeps a member keeps no position.
+    useHistoryStore.getState().clear();
+    open(Z());
+    expect(commitMoves(ROOT, P(['web', { x: 380, y: 0 }]), [leave[0]]).ok).toBe(true);
+    expect(nodeOf('public')).not.toHaveProperty('position');
+  });
+
   describe('in an extending project', () => {
     const BASE = c({
       trustLevels: TRUST,
@@ -193,6 +222,19 @@ describe('commitMoves', () => {
       expect(nodeOf('core')).toMatchObject({ contains: { append: ['mine'] } });
       expect(pos('mine')).toEqual({ x: 150, y: 0 });
       expect(nodeOf('basesvc')).toBeUndefined();
+      expect(undoDepth()).toBe(1);
+    });
+
+    it('never writes a base zone that a Move empties', () => {
+      const base = c({ trustLevels: TRUST, nodes: [{ id: 'edge', type: 'zone/vendor', displayName: 'Edge' }, svc('api', 0, 0)] });
+      // The entry also renames the zone, so it stays in the patch once its append list is empty.
+      open(c({ nodes: [{ id: 'edge', displayName: 'Our edge', contains: { append: ['mine'] } }, svc('mine', 0, 300, { add: true })] }), base);
+      expect(model().frames.get('edge')!.members).toEqual(['mine']);
+      expect(commitMoves(ROOT, P(['mine', { x: 600, y: 300 }]), [{ nodeId: 'mine', from: 'edge' }]).ok).toBe(true);
+      expect(model().frames.get('edge')!.members).toEqual([]);
+      expect(pos('mine')).toEqual({ x: 600, y: 300 });
+      expect(nodeOf('edge')).toMatchObject({ displayName: 'Our edge' });
+      expect(nodeOf('edge')).not.toHaveProperty('position');
       expect(undoDepth()).toBe(1);
     });
 

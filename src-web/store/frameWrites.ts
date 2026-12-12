@@ -121,6 +121,12 @@ export function describeChanges(
   });
 }
 
+/** Each frame's rectangle where the canvas draws it now. */
+function drawnRects(canvasId: string, model: FrameModel): Map<string, Box> {
+  const { boxes, zoneOrigins } = displayedBoxes(canvasId, model);
+  return frameRects(model, boxes, zoneOrigins);
+}
+
 /** Nodes of the canvas whose position and membership belong to the base. */
 function baseOwnedIds(canvasId: string): Set<string> {
   const project = useFileStore.getState().project;
@@ -141,7 +147,9 @@ function unchanged(canvasId: string): EngineResult {
  * The one writer for this project's own moves on a canvas with frames. One undo step holds the
  * membership changes and positions, the screen-only pushes the move doesn't overwrite, and the
  * pushes that keep non-members out of the frames as they are after the move. Base-owned nodes, and
- * zones with members (drawn round their members), are left out rather than refused.
+ * zones with members (drawn round their members), are left out rather than refused. An own zone
+ * the changes leave with no members is written at its frame's corner from before the move, so it
+ * stays where it was drawn, saved or not.
  * With nothing to move it still writes what the frames now cover.
  * `created`: nodes the caller added in the same batch. Like the moved ones they are pushed first,
  * so they make way rather than what was already there.
@@ -158,6 +166,9 @@ export function commitMoves(
   const hasMembers = (id: string) => (model?.frames.get(id)?.members.length ?? 0) > 0 || joined.has(id);
   const writable = (id: string) => !baseIds.has(id) && !hasMembers(id);
   const moves = new Map([...positions].filter(([id]) => writable(id)));
+  // The frames as drawn before the move (as the drop judged them), for the zones it may leave empty.
+  const leaving = new Set(changes.flatMap(({ from }) => (from === undefined || baseIds.has(from) ? [] : [from])));
+  const rectsBefore = model && leaving.size > 0 ? drawnRects(canvasId, model) : undefined;
 
   // Before the batch, which holds one canvas: a first edit in a base subsystem also writes its parent.
   // Nothing to move means nothing a canvas without a patch could take, so no patch file is made for it.
@@ -193,6 +204,14 @@ export function commitMoves(
       const result = graph.updateNodePosition(canvasId, id, p);
       if (result.ok) last = result;
     };
+    // A zone with members has no position of its own, so one the move empties is given its frame's corner.
+    if (rectsBefore) {
+      const now = getFrameModel(canvasId);
+      for (const zoneId of leaving) {
+        const rect = rectsBefore.get(zoneId);
+        if (rect && now?.frames.get(zoneId)?.members.length === 0) write(zoneId, { x: rect.x, y: rect.y });
+      }
+    }
     for (const [id, p] of kept) if (!moves.has(id) && writable(id)) write(id, p);
 
     // Read again: the frames are the ones the move just made.
