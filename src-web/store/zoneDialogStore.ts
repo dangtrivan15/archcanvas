@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { useBaseStore } from './baseStore';
+import { viewOf } from './combinedCanvas';
 import { useFileStore } from './fileStore';
 import { useNavigationStore } from './navigationStore';
 
@@ -26,7 +28,8 @@ interface ZoneDialogState {
   pending: ZoneDialogRequest | null;
   /**
    * Shows `req` until it is answered. A request already showing is dismissed first; this one is
-   * dismissed when the current canvas changes, or that canvas's data does (a disk reload, an undo).
+   * dismissed when the current canvas changes, or what that canvas shows does (a disk reload, an
+   * undo, or in an extending project a base update).
    */
   ask(req: ZoneDialogRequest): Promise<ZoneDialogAnswer>;
   answer(choice: 'confirm' | 'decline'): void;
@@ -43,22 +46,23 @@ export const useZoneDialogStore = create<ZoneDialogState>((set) => ({
     settle?.('dismissed');
     const canvasId = useNavigationStore.getState().currentCanvasId;
     const data = useFileStore.getState().getCanvas(canvasId)?.data;
+    // The combined view when the project extends a base: a new one when either side changes.
+    const view = viewOf(canvasId);
     // The caller decided what to ask from this canvas as it is now; any change makes the answer meaningless.
     const stale = () =>
       useNavigationStore.getState().currentCanvasId !== canvasId ||
-      useFileStore.getState().getCanvas(canvasId)?.data !== data;
+      useFileStore.getState().getCanvas(canvasId)?.data !== data ||
+      viewOf(canvasId) !== view;
 
     return new Promise<ZoneDialogAnswer>((resolve) => {
       const check = () => {
         if (stale()) done('dismissed');
       };
-      const unsubscribeFile = useFileStore.subscribe(check);
-      const unsubscribeNavigation = useNavigationStore.subscribe(check);
+      const unsubscribe = [useFileStore, useNavigationStore, useBaseStore].map((store) => store.subscribe(check));
       const done = (answer: ZoneDialogAnswer) => {
         if (settle !== done) return;
         settle = null;
-        unsubscribeFile();
-        unsubscribeNavigation();
+        for (const off of unsubscribe) off();
         set({ pending: null });
         resolve(answer);
       };

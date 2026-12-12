@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Canvas } from '@/types';
 import { ROOT_CANVAS_KEY, type LoadedCanvas } from '@/storage/fileResolver';
 import { useFileStore } from '@/store/fileStore';
+import { useBaseStore } from '@/store/baseStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useZoneDialogStore, zoneRowText, type ZoneDialogRequest } from '@/store/zoneDialogStore';
 
@@ -85,6 +86,38 @@ describe('zoneDialogStore', () => {
     useFileStore.getState().updateCanvasData('sub', c({ nodes: [{ id: 'x', type: 'compute/service' }] }));
     useNavigationStore.getState().saveViewport(ROOT, { x: 1, y: 2, zoom: 1 });
     expect(pending()).toBe(REQ);
+  });
+
+  describe('in a project that extends another', () => {
+    const base = (name: string) => c({ nodes: [{ id: 'core', type: 'zone/network', displayName: name, contains: ['api'] }, { id: 'api', type: 'compute/service' }] });
+    beforeEach(() => {
+      const root: LoadedCanvas = { filePath: '.archcanvas/main.yaml', data: c({ extends: 'core', nodes: [] }) };
+      useFileStore.setState({
+        project: { root, canvases: new Map([[ROOT, root]]), byFile: new Map([[root.filePath, root]]), errors: [], extends: 'core' } as never,
+        dirtyCanvases: new Set(),
+      });
+      useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: new Map([[ROOT, base('Core')]]), version: 1 });
+    });
+    afterEach(() => useBaseStore.getState().reset());
+
+    it('a base update while it asks dismisses it: the frames it was asked from are gone', async () => {
+      const answer = ask();
+      useBaseStore.setState({ canvases: new Map([[ROOT, base('Core v2')]]), version: 2 });
+      await expect(answer).resolves.toBe('dismissed');
+      expect(pending()).toBeNull();
+    });
+
+    it('the base going away (reloading) dismisses it', async () => {
+      const answer = ask();
+      useBaseStore.setState({ status: 'loading' });
+      await expect(answer).resolves.toBe('dismissed');
+    });
+
+    it('a base store change that leaves the canvas as shown leaves it pending', () => {
+      void ask();
+      useBaseStore.setState({ downloading: true });
+      expect(pending()).toBe(REQ);
+    });
   });
 
   it('zoneRowText', () => {
