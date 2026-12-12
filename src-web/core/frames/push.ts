@@ -29,10 +29,15 @@ function deepMembers(model: FrameModel): Map<string, Set<string>> {
 }
 
 /**
- * Screen positions that keep non-members out of frames. Each unit (a non-frame node, or a frame with
- * its members as one box) leaves a frame it isn't part of by the shortest exit that lands in no other
- * foreign frame. Rectangles are recomputed after every move, since a push can grow a frame. Units go
- * in id order and rounds are bounded, so the result is deterministic and always ends.
+ * Screen positions that keep non-members out of frames. Pushes are hierarchical: each unit (a
+ * non-frame node, or a frame with its members as one box) leaves only the frames beside it, those
+ * with the same enclosing frame (or, at the top, the other top-level frames), by the shortest exit
+ * that lands in none of them. A member never leaves its own frame to dodge one outside it; its frame
+ * moves instead, as one unit. Rectangles nest, so this covers every overlap, and is recomputed after
+ * every move, since a push can grow a frame.
+ * Units holding an id in `first` (moved or created by the write) go first in each round, so of two
+ * overlapping frames the one that moved is the one pushed. Otherwise units go in id order. Rounds are
+ * bounded, so the result is deterministic and always ends.
  * Returns new top-lefts of moved non-frame nodes and the origin of a pushed empty frame.
  */
 export function resolvePushes(
@@ -40,6 +45,7 @@ export function resolvePushes(
   boxes: ReadonlyMap<string, Box>,
   zoneOrigins: ReadonlyMap<string, Point>,
   fixed: ReadonlySet<string> = new Set(),
+  first: ReadonlySet<string> = new Set(),
 ): Map<string, Point> {
   const cur = new Map(boxes);
   const origins = new Map(zoneOrigins);
@@ -54,6 +60,18 @@ export function resolvePushes(
     if (blocked(id)) return false;
     return ![...(deep.get(id) ?? [])].some(blocked);
   });
+  const leads = (id: string): boolean => first.has(id) || [...(deep.get(id) ?? [])].some((m) => first.has(m));
+  const ordered = [...movable.filter(leads), ...movable.filter((id) => !leads(id))];
+
+  // The frame a unit sits in: a frame's parent, else the innermost frame listing the node.
+  const depthOf = (id: string) => model.frames.get(id)?.depth ?? 0;
+  const parentOf = (id: string): string | undefined =>
+    model.frames.has(id)
+      ? model.frames.get(id)!.parent
+      : (model.memberOf.get(id) ?? []).reduce<string | undefined>(
+          (best, h) => (best === undefined || depthOf(h) > depthOf(best) ? h : best),
+          undefined,
+        );
 
   // Frames whose rectangle came from their origin, because no member has a box.
   const usesOrigin = (id: string, rects: Map<string, Box>): boolean =>
@@ -62,17 +80,23 @@ export function resolvePushes(
 
   for (let round = 0; round < PUSH_MAX_ROUNDS; round++) {
     let moved = false;
-    for (const id of movable) {
+    for (const id of ordered) {
       const rects = frameRects(model, cur, origins);
       const isFrame = model.frames.has(id);
       const self = isFrame ? rects.get(id) : cur.get(id);
       if (!self) continue;
 
       const inside = deep.get(id) ?? new Set<string>();
-      const foreign = frameIds.filter(
-        (f) => f !== id && !deep.get(f)?.has(id) && !inside.has(f) && rects.has(f),
+      const parent = parentOf(id);
+      const siblings = frameIds.filter(
+        (f) =>
+          f !== id &&
+          model.frames.get(f)!.parent === parent &&
+          !deep.get(f)?.has(id) &&
+          !inside.has(f) &&
+          rects.has(f),
       );
-      const hits = foreign.filter((f) => overlaps(self, rects.get(f)!));
+      const hits = siblings.filter((f) => overlaps(self, rects.get(f)!));
       if (hits.length === 0) continue;
 
       let best: { dx: number; dy: number; dist: number; dir: number; frame: string } | undefined;
@@ -87,7 +111,7 @@ export function resolvePushes(
         ];
         moves.forEach((m, dir) => {
           const landed = { ...self, x: self.x + m.dx, y: self.y + m.dy };
-          if (foreign.some((o) => overlaps(landed, rects.get(o)!))) return;
+          if (siblings.some((o) => overlaps(landed, rects.get(o)!))) return;
           const cand = { ...m, dist: Math.abs(m.dx) + Math.abs(m.dy), dir, frame: f };
           if (
             !best ||

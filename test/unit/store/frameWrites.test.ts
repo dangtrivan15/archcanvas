@@ -405,6 +405,20 @@ describe('createInFrames', () => {
     expect(nodeOf('z2')!.contains).toEqual(['a2', 'b2']);
   });
 
+  it('Keep outside on a copy pasted over its original moves only the copy, members and all', async () => {
+    const copy = { id: 'z2', type: 'zone/network', displayName: 'Copy', contains: ['a2', 'b2'] } as unknown as Node;
+    const p = createInFrames(ROOT, [copy, at('a2', 30, 30), at('b2', 330, 30)] as Node[], []);
+    dialog().answer('decline');
+    await expect(p).resolves.toBeNull();
+    for (const [id, x, y] of [['a', 0, 0], ['b', 300, 0], ['c', 510, 0]] as const) expect(pos(id)).toEqual({ x, y });
+    const a2 = pos('a2')!;
+    expect(a2).not.toEqual({ x: 30, y: 30 });
+    expect(pos('b2')).toEqual({ x: a2.x + 300, y: a2.y });
+    // The copy's frame, round its members, is clear of the original's.
+    expect(overlaps({ x: a2.x - 24, y: a2.y - 36, width: 468, height: 112 }, frame)).toBe(false);
+    expect(nodeOf('z2')!.contains).toEqual(['a2', 'b2']);
+  });
+
   it('a dismissed create dialog writes nothing (review focus 1)', async () => {
     const before = data();
     const p = createInFrames(ROOT, [service('n', 150, 0)], []);

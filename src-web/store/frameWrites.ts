@@ -161,11 +161,14 @@ function unchanged(canvasId: string): EngineResult {
  * pushes that keep non-members out of the frames as they are after the move. Base-owned nodes, and
  * zones with members (drawn round their members), are left out rather than refused.
  * With nothing to move it still writes what the frames now cover.
+ * `created`: nodes the caller added in the same batch. Like the moved ones they are pushed first,
+ * so they make way rather than what was already there.
  */
 export function commitMoves(
   canvasId: string,
   positions: ReadonlyMap<string, Point>,
   changes: readonly MembershipChange[] = [],
+  created: Iterable<string> = [],
 ): EngineResult {
   const model = getFrameModel(canvasId);
   const baseIds = baseOwnedIds(canvasId);
@@ -214,7 +217,8 @@ export function commitMoves(
     const after = getFrameModel(canvasId);
     if (after) {
       const { boxes, zoneOrigins } = displayedBoxes(canvasId, after);
-      for (const [id, p] of resolvePushes(after, boxes, zoneOrigins, baseIds)) write(id, p);
+      const first = new Set([...positions.keys(), ...created]);
+      for (const [id, p] of resolvePushes(after, boxes, zoneOrigins, baseIds, first)) write(id, p);
     }
     return last ?? unchanged(canvasId);
   } finally {
@@ -382,13 +386,14 @@ export async function createInFrames(canvasId: string, nodes: Node[], edges: Edg
       if (!result.ok) firstFailure ??= result;
     }
     // Read again: the frames now hold the new nodes. With no membership change, "Keep outside" is
-    // the push every own write gets: the new nodes are non-members, so they leave every frame.
+    // the push every own write gets: the new nodes are non-members, so they leave every frame, and
+    // they go first, so a pasted zone leaves whole rather than pushing the original's nodes.
     if (added.size > 0 && getFrameModel(canvasId)) {
       const changes =
         choice === 'confirm'
           ? [...landing].filter(([id]) => added.has(id)).map(([nodeId, to]): MembershipChange => ({ nodeId, to }))
           : undefined;
-      const result = commitMoves(canvasId, new Map(), changes);
+      const result = commitMoves(canvasId, new Map(), changes, added);
       if (!result.ok) firstFailure ??= result;
     }
   } finally {
