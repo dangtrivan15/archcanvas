@@ -7,9 +7,6 @@ export const PUSH_MAX_ROUNDS = 8;
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-// Order is the tie-break between equally short exits.
-const EXITS = ['right', 'down', 'left', 'up'] as const;
-
 /** Every id a frame holds, through nested frames. */
 function deepMembers(model: FrameModel): Map<string, Set<string>> {
   const deep = new Map<string, Set<string>>();
@@ -81,6 +78,7 @@ export function resolvePushes(
       let best: { dx: number; dy: number; dist: number; dir: number; frame: string } | undefined;
       for (const f of hits) {
         const r = rects.get(f)!;
+        // Exit order (right, down, left, up) is the tie-break between equally short moves.
         const moves = [
           { dx: r.x + r.width + PUSH_GAP - self.x, dy: 0 },
           { dx: 0, dy: r.y + r.height + PUSH_GAP - self.y },
