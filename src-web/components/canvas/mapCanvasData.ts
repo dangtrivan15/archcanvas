@@ -137,11 +137,11 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
     };
     const position = node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 };
     const zone = frames?.frames.get(node.id);
-    if (zone) {
+    if (frames && zone) {
       // Dragging a frame moves what it's drawn round, and a base node never moves; an empty frame
       // sits at the zone's own position instead.
       const locked = zone.members.length
-        ? frameMemberIds(frames!, node.id).some((m) => fixedNodeIds?.has(m))
+        ? frameMemberIds(frames, node.id).some((m) => fixedNodeIds?.has(m))
         : !!fixedNodeIds?.has(node.id);
       // Hidden until `placeFrames` gives it a rectangle: its own position is not where it's drawn.
       return {
@@ -151,7 +151,7 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
         // Below 0 even with the 1000 ReactFlow adds on selection; outer frames beneath inner ones.
         zIndex: -2000 + zone.depth,
         hidden: true,
-        // Only the label: the body and line let presses through to the canvas and the line's handles.
+        // Only the label: a press on the body reaches the canvas beneath, and one on the line its handles.
         dragHandle: '.zone-frame-label',
         ...(locked && { draggable: false }),
         // ReactFlow's wrapper sets `pointerEvents: 'all'` inline, then spreads `node.style`; only
