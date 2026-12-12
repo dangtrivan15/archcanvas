@@ -7,6 +7,9 @@ import { edgeKey } from '@/core/diff/engine';
 import { edgeRefKey } from '@/core/graph/engine';
 import type { ArgDef } from '@/types/nodeDefSchema';
 import { extractNamespace } from '@/core/namespaceColors';
+import type { Box, FrameModel, Point, Size } from '@/core/frames/types';
+import { EMPTY_FRAME, UNMEASURED_NODE, frameRects } from '@/core/frames/geometry';
+import { resolvePushes } from '@/core/frames/push';
 
 // ---------------------------------------------------------------------------
 // Helpers for computing derived node data
@@ -99,10 +102,14 @@ interface MapNodesOptions {
   placed?: ReadonlyMap<string, { x: number; y: number }>;
   /** Nodes the user cannot move (the base's own, in a combined canvas). */
   fixedNodeIds?: ReadonlySet<string>;
+  /** The canvas's frames. Without it (an extending project before its base is ready) zones are drawn as nodes. */
+  frames?: FrameModel;
 }
 
+export const FRAME_NODE_TYPE = 'archZoneFrame';
+
 export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] {
-  const { canvas, resolve, canvasesRef, diff, placed, fixedNodeIds } = opts;
+  const { canvas, resolve, canvasesRef, diff, placed, fixedNodeIds, frames } = opts;
   const rawNodes = canvas?.nodes ?? [];
   const drawn = placed ? rawNodes.filter((n) => n.position || placed.has(n.id)) : rawNodes;
   return drawn.map((node) => {
@@ -127,16 +134,129 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
       badges,
       childSummary,
     };
-    const rfNode: RFNode<CanvasNodeData> = {
-      id: node.id,
-      type: 'archNode',
-      position: node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 },
-      data,
-    };
+    const position = node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 };
+    const zone = frames?.frames.get(node.id);
+    if (zone) {
+      // Hidden until `placeFrames` gives it a rectangle: its own position is not where it's drawn.
+      return {
+        id: node.id,
+        type: FRAME_NODE_TYPE,
+        position,
+        // Below 0 even with the 1000 ReactFlow adds on selection; outer frames beneath inner ones.
+        zIndex: -2000 + zone.depth,
+        hidden: true,
+        draggable: false,
+        // ReactFlow's wrapper sets `pointerEvents: 'all'` inline, then spreads `node.style`; only
+        // this lets clicks, box selection and drops through the body to the canvas beneath.
+        style: { pointerEvents: 'none' },
+        data: {
+          ...data,
+          frame: { setsTrust: zone.setsTrust, trust: zone.setsTrust ? zone.trust : undefined, ...EMPTY_FRAME },
+        },
+      };
+    }
+    const rfNode: RFNode<CanvasNodeData> = { id: node.id, type: 'archNode', position, data };
     if (fixedNodeIds?.has(node.id)) rfNode.draggable = false;
 
     return rfNode;
   });
+}
+
+export interface FrameLayout {
+  /** Rectangle of each frame that has one. */
+  rects: Map<string, Box>;
+  /** Where nodes are drawn pushed out of frames they aren't members of, and an empty frame's pushed origin. */
+  pushed: Map<string, Point>;
+}
+
+/**
+ * Frame rectangles and screen pushes for `nodes` as `mapCanvasNodes` drew them. A member's box is
+ * its drawn position plus its measured size (the node minimum until measured). Pushes come out of
+ * this and are never read back in, so a push can't feed itself. Undefined while a canvas with
+ * nodes has no recorded size yet: frames drawn from estimates alone would jump once measured.
+ * `fixed`: nodes a push may not move (the base's own).
+ */
+export function layoutFrames(
+  model: FrameModel,
+  nodes: readonly RFNode<CanvasNodeData>[],
+  sizes: ReadonlyMap<string, Size> | undefined,
+  fixed?: ReadonlySet<string>,
+): FrameLayout | undefined {
+  const boxes = new Map<string, Box>();
+  const origins = new Map<string, Point>();
+  for (const n of nodes) {
+    const zone = model.frames.get(n.id);
+    if (zone) {
+      // A zone's own position counts only while it lists no members (§3).
+      if (zone.members.length === 0) origins.set(n.id, n.position);
+    } else {
+      boxes.set(n.id, { ...n.position, ...(sizes?.get(n.id) ?? UNMEASURED_NODE) });
+    }
+  }
+  if (!sizes && boxes.size > 0) return undefined;
+
+  const pushed = resolvePushes(model, boxes, origins, fixed);
+  for (const [id, p] of pushed) {
+    const b = boxes.get(id);
+    if (b) boxes.set(id, { ...b, ...p });
+    else if (origins.has(id)) origins.set(id, p);
+  }
+  const rects = frameRects(model, boxes, origins);
+  for (const id of pushed.keys()) {
+    if ((model.frames.get(id)?.members.length ?? 0) > 0) pushed.delete(id);
+  }
+  return { rects, pushed };
+}
+
+/** `nodes` with frames at their rectangles and pushed nodes at their spots; every other object kept. */
+export function placeFrames(
+  nodes: RFNode<CanvasNodeData>[],
+  layout: FrameLayout | undefined,
+): RFNode<CanvasNodeData>[] {
+  if (!layout) return nodes;
+  let changed = false;
+  const out = nodes.map((n) => {
+    if (n.type === FRAME_NODE_TYPE) {
+      const rect = layout.rects.get(n.id);
+      if (!rect || !n.data.frame) return n;
+      changed = true;
+      const { x, y, width, height } = rect;
+      return {
+        ...n,
+        hidden: false,
+        position: { x, y },
+        width,
+        height,
+        data: { ...n.data, frame: { ...n.data.frame, width, height } },
+      };
+    }
+    const spot = layout.pushed.get(n.id);
+    if (!spot) return n;
+    changed = true;
+    return { ...n, position: spot };
+  });
+  return changed ? out : nodes;
+}
+
+/** A node drawn for the canvas's own content: not a frame, an inherited-edge end or a removed ghost. */
+export function isMeasuredNode(n: RFNode<CanvasNodeData>): boolean {
+  return n.type === 'archNode' && n.data.diffStatus !== 'removed';
+}
+
+/**
+ * `nextStore` with each node whose store object is the same as in `prevStore` replaced by
+ * ReactFlow's local copy of it. The local copy carries `measured`; a node object ReactFlow hasn't
+ * seen is rebuilt without it, hidden and measured again. Returns `local` itself when nothing changed.
+ */
+export function keepUnchangedNodes<T extends { id: string }>(
+  prevStore: readonly T[],
+  nextStore: readonly T[],
+  local: T[],
+): T[] {
+  const prevById = new Map(prevStore.map((n) => [n.id, n]));
+  const localById = new Map(local.map((n) => [n.id, n]));
+  const out = nextStore.map((n) => (prevById.get(n.id) === n ? (localById.get(n.id) ?? n) : n));
+  return out.length === local.length && out.every((n, i) => n === local[i]) ? local : out;
 }
 
 interface MapEdgesOptions {
