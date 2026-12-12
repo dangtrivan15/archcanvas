@@ -110,17 +110,20 @@ export function Canvas() {
 
   // Every node back where the store has it. A dragged node's local copy keeps its dropped spot even
   // though its store object never changed, so positions come from the store, not the keep rule.
-  // ReactFlow's copies are kept otherwise: they carry `measured` and the selection.
-  const restore = useCallback(() => {
-    heldRef.current = null;
+  // ReactFlow's copies are kept otherwise: they carry `measured` and the selection. `released`: the
+  // hold this drop set, cleared only if no later drop has replaced it.
+  const restore = useCallback((released?: ReadonlyMap<string, Point>) => {
+    if (heldRef.current === released) heldRef.current = null;
+    const held = heldRef.current;
     setRfNodes((local) => {
       const byId = new Map(local.map((n) => [n.id, n]));
-      return prevStoreNodesRef.current.map((stored) => {
+      const back = prevStoreNodesRef.current.map((stored) => {
         const mine = byId.get(stored.id);
         if (!mine) return stored;
         const { x, y } = stored.position;
         return mine.position.x === x && mine.position.y === y ? mine : { ...mine, position: stored.position };
       });
+      return held ? placeAt(back, held) : back;
     });
   }, []);
 
@@ -150,7 +153,7 @@ export function Canvas() {
         confirmLabel: 'Move',
         declineLabel: 'Cancel',
       });
-      if (answer !== 'confirm') return restore();
+      if (answer !== 'confirm') return restore(held);
       heldRef.current = null;
       commit(outcome.positions, outcome.changes);
     },
