@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Canvas } from '@/types';
 import { gridPlacement, placeUnpositioned, placementKey, type PlacementInput } from '@/core/layout/placement';
+import { useNodeSizeStore } from './nodeSizeStore';
 
 type Positions = ReadonlyMap<string, { x: number; y: number }>;
 
@@ -19,13 +20,23 @@ interface PlacementStoreState {
   results: Map<string, PlacementEntry>;
   /** canvasId → auto-placed positions on screen now */
   displayed: Map<string, Positions>;
+  /** canvasId → where nodes are drawn pushed out of frames they aren't members of; not written yet */
+  pushed: Map<string, Positions>;
 
   /** Start placing a canvas unless its key is null or already stored or in flight. */
   ensure(canvasId: string, input: PlacementInput): void;
   setDisplayed(canvasId: string, positions: Positions): void;
-  /** Forget every result and displayed position, and orphan runs in flight (a different project opened). */
+  /** An empty map drops the canvas. */
+  setPushed(canvasId: string, positions: Positions): void;
+  /**
+   * Forget every result, displayed and pushed position and measured size, and orphan runs in
+   * flight (a different project opened).
+   */
   reset(): void;
-  /** Displayed positions for nodes that still lack `position`; ghosts never included. */
+  /**
+   * Where each node is drawn, for the nodes whose drawn spot isn't stored: a pushed spot that
+   * differs from `position`, else the displayed spot of a node without one. Ghosts never included.
+   */
   pinnable(canvasId: string, canvas: Canvas): Map<string, { x: number; y: number }>;
 }
 
@@ -36,9 +47,20 @@ function without<V>(map: Map<string, V>, key: string): Map<string, V> {
   return next;
 }
 
+/** Same ids at the same spots; a missing map counts as empty. */
+function samePositions(a: Positions | undefined, b: Positions | undefined): boolean {
+  if ((a?.size ?? 0) !== (b?.size ?? 0)) return false;
+  for (const [id, p] of a ?? []) {
+    const q = b?.get(id);
+    if (!q || q.x !== p.x || q.y !== p.y) return false;
+  }
+  return true;
+}
+
 export const usePlacementStore = create<PlacementStoreState>((set, get) => ({
   results: new Map(),
   displayed: new Map(),
+  pushed: new Map(),
 
   ensure(canvasId, input) {
     const key = placementKey(input);
@@ -72,29 +94,34 @@ export const usePlacementStore = create<PlacementStoreState>((set, get) => ({
 
   reset() {
     inFlight.clear();
-    set({ results: new Map(), displayed: new Map() });
+    set({ results: new Map(), displayed: new Map(), pushed: new Map() });
+    useNodeSizeStore.getState().reset();
   },
 
   setDisplayed(canvasId, positions) {
-    const stored = get().displayed.get(canvasId);
-    if (stored && stored.size === positions.size) {
-      let same = true;
-      for (const [id, p] of positions) {
-        const q = stored.get(id);
-        if (!q || q.x !== p.x || q.y !== p.y) { same = false; break; }
-      }
-      if (same) return;
-    }
+    if (samePositions(get().displayed.get(canvasId), positions)) return;
     set((s) => ({ displayed: new Map(s.displayed).set(canvasId, positions) }));
+  },
+
+  setPushed(canvasId, positions) {
+    if (samePositions(get().pushed.get(canvasId), positions)) return;
+    set((s) => ({
+      pushed: positions.size === 0 ? without(s.pushed, canvasId) : new Map(s.pushed).set(canvasId, positions),
+    }));
   },
 
   pinnable(canvasId, canvas) {
     const shown = get().displayed.get(canvasId);
+    const pushed = get().pushed.get(canvasId);
     const out = new Map<string, { x: number; y: number }>();
-    if (!shown) return out;
     for (const n of canvas.nodes ?? []) {
-      if (n.position || n.id.startsWith(GHOST_PREFIX)) continue;
-      const p = shown.get(n.id);
+      if (n.id.startsWith(GHOST_PREFIX)) continue;
+      const push = pushed?.get(n.id);
+      if (push && (!n.position || n.position.x !== push.x || n.position.y !== push.y)) {
+        out.set(n.id, push);
+        continue;
+      }
+      const p = n.position ? undefined : shown?.get(n.id);
       if (p) out.set(n.id, p);
     }
     return out;

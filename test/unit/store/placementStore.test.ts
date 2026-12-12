@@ -14,8 +14,20 @@ vi.mock('@/core/layout/placement', async (importOriginal) => {
   };
 });
 
+import { enablePatches } from 'immer';
 import { usePlacementStore } from '@/store/placementStore';
+import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { placementKey } from '@/core/layout/placement';
+import { useFileStore } from '@/store/fileStore';
+import { useGraphStore } from '@/store/graphStore';
+import { useHistoryStore } from '@/store/historyStore';
+import { useRegistryStore } from '@/store/registryStore';
+import { useDiskSyncStore } from '@/store/diskSyncStore';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { serializeCanvas } from '@/storage/yamlCodec';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+
+enablePatches();
 
 function canvas(ids: string[], positioned: string[] = []): Canvas {
   return {
@@ -29,7 +41,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   pending.length = 0;
-  usePlacementStore.setState({ results: new Map(), displayed: new Map() });
+  usePlacementStore.setState({ results: new Map(), displayed: new Map(), pushed: new Map() });
 });
 
 describe('placementStore', () => {
@@ -142,5 +154,106 @@ describe('placementStore', () => {
     await flush();
     expect(usePlacementStore.getState().results.size).toBe(0);
     expect(usePlacementStore.getState().displayed.size).toBe(0);
+  });
+
+  it('setPushed keeps the stored map when equal; an empty map drops the canvas', () => {
+    const st = usePlacementStore.getState();
+    st.setPushed('c', new Map([['a', { x: 1, y: 2 }]]));
+    const first = usePlacementStore.getState().pushed;
+    expect(first.get('c')!.get('a')).toEqual({ x: 1, y: 2 });
+    st.setPushed('c', new Map([['a', { x: 1, y: 2 }]]));
+    expect(usePlacementStore.getState().pushed).toBe(first);
+    st.setPushed('c', new Map());
+    expect(usePlacementStore.getState().pushed.has('c')).toBe(false);
+    const none = usePlacementStore.getState().pushed;
+    st.setPushed('c', new Map());
+    expect(usePlacementStore.getState().pushed).toBe(none);
+  });
+
+  it('pinnable returns a pushed spot only where it differs from the stored position, never for ghosts', () => {
+    const st = usePlacementStore.getState();
+    st.setPushed('c', new Map([['p', { x: 9, y: 9 }], ['q', { x: 1, y: 2 }], ['__ghost__g', { x: 5, y: 5 }]]));
+    const ghost = { id: '__ghost__g', type: 'service' };
+    const nodes = { nodes: [...canvas([], ['p', 'q']).nodes!, ghost] };
+    expect([...st.pinnable('c', nodes).entries()]).toEqual([['p', { x: 9, y: 9 }]]);
+  });
+
+  it('a positionless node drawn pushed pins its pushed spot, not its auto-placed one', () => {
+    const st = usePlacementStore.getState();
+    st.setDisplayed('c', new Map([['a', { x: 1, y: 1 }]]));
+    st.setPushed('c', new Map([['a', { x: 400, y: 1 }]]));
+    expect([...st.pinnable('c', canvas(['a'])).entries()]).toEqual([['a', { x: 400, y: 1 }]]);
+  });
+
+  it('reset empties pushed and the measured sizes too', () => {
+    usePlacementStore.getState().setPushed('c', new Map([['a', { x: 1, y: 2 }]]));
+    useNodeSizeStore.getState().record('c', [['a', { width: 140, height: 60 }]]);
+    usePlacementStore.getState().reset();
+    expect(usePlacementStore.getState().pushed.size).toBe(0);
+    expect(useNodeSizeStore.getState().sizes.size).toBe(0);
+  });
+});
+
+describe('pushed spots are written with the next position write', () => {
+  const id = ROOT_CANVAS_KEY;
+  const nodeOf = (nid: string) =>
+    useFileStore.getState().getCanvas(id)!.data.nodes!.find((n) => n.id === nid)!;
+  const undoDepth = () => useHistoryStore.getState().undoStack.length;
+
+  beforeEach(async () => {
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    useHistoryStore.getState().clear();
+    useDiskSyncStore.setState({ readOnly: new Map() });
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/main.yaml': serializeCanvas({
+        project: { name: 'Pushes' },
+        nodes: [
+          { id: 'a', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'b', type: 'compute/service', position: { x: 10, y: 10 } },
+          { id: 'c', type: 'compute/service' },
+        ],
+      } as never),
+    });
+    await useFileStore.getState().openProject(fs);
+    await useRegistryStore.getState().initialize();
+    usePlacementStore.getState().setDisplayed(id, new Map([['c', { x: 50, y: 50 }]]));
+    usePlacementStore.getState().setPushed(id, new Map([['b', { x: 300, y: 10 }]]));
+  });
+
+  it('the move, the pushed spot and the pin are one undo step', () => {
+    const before = undoDepth();
+    useGraphStore.getState().updateNodePosition(id, 'a', { x: 5, y: 5 });
+    expect(nodeOf('a').position).toMatchObject({ x: 5, y: 5 });
+    expect(nodeOf('b').position).toEqual({ x: 300, y: 10 });
+    expect(nodeOf('c').position).toEqual({ x: 50, y: 50 });
+    expect(undoDepth()).toBe(before + 1);
+    useHistoryStore.getState().undo();
+    expect(nodeOf('a').position).toEqual({ x: 0, y: 0 });
+    expect(nodeOf('b').position).toEqual({ x: 10, y: 10 });
+    expect(nodeOf('c').position).toBeUndefined();
+  });
+
+  it('the moved node’s own pushed spot never overrides the move', () => {
+    usePlacementStore.getState().setPushed(id, new Map([['a', { x: 300, y: 0 }]]));
+    useGraphStore.getState().updateNodePosition(id, 'a', { x: 5, y: 5 });
+    expect(nodeOf('a').position).toMatchObject({ x: 5, y: 5 });
+  });
+
+  it('a second write in the same batch never puts a node back on its pushed spot', () => {
+    usePlacementStore.getState().setPushed(id, new Map([['a', { x: 300, y: 0 }], ['b', { x: 300, y: 10 }]]));
+    const before = undoDepth();
+    const hs = useHistoryStore.getState();
+    hs.beginBatch();
+    try {
+      useGraphStore.getState().updateNodePosition(id, 'a', { x: 5, y: 5 });
+      useGraphStore.getState().updateNodePosition(id, 'b', { x: 20, y: 20 });
+    } finally {
+      hs.commitBatch();
+    }
+    expect(nodeOf('a').position).toMatchObject({ x: 5, y: 5 });
+    expect(nodeOf('b').position).toMatchObject({ x: 20, y: 20 });
+    expect(usePlacementStore.getState().pushed.has(id)).toBe(false);
+    expect(undoDepth()).toBe(before + 1);
   });
 });

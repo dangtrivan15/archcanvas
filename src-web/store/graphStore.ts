@@ -353,6 +353,10 @@ function withPins(
     }
   }
   if (skipNodeId !== undefined) pins.delete(skipNodeId);
+  // A pushed spot pictures the positions before this write. Kept, a later write in the same
+  // batch would put a node this one moves (the moved node included) back on its stale spot.
+  // The renderer publishes fresh pushes once the batch lands.
+  usePlacementStore.getState().setPushed(canvasId, new Map());
   if (pins.size === 0) return op();
 
   const hs = useHistoryStore.getState();
