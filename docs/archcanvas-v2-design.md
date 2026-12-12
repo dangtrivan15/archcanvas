@@ -459,9 +459,12 @@ variants:                          # quick-start presets
 | `cylinder` | Keeps data: databases, caches, storage |
 | `pipe` | Carries messages: queues, streams, topics |
 | `stadium` | Where requests come in: gateways, webhooks, CDNs |
-| `container` | Holds other nodes: subsystems, zones |
+| `container` | Holds other nodes: subsystems and `compute/container`. Zone types declare it too, but a zone is drawn as a frame |
+| zone (frame) | Every zone, whatever its type's outline: a solid line around the nodes its `contains` lists on the same canvas. Heavy when the zone sets `trust` (a trust boundary), thin when it only groups. Not a `shape` value; a ref node that is a zone keeps its box |
 
 Other outlines are available to custom types: `hexagon`, `parallelogram`, `cloud`, `document`, `badge`, `diamond`, `trapezoid`, `octagon`, `pentagon`, `arrow-right`, `rounded-rect`, or a custom `clipPath`. Where a thing runs and whose it is go in zones, not outlines: `zone/vendor` and `zone/cloud-account` carry the cloud mark.
+
+**Zones are drawn as frames.** A frame's size and position come from its members plus padding and are never stored; the zone's own `position` is used only while it has no members. Nested zones draw nested frames. Membership a frame can't show (the root's `default` zone, or a subsystem inheriting its ref node's zone) is a label beside the breadcrumb. A non-member whose stored position falls inside a frame is shown moved out without writing the file. Dragging a node across a frame edge changes `contains` only after a confirmation dialog, in one undo step.
 
 ### Built-in NodeDefs
 
@@ -478,6 +481,7 @@ Ships with the app. Covers the most common architecture components:
 | **security** | auth-provider, vault, waf |
 | **observability** | logging, monitoring, tracing |
 | **ai** | llm-provider, vector-store, agent, rag-pipeline |
+| **zone** | environment, region, network, cluster, namespace, host, cloud-account, vendor |
 
 ~40 built-in types. Enough to model most systems without custom definitions.
 

@@ -29,7 +29,9 @@ Most architecture tools weren't built for this world. They produce static diagra
 - 3 edge protocols (sync, async, data flow) with labels and entity annotations
 - Nestable canvases — any node can contain child nodes, creating infinite depth
 - Cross-scope edges connecting nodes across different nesting levels
-- Nodes without a position are placed automatically (ELK); dragging or Auto Layout saves positions
+- Zones are drawn as frames around the nodes they list in `contains`, nested as the zones nest. A zone that sets `trust` is a trust boundary and gets a heavy line; a zone that only groups gets a thin one. Membership a frame can't show (the root's `default` zone, or the zone a subsystem's ref node sits in) is a label beside the breadcrumb
+- Dragging a node into or out of a frame (or creating, pasting or duplicating one inside a frame) changes the zone's `contains` only after you confirm, as one undo step. A node sitting inside a frame that doesn't list it is shown moved out; nothing is saved until you next move something
+- Nodes without a position are placed automatically (ELK), a zone's members beside the rest of their zone; dragging or Auto Layout (which keeps each zone's members together) saves positions
 - Command palette (`Cmd+K`) with fuzzy search across nodes, actions, types, and entities
 
 ### Working with coding agents
@@ -133,7 +135,7 @@ shasum -a 256 --ignore-missing -c SHA256SUMS  # macOS
 
 `linux-x64` above is one of four names: `archcanvas-darwin-arm64`, `archcanvas-darwin-x64`, `archcanvas-linux-x64` and `archcanvas-linux-arm64`. On macOS, a binary downloaded in a browser is quarantined; `xattr -d com.apple.quarantine archcanvas` clears it. Homebrew and curl downloads aren't quarantined.
 
-A project can extend another project: its canvas files are then patches over the base's, and the commands that read a project work on the resolved view, with every patch applied down the `extends` chain. Zones (any node with `contains` or `trust`) say where things run and how trusted each place is, and the CLI derives the trust crossings from them. The guide covers both.
+A project can extend another project: its canvas files are then patches over the base's, and the commands that read a project work on the resolved view, with every patch applied down the `extends` chain. Zones (any node with `contains` or `trust`) say where things run and how trusted each place is, the CLI derives the trust crossings from them, and the app draws each zone as a frame around its members. The guide covers both.
 
 | Command | Purpose |
 |---------|---------|

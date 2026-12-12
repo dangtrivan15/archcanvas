@@ -179,6 +179,13 @@ An empty \`enforcedBy: []\` means no enforcement, on a zone and on an edge. The 
 
 **\`decision\`** on a zone or an \`enforcedBy\` entry is a repo-relative path or an http(s) URL explaining why. It is documentation only and never counts as enforcement. A missing path gives \`decision-missing\` (warning); an absolute path or one that climbs above the repo root gives \`coderef-outside-root\` (warning).
 
+**How the app draws zones.** The app draws each zone as a frame around the nodes its \`contains\` lists on the same canvas. A listed zone gets its own frame inside.
+- A zone that sets \`trust\` is drawn with a heavy line: it is a trust boundary. A zone without its own \`trust\` only groups, and is drawn with a thin line.
+- A zone's own \`position\` is ignored while it has members on its canvas. A zone with no members is drawn as an empty frame at its position.
+- Leave members' positions out, as for any node (section 2). The app places a member that has no position beside its zone's other members. Members far apart make a frame that stretches over everything between them.
+- A node inside a frame that does not list it is shown moved out of the frame. The file keeps its position until someone next moves a node or lays out that canvas in the app.
+- Membership through \`default\`, or inherited from a ref node's zone, is shown as a label, not a frame: "Outside frames: …" on the root canvas, "In zone: …" on a subsystem's canvas. The \`default\` zone draws a frame only around the nodes its \`contains\` lists.
+
 ### Modelling patterns
 
 **Access rules.** Each zone lists who may reach it, and everything else is denied. \`acceptsFrom: [zone ids]\` on a zone admits:
