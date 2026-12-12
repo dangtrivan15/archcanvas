@@ -202,7 +202,7 @@ export function layoutFrames(
   for (const n of nodes) {
     const zone = model.frames.get(n.id);
     if (zone) {
-      // A zone's own position counts only while it lists no members (§3).
+      // A zone's own position counts only while it lists no members: one with members is drawn round them.
       if (zone.members.length === 0) origins.set(n.id, n.position);
     } else {
       boxes.set(n.id, { ...n.position, ...(sizes?.get(n.id) ?? UNMEASURED_NODE) });

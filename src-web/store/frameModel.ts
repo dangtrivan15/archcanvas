@@ -76,6 +76,6 @@ export function useFrameModel(canvasId: string): FrameModel | undefined {
   const canvases = useFileStore((s) => s.project?.canvases);
   const version = useBaseStore((s) => s.version);
   const status = useBaseStore((s) => s.status);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- getFrameModel reads these stores itself; the deps re-run it when they change
   return useMemo(() => getFrameModel(canvasId), [canvasId, canvases, version, status]);
 }

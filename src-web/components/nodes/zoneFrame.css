@@ -1,5 +1,6 @@
-/* Zone frame, look H: a solid line round the members, no fill. A zone that sets trust gets the heavy line.
-   No transition, animation or keyframes (milestone 47): frames appear, resize and recolour instantly. */
+/* Zone frame: a solid line round the members, no fill. A zone that sets trust gets the heavy line.
+   No transition, animation or keyframes: canvas content never moves by itself, so frames appear,
+   resize and recolour instantly. */
 .zone-frame { --_frame-line: var(--color-frame-faint); position: relative; box-sizing: border-box; border: 1px solid var(--_frame-line); pointer-events: none; }
 /* 3px, not the design's 2.75px: Chromium floors border widths to whole pixels. */
 .zone-frame-trust { --_frame-line: var(--color-frame-strong); border-width: 3px; }

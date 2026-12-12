@@ -413,7 +413,7 @@ describe('createInFrames', () => {
     expect(nodeOf('z2')!.contains).toEqual(['a2', 'b2']);
   });
 
-  it('a dismissed create dialog writes nothing (review focus 1)', async () => {
+  it('a dismissed create dialog writes nothing', async () => {
     const before = data();
     const p = createInFrames(ROOT, [service('n', 150, 0)], []);
     dialog().dismiss();

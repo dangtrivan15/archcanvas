@@ -35,7 +35,7 @@ const reloadNodeDefs = (page: Page) =>
 
 test('dragging a frame by its label moves every member, nested ones included; one Undo moves them all back', async ({ page }) => {
   await openZones(page);
-  // The app's first write pins every auto-placed spot, the positionless zones' included (milestone 38).
+  // The app's first position write also saves every spot that is only drawn so far (auto-placed or pushed).
   // A write elsewhere first leaves only what the frame drag itself writes.
   await page.evaluate(() =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

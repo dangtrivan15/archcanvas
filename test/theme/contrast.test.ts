@@ -153,7 +153,8 @@ const CANVAS_PAIRS: Pair[] = [
   { name: 'warning-foreground on diff-modified badge ("~ Modified")', min: TEXT, fg: token('warningForeground'), bg: token('diffModifiedBg') },
   { name: 'destructive on diff-removed badge ("− Removed")', min: TEXT, fg: token('destructive'), bg: token('diffRemovedBg') },
   { name: 'selected outline against the canvas', min: NON_TEXT, fg: token('nodeSelectedBorder'), bg: token('background') },
-  { name: 'selected outline against the selected node fill', min: NON_TEXT, fg: token('nodeSelectedBorder'), bg: token('nodeBg') },  { name: 'frame-strong (trust boundary line) against the canvas', min: NON_TEXT, fg: token('frameStrong'), bg: token('background') },
+  { name: 'selected outline against the selected node fill', min: NON_TEXT, fg: token('nodeSelectedBorder'), bg: token('nodeBg') },
+  { name: 'frame-strong (trust boundary line) against the canvas', min: NON_TEXT, fg: token('frameStrong'), bg: token('background') },
   { name: 'frame-label (zone name) on the canvas', min: TEXT, fg: token('frameLabel'), bg: token('background') },
 ];
 

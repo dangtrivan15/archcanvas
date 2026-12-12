@@ -30,7 +30,7 @@ export interface FrameNodeData {
   height: number;
   /** The zone belongs to a base the user can't edit: the label shows not-allowed. */
   locked?: boolean;
-  /** A removed zone drawn as a diff ghost (Task 11). */
+  /** A removed zone, drawn as an inert frame where its members were (the diff's ghost). */
   ghost?: boolean;
 }
 
@@ -46,7 +46,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   badges?: NodeBadges;
   /** Namespace-grouped child summary string (RefNodes only) */
   childSummary?: ChildSummary;
-  /** Set on 'archZoneFrame' nodes only (Task 5). */
+  /** Set on 'archZoneFrame' nodes only: what the frame draws and its size. */
   frame?: FrameNodeData;
 }
 

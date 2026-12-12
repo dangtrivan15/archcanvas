@@ -102,7 +102,7 @@ describe('ZoneFrameRenderer', () => {
     expect(zone({ locked: true }).classList).toContain('zone-frame-locked');
     expect(rule('.zone-frame-locked .zone-frame-label')).toMatch(/cursor:\s*not-allowed/);
   });
-  it('never animates (milestone 47)', () => expect(CSS).not.toMatch(/transition|animation|@keyframes/));
+  it('never animates: canvas content changes instantly', () => expect(CSS).not.toMatch(/transition|animation|@keyframes/));
 
   describe('diff overlay', () => {
     for (const status of ['added', 'modified', 'removed'] as const) {

@@ -160,7 +160,7 @@ describe('computeLayout', () => {
 describe('computeLayout with groups', () => {
   type B = { x: number; y: number; w: number; h: number };
   const boxOf = (r: LayoutResult, id: string): B => ({ ...r.positions.get(id)!, w: 200, h: 100 });
-  /** The frame the app draws (Task 2's rule): member boxes and nested frames, plus 24 sides/bottom, 36 top. */
+  /** The frame the app draws (`frameRects`): member boxes and nested frames, plus 24 sides/bottom, 36 top. */
   function frameOf(r: LayoutResult, groups: LayoutGroup[], id: string): B {
     const bs = [...groups.find((g) => g.id === id)!.members.map((m) => boxOf(r, m)),
       ...groups.filter((g) => g.parent === id).map((g) => frameOf(r, groups, g.id))];
@@ -193,7 +193,7 @@ describe('computeLayout with groups', () => {
     expect(r.positions.get('c')).toMatchObject({ x: 460, y: 84 });
   });
 
-  it('lays out edges between a zone and its own members (review focus 2)', async () => {
+  it('lays out edges between a zone and its own members', async () => {
     const canvas = makeCanvas(['gw', 'api', 'svc', 'out'], [{ from: 'gw', to: 'api' }, { from: 'svc', to: 'gw' },
       { from: 'gw', to: 'out' }, { from: 'api', to: 'svc' }]);
     const groups = [{ id: 'gw', members: ['api', 'svc'] }];
