@@ -18,6 +18,6 @@ test('a vendor zone shows the cloud mark on its label', async ({ page }) => {
   await openMemoryProject(page, { '.archcanvas/main.yaml': main }, 'vendor');
   const icon = page
     .getByTestId('main-canvas')
-    .locator('.react-flow__node[data-id="payments"] .arch-node-header-icon svg.lucide-cloud-cog');
+    .locator('.react-flow__node[data-id="payments"] .zone-frame-label svg.lucide-cloud-cog');
   await expect(icon).toBeVisible();
 });

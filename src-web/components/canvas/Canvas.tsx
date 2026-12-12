@@ -7,6 +7,7 @@ import { useCanvasInteractions } from "./hooks/useCanvasInteractions";
 import { useCanvasNavigation } from "./hooks/useCanvasNavigation";
 import { NodeRenderer } from "../nodes/NodeRenderer";
 import { GhostNodeRenderer } from "../nodes/GhostNodeRenderer";
+import { ZoneFrameRenderer } from "../nodes/ZoneFrameRenderer";
 import { EdgeRenderer } from "../edges/EdgeRenderer";
 import { Breadcrumb } from "../shared/Breadcrumb";
 import { ContextMenu } from "../shared/ContextMenu";
@@ -47,9 +48,16 @@ import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
+import { FRAME_NODE_TYPE, isMeasuredNode, keepUnchangedNodes } from './mapCanvasData';
+import { useNodeSizeStore } from '@/store/nodeSizeStore';
+import type { Size } from '@/core/frames/types';
 
-const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer };
+const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer, [FRAME_NODE_TYPE]: ZoneFrameRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
+
+const idsWhere = (nodes: RFNode<CanvasNodeData>[], test: (n: RFNode<CanvasNodeData>) => boolean): ReadonlySet<string> =>
+  new Set(nodes.filter(test).map((n) => n.id));
+const isFrameNode = (n: RFNode<CanvasNodeData>) => n.type === FRAME_NODE_TYPE;
 
 export function Canvas() {
   const { nodes: storeNodes, edges, placementPending, autoPlacedCount } = useCanvasRenderer();
@@ -63,9 +71,20 @@ export function Canvas() {
   // it changes, and apply drag changes locally for smooth visual feedback.
   // ---------------------------------------------------------------------------
   const [rfNodes, setRfNodes] = useState<RFNode<CanvasNodeData>[]>(storeNodes);
+  // The store nodes the last sync saw, and which of them are frames (hidden ones included) and
+  // which are the canvas's own measured nodes. Read by onNodesChange.
+  const prevStoreNodesRef = useRef(storeNodes);
+  const frameIdsRef = useRef(idsWhere(storeNodes, isFrameNode));
+  const measuredIdsRef = useRef(idsWhere(storeNodes, isMeasuredNode));
 
   useEffect(() => {
-    setRfNodes(storeNodes);
+    const prev = prevStoreNodesRef.current;
+    prevStoreNodesRef.current = storeNodes;
+    frameIdsRef.current = idsWhere(storeNodes, isFrameNode);
+    measuredIdsRef.current = idsWhere(storeNodes, isMeasuredNode);
+    // A node object ReactFlow hasn't seen loses `measured` and is hidden and measured again; a size
+    // update re-lays only frames and pushed nodes, so every other node keeps ReactFlow's copy.
+    setRfNodes((local) => keepUnchangedNodes(prev, storeNodes, local));
   }, [storeNodes]);
 
   // -------------------------------------------------------------------------
@@ -108,10 +127,25 @@ export function Canvas() {
     // Apply ALL changes locally so ReactFlow can render smooth drag movement
     setRfNodes((nds) => applyNodeChanges(changes, nds));
 
+    // Frames are drawn round these sizes. A frame's own size, or a ghost's, never feeds back.
+    const canvasId = useNavigationStore.getState().currentCanvasId;
+    const measured: [string, Size][] = [];
+    let frameMeasured = false;
+    for (const c of changes) {
+      if (c.type !== 'dimensions') continue;
+      if (frameIdsRef.current.has(c.id)) frameMeasured = true;
+      else if (c.dimensions && measuredIdsRef.current.has(c.id)) measured.push([c.id, c.dimensions]);
+    }
+    if (measured.length > 0) useNodeSizeStore.getState().record(canvasId, measured);
+
     // When ReactFlow reports dimension changes, nodes have been measured in the
     // DOM with real width/height. If a fitView/restoreViewport action is pending,
-    // execute it now — this is the earliest safe moment.
-    if (pendingFitRef.current && changes.some((c) => c.type === 'dimensions')) {
+    // execute it now — this is the earliest safe moment. On a canvas with frames
+    // that is once a frame has been measured: frames are laid out only after
+    // their members' sizes, and the fit counts measured nodes only.
+    const measuredForFit =
+      frameIdsRef.current.size > 0 ? frameMeasured : changes.some((c) => c.type === 'dimensions');
+    if (pendingFitRef.current && measuredForFit) {
       const pending = pendingFitRef.current;
       pendingFitRef.current = null;
       // One frame later: in a frame where the canvas itself also resized (a banner above it
@@ -129,7 +163,6 @@ export function Canvas() {
     // Commit final position to the engine only when drag ends (creates undo entry)
     // Skip ghost nodes — they are render-only and never saved
     // (a multi-node drag ends with one change per node: one undo step)
-    const canvasId = useNavigationStore.getState().currentCanvasId;
     const hs = useHistoryStore.getState();
     hs.beginBatch();
     try {
@@ -222,12 +255,15 @@ export function Canvas() {
       autoPlacedCount > 0 && autoPlacedCount === realCount,
     );
 
-    if (action.type === 'skip') return;
-    hasFittedRef.current = true;
-
-    // Store the pending action — it will be executed when onNodesChange
-    // reports 'dimensions' events (confirming real DOM measurements).
-    pendingFitRef.current = action;
+    if (action.type !== 'skip') {
+      hasFittedRef.current = true;
+      // Store the pending action — it will be executed when onNodesChange
+      // reports 'dimensions' events (confirming real DOM measurements).
+      pendingFitRef.current = action;
+    }
+    // A fit still waiting re-arms the timer: frames are laid out in a later store
+    // update than the one that set the fit, which cleared the first timer.
+    if (!pendingFitRef.current) return;
 
     // Safety timeout: if dimensions are already cached and ReactFlow does
     // not emit new dimension changes, execute the pending action anyway.

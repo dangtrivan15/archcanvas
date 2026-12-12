@@ -22,6 +22,8 @@ import { useRegistryStore } from '@/store/registryStore';
 import { useBaseStore } from '@/store/baseStore';
 import { useDiffStore } from '@/store/diffStore';
 import { useCanvasStore } from '@/store/canvasStore';
+import { useNodeSizeStore } from '@/store/nodeSizeStore';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -699,5 +701,73 @@ describe('useCanvasRenderer: layout of a project that extends another (1A)', () 
     const q = result.current.nodes.find((n) => n.id === 'q')!;
     expect(q.data.diffStatus).toBe('removed');
     expect(q.position).toEqual(pos(333, 444));
+  });
+});
+
+describe('useCanvasRenderer: zone frames', () => {
+  const S = { width: 140, height: 60 };
+  const measure = (m: Record<string, { width: number; height: number }>) =>
+    act(() => useNodeSizeStore.getState().record(ROOT_CANVAS_KEY, Object.entries(m)));
+  const nodeOf = (nodes: { id: string }[], id: string) => nodes.find((n) => n.id === id)!;
+  const stored = (id: string) =>
+    useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === id)!.position;
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map(), pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    await useRegistryStore.getState().initialize();
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Frames' },
+        nodes: [
+          { id: 'apps', type: 'zone/namespace', contains: ['api'], position: { x: 0, y: 0 } },
+          { id: 'api', type: 'compute/service', position: { x: 100, y: 100 } },
+          { id: 'db', type: 'data/database', position: { x: 600, y: 100 } },
+          { id: 'stray', type: 'compute/service', position: { x: 110, y: 110 } },
+        ],
+      },
+    });
+  });
+
+  afterEach(() => {
+    usePlacementStore.setState({ pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+  });
+
+  it('draws the zone as a hidden frame until a size is recorded, then around its member', () => {
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ type: 'archZoneFrame', hidden: true });
+    measure({ api: S, db: S, stray: S });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({
+      hidden: false,
+      position: { x: 76, y: 64 },
+      width: 188,
+      height: 120,
+    });
+  });
+
+  it('a size update keeps every node object except frames and pushed nodes', () => {
+    const { result } = renderHook(() => useCanvasRenderer());
+    measure({ api: S, db: S, stray: S });
+    const before = result.current.nodes;
+    measure({ api: { width: 300, height: 60 } });
+    const after = result.current.nodes;
+    expect(nodeOf(after, 'api')).toBe(nodeOf(before, 'api'));
+    expect(nodeOf(after, 'db')).toBe(nodeOf(before, 'db'));
+    expect(nodeOf(after, 'apps')).toMatchObject({ width: 348 });
+  });
+
+  it('shows a non-member pushed out without writing or dirtying', () => {
+    const { result } = renderHook(() => useCanvasRenderer());
+    measure({ api: S, db: S, stray: S });
+    expect(nodeOf(result.current.nodes, 'stray').position).not.toEqual({ x: 110, y: 110 });
+    expect(usePlacementStore.getState().pushed.get(ROOT_CANVAS_KEY)?.has('stray')).toBe(true);
+    expect(useFileStore.getState().isDirty()).toBe(false);
+    expect(stored('stray')).toEqual({ x: 110, y: 110 });
   });
 });

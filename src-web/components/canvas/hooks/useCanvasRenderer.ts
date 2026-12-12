@@ -8,6 +8,8 @@ import { useDiffStore } from '@/store/diffStore';
 import { useBaseStore } from '@/store/baseStore';
 import { useCombined, viewsOf } from '@/store/combinedCanvas';
 import { usePlacementStore } from '@/store/placementStore';
+import { useNodeSizeStore } from '@/store/nodeSizeStore';
+import { useFrameModel } from '@/store/frameModel';
 import { edgeKey } from '@/core/diff/engine';
 import { edgeRefKey } from '@/core/graph/engine';
 import { placementKey } from '@/core/layout/placement';
@@ -16,7 +18,14 @@ import { isBaseOwnedEntry, isPatchCanvas } from '@/storage/patchCanvases';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
 import { extractInheritedEdges } from '../inheritedEdges';
 import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, layoutView } from '../layoutInput';
-import { mapCanvasNodes, mapCanvasEdges, mapRemovedNodes, mapRemovedEdges } from '../mapCanvasData';
+import {
+  mapCanvasNodes,
+  mapCanvasEdges,
+  mapRemovedNodes,
+  mapRemovedEdges,
+  layoutFrames,
+  placeFrames,
+} from '../mapCanvasData';
 
 export { GHOST_NODE_PREFIX };
 
@@ -62,6 +71,10 @@ export function useCanvasRenderer(): {
     [ownCanvasesRef, combined !== undefined, baseVersion],
   );
   const view = combined?.canvas ?? canvas?.data;
+
+  // Undefined while an extending project's base isn't ready: zones are then drawn as nodes.
+  const frameModel = useFrameModel(canvasId);
+  const hasFrames = (frameModel?.frames.size ?? 0) > 0;
 
   // Diff overlay state — only subscribe to canvas diff when enabled
   const canvasDiff = useDiffStore((s) => s.enabled ? s.canvasDiffs.get(canvasId) : undefined);
@@ -158,7 +171,7 @@ export function useCanvasRenderer(): {
     if (hasPlaced) usePlacementStore.getState().setDisplayed(canvasId, autoPlaced);
   }, [canvasId, hasPlaced, autoPlaced]);
 
-  const nodes = useMemo<RFNode<CanvasNodeData>[]>(
+  const baseNodes = useMemo<RFNode<CanvasNodeData>[]>(
     () => mapCanvasNodes({
       canvas: awaitingFirstPlacement ? undefined : view,
       resolve,
@@ -166,9 +179,25 @@ export function useCanvasRenderer(): {
       diff: marks,
       placed,
       fixedNodeIds: baseNodeIds,
+      frames: frameModel,
     }),
-    [view, resolve, canvasesRef, marks, placed, awaitingFirstPlacement, baseNodeIds],
+    [view, resolve, canvasesRef, marks, placed, awaitingFirstPlacement, baseNodeIds, frameModel],
   );
+
+  // Frames are drawn round their members' measured boxes. A size change re-lays frames and pushes
+  // only, so every other node keeps its object (and ReactFlow its `measured`). A canvas without
+  // zones doesn't subscribe to sizes at all.
+  const sizes = useNodeSizeStore((s) => (hasFrames ? s.sizes.get(canvasId) : undefined));
+  const layout = useMemo(
+    () => (hasFrames ? layoutFrames(frameModel!, baseNodes, sizes, baseNodeIds) : undefined),
+    [hasFrames, frameModel, baseNodes, sizes, baseNodeIds],
+  );
+  const nodes = useMemo(() => placeFrames(baseNodes, layout), [baseNodes, layout]);
+
+  // Pushes are shown, not written: the next position write saves them. Not subscribed to: this hook writes it.
+  useEffect(() => {
+    usePlacementStore.getState().setPushed(canvasId, layout?.pushed ?? NO_POSITIONS);
+  }, [canvasId, layout]);
 
   const edges = useMemo<RFEdge<CanvasEdgeData>[]>(
     () => mapCanvasEdges({
