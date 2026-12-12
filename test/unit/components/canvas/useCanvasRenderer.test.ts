@@ -789,6 +789,8 @@ describe('useCanvasRenderer: a zone that loses its last member', () => {
     { id: 'api', type: 'compute/service', position: { x: 100, y: 100 } },
     { id: 'db', type: 'data/database', position: { x: 600, y: 100 } },
     { id: 'far', type: 'compute/service', position: { x: 0, y: 900 } },
+    // Drawn empty at its own stored spot from the start.
+    { id: 'spare', type: 'zone/vendor', contains: [], position: { x: 900, y: 100 } },
   ];
 
   const open = (nodes: unknown[] = NODES) =>
@@ -864,6 +866,65 @@ describe('useCanvasRenderer: a zone that loses its last member', () => {
     expect(undoDepth()).toBe(depth + 1);
     expect(stored('apps')).toEqual({ x: 76, y: 64 });
     expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 240, height: 140 });
+  });
+
+  it('an empty zone filled by a Move goes back to its stored spot on Undo; nothing is pushed and the next write keeps it', () => {
+    const { result } = drawn();
+    expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 900, y: 100 }, width: 240, height: 140 });
+
+    act(() => {
+      expect(commitMoves(ROOT_CANVAS_KEY, new Map([['far', { x: 950, y: 150 }]]), [{ nodeId: 'far', to: 'spare' }]).ok).toBe(true);
+    });
+    // Round its new member: its corner now is not its stored spot.
+    expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 926, y: 114 } });
+
+    act(() => useHistoryStore.getState().undo());
+    expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 900, y: 100 }, width: 240, height: 140 });
+    expect(pushedSpot('spare')).toBeUndefined();
+    act(() => {
+      expect(useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 110, y: 100 }).ok).toBe(true);
+    });
+    expect(stored('spare')).toEqual({ x: 900, y: 100 });
+    expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 900, y: 100 } });
+  });
+
+  it('an edit on disk that empties a zone and moves it draws it at the new position, and the next app write keeps it', () => {
+    const { result } = drawn();
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 } });
+    const data = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    const edited = {
+      ...data,
+      nodes: data.nodes!.map((n) => (n.id === 'apps' ? { ...n, contains: [], position: { x: 300, y: 700 } } : n)),
+    };
+    act(() => useFileStore.getState().replaceFromDisk(ROOT_CANVAS_KEY, edited, 'h2'));
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 300, y: 700 }, width: 240, height: 140 });
+    expect(pushedSpot('apps')).toBeUndefined();
+    expect(useFileStore.getState().isDirty()).toBe(false);
+
+    act(() => {
+      expect(commitMoves(ROOT_CANVAS_KEY, new Map([['far', { x: 0, y: 1000 }]])).ok).toBe(true);
+    });
+    expect(stored('apps')).toEqual({ x: 300, y: 700 });
+  });
+
+  it('a Move that empties a zone, then Undo and Redo: at its corner, saved there; round its member; at its corner again', () => {
+    const { result } = drawn();
+    const leave = () => commitMoves(ROOT_CANVAS_KEY, new Map([['api', { x: 100, y: 500 }]]), [{ nodeId: 'api', from: 'apps' }]);
+    act(() => {
+      expect(leave().ok).toBe(true);
+    });
+    expect(stored('apps')).toEqual({ x: 76, y: 64 });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 240, height: 140 });
+    expect(pushedSpot('apps')).toBeUndefined();
+
+    act(() => useHistoryStore.getState().undo());
+    expect(stored('apps')).toEqual({ x: 0, y: 0 });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 188, height: 120 });
+
+    act(() => useHistoryStore.getState().redo());
+    expect(stored('apps')).toEqual({ x: 76, y: 64 });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 240, height: 140 });
+    expect(pushedSpot('apps')).toBeUndefined();
   });
 
   it('opening never writes it: a project opened anew remembers nothing, so an empty zone is drawn where it is stored', async () => {

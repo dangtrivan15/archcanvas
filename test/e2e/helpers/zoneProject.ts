@@ -133,11 +133,11 @@ async function settle(page: Page, frames: string[]) {
   await waitForViewportToSettle(page);
 }
 
-/** Opens `ZONES` on an in-memory filesystem. */
-export async function openZones(page: Page): Promise<void> {
+/** Opens `main` (by default `ZONES`) on an in-memory filesystem. */
+export async function openZones(page: Page, main = ZONES): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-  await openMemoryProject(page, { [MAIN]: ZONES }, 'zones');
+  await openMemoryProject(page, { [MAIN]: main }, 'zones');
   await settle(page, ['public', 'internal', 'team']);
 }
 

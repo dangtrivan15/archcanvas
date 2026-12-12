@@ -203,6 +203,34 @@ test('in an extending project, Move appends to the base zone in the patch', asyn
   expect(saved.nodes.find((n) => n.id === 'core')?.contains).toEqual({ append: ['cache'] });
 });
 
+test('a drop into an empty zone, Move, then Undo: the empty frame is back where it is stored, and stays there', async ({ page }) => {
+  const P = { x: 0, y: 330 };
+  await openZones(page, `${ZONES}  - { id: vault, type: zone/vendor, displayName: Vault, position: { x: ${P.x}, y: ${P.y} } }\n`);
+  await expect(label(page, 'vault')).toBeVisible();
+  const before = await boxOf(page, 'vault');
+  await drag(page, centre(await boxOf(page, 'loose')), centre(before));
+  await expect(zoneDialog(page).getByTestId('zone-dialog-row')).toHaveText(['Loose: No zone → Vault']);
+  await zoneDialog(page).getByRole('button', { name: 'Move' }).click();
+  await expect.poll(() => containsOf(page, 'vault')).toEqual(['loose']);
+  // Gone, closing animation included: until then the dialog's overlay takes the pointer.
+  await expect(alertDialogs(page)).toHaveCount(0);
+  // Drawn round Loose now, not at its stored spot.
+  await expect.poll(() => boxOf(page, 'vault')).not.toEqual(before);
+
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => containsOf(page, 'vault')).toBeUndefined();
+  await expect.poll(() => boxOf(page, 'vault')).toEqual(before);
+  expect(await positionOf(page, 'vault')).toEqual(P);
+  expect(await dirtyCount(page)).toBe(0);
+
+  // The next write, elsewhere, leaves it where it is stored.
+  const loose = centre(await boxOf(page, 'loose'));
+  await drag(page, loose, { x: loose.x + 80, y: loose.y - 10 });
+  await expect.poll(() => dirtyCount(page)).toBe(1);
+  expect(await positionOf(page, 'vault')).toEqual(P);
+  await expect.poll(() => boxOf(page, 'vault')).toEqual(before);
+});
+
 test('a drop into a zone on a read-only canvas asks nothing and puts the node back', async ({ page }) => {
   await openZones(page);
   const start = await translate(page, 'loose');

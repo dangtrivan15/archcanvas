@@ -1,52 +1,76 @@
 import { describe, it, expect } from 'vitest';
 import type { Canvas, Node } from '@/types';
-import type { Point } from '@/core/frames/types';
+import type { Box, FrameModel, Point } from '@/core/frames/types';
 import { atSpots, emptiedSpots, rememberFrames, type FrameMemory } from '@/core/frames/emptied';
 import { box, frameModelOf } from './frameModelFixture';
 
-const withMembers = frameModelOf({ z: { members: ['api'] } });
-const emptied = frameModelOf({ z: { members: [] } });
+const filled = frameModelOf({ z: { members: ['api'] } });
+const empty = frameModelOf({ z: { members: [] } });
 const zone = (position?: Point): Node => ({ id: 'z', type: 'zone/vendor', contains: [], ...(position && { position }) }) as Node;
 const api = { id: 'api', type: 'compute/service', position: { x: 100, y: 100 } } as Node;
 const NONE = new Map<string, FrameMemory>();
+const C = { x: 76, y: 64 };
+const P = { x: 500, y: 100 };
 
-/** The memory after the frame was drawn round its member at (76, 64). */
-const seen = (stored?: Point) => rememberFrames(withMembers, [zone(stored), api], new Map([['z', box(76, 64, 188, 120)]]), NONE);
+/** The memory after one render per step: the zone's model, its stored position, and its frame's rectangle. */
+const run = (steps: [FrameModel, Point | undefined, Box | undefined][], memory: ReadonlyMap<string, FrameMemory> = NONE) =>
+  steps.reduce(
+    (mem, [model, stored, rect]) => rememberFrames(model, [zone(stored), api], rect ? new Map([['z', rect]]) : new Map(), mem),
+    memory,
+  );
+/** Drawn round its member, with its frame at C. */
+const framedAtC = (stored?: Point): [FrameModel, Point | undefined, Box] => [filled, stored, box(C.x, C.y, 188, 120)];
+const spotOf = (memory: ReadonlyMap<string, FrameMemory> | undefined, stored?: Point) =>
+  emptiedSpots(empty, [zone(stored)], memory).get('z');
 
 describe('emptiedSpots', () => {
   it('a zone never seen with members has no spot', () => {
-    expect(emptiedSpots(emptied, [zone()], NONE).size).toBe(0);
-    expect(emptiedSpots(emptied, [zone()], undefined).size).toBe(0);
+    expect(spotOf(NONE)).toBeUndefined();
+    expect(spotOf(undefined)).toBeUndefined();
+    expect(spotOf(run([[empty, P, box(P.x, P.y, 240, 140)]]), P)).toBeUndefined();
   });
 
-  it('a zone that has just lost its last member is drawn at its frame\'s last corner, over an old stored position', () => {
-    expect(emptiedSpots(emptied, [zone()], seen())).toEqual(new Map([['z', { x: 76, y: 64 }]]));
-    expect(emptiedSpots(emptied, [zone({ x: 0, y: 0 })], seen({ x: 0, y: 0 }))).toEqual(new Map([['z', { x: 76, y: 64 }]]));
+  it("a zone that loses its last member keeps its frame's corner over a stale or missing stored position", () => {
+    expect(spotOf(run([framedAtC()]))).toEqual(C);
+    // Stored before zones were frames, and never drawn there since.
+    expect(spotOf(run([framedAtC({ x: 0, y: 0 })]), { x: 0, y: 0 })).toEqual(C);
   });
 
   it('keeps the spot while the stored position is the one it had when emptied, so an Undo of the pin keeps it', () => {
-    const memory = rememberFrames(emptied, [zone()], new Map([['z', box(76, 64, 240, 140)]]), seen());
-    expect(memory.get('z')).toEqual({ emptied: { at: { x: 76, y: 64 } } });
-    expect(emptiedSpots(emptied, [zone()], memory).get('z')).toEqual({ x: 76, y: 64 });
+    const memory = run([framedAtC(), [empty, undefined, box(C.x, C.y, 240, 140)]]);
+    expect(spotOf(memory)).toEqual(C);
     // Written there, then dragged elsewhere: the stored position wins.
-    expect(emptiedSpots(emptied, [zone({ x: 76, y: 64 })], memory).size).toBe(0);
-    expect(emptiedSpots(emptied, [zone({ x: 500, y: 500 })], memory).size).toBe(0);
+    expect(spotOf(memory, C)).toBeUndefined();
+    expect(spotOf(memory, { x: 900, y: 900 })).toBeUndefined();
     // Undone back to no position: the spot again.
-    expect(emptiedSpots(emptied, [zone()], rememberFrames(emptied, [zone({ x: 500, y: 500 })], new Map(), memory)).get('z')).toEqual({ x: 76, y: 64 });
+    expect(spotOf(run([[empty, { x: 900, y: 900 }, undefined]], memory))).toEqual(C);
   });
 
-  it('a zone with members again forgets the spot and remembers its new corner', () => {
-    const memory = rememberFrames(emptied, [zone()], new Map(), seen());
-    const again = rememberFrames(withMembers, [zone(), api], new Map([['z', box(300, 300, 188, 120)]]), memory);
-    expect(again.get('z')).toEqual({ corner: { x: 300, y: 300 } });
-    // Members not drawn yet: the old corner stays.
-    expect(rememberFrames(withMembers, [zone(), api], new Map(), memory).get('z')).toEqual({ emptied: { at: { x: 76, y: 64 } } });
-    expect(rememberFrames(withMembers, [zone(), api], new Map(), seen()).get('z')).toEqual({ corner: { x: 76, y: 64 } });
+  it('a stored position the session saw it drawn at wins: an empty zone filled, then emptied again, goes back', () => {
+    const memory = run([[empty, P, box(P.x, P.y, 240, 140)], framedAtC(P)]);
+    expect(spotOf(memory, P)).toBeUndefined();
+    // Settled: once drawn back at P, a later stray position change and its Undo never bring the corner back.
+    const settled = run([[empty, P, box(P.x, P.y, 240, 140)], [empty, { x: 900, y: 0 }, undefined]], memory);
+    expect(spotOf(settled, P)).toBeUndefined();
+  });
+
+  it('a stored position that changed as the zone emptied wins (an edit on disk that moves it, or a Move that saved its corner)', () => {
+    expect(spotOf(run([framedAtC({ x: 0, y: 0 })]), { x: 300, y: 700 })).toBeUndefined();
+    expect(spotOf(run([framedAtC()]), C)).toBeUndefined();
+    // Stored while it had members (its auto-placed spot, saved by the first write), missing now: placement wins.
+    expect(spotOf(run([framedAtC({ x: 40, y: 40 })]))).toBeUndefined();
+  });
+
+  it('members again: the corner it is drawn at then is the one it keeps when it empties', () => {
+    const memory = run([framedAtC(), [empty, undefined, box(C.x, C.y, 240, 140)], [filled, undefined, box(300, 300, 188, 120)]]);
+    expect(spotOf(memory)).toEqual({ x: 300, y: 300 });
+    // Members not drawn yet: what it had stays.
+    expect(spotOf(run([[filled, undefined, undefined]], run([framedAtC()])))).toEqual(C);
   });
 
   it('a zone that is not on the canvas keeps its memory (an Undo of its delete brings it back)', () => {
-    const memory = seen();
-    expect(rememberFrames(frameModelOf({}), [api], new Map(), memory).get('z')).toEqual(memory.get('z'));
+    const memory = rememberFrames(frameModelOf({}), [api], new Map(), run([framedAtC()]));
+    expect(spotOf(memory)).toEqual(C);
   });
 });
 
