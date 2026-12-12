@@ -22,6 +22,15 @@ const zoom = (page: Page) => viewport(page).evaluate((el) => new DOMMatrixReadOn
 const labelCentre = async (page: Page, zoneId: string) => centre((await label(page, zoneId).boundingBox())!);
 const minus = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
 
+/** What the NodeDef watcher does when a type file changes: a new registry, so every node is mapped again. */
+const reloadNodeDefs = (page: Page) =>
+  page.evaluate(async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any;
+    await w.__archcanvas_registryStore__.getState().reloadProjectLocal(w.__archcanvas_fileStore__.getState().fs);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+
 test('dragging a frame by its label moves every member, nested ones included; one Undo moves them all back', async ({ page }) => {
   await openZones(page);
   // The app's first write pins every auto-placed spot, the positionless zones' included (milestone 38).
@@ -137,4 +146,34 @@ test('dropping a frame into another frame asks, and Move nests it', async ({ pag
   await expect.poll(() => containsOf(page, 'public')).toEqual(['web', 'web2', 'team']);
   expect(await containsOf(page, 'internal')).toEqual(['api']);
   expect(await positionOf(page, 'db')).not.toEqual(db);
+});
+
+test('while the dialog asks, the members that followed a frame stay where they were dropped; Cancel puts them back, Move writes them there', async ({ page }) => {
+  await openZones(page);
+  const start = await translate(page, 'db');
+  const by = minus(centre(await boxOf(page, 'public')), centre(await boxOf(page, 'team')));
+  const from = await labelCentre(page, 'team');
+
+  for (const answer of ['Cancel', 'Move'] as const) {
+    await drag(page, from, { x: from.x + by.x, y: from.y + by.y });
+    await expect(zoneDialog(page), answer).toBeVisible();
+    const held = await translate(page, 'db');
+    expect(held, answer).not.toEqual(start);
+    // Every node is mapped again while the dialog is open; the members stay where they were dropped.
+    await reloadNodeDefs(page);
+    expect(await translate(page, 'db'), answer).toEqual(held);
+    await expect(zoneDialog(page), answer).toBeVisible();
+
+    await zoneDialog(page).getByRole('button', { name: answer }).click();
+    await expect(alertDialogs(page), answer).toHaveCount(0);
+    if (answer === 'Cancel') {
+      await expect.poll(() => translate(page, 'db')).toEqual(start);
+      expect(await dirtyCount(page)).toBe(0);
+    } else {
+      await expect.poll(() => containsOf(page, 'public')).toEqual(['web', 'web2', 'team']);
+      const written = (await positionOf(page, 'db')) as Point;
+      expect(written.x).toBeCloseTo(held.x, 2);
+      expect(written.y).toBeCloseTo(held.y, 2);
+    }
+  }
 });
