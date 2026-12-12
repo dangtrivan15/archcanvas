@@ -11,6 +11,7 @@ const shorthand = (spec: Record<string, string[]>, conflicts: string[] = []) =>
     conflicts,
   );
 const plain = (m: Map<string, Point>) => Object.fromEntries(m);
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 const pad = (k: number) => String(k).padStart(2, '0');
 
@@ -169,15 +170,21 @@ describe('resolvePushes', () => {
       expect(plain(resolvePushes(model, boxes, none, new Set(['pin'])))).toEqual({ n: { x: 160, y: 0 } });
     });
 
-    it("a member's landing is judged only against the frames beside it; what lies outside is its frame's", () => {
-      // n leaves `inner` rightwards (60px) though it lands over `beside`, which is outside n's own frame.
+    it('a member leaves only frames beside it, but never lands in any frame it is not part of', () => {
+      // n must leave `inner`. Its shortest exit (60px right) lands over `beside`, outside n's own frame:
+      // `outer` would grow over `beside`, and neither can move. Down (92px) lands in no frame.
       const model = frameModelOf({
         outer: { members: ['inner', 'n'] },
         inner: { members: ['pin'], parent: 'outer' },
         beside: { members: ['b'] },
       });
       const boxes = new Map([['pin', box(0, 0)], ['n', box(100, 0)], ['b', box(284, 0)]]);
-      expect(plain(resolvePushes(model, boxes, none, new Set(['pin', 'b'])))).toEqual({ n: { x: 160, y: 0 } });
+      const pushed = resolvePushes(model, boxes, none, new Set(['pin', 'b']));
+      expect(plain(pushed)).toEqual({ n: { x: 100, y: 92 } });
+
+      const after = new Map([...boxes].map(([id, b]) => [id, { ...b, ...pushed.get(id) }]));
+      const rects = frameRects(model, after, none);
+      expect(overlaps(rects.get('outer')!, rects.get('beside')!)).toBe(false);
     });
 
     it('a node the first-movers now cover is still pushed out', () => {

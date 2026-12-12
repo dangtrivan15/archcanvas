@@ -31,10 +31,10 @@ function deepMembers(model: FrameModel): Map<string, Set<string>> {
 /**
  * Screen positions that keep non-members out of frames. Pushes are hierarchical: each unit (a
  * non-frame node, or a frame with its members as one box) leaves only the frames beside it, those
- * with the same enclosing frame (or, at the top, the other top-level frames), by the shortest exit
- * that lands in none of them. A member never leaves its own frame to dodge one outside it; its frame
- * moves instead, as one unit. Rectangles nest, so this covers every overlap, and is recomputed after
- * every move, since a push can grow a frame.
+ * with the same enclosing frame (or, at the top, the other top-level frames). A member never leaves
+ * its own frame to dodge one outside it; its frame moves instead, as one unit. Rectangles nest, so
+ * this covers every overlap, and is recomputed after every move, since a push can grow a frame.
+ * The exit is the shortest that lands in no frame the unit isn't part of, beside it or not.
  * Units holding an id in `first` (moved or created by the write) go first in each round, so of two
  * overlapping frames the one that moved is the one pushed. Otherwise units go in id order. Rounds are
  * bounded, so the result is deterministic and always ends.
@@ -87,15 +87,10 @@ export function resolvePushes(
       if (!self) continue;
 
       const inside = deep.get(id) ?? new Set<string>();
+      // Every frame but the unit itself, its ancestors and its descendants.
+      const foreign = frameIds.filter((f) => f !== id && !deep.get(f)?.has(id) && !inside.has(f) && rects.has(f));
       const parent = parentOf(id);
-      const siblings = frameIds.filter(
-        (f) =>
-          f !== id &&
-          model.frames.get(f)!.parent === parent &&
-          !deep.get(f)?.has(id) &&
-          !inside.has(f) &&
-          rects.has(f),
-      );
+      const siblings = foreign.filter((f) => model.frames.get(f)!.parent === parent);
       const hits = siblings.filter((f) => overlaps(self, rects.get(f)!));
       if (hits.length === 0) continue;
 
@@ -111,7 +106,7 @@ export function resolvePushes(
         ];
         moves.forEach((m, dir) => {
           const landed = { ...self, x: self.x + m.dx, y: self.y + m.dy };
-          if (siblings.some((o) => overlaps(landed, rects.get(o)!))) return;
+          if (foreign.some((o) => overlaps(landed, rects.get(o)!))) return;
           const cand = { ...m, dist: Math.abs(m.dx) + Math.abs(m.dy), dir, frame: f };
           if (
             !best ||
