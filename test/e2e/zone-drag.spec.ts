@@ -92,6 +92,43 @@ test('a multi-select drag gives one dialog', async ({ page }) => {
   ]);
   await zoneDialog(page).getByRole('button', { name: 'Move' }).click();
   await expect.poll(async () => (await containsOf(page, 'public')) ?? []).toEqual([]);
+
+  // Emptied, Public stays an empty frame at its old corner rather than jumping below everything.
+  const near = (a: number, b: number) => Math.abs(a - b) < 2;
+  await expect
+    .poll(async () => {
+      const now = await node(page, 'public').boundingBox();
+      return !!now && near(now.x, publicBox.x) && near(now.y, publicBox.y) && now.height < publicBox.height;
+    })
+    .toBe(true);
+  expect(await positionOf(page, 'public')).toBeUndefined();
+
+  // One Undo restores membership, positions and the frame.
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => containsOf(page, 'public')).toEqual(['web', 'web2']);
+  expect(await positionOf(page, 'web')).toEqual({ x: 0, y: 0 });
+  expect(await positionOf(page, 'web2')).toEqual({ x: 0, y: 160 });
+  expect(await positionOf(page, 'public')).toBeUndefined();
+  await expect.poll(() => boxOf(page, 'public')).toEqual(publicBox);
+  expect(await dirtyCount(page)).toBe(0);
+});
+
+test("deleting a zone's only member leaves its frame where it was", async ({ page }) => {
+  await openZones(page);
+  const before = await boxOf(page, 'team');
+  await node(page, 'db').click();
+  await expect(node(page, 'db').locator('.arch-node')).toHaveClass(/\bselected\b/);
+  await page.keyboard.press('Delete');
+  await expect(node(page, 'db')).toHaveCount(0);
+  expect(await containsOf(page, 'team')).toEqual(['db']);
+
+  await expect
+    .poll(async () => {
+      const now = await node(page, 'team').boundingBox();
+      return !!now && Math.abs(now.x - before.x) < 2 && Math.abs(now.y - before.y) < 2;
+    })
+    .toBe(true);
+  expect(await positionOf(page, 'team')).toBeUndefined();
 });
 
 test('nudging a member outward while it still overlaps its frame changes nothing', async ({ page }) => {

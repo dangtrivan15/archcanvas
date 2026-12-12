@@ -1,5 +1,7 @@
 import { create } from 'zustand';
-import type { Canvas } from '@/types';
+import type { Canvas, Node } from '@/types';
+import type { Box, FrameModel, Point } from '@/core/frames/types';
+import { emptiedSpots, rememberFrames, type FrameMemory } from '@/core/frames/emptied';
 import { gridPlacement, placeUnpositioned, placementKey, type PlacementInput } from '@/core/layout/placement';
 import { useNodeSizeStore } from './nodeSizeStore';
 
@@ -15,6 +17,12 @@ const GHOST_PREFIX = '__ghost__';
 /** Key of the run currently computing for each canvas. Internal coordination, not reactive state. */
 const inFlight = new Map<string, string>();
 
+/**
+ * canvasId → what each frame zone last showed this session. Read while rendering and written after,
+ * so not reactive state; a different project opened starts without it.
+ */
+const frameMemory = new Map<string, ReadonlyMap<string, FrameMemory>>();
+
 interface PlacementStoreState {
   /** canvasId → latest finished result */
   results: Map<string, PlacementEntry>;
@@ -29,10 +37,17 @@ interface PlacementStoreState {
   /** An empty map drops the canvas. */
   setPushed(canvasId: string, positions: Positions): void;
   /**
-   * Forget every result, displayed and pushed position and measured size, and orphan runs in
-   * flight (a different project opened).
+   * Forget every result, displayed and pushed position, measured size and remembered frame, and
+   * orphan runs in flight (a different project opened).
    */
   reset(): void;
+  /**
+   * Where each zone of `canvasId` that has just lost its last member is drawn: where its frame was
+   * (`emptiedSpots`). The renderer shows them like pushes, so the next position write saves them.
+   */
+  emptiedSpots(canvasId: string, model: FrameModel, nodes: readonly Node[]): Map<string, Point>;
+  /** Remember the frames a render of `canvasId` drew at `rects`, with the stored `nodes` they came from. */
+  rememberFrames(canvasId: string, model: FrameModel, nodes: readonly Node[], rects: ReadonlyMap<string, Box>): void;
   /**
    * Where each node is drawn, for the nodes whose drawn spot isn't stored: a pushed spot that
    * differs from `position`, else the displayed spot of a node without one. Ghosts never included.
@@ -94,8 +109,17 @@ export const usePlacementStore = create<PlacementStoreState>((set, get) => ({
 
   reset() {
     inFlight.clear();
+    frameMemory.clear();
     set({ results: new Map(), displayed: new Map(), pushed: new Map() });
     useNodeSizeStore.getState().reset();
+  },
+
+  emptiedSpots(canvasId, model, nodes) {
+    return emptiedSpots(model, nodes, frameMemory.get(canvasId));
+  },
+
+  rememberFrames(canvasId, model, nodes, rects) {
+    frameMemory.set(canvasId, rememberFrames(model, nodes, rects, frameMemory.get(canvasId) ?? new Map()));
   },
 
   setDisplayed(canvasId, positions) {

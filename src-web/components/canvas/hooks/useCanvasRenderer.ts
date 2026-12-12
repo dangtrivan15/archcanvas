@@ -13,6 +13,8 @@ import { useFrameModel } from '@/store/frameModel';
 import { edgeKey } from '@/core/diff/engine';
 import { edgeRefKey } from '@/core/graph/engine';
 import { placementKey } from '@/core/layout/placement';
+import type { Box } from '@/core/frames/types';
+import { atSpots } from '@/core/frames/emptied';
 import { isBaseNode } from '@/core/graph/combined';
 import { isBaseOwnedEntry, isPatchCanvas } from '@/storage/patchCanvases';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
@@ -31,6 +33,7 @@ export { GHOST_NODE_PREFIX };
 
 type Placed = ReadonlyMap<string, { x: number; y: number }>;
 const NO_POSITIONS: Placed = new Map();
+const NO_RECTS: ReadonlyMap<string, Box> = new Map();
 
 export function useCanvasRenderer(): {
   nodes: RFNode<CanvasNodeData>[];
@@ -77,6 +80,14 @@ export function useCanvasRenderer(): {
   const hasFrames = (frameModel?.frames.size ?? 0) > 0;
   // Placement lays zones out round their members, and never places a zone that has any.
   const groups = useMemo(() => layoutGroupsOf(frameModel), [frameModel]);
+  // A zone that has just lost its last member stays where its frame was, rather than jumping to an
+  // old stored spot or to a placement below everything. Shown like a push, so the next write saves it.
+  const emptied = useMemo(() => {
+    const spots = frameModel && usePlacementStore.getState().emptiedSpots(canvasId, frameModel, view?.nodes ?? []);
+    return spots && spots.size > 0 ? spots : NO_POSITIONS;
+  }, [canvasId, frameModel, view]);
+  // The canvas as drawn and placed: `view` with those zones at their spots.
+  const shown = useMemo(() => atSpots(view, emptied), [view, emptied]);
 
   // Diff overlay state — only subscribe to canvas diff when enabled
   const canvasDiff = useDiffStore((s) => s.enabled ? s.canvasDiffs.get(canvasId) : undefined);
@@ -121,11 +132,12 @@ export function useCanvasRenderer(): {
 
   // Stage 2 waits for stage 1, or it would treat the base's positionless nodes as its own.
   const layoutInput = useMemo(() => {
-    if (!view) return null;
-    if (!combined) return buildLayoutInput(view, canvasId, breadcrumb, parentEdges, groups);
+    if (!shown) return null;
+    if (!combined) return buildLayoutInput(shown, canvasId, breadcrumb, parentEdges, groups);
     if (!stage1Current) return null;
-    return buildLayoutInput(layoutView(combined, stage1Result?.positions), canvasId, breadcrumb, parentEdges, groups);
-  }, [view, combined, stage1Current, stage1Result, canvasId, breadcrumb, parentEdges, groups]);
+    const stage2 = atSpots(layoutView(combined, stage1Result?.positions), emptied);
+    return buildLayoutInput(stage2, canvasId, breadcrumb, parentEdges, groups);
+  }, [shown, emptied, combined, stage1Current, stage1Result, canvasId, breadcrumb, parentEdges, groups]);
   const key = useMemo(() => (layoutInput ? placementKey(layoutInput) : null), [layoutInput]);
   const result = usePlacementStore((s) => s.results.get(canvasId));
 
@@ -139,7 +151,7 @@ export function useCanvasRenderer(): {
     if (!combined) return key === null ? undefined : (result?.positions ?? NO_POSITIONS);
     if (key === null && stage1Key === null) return undefined;
     const merged = new Map<string, { x: number; y: number }>();
-    for (const n of view?.nodes ?? []) {
+    for (const n of shown?.nodes ?? []) {
       if (!n.position && baseNodeIds?.has(n.id)) {
         const p = stage1Result?.positions.get(n.id);
         if (p) merged.set(n.id, p);
@@ -147,7 +159,7 @@ export function useCanvasRenderer(): {
     }
     for (const [id, p] of result?.positions ?? NO_POSITIONS) merged.set(id, p);
     return merged;
-  }, [combined, key, stage1Key, view, baseNodeIds, stage1Result, result]);
+  }, [combined, key, stage1Key, shown, baseNodeIds, stage1Result, result]);
   const placementPending = (key !== null && result?.key !== key) || !stage1Current;
   // First entry to this canvas, nothing placed yet: draw none of it, so the view
   // that frames the canvas on entry sees every node and edge at once.
@@ -158,14 +170,14 @@ export function useCanvasRenderer(): {
     if (!placed) return { hiddenNodeIds: undefined, autoPlaced: NO_POSITIONS };
     const hidden = new Set<string>();
     const drawn = new Map<string, { x: number; y: number }>();
-    for (const n of view?.nodes ?? []) {
+    for (const n of shown?.nodes ?? []) {
       if (n.position) continue;
       const p = placed.get(n.id);
       if (p) drawn.set(n.id, p);
       else hidden.add(n.id);
     }
     return { hiddenNodeIds: hidden, autoPlaced: drawn as Placed };
-  }, [view, placed]);
+  }, [shown, placed]);
 
   // Publish what is drawn so a position write can pin it. Not subscribed to: this hook writes it.
   const hasPlaced = placed !== undefined;
@@ -175,7 +187,7 @@ export function useCanvasRenderer(): {
 
   const baseNodes = useMemo<RFNode<CanvasNodeData>[]>(
     () => mapCanvasNodes({
-      canvas: awaitingFirstPlacement ? undefined : view,
+      canvas: awaitingFirstPlacement ? undefined : shown,
       resolve,
       canvasesRef,
       diff: marks,
@@ -183,7 +195,7 @@ export function useCanvasRenderer(): {
       fixedNodeIds: baseNodeIds,
       frames: frameModel,
     }),
-    [view, resolve, canvasesRef, marks, placed, awaitingFirstPlacement, baseNodeIds, frameModel],
+    [shown, resolve, canvasesRef, marks, placed, awaitingFirstPlacement, baseNodeIds, frameModel],
   );
 
   // Frames are drawn round their members' measured boxes. A size change re-lays frames and pushes
@@ -207,10 +219,18 @@ export function useCanvasRenderer(): {
     return out;
   }, [hiddenNodeIds, layout]);
 
-  // Pushes are shown, not written: the next position write saves them. Not subscribed to: this hook writes it.
+  // Pushes are shown, not written: the next position write saves them, emptied zones' spots
+  // included (a push of an empty frame wins: it is where the frame is drawn). Not subscribed to:
+  // this hook writes it.
   useEffect(() => {
-    usePlacementStore.getState().setPushed(canvasId, layout?.pushed ?? NO_POSITIONS);
-  }, [canvasId, layout]);
+    const pushed = layout?.pushed ?? NO_POSITIONS;
+    usePlacementStore.getState().setPushed(canvasId, emptied.size > 0 ? new Map([...emptied, ...pushed]) : pushed);
+  }, [canvasId, layout, emptied]);
+
+  // Where each frame was drawn, from the stored positions, so a zone that loses its last member keeps its spot.
+  useEffect(() => {
+    if (frameModel) usePlacementStore.getState().rememberFrames(canvasId, frameModel, view?.nodes ?? [], layout?.rects ?? NO_RECTS);
+  }, [canvasId, frameModel, view, layout]);
 
   const edges = useMemo<RFEdge<CanvasEdgeData>[]>(
     () => mapCanvasEdges({
