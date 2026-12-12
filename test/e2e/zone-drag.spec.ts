@@ -8,6 +8,7 @@ import {
   containsOf,
   dirtyCount,
   drag,
+  internalGap,
   label,
   node,
   openExtending,
@@ -21,14 +22,7 @@ import {
   zoneDialog,
 } from './helpers/zoneProject';
 
-/** Internal's empty middle: below API, above Team's frame. */
-async function gap(page: Page) {
-  const api = await boxOf(page, 'api');
-  const team = await boxOf(page, 'team');
-  return { x: centre(api).x, y: (api.y + api.height + team.y) / 2 };
-}
-
-const dropLooseInGap = async (page: Page) => drag(page, centre(await boxOf(page, 'loose')), await gap(page));
+const dropLooseInGap = async (page: Page) => drag(page, centre(await boxOf(page, 'loose')), await internalGap(page));
 const alertDialogs = (page: Page) => page.getByRole('alertdialog');
 
 test('a drop into a zone asks once; Move is one undo step; Redo re-applies it without asking', async ({ page }) => {
@@ -118,12 +112,18 @@ test('nudging a member outward while it still overlaps its frame changes nothing
 test('a zone dropped into its own child snaps back with no dialog', async ({ page }) => {
   await openZones(page);
   const before = await boxOf(page, 'internal');
+  const dbBefore = await translate(page, 'db');
   const into = centre(await boxOf(page, 'team'));
   const from = centre((await label(page, 'internal').boundingBox())!);
-  await drag(page, from, { x: from.x + into.x - centre(before).x, y: from.y + into.y - centre(before).y });
+  await drag(page, from, { x: from.x + into.x - centre(before).x, y: from.y + into.y - centre(before).y }, async () => {
+    // The frame and its members really are on the move.
+    expect(await boxOf(page, 'internal')).not.toEqual(before);
+    expect(await translate(page, 'db')).not.toEqual(dbBefore);
+  });
 
   await expect(alertDialogs(page)).toHaveCount(0);
   await expect.poll(() => boxOf(page, 'internal')).toEqual(before);
+  expect(await translate(page, 'db')).toEqual(dbBefore);
   expect(await dirtyCount(page)).toBe(0);
 });
 
