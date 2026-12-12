@@ -156,6 +156,22 @@ describe('placeFrames', () => {
     expect(byId(second, 'apps').width).toBe(298);
     expect(placeFrames(b, undefined)).toBe(b);
   });
+
+  it('a re-layout keeps each frame and pushed object whose rectangle or spot is unchanged', () => {
+    const b = base();
+    const firstLayout = layoutFrames(MODEL, b, sizesWith(), FIXED)!;
+    const first = placeFrames(b, firstLayout);
+    // Apps grows to the right; Cluster already reaches past it (db), so its rectangle is the same.
+    const grown = layoutFrames(MODEL, b, sizesWith({ api: { width: 250, height: 60 } }), FIXED)!;
+    expect(grown.rects.get('cluster')).toEqual(firstLayout.rects.get('cluster'));
+    expect(grown.pushed.get('stray')).toEqual(firstLayout.pushed.get('stray'));
+    const second = placeFrames(b, grown);
+    // ReactFlow keeps its own copy (a drag position, `measured`, the selection) only of an unchanged object.
+    expect(byId(second, 'cluster')).toBe(byId(first, 'cluster'));
+    expect(byId(second, 'vendor')).toBe(byId(first, 'vendor'));
+    expect(byId(second, 'stray')).toBe(byId(first, 'stray'));
+    expect(byId(second, 'apps')).not.toBe(byId(first, 'apps'));
+  });
 });
 
 describe('node identity helpers', () => {

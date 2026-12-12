@@ -208,6 +208,13 @@ export function layoutFrames(
   return { rects, pushed };
 }
 
+/**
+ * The node `placeFrames` last made from each node it was given. A re-layout that leaves a frame's
+ * rectangle or a pushed node's spot as it was hands back that same object, so ReactFlow keeps its
+ * own copy of it: a drag in progress, `measured` and the selection.
+ */
+const lastPlaced = new WeakMap<RFNode<CanvasNodeData>, RFNode<CanvasNodeData>>();
+
 /** `nodes` with frames at their rectangles and pushed nodes at their spots; every other object kept. */
 export function placeFrames(
   nodes: RFNode<CanvasNodeData>[],
@@ -216,26 +223,39 @@ export function placeFrames(
   if (!layout) return nodes;
   let changed = false;
   const out = nodes.map((n) => {
-    if (n.type === FRAME_NODE_TYPE) {
-      const rect = layout.rects.get(n.id);
-      if (!rect || !n.data.frame) return n;
-      changed = true;
-      const { x, y, width, height } = rect;
-      return {
-        ...n,
-        hidden: false,
-        position: { x, y },
-        width,
-        height,
-        data: { ...n.data, frame: { ...n.data.frame, width, height } },
-      };
-    }
-    const spot = layout.pushed.get(n.id);
-    if (!spot) return n;
-    changed = true;
-    return { ...n, position: spot };
+    const next = placed(n, layout);
+    if (next !== n) changed = true;
+    return next;
   });
   return changed ? out : nodes;
+}
+
+function placed(n: RFNode<CanvasNodeData>, layout: FrameLayout): RFNode<CanvasNodeData> {
+  const last = lastPlaced.get(n);
+  let next: RFNode<CanvasNodeData>;
+  if (n.type === FRAME_NODE_TYPE) {
+    const rect = layout.rects.get(n.id);
+    if (!rect || !n.data.frame) return n;
+    const { x, y, width, height } = rect;
+    if (last && last.position.x === x && last.position.y === y && last.width === width && last.height === height) {
+      return last;
+    }
+    next = {
+      ...n,
+      hidden: false,
+      position: { x, y },
+      width,
+      height,
+      data: { ...n.data, frame: { ...n.data.frame, width, height } },
+    };
+  } else {
+    const spot = layout.pushed.get(n.id);
+    if (!spot) return n;
+    if (last && last.position.x === spot.x && last.position.y === spot.y) return last;
+    next = { ...n, position: spot };
+  }
+  lastPlaced.set(n, next);
+  return next;
 }
 
 /** A node drawn for the canvas's own content: not a frame, an inherited-edge end or a removed ghost. */
