@@ -104,6 +104,27 @@ describe('mapCanvasNodes with a frame model', () => {
     expect(byId(nodes, 'apps').data.frame!.locked).toBeUndefined();
   });
 
+  it('a zone with members and no position is drawn as its frame while placement runs', () => {
+    const model: FrameModel = {
+      frames: new Map([['z', z('z', ['a'])], ['empty', z('empty', [])]]),
+      order: ['z', 'empty'],
+      memberOf: new Map([['a', ['z']]]),
+      conflicts: new Set(),
+    };
+    const canvas = {
+      nodes: [
+        { id: 'z', type: 'zone/network', contains: ['a'] },
+        { id: 'empty', type: 'zone/network' },
+        { id: 'a', type: 'compute/service', position: { x: 0, y: 0 } },
+        { id: 'waiting', type: 'compute/service' },
+      ],
+    } as Canvas;
+    const nodes = mapCanvasNodes({ canvas, resolve: () => undefined, canvasesRef: undefined, frames: model, placed: new Map() });
+    expect(byId(nodes, 'z')).toMatchObject({ type: FRAME_NODE_TYPE, hidden: true });
+    // Its frame comes from its members, never from a placement. An empty zone is placed like any node, so it waits.
+    expect(nodes.map((n) => n.id)).toEqual(['z', 'a']);
+  });
+
   it('without a frame model, zones render as nodes as today', () => {
     const cluster = byId(base(null), 'cluster');
     expect(cluster.type).toBe('archNode');

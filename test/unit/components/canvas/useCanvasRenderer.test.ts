@@ -773,3 +773,60 @@ describe('useCanvasRenderer: zone frames', () => {
     expect(stored('stray')).toEqual({ x: 110, y: 110 });
   });
 });
+
+describe('useCanvasRenderer: a zone with members waiting for placement', () => {
+  const S = { width: 140, height: 60 };
+  const edgeOf = (edges: Array<{ source: string; target: string }>, from: string, to: string) =>
+    edges.find((e) => e.source === from && e.target === to);
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map(), pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    await useRegistryStore.getState().initialize();
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Waiting' },
+        nodes: [
+          { id: 'core', type: 'zone/network', contains: ['api', 'cache'] },
+          { id: 'api', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'cache', type: 'data/cache' },
+          { id: 'web', type: 'client/web-app', position: { x: 0, y: 300 } },
+        ],
+        edges: [
+          { from: { node: 'web' }, to: { node: 'core' } },
+          { from: { node: 'api' }, to: { node: 'cache' } },
+        ],
+      },
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    usePlacementStore.setState({ pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+  });
+
+  it("is never placed, yet draws its frame and its edges once the frame has a rectangle", async () => {
+    const { result } = renderHook(() => useCanvasRenderer());
+    await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
+    expect((pendingRuns[0].input as { groups?: unknown }).groups).toEqual([{ id: 'core', members: ['api', 'cache'] }]);
+    await act(async () => {
+      pendingRuns[0].resolve(new Map([['cache', { x: 280, y: 0 }]]));
+    });
+    await vi.waitFor(() => expect(result.current.placementPending).toBe(false));
+
+    expect(result.current.nodes.find((n) => n.id === 'core')).toMatchObject({ type: 'archZoneFrame', hidden: true });
+    expect(edgeOf(result.current.edges, 'api', 'cache')).toBeDefined();
+    expect(edgeOf(result.current.edges, 'web', 'core')).toBeUndefined();
+
+    act(() => useNodeSizeStore.getState().record(ROOT_CANVAS_KEY, [['api', S], ['cache', S], ['web', S]]));
+    expect(result.current.nodes.find((n) => n.id === 'core')).toMatchObject({ hidden: false });
+    expect(edgeOf(result.current.edges, 'web', 'core')).toBeDefined();
+    expect(usePlacementStore.getState().displayed.get(ROOT_CANVAS_KEY)?.has('core')).toBe(false);
+  });
+});

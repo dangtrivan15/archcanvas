@@ -37,6 +37,18 @@ describe('buildLayoutInput', () => {
     const positions = await placeUnpositioned(input);
     expect([...positions.keys()].sort()).toEqual(['a', 'b']);
   });
+
+  it('buildLayoutInput keeps only groups and members on the canvas', () => {
+    const zoned = { nodes: [{ id: 'z', type: 'zone/network' }, { id: 'a', type: 'compute/service' }] } as Canvas;
+    const input = buildLayoutInput(zoned, '__root__', [{}], [], [
+      { id: 'z', members: ['a', 'gone'], parent: 'nope' },
+      { id: 'other', members: ['a'] },
+    ]);
+    expect(input.groups).toEqual([{ id: 'z', members: ['a'] }]);
+    expect(Object.keys(input.groups![0])).toEqual(['id', 'members']);
+    expect(buildLayoutInput(zoned, '__root__', [{}], []).groups).toBeUndefined();
+    expect('groups' in buildLayoutInput(zoned, '__root__', [{}], [], [])).toBe(false);
+  });
 });
 
 describe('layoutAddedNodes', () => {
@@ -74,6 +86,31 @@ describe('layoutAddedNodes', () => {
     expect([...out.keys()].sort()).toEqual(['a1', 'a2']);
     const b2 = (await placeUnpositioned(buildLayoutInput(base, '__root__', [{}], []))).get('b2')!;
     for (const p of out.values()) expect(p.y).toBeGreaterThan(Math.max(0, b2.y));
+  });
+
+  it('places an added member of a base zone beside its base members', async () => {
+    const { layoutAddedNodes } = await import('@/components/canvas/layoutInput');
+    const c = {
+      canvas: {
+        nodes: [
+          { id: 'bz', type: 'zone/network', contains: ['b1', 'a2'] },
+          { id: 'b1', type: 'compute/service', position: pos(0, 0) },
+          { id: 'a1', type: 'compute/service', position: pos(5000, 5000) },
+          { id: 'a2', type: 'compute/service' },
+        ],
+        edges: [],
+      },
+      provenance: {
+        nodes: new Map([
+          ['bz', { origin: 'base' }], ['b1', { origin: 'base' }],
+          ['a1', { origin: 'added' }], ['a2', { origin: 'added' }],
+        ]),
+        edges: new Map(), entities: new Map(),
+      },
+      issues: [], diff: { nodes: new Map(), edges: new Map() },
+    } as never;
+    const out = await layoutAddedNodes(c, undefined, '__root__', [{}], [], [{ id: 'bz', members: ['b1', 'a2'] }]);
+    expect(Object.fromEntries(out)).toEqual({ a1: { x: 0, y: 220 }, a2: { x: 280, y: 0 } });
   });
 });
 

@@ -397,6 +397,7 @@ export function Canvas() {
           canvasId,
           navState.breadcrumb,
           navState.parentEdges,
+          layoutGroupsOf(getFrameModel(canvasId)),
         );
       } else if (patch) {
         positions = await layoutAddedEntries(

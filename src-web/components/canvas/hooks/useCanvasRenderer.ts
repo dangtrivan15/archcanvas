@@ -17,7 +17,7 @@ import { isBaseNode } from '@/core/graph/combined';
 import { isBaseOwnedEntry, isPatchCanvas } from '@/storage/patchCanvases';
 import { type CanvasNodeData, type CanvasEdgeData, PROTOCOL_STYLES } from '../types';
 import { extractInheritedEdges } from '../inheritedEdges';
-import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, layoutView } from '../layoutInput';
+import { buildLayoutInput, GHOST_NODE_PREFIX, baseStageId, layoutGroupsOf, layoutView } from '../layoutInput';
 import {
   mapCanvasNodes,
   mapCanvasEdges,
@@ -75,6 +75,8 @@ export function useCanvasRenderer(): {
   // Undefined while an extending project's base isn't ready: zones are then drawn as nodes.
   const frameModel = useFrameModel(canvasId);
   const hasFrames = (frameModel?.frames.size ?? 0) > 0;
+  // Placement lays zones out round their members, and never places a zone that has any.
+  const groups = useMemo(() => layoutGroupsOf(frameModel), [frameModel]);
 
   // Diff overlay state — only subscribe to canvas diff when enabled
   const canvasDiff = useDiffStore((s) => s.enabled ? s.canvasDiffs.get(canvasId) : undefined);
@@ -107,8 +109,8 @@ export function useCanvasRenderer(): {
     for (const n of combined.canvas.nodes ?? []) if (!n.position && baseNodeIds?.has(n.id)) free.add(n.id);
     for (const [id, d] of combined.diff.nodes) if (d.status === 'removed') free.add(id);
     if (!(baseOfCanvas.nodes ?? []).some((n) => !n.position && free.has(n.id))) return null;
-    return buildLayoutInput(baseOfCanvas, canvasId, breadcrumb, parentEdges);
-  }, [combined, baseOfCanvas, baseNodeIds, canvasId, breadcrumb, parentEdges]);
+    return buildLayoutInput(baseOfCanvas, canvasId, breadcrumb, parentEdges, groups);
+  }, [combined, baseOfCanvas, baseNodeIds, canvasId, breadcrumb, parentEdges, groups]);
   const stage1Key = useMemo(() => (stage1Input ? placementKey(stage1Input) : null), [stage1Input]);
   const stage1Result = usePlacementStore((s) => s.results.get(stage1Id));
   const stage1Current = stage1Key === null || stage1Result?.key === stage1Key;
@@ -120,10 +122,10 @@ export function useCanvasRenderer(): {
   // Stage 2 waits for stage 1, or it would treat the base's positionless nodes as its own.
   const layoutInput = useMemo(() => {
     if (!view) return null;
-    if (!combined) return buildLayoutInput(view, canvasId, breadcrumb, parentEdges);
+    if (!combined) return buildLayoutInput(view, canvasId, breadcrumb, parentEdges, groups);
     if (!stage1Current) return null;
-    return buildLayoutInput(layoutView(combined, stage1Result?.positions), canvasId, breadcrumb, parentEdges);
-  }, [view, combined, stage1Current, stage1Result, canvasId, breadcrumb, parentEdges]);
+    return buildLayoutInput(layoutView(combined, stage1Result?.positions), canvasId, breadcrumb, parentEdges, groups);
+  }, [view, combined, stage1Current, stage1Result, canvasId, breadcrumb, parentEdges, groups]);
   const key = useMemo(() => (layoutInput ? placementKey(layoutInput) : null), [layoutInput]);
   const result = usePlacementStore((s) => s.results.get(canvasId));
 
@@ -194,6 +196,17 @@ export function useCanvasRenderer(): {
   );
   const nodes = useMemo(() => placeFrames(baseNodes, layout), [baseNodes, layout]);
 
+  // A zone with members is never placed, so it stays among the waiting nodes. Its edges are drawn
+  // once its frame has a rectangle, as the frame is.
+  const edgeHiddenIds = useMemo(() => {
+    if (!hiddenNodeIds || !layout) return hiddenNodeIds;
+    const framed = [...hiddenNodeIds].filter((id) => layout.rects.has(id));
+    if (framed.length === 0) return hiddenNodeIds;
+    const out = new Set(hiddenNodeIds);
+    for (const id of framed) out.delete(id);
+    return out;
+  }, [hiddenNodeIds, layout]);
+
   // Pushes are shown, not written: the next position write saves them. Not subscribed to: this hook writes it.
   useEffect(() => {
     usePlacementStore.getState().setPushed(canvasId, layout?.pushed ?? NO_POSITIONS);
@@ -204,10 +217,10 @@ export function useCanvasRenderer(): {
       canvas: awaitingFirstPlacement ? undefined : view,
       selectedEdgeKeys,
       diff: marks,
-      hiddenNodeIds,
+      hiddenNodeIds: edgeHiddenIds,
       resolve,
     }),
-    [view, selectedEdgeKeys, marks, hiddenNodeIds, awaitingFirstPlacement, resolve],
+    [view, selectedEdgeKeys, marks, edgeHiddenIds, awaitingFirstPlacement, resolve],
   );
 
   // Ghost nodes/edges for removed items (from the base canvas, not in current)
@@ -238,10 +251,10 @@ export function useCanvasRenderer(): {
       removedNodes: ghosts.removedNodes.filter((n) => !present.has(n.id)),
       removedEdges: ghosts.removedEdges.filter(
         (e) => (!e.data || !presentEdges.has(edgeKey(e.data.edge)))
-          && !hiddenNodeIds?.has(e.source) && !hiddenNodeIds?.has(e.target),
+          && !edgeHiddenIds?.has(e.source) && !edgeHiddenIds?.has(e.target),
       ),
     };
-  }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve, combined, baseOfCanvas, awaitingFirstPlacement, stage1Result, hiddenNodeIds]);
+  }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve, combined, baseOfCanvas, awaitingFirstPlacement, stage1Result, edgeHiddenIds]);
 
   // Inherited edges from parent scope (only when inside a child canvas)
   const { inheritedRFEdges, ghostNodes } = useMemo(() => {
@@ -259,7 +272,7 @@ export function useCanvasRenderer(): {
 
     for (const ie of inherited) {
       // Its local end is not drawn yet; ReactFlow has no node to attach the edge to.
-      if (hiddenNodeIds?.has(ie.localEndpoint)) continue;
+      if (edgeHiddenIds?.has(ie.localEndpoint)) continue;
       const ghostId = `${GHOST_NODE_PREFIX}${ie.ghostEndpoint}`;
 
       // Create ghost node if not already created
@@ -305,7 +318,7 @@ export function useCanvasRenderer(): {
     }
 
     return { inheritedRFEdges: rfEdges, ghostNodes: Array.from(ghostNodeMap.values()) };
-  }, [breadcrumb, parentEdges, canvasId, hiddenNodeIds, awaitingFirstPlacement]);
+  }, [breadcrumb, parentEdges, canvasId, edgeHiddenIds, awaitingFirstPlacement]);
 
   // Merge inherited edges/ghost nodes and diff-removed ghosts with regular ones
   const allNodes = useMemo(() => {

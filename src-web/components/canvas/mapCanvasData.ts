@@ -97,8 +97,8 @@ interface MapNodesOptions {
   diff?: CanvasDiff;
   /**
    * Auto-placed positions for nodes without a `position`. When given, a node
-   * with neither is omitted (it is still waiting); when absent, such a node
-   * falls back to (0,0).
+   * with neither is omitted (it is still waiting), except a frame with members;
+   * when absent, such a node falls back to (0,0).
    */
   placed?: ReadonlyMap<string, { x: number; y: number }>;
   /** Nodes the user cannot move (the base's own, in a combined canvas). */
@@ -112,7 +112,9 @@ export const FRAME_NODE_TYPE = 'archZoneFrame';
 export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] {
   const { canvas, resolve, canvasesRef, diff, placed, fixedNodeIds, frames } = opts;
   const rawNodes = canvas?.nodes ?? [];
-  const drawn = placed ? rawNodes.filter((n) => n.position || placed.has(n.id)) : rawNodes;
+  // A zone with members is never placed: its frame is drawn round them once they are.
+  const framed = (id: string) => (frames?.frames.get(id)?.members.length ?? 0) > 0;
+  const drawn = placed ? rawNodes.filter((n) => n.position || placed.has(n.id) || framed(n.id)) : rawNodes;
   return drawn.map((node) => {
     const isRef = 'ref' in node;
     const nodeType = isRef ? undefined : (node as { type?: string }).type;
