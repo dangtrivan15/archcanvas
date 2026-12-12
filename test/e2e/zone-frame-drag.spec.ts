@@ -59,6 +59,8 @@ test('dragging a frame by its label moves every member, nested ones included; on
   await page.keyboard.press('Meta+z');
   await expect.poll(() => positionOf(page, 'api')).toEqual(api);
   expect(await positionOf(page, 'db')).toEqual(db);
+  // That one step was the whole drag and nothing before it.
+  expect(await positionOf(page, 'loose')).toEqual({ x: 0, y: 640 });
 });
 
 test("pressing a frame's body or line starts no frame drag", async ({ page }) => {
@@ -78,8 +80,9 @@ test("pressing a frame's body or line starts no frame drag", async ({ page }) =>
   });
   expect(await before()).toEqual(start);
 
-  // The line takes the press (it is where a connection starts), but it is not the handle.
-  const line = { x: start.internal.x + 1, y: start.internal.y + start.internal.height / 2 };
+  // The line takes the press (a connection can start on it), but it is not the drag handle. Below the
+  // middle: the side's own connection handle sits there.
+  const line = { x: start.internal.x + 1, y: start.internal.y + start.internal.height * 0.75 };
   await drag(page, line, { x: line.x + 60, y: line.y }, async () => {
     await expect(selection).toHaveCount(0);
   });
