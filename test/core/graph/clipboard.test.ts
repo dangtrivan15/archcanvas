@@ -5,7 +5,7 @@ import {
   generateNodeId,
   type ClipboardPayload,
 } from '@/core/graph/clipboard';
-import type { Node } from '@/types';
+import { isZoneNode, type Node } from '@/types';
 import { makeCanvas, makeNode, makeRefNode, makeEdge } from './helpers';
 
 // =====================================================================
@@ -332,10 +332,18 @@ describe('copied zones', () => {
     expect(nodes[1].contains).toEqual([idMap.get('web'), idMap.get('api')]);
     expect(nodes[1].trust).toBe('dmz');
   });
-  it('a zone copied alone has no contains key and keeps trust', () => {
+  it('a zone copied alone is an empty zone and keeps trust', () => {
     const { nodes } = paste(dmz);
-    expect(nodes[0]).not.toHaveProperty('contains');
+    expect(nodes[0].contains).toEqual([]);
     expect(nodes[0]).toMatchObject({ type: 'zone/network', trust: 'dmz' });
+  });
+  it('a zone of a custom type copied alone is still a zone', () => {
+    const { nodes } = paste(makeNode({ id: 'team', type: 'acme/team', contains: ['web'] }));
+    expect(nodes[0].contains).toEqual([]);
+    expect(isZoneNode(nodes[0])).toBe(true);
+  });
+  it('a node with no contains gets none', () => {
+    expect(paste(makeNode({ id: 'web' })).nodes[0]).not.toHaveProperty('contains');
   });
   it('the payload keeps the original list', () => {
     paste(dmz);

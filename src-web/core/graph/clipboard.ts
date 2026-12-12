@@ -77,14 +77,13 @@ export function deserializeForPaste(
     const clone = structuredClone(original);
     clone.id = idMap.get(original.id)!;
 
-    // A pasted zone lists only the members pasted with it; the originals stay where they are.
+    // A pasted zone lists only the members pasted with it; the originals stay where they are. A zone
+    // pasted alone is an empty one: without the key a zone of a custom type would be a plain node.
     const zone = clone as { contains?: unknown };
     if (zone.contains != null) {
-      const kept = listEntries(zone.contains as Appendable<string>)
+      zone.contains = listEntries(zone.contains as Appendable<string>)
         .filter((id) => idMap.has(id))
         .map((id) => idMap.get(id)!);
-      if (kept.length > 0) zone.contains = kept;
-      else delete zone.contains;
     }
 
     if (clone.position) {
