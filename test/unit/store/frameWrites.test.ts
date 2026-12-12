@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
-import type { Box, Point } from '@/core/frames/types';
+import type { Box, FrameModel, FrameZone, Point } from '@/core/frames/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
 import { useHistoryStore } from '@/store/historyStore';
 import { usePlacementStore } from '@/store/placementStore';
 import { getFrameModel } from '@/store/frameModel';
-import { commitMoves, describeChanges, displayedBoxes, dropOutcome } from '@/store/frameWrites';
+import { commitMoves, describeChanges, displayedBoxes, dropOutcome, frameMemberIds } from '@/store/frameWrites';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { useZoneDialogStore } from '@/store/zoneDialogStore';
 
@@ -225,8 +225,49 @@ describe('describeChanges', () => {
   });
 });
 
+describe('frameMemberIds', () => {
+  it('lists every member at any depth, in pre-order and file order, without the zone itself', () => {
+    open(Z());
+    expect(frameMemberIds(model(), 'internal')).toEqual(['api', 'team', 'db']);
+    expect(frameMemberIds(model(), 'team')).toEqual(['db']);
+    expect(frameMemberIds(model(), 'web')).toEqual([]);
+  });
+
+  it('stops at a cycle', () => {
+    const zone = (id: string, members: string[]): FrameZone => ({ id, displayName: id, members, depth: 0, setsTrust: false });
+    const cyclic: FrameModel = {
+      frames: new Map([['a', zone('a', ['b'])], ['b', zone('b', ['a', 'x'])]]),
+      order: ['a', 'b'],
+      memberOf: new Map(),
+      conflicts: new Set(),
+    };
+    expect(frameMemberIds(cyclic, 'a')).toEqual(['b', 'x']);
+  });
+});
+
 describe('dropOutcome', () => {
   beforeEach(() => usePlacementStore.getState().reset());
+
+  it("a dragged frame takes every member along by its own move; they keep their zones", () => {
+    open(Z());
+    // Internal's frame is (552,-36) 216 × 496: dropped 100 lower.
+    expect(dropOutcome(ROOT, model(), P(['internal', { x: 552, y: 64 }]))).toEqual({
+      positions: P(['internal', { x: 552, y: 64 }], ['api', { x: 600, y: 100 }], ['db', { x: 600, y: 460 }]),
+      changes: [],
+      refused: false,
+    });
+    // A member dragged along with its frame is written where it was dropped.
+    expect(dropOutcome(ROOT, model(), P(['internal', { x: 552, y: 64 }], ['api', { x: 610, y: 90 }])).positions)
+      .toEqual(P(['internal', { x: 552, y: 64 }], ['api', { x: 610, y: 90 }], ['db', { x: 600, y: 460 }]));
+  });
+
+  it('a frame dropped into another frame changes its own zone; its members follow it', () => {
+    open(Z());
+    // Team's frame (576,324) 168 × 112, centred on Public's.
+    const out = dropOutcome(ROOT, model(), P(['team', { x: -24, y: 44 }]));
+    expect(out.changes).toEqual([{ nodeId: 'team', from: 'internal', to: 'public' }]);
+    expect(out.positions.get('db')).toEqual({ x: 0, y: 80 });
+  });
 
   it('uses the rectangles from before the drop', () => {
     open(Z());

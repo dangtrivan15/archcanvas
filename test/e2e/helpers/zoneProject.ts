@@ -58,17 +58,26 @@ export const centre = (b: Box): Point => ({ x: b.x + b.width / 2, y: b.y + b.hei
 /**
  * A mouse drag in steps that moves what is under `from` so that point ends at `to`. ReactFlow starts
  * a drag on the first move past its threshold and measures the drag from there, so a 2px first step
- * starts it and the rest of the path is shifted by that step.
+ * starts it and the rest of the path is shifted by that step. `halfway` runs halfway along, with the
+ * button still down.
  */
-export async function drag(page: Page, from: Point, to: Point): Promise<void> {
+export async function drag(page: Page, from: Point, to: Point, halfway?: () => Promise<void>): Promise<void> {
   const lead = 2;
   const end = { x: to.x + lead, y: to.y + lead };
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + lead, from.y + lead);
   await page.mouse.move((from.x + end.x) / 2, (from.y + end.y) / 2, { steps: 5 });
+  await halfway?.();
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
+}
+
+/** Internal's empty middle in `ZONES`: below API, above Team's frame. */
+export async function internalGap(page: Page): Promise<Point> {
+  const api = await boxOf(page, 'api');
+  const team = await boxOf(page, 'team');
+  return { x: centre(api).x, y: (api.y + api.height + team.y) / 2 };
 }
 
 /** A node's position in flow units, as ReactFlow draws it. */

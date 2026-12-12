@@ -50,13 +50,23 @@ import { zoomAroundPoint } from './zoomAroundPoint';
 import { FRAME_NODE_TYPE, isMeasuredNode, keepUnchangedNodes } from './mapCanvasData';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { getFrameModel } from '@/store/frameModel';
-import { commitMoves, describeChanges, dropOutcome } from '@/store/frameWrites';
+import { commitMoves, describeChanges, dropOutcome, frameMemberIds, movedBy } from '@/store/frameWrites';
 import { useZoneDialogStore } from '@/store/zoneDialogStore';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
 import { ZoneMoveDialog } from './ZoneMoveDialog';
 
 const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer, [FRAME_NODE_TYPE]: ZoneFrameRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
+
+/**
+ * A drag that holds a frame. ReactFlow moves only the nodes it drags; the frame's members (nested
+ * frames included) follow the node under the pointer from where the store has them.
+ */
+interface Follow {
+  anchorId: string;
+  anchorStart: Point;
+  origins: Map<string, Point>;
+}
 
 const idsWhere = (nodes: RFNode<CanvasNodeData>[], test: (n: RFNode<CanvasNodeData>) => boolean): ReadonlySet<string> =>
   new Set(nodes.filter(test).map((n) => n.id));
@@ -93,6 +103,7 @@ export function Canvas() {
   const measuredIdsRef = useRef(idsWhere(storeNodes, isMeasuredNode));
   // Where dropped nodes stay while the zone dialog asks about them; nothing is written until it is answered.
   const heldRef = useRef<ReadonlyMap<string, Point> | null>(null);
+  const followRef = useRef<Follow | null>(null);
 
   useEffect(() => {
     const prev = prevStoreNodesRef.current;
@@ -197,8 +208,17 @@ export function Canvas() {
   const pendingFitRef = useRef<{ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | null>(null);
 
   const onNodesChange = useCallback((changes: NodeChange<RFNode<CanvasNodeData>>[]) => {
+    // Worked out here, not in the updater: the drag end below clears the ref before React runs it.
+    const follow = followRef.current;
+    const anchor = follow ? changes.find((c) => c.type === 'position' && c.id === follow.anchorId) : undefined;
+    const to = anchor?.type === 'position' ? anchor.position : undefined;
+    const along =
+      follow && to ? movedBy(follow.origins, { x: to.x - follow.anchorStart.x, y: to.y - follow.anchorStart.y }) : undefined;
     // Apply ALL changes locally so ReactFlow can render smooth drag movement
-    setRfNodes((nds) => applyNodeChanges(changes, nds));
+    setRfNodes((nds) => {
+      const next = applyNodeChanges(changes, nds);
+      return along ? placeAt(next, along) : next;
+    });
 
     // Frames are drawn round these sizes. A frame's own size, or a ghost's, never feeds back.
     const canvasId = useNavigationStore.getState().currentCanvasId;
@@ -241,7 +261,11 @@ export function Canvas() {
         drops.set(change.id, change.position);
       }
     }
-    if (drops.size > 0) void finishDrop(canvasId, drops);
+    if (drops.size > 0) {
+      followRef.current = null;
+      // Frame members are held and written where they followed to, not only the dragged nodes.
+      void finishDrop(canvasId, drops, along ? new Map([...along, ...drops]) : drops);
+    }
   }, [reactFlow, finishDrop]);
 
   // ---------------------------------------------------------------------------
@@ -453,6 +477,34 @@ export function Canvas() {
   const onDragStart = useCallback(() => setCanvasBusy('nodesDragging', true), [setCanvasBusy]);
   const onDragStop = useCallback(() => setCanvasBusy('nodesDragging', false), [setCanvasBusy]);
 
+  // Members aren't selected to make them follow: ReactFlow has collected what it drags before this
+  // runs, and the user's selection would change. A selection drag calls this one too.
+  const onNodeDragStart = useCallback(
+    (_e: React.MouseEvent, node: RFNode<CanvasNodeData>, nodes: RFNode<CanvasNodeData>[]) => {
+      onDragStart();
+      followRef.current = null;
+      const model = getFrameModel(useNavigationStore.getState().currentCanvasId);
+      if (!model) return;
+      const dragged = new Set(nodes.map((n) => n.id));
+      const stored = new Map(prevStoreNodesRef.current.map((n) => [n.id, n.position]));
+      const origins = new Map<string, Point>();
+      for (const id of dragged) {
+        if (!model.frames.get(id)?.members.length) continue;
+        for (const m of frameMemberIds(model, id)) {
+          const at = stored.get(m);
+          if (at && !dragged.has(m)) origins.set(m, at);
+        }
+      }
+      if (origins.size > 0) followRef.current = { anchorId: node.id, anchorStart: node.position, origins };
+    },
+    [onDragStart],
+  );
+  // A drag that moved nothing ends without a position change.
+  const onNodeDragStop = useCallback(() => {
+    followRef.current = null;
+    onDragStop();
+  }, [onDragStop]);
+
   const onMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
     clearTimeout(moveSettleTimer.current);
     setCanvasBusy('viewportMoving', false);
@@ -637,8 +689,8 @@ export function Canvas() {
         onMoveStart={onViewportMove}
         onMove={onViewportMove}
         onMoveEnd={onMoveEnd}
-        onNodeDragStart={onDragStart}
-        onNodeDragStop={onDragStop}
+        onNodeDragStart={onNodeDragStart}
+        onNodeDragStop={onNodeDragStop}
         onSelectionDragStart={onDragStart}
         onSelectionDragStop={onDragStop}
         onNodeClick={onNodeClick}

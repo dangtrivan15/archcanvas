@@ -36,6 +36,9 @@
   color: var(--color-muted-foreground);
   background-color: var(--color-muted);
 }
+/* The label is the frame's drag handle. */
+.zone-frame-label { cursor: grab; }
+.react-flow__node.dragging .zone-frame-label { cursor: grabbing; }
 .zone-frame-locked .zone-frame-label { cursor: not-allowed; }
 /* Strips reach 5px outside to 3px inside the padding edge, covering both line widths. */
 .zone-frame-hit { position: absolute; pointer-events: auto; }

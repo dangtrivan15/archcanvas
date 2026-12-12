@@ -39,8 +39,34 @@ export function displayedBoxes(
 }
 
 /**
+ * Everything a zone's frame is drawn round: its members, nested zones' members included, in
+ * pre-order and file order. Never `zoneId` itself, and each id once even where `contains` loops.
+ */
+export function frameMemberIds(model: FrameModel, zoneId: string): string[] {
+  const seen = new Set([zoneId]);
+  const out: string[] = [];
+  const visit = (id: string) => {
+    for (const m of model.frames.get(id)?.members ?? []) {
+      if (seen.has(m)) continue;
+      seen.add(m);
+      out.push(m);
+      visit(m);
+    }
+  };
+  visit(zoneId);
+  return out;
+}
+
+/** Each of `points` moved by `delta`. */
+export function movedBy(points: Iterable<[string, Point]>, delta: Point): Map<string, Point> {
+  return new Map([...points].map(([id, p]) => [id, { x: p.x + delta.x, y: p.y + delta.y }]));
+}
+
+/**
  * What a drag that ended at `dragged` writes, judged against the frames as they were drawn before
- * it. `refused`: a zone dropped into its own descendant, so nothing may be written.
+ * it. A dragged frame takes its members along by its own move; they travel with it, so only the
+ * dragged ids are judged for membership. `refused`: a zone dropped into its own descendant, so
+ * nothing may be written.
  */
 export function dropOutcome(
   canvasId: string,
@@ -50,12 +76,22 @@ export function dropOutcome(
   const { boxes, zoneOrigins } = displayedBoxes(canvasId, model);
   const rects = frameRects(model, boxes, zoneOrigins);
   const dropped = new Map<string, Box>();
+  const positions = new Map(dragged);
   for (const [id, p] of dragged) {
     // A frame node sits at its rectangle's corner, so a dragged frame keeps its rectangle's size.
-    const { width, height } = rects.get(id) ?? boxes.get(id) ?? UNMEASURED_NODE;
+    const rect = rects.get(id);
+    const { width, height } = rect ?? boxes.get(id) ?? UNMEASURED_NODE;
     dropped.set(id, { x: p.x, y: p.y, width, height });
+    if (!rect || !model.frames.get(id)?.members.length) continue;
+
+    // A member dragged itself is written where it was dropped; one not drawn has nowhere to move from.
+    const along = frameMemberIds(model, id).flatMap((m): [string, Point][] => {
+      const from = boxes.get(m) ?? zoneOrigins.get(m);
+      return from && !dragged.has(m) ? [[m, from]] : [];
+    });
+    for (const [m, q] of movedBy(along, { x: p.x - rect.x, y: p.y - rect.y })) positions.set(m, q);
   }
-  return { positions: new Map(dragged), ...membershipAfterDrop(model, rects, dropped) };
+  return { positions, ...membershipAfterDrop(model, rects, dropped) };
 }
 
 /** One dialog row per change: the node, the zone it leaves and joins, and the trust it ends up under. */

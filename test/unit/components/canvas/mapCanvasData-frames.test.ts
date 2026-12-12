@@ -45,8 +45,8 @@ const FIXED = new Set(['base-svc']);
 const LIVE = ['api', 'db', 'stray', 'base-svc', 'neighbor'];
 
 // `null` for no model: an `undefined` argument would take the default.
-const base = (frames: FrameModel | null = MODEL) =>
-  mapCanvasNodes({ canvas: CANVAS, resolve: () => undefined, canvasesRef: undefined, frames: frames ?? undefined });
+const base = (frames: FrameModel | null = MODEL, fixedNodeIds?: ReadonlySet<string>) =>
+  mapCanvasNodes({ canvas: CANVAS, resolve: () => undefined, canvasesRef: undefined, frames: frames ?? undefined, fixedNodeIds });
 const sizesWith = (over: Record<string, Size> = {}, drop: string[] = []): Map<string, Size> => {
   const m = new Map(LIVE.map((id) => [id, S] as [string, Size]));
   for (const [id, s] of Object.entries(over)) m.set(id, s);
@@ -58,22 +58,48 @@ const overlaps = (a: Box, b: Box) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 describe('mapCanvasNodes with a frame model', () => {
-  it('maps frame zones to hidden, click-through, undraggable archZoneFrame nodes beneath everything', () => {
+  it('maps frame zones to hidden, click-through archZoneFrame nodes beneath everything, dragged by their label', () => {
     const nodes = base();
     expect(byId(nodes, 'cluster')).toMatchObject({
       type: 'archZoneFrame',
       zIndex: -2000,
       hidden: true,
-      draggable: false,
+      dragHandle: '.zone-frame-label',
       style: { pointerEvents: 'none' },
       data: { frame: { setsTrust: true, trust: 'internal' } },
     });
+    for (const n of nodes.filter((x) => x.type === FRAME_NODE_TYPE)) {
+      expect(n.dragHandle, n.id).toBe('.zone-frame-label');
+      // Left to the canvas's tool: the pan tool drags nothing.
+      expect(n.draggable, n.id).toBeUndefined();
+      expect(n.data.frame!.locked, n.id).toBeUndefined();
+    }
     const apps = byId(nodes, 'apps');
     expect(apps.type).toBe(FRAME_NODE_TYPE);
     expect(apps.zIndex).toBe(-1999);
     expect(apps.data.frame!.setsTrust).toBe(false);
     expect(apps.data.frame!.trust).toBeUndefined();
     expect(byId(nodes, 'api').type).toBe('archNode');
+  });
+
+  it('a frame with a base member at any depth is locked: not draggable, and marked so', () => {
+    const nodes = base(MODEL, new Set(['api']));
+    for (const id of ['cluster', 'apps']) {
+      expect(byId(nodes, id).draggable, id).toBe(false);
+      expect(byId(nodes, id).data.frame!.locked, id).toBe(true);
+    }
+    expect(byId(nodes, 'vendor').draggable).toBeUndefined();
+    expect(byId(nodes, 'api').draggable).toBe(false);
+  });
+
+  it("a base zone whose members are all this project's own stays draggable; an empty base zone is locked", () => {
+    const nodes = base(MODEL, new Set(['cluster', 'vendor']));
+    // Drawn round its members, a zone's own position is never written.
+    expect(byId(nodes, 'cluster').draggable).toBeUndefined();
+    expect(byId(nodes, 'cluster').data.frame!.locked).toBeUndefined();
+    // An empty frame sits at the zone's own position, which is the base's.
+    expect(byId(nodes, 'vendor').draggable).toBe(false);
+    expect(byId(nodes, 'vendor').data.frame!.locked).toBe(true);
   });
 
   it('without a frame model, zones render as nodes as today', () => {

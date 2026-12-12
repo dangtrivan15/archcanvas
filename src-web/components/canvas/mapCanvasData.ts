@@ -10,6 +10,7 @@ import { extractNamespace } from '@/core/namespaceColors';
 import type { Box, FrameModel, Point, Size } from '@/core/frames/types';
 import { EMPTY_FRAME, UNMEASURED_NODE, frameRects } from '@/core/frames/geometry';
 import { resolvePushes } from '@/core/frames/push';
+import { frameMemberIds } from '@/store/frameWrites';
 
 // ---------------------------------------------------------------------------
 // Helpers for computing derived node data
@@ -137,6 +138,11 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
     const position = node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 };
     const zone = frames?.frames.get(node.id);
     if (zone) {
+      // Dragging a frame moves what it's drawn round, and a base node never moves; an empty frame
+      // sits at the zone's own position instead.
+      const locked = zone.members.length
+        ? frameMemberIds(frames!, node.id).some((m) => fixedNodeIds?.has(m))
+        : !!fixedNodeIds?.has(node.id);
       // Hidden until `placeFrames` gives it a rectangle: its own position is not where it's drawn.
       return {
         id: node.id,
@@ -145,13 +151,20 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
         // Below 0 even with the 1000 ReactFlow adds on selection; outer frames beneath inner ones.
         zIndex: -2000 + zone.depth,
         hidden: true,
-        draggable: false,
+        // Only the label: the body and line let presses through to the canvas and the line's handles.
+        dragHandle: '.zone-frame-label',
+        ...(locked && { draggable: false }),
         // ReactFlow's wrapper sets `pointerEvents: 'all'` inline, then spreads `node.style`; only
         // this lets clicks, box selection and drops through the body to the canvas beneath.
         style: { pointerEvents: 'none' },
         data: {
           ...data,
-          frame: { setsTrust: zone.setsTrust, trust: zone.setsTrust ? zone.trust : undefined, ...EMPTY_FRAME },
+          frame: {
+            setsTrust: zone.setsTrust,
+            trust: zone.setsTrust ? zone.trust : undefined,
+            ...EMPTY_FRAME,
+            ...(locked && { locked: true }),
+          },
         },
       };
     }
