@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { enablePatches } from 'immer';
-import type { Canvas } from '@/types';
+import type { Canvas, Node } from '@/types';
 import type { Box, FrameModel, FrameZone, Point } from '@/core/frames/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
@@ -8,7 +8,17 @@ import { useFileStore } from '@/store/fileStore';
 import { useHistoryStore } from '@/store/historyStore';
 import { usePlacementStore } from '@/store/placementStore';
 import { getFrameModel } from '@/store/frameModel';
-import { commitMoves, describeChanges, displayedBoxes, dropOutcome, frameMemberIds } from '@/store/frameWrites';
+import { useCanvasStore } from '@/store/canvasStore';
+import { useDiskSyncStore } from '@/store/diskSyncStore';
+import {
+  commitMoves,
+  createInFrames,
+  describeChanges,
+  displayedBoxes,
+  dropOutcome,
+  frameMemberIds,
+  viewportToShow,
+} from '@/store/frameWrites';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { useZoneDialogStore } from '@/store/zoneDialogStore';
 
@@ -312,5 +322,117 @@ describe('dropOutcome', () => {
     ]));
     // A zone with members is drawn round them: its own spot is never an origin.
     expect(zoneOrigins).toEqual(P(['spare', { x: 900, y: 0 }]));
+  });
+});
+
+describe('createInFrames', () => {
+  const zone = { id: 'z', type: 'zone/network', displayName: 'Private', trust: 'private', contains: ['a', 'b'] };
+  const at = (id: string, x: number, y: number, name = id.toUpperCase()) =>
+    ({ id, type: 'compute/service', displayName: name, position: { x, y } });
+  // z's frame: (-24,-36)–(444,76).
+  const fixture = () => c({ trustLevels: ['public', 'private'], nodes: [zone, at('a', 0, 0), at('b', 300, 0), at('c', 510, 0)] });
+  const service = (id: string, x: number, y: number) => at(id, x, y, 'Service') as unknown as Node;
+  const frame: Box = { x: -24, y: -36, width: 468, height: 112 };
+  const dialog = () => useZoneDialogStore.getState();
+
+  beforeEach(() => {
+    useHistoryStore.getState().clear();
+    usePlacementStore.getState().reset();
+    useZoneDialogStore.getState().dismiss();
+    useDiskSyncStore.setState({ readOnly: new Map() });
+    useCanvasStore.getState().clearSelection();
+    open(fixture());
+  });
+
+  it('creates with no dialog when the centre is outside every frame', async () => {
+    const p = createInFrames(ROOT, [service('n', 600, 200)], []);
+    expect(dialog().pending).toBeNull();
+    await expect(p).resolves.toBeNull();
+    expect(nodeOf('n')).toBeDefined();
+    expect(undoDepth()).toBe(1);
+  });
+
+  it('asks once before writing', async () => {
+    const before = data();
+    const p = createInFrames(ROOT, [service('n', 150, 0)], []);
+    expect(dialog().pending).toEqual({
+      kind: 'create',
+      title: 'Add “Service” to Private?',
+      rows: [{ nodeId: 'n', nodeName: 'Service', fromName: '', toName: 'Private', trustAfter: 'private' }],
+      confirmLabel: 'Add to Private',
+      declineLabel: 'Keep outside',
+    });
+    expect(data()).toBe(before);
+    dialog().answer('decline');
+    await p;
+  });
+
+  it('Add writes the node, membership and pushes as one undo step', async () => {
+    // n's centre is at x 440, inside the frame; the frame grown round it reaches x 524, over c.
+    const p = createInFrames(ROOT, [service('n', 380, 0)], []);
+    dialog().answer('confirm');
+    await expect(p).resolves.toBeNull();
+    expect(nodeOf('z')!.contains).toEqual(['a', 'b', 'n']);
+    expectClear('c', { x: -24, y: -36, width: 548, height: 112 });
+    expect(undoDepth()).toBe(1);
+
+    useHistoryStore.getState().undo();
+    expect(nodeOf('n')).toBeUndefined();
+    expect(nodeOf('z')!.contains).toEqual(['a', 'b']);
+    expect(pos('c')).toEqual({ x: 510, y: 0 });
+  });
+
+  it('Keep outside creates it outside every frame, selected, one undo step', async () => {
+    const p = createInFrames(ROOT, [service('n', 150, 0)], []);
+    dialog().answer('decline');
+    await expect(p).resolves.toBeNull();
+    expect(nodeOf('z')!.contains).toEqual(['a', 'b']);
+    expectClear('n', frame);
+    expect(useCanvasStore.getState().selectedNodeIds).toEqual(new Set(['n']));
+    expect(undoDepth()).toBe(1);
+
+    useHistoryStore.getState().undo();
+    expect(nodeOf('n')).toBeUndefined();
+  });
+
+  it('a pasted zone keeps its pasted members; only the zone is asked about', async () => {
+    const copy = { id: 'z2', type: 'zone/network', displayName: 'Copy', contains: ['a2', 'b2'] } as unknown as Node;
+    const p = createInFrames(ROOT, [copy, at('a2', 30, 30), at('b2', 330, 30), at('d2', 900, 900)] as Node[], []);
+    expect(dialog().pending!.rows.map((r) => r.nodeId)).toEqual(['z2']);
+    dialog().answer('confirm');
+    await expect(p).resolves.toBeNull();
+    expect(nodeOf('z')!.contains).toEqual(['a', 'b', 'z2']);
+    expect(nodeOf('z2')!.contains).toEqual(['a2', 'b2']);
+  });
+
+  it('a dismissed create dialog writes nothing (review focus 1)', async () => {
+    const before = data();
+    const p = createInFrames(ROOT, [service('n', 150, 0)], []);
+    dialog().dismiss();
+    await expect(p).resolves.toBeNull();
+    expect(data()).toBe(before);
+    expect(undoDepth()).toBe(0);
+  });
+
+  it('never asks on a read-only canvas', async () => {
+    useDiskSyncStore.setState({ readOnly: new Map([[ROOT, {} as never]]) });
+    const p = createInFrames(ROOT, [service('n', 150, 0)], []);
+    expect(dialog().pending).toBeNull();
+    expect(await p).toMatchObject({ ok: false, error: { code: 'CANVAS_READ_ONLY' } });
+  });
+});
+
+describe('viewportToShow', () => {
+  const size = { width: 800, height: 600 };
+
+  it('needs no move while the box and its margin are in view', () => {
+    expect(viewportToShow({ x: 0, y: 0, zoom: 1 }, size, { x: 100, y: 100, width: 120, height: 52 })).toBeNull();
+  });
+
+  it('moves by the least that shows the box, at the same zoom', () => {
+    expect(viewportToShow({ x: 0, y: 0, zoom: 1 }, size, { x: 100, y: 700, width: 120, height: 52 }))
+      .toEqual({ x: 0, y: -200, zoom: 1 });
+    expect(viewportToShow({ x: 0, y: 0, zoom: 2 }, size, { x: -300, y: 100, width: 120, height: 52 }))
+      .toEqual({ x: 648, y: 0, zoom: 2 });
   });
 });

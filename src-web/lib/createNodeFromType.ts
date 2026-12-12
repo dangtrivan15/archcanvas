@@ -1,5 +1,6 @@
 import type { Node } from '@/types';
-import { useGraphStore } from '@/store/graphStore';
+import type { EngineResult } from '@/core/graph/types';
+import { createInFrames } from '@/store/frameWrites';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { getReactFlowInstance } from './reactFlowRef';
@@ -32,12 +33,13 @@ function viewportCenterPosition(): { x: number; y: number } {
  * Create a node from a NodeDef type key and add it to a canvas.
  * Generates a unique display name and either uses the provided position
  * or places it at the viewport center with a small random offset.
+ * A spot inside a zone's frame asks first whether the node joins it.
  */
 export function createNodeFromType(
   canvasId: string,
   typeKey: string,
   position?: { x: number; y: number },
-): void {
+): Promise<EngineResult | null> {
   const canvas = useFileStore.getState().getCanvas(canvasId);
 
   const nodeDef = useRegistryStore.getState().resolve(typeKey);
@@ -57,5 +59,5 @@ export function createNodeFromType(
     position: finalPosition,
   };
 
-  useGraphStore.getState().addNode(canvasId, newNode);
+  return createInFrames(canvasId, [newNode], []);
 }

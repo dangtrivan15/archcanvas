@@ -513,13 +513,13 @@ describe('graphStore pinning of auto-placed nodes', () => {
     expect(nodeOf('e').position).toMatchObject({ x: 7, y: 8 });
   });
 
-  it('paste on an auto-placed canvas is one undo step including the pins', () => {
+  it('paste on an auto-placed canvas is one undo step including the pins', async () => {
     useClipboardStore.getState().setPayload({
       nodes: [{ id: 'p', type: 'compute/service', position: { x: 3, y: 4 } }],
       edges: [],
     } as any);
     const before = useHistoryStore.getState().undoStack.length;
-    useCanvasStore.getState().pasteFromClipboard(id);
+    await useCanvasStore.getState().pasteFromClipboard(id);
     expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
     expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
     useHistoryStore.getState().undo();

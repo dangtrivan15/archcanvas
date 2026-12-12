@@ -45,6 +45,32 @@ describe('ZoneMoveDialog', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
+  it('a create request names where each new node would go, and says Keep outside still creates', async () => {
+    const create: ZoneDialogRequest = {
+      kind: 'create',
+      title: 'Add 2 new nodes to Private?',
+      rows: [
+        { nodeId: 'n', nodeName: 'Service', fromName: '', toName: 'Private', trustAfter: 'private' },
+        { nodeId: 'm', nodeName: 'Cache', fromName: '', toName: 'Team' },
+      ],
+      confirmLabel: 'Add to Private',
+      declineLabel: 'Keep outside',
+    };
+    render(<ZoneMoveDialog />);
+    const answer = ask(create);
+    const dialog = screen.getByRole('alertdialog', { name: 'Add 2 new nodes to Private?' });
+    expect(rowTexts()).toEqual(['Service → Private · trust: private', 'Cache → Team']);
+    expect(dialog).toHaveTextContent('Keep outside still creates them, at the nearest free spot outside every zone.');
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Keep outside' }));
+    });
+    await expect(answer).resolves.toBe('decline');
+
+    void ask({ ...create, title: 'Add “Service” to Private?', rows: create.rows.slice(0, 1) });
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Keep outside still creates it, at');
+    expect(screen.getByRole('button', { name: 'Add to Private' })).toBeInTheDocument();
+  });
+
   it('Move answers confirm; Cancel answers decline', async () => {
     render(<ZoneMoveDialog />);
     const moved = ask();
