@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { parse } from 'yaml';
 import { test } from './helpers/githubRoute';
+import { waitForViewportToSettle } from './e2e-helpers';
 import {
   ZONES,
   boxOf,
@@ -196,6 +197,20 @@ test('in an extending project, Move appends to the base zone in the patch', asyn
   await save(page);
   const saved = parse(await readMain(page)) as { nodes: { id: string; contains?: unknown }[] };
   expect(saved.nodes.find((n) => n.id === 'core')?.contains).toEqual({ append: ['cache'] });
+});
+
+test('a drop into a zone on a read-only canvas asks nothing and puts the node back', async ({ page }) => {
+  await openZones(page);
+  const start = await translate(page, 'loose');
+  await writeMain(page, 'nodes: [');
+  await expect(page.getByRole('status').filter({ hasText: 'read-only' })).toBeVisible({ timeout: 6_000 });
+  await waitForViewportToSettle(page);
+
+  await dropLooseInGap(page);
+  await expect.poll(() => translate(page, 'loose')).toEqual(start);
+  await expect(alertDialogs(page)).toHaveCount(0);
+  expect(await dirtyCount(page)).toBe(0);
+  expect(await containsOf(page, 'internal')).toEqual(['api', 'team']);
 });
 
 test('a disk write while the dialog is open closes it and writes nothing from the drop', async ({ page }) => {

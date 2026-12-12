@@ -34,6 +34,7 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
+import { useDiskSyncStore } from "@/store/diskSyncStore";
 import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
@@ -152,7 +153,9 @@ export function Canvas() {
         if (!result.ok || useFileStore.getState().getCanvas(canvasId)?.data === before) restore();
       };
       const model = getFrameModel(canvasId);
-      if (!model) return commit(dragged);
+      // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
+      // first would only promise a move that can't be made.
+      if (!model || useDiskSyncStore.getState().readOnly.has(canvasId)) return commit(dragged);
       const outcome = dropOutcome(canvasId, model, dragged);
       if (outcome.refused) return restore();
       if (outcome.changes.length === 0) return commit(outcome.positions);
