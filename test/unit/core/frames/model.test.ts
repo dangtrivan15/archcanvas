@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { loadProject, ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { buildFrameModel } from '@/core/frames/model';
+import { buildFrameModel, frameMemberIds, isFrameCandidate } from '@/core/frames/model';
+import type { FrameModel, FrameZone } from '@/core/frames/types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -160,5 +161,35 @@ describe('buildFrameModel', () => {
     const m = await modelOf(TRUST, 'nope');
     expect(m.frames.size).toBe(0);
     expect(m.order).toEqual([]);
+  });
+});
+
+describe('isFrameCandidate', () => {
+  it('a zone or a zone-namespace node, never a ref node', () => {
+    expect(isFrameCandidate({ id: 'z', type: 'compute/service', contains: [] } as never)).toBe(true);
+    expect(isFrameCandidate({ id: 'z', type: 'compute/service', trust: 'internal' } as never)).toBe(true);
+    expect(isFrameCandidate({ id: 'v', type: 'zone/vendor' } as never)).toBe(true);
+    expect(isFrameCandidate({ id: 'a', type: 'compute/service' } as never)).toBe(false);
+    expect(isFrameCandidate({ id: 's', ref: 'sub.yaml', trust: 'internal' } as never)).toBe(false);
+  });
+});
+
+describe('frameMemberIds', () => {
+  it('lists every member at any depth, in pre-order and file order, without the zone itself', async () => {
+    const m = await modelOf(TRUST);
+    expect(frameMemberIds(m, 'cluster')).toEqual(['platform', 'api', 'tenant', 'inner', 'db']);
+    expect(frameMemberIds(m, 'tenant')).toEqual(['inner', 'db']);
+    expect(frameMemberIds(m, 'api')).toEqual([]);
+  });
+
+  it('stops at a cycle', () => {
+    const zone = (id: string, members: string[]): FrameZone => ({ id, displayName: id, members, depth: 0, setsTrust: false });
+    const cyclic: FrameModel = {
+      frames: new Map([['a', zone('a', ['b'])], ['b', zone('b', ['a', 'x'])]]),
+      order: ['a', 'b'],
+      memberOf: new Map(),
+      conflicts: new Set(),
+    };
+    expect(frameMemberIds(cyclic, 'a')).toEqual(['b', 'x']);
   });
 });

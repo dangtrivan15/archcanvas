@@ -10,8 +10,7 @@ import { extractNamespace } from '@/core/namespaceColors';
 import type { Box, FrameModel, Point, Size } from '@/core/frames/types';
 import { EMPTY_FRAME, UNMEASURED_NODE, frameRects } from '@/core/frames/geometry';
 import { resolvePushes } from '@/core/frames/push';
-import { frameMemberIds } from '@/store/frameWrites';
-import { buildFrameModel } from '@/core/frames/model';
+import { buildFrameModel, frameMemberIds } from '@/core/frames/model';
 import { ROOT_CANVAS_KEY, MAIN_CANVAS_FILE, type LoadedCanvas } from '@/storage/fileResolver';
 
 // ---------------------------------------------------------------------------

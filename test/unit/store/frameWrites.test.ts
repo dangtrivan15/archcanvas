@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { enablePatches } from 'immer';
 import type { Canvas, Node } from '@/types';
-import type { Box, FrameModel, FrameZone, Point } from '@/core/frames/types';
+import type { Box, Point } from '@/core/frames/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
@@ -16,7 +16,6 @@ import {
   describeChanges,
   displayedBoxes,
   dropOutcome,
-  frameMemberIds,
   viewportToShow,
 } from '@/store/frameWrites';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
@@ -232,26 +231,6 @@ describe('describeChanges', () => {
     const [row] = describeChanges(ROOT, model(), [{ nodeId: 'web', from: 'public' }]);
     expect(row.toName).toBe('No zone');
     expect(row.trustAfter).toBeUndefined();
-  });
-});
-
-describe('frameMemberIds', () => {
-  it('lists every member at any depth, in pre-order and file order, without the zone itself', () => {
-    open(Z());
-    expect(frameMemberIds(model(), 'internal')).toEqual(['api', 'team', 'db']);
-    expect(frameMemberIds(model(), 'team')).toEqual(['db']);
-    expect(frameMemberIds(model(), 'web')).toEqual([]);
-  });
-
-  it('stops at a cycle', () => {
-    const zone = (id: string, members: string[]): FrameZone => ({ id, displayName: id, members, depth: 0, setsTrust: false });
-    const cyclic: FrameModel = {
-      frames: new Map([['a', zone('a', ['b'])], ['b', zone('b', ['a', 'x'])]]),
-      order: ['a', 'b'],
-      memberOf: new Map(),
-      conflicts: new Set(),
-    };
-    expect(frameMemberIds(cyclic, 'a')).toEqual(['b', 'x']);
   });
 });
 

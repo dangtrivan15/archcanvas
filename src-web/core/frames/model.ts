@@ -6,9 +6,37 @@ import { ROOT_CANVAS_KEY, type ResolvedProject } from '@/storage/fileResolver';
 import { isZoneNode, type Node } from '@/types';
 import type { FrameModel, FrameZone, ZoneLabel } from './types';
 
-const isRefNode = (n: Node) => 'ref' in n && !!n.ref;
 const nameOfNode = (n: Node): string | undefined => ('displayName' in n ? n.displayName : undefined);
 const typeOf = (n: Node): string | undefined => ('type' in n && typeof n.type === 'string' ? n.type : undefined);
+
+/**
+ * Whether `n` is drawn as a frame: a zone, or a node of a `zone/` type (so a new vendor zone with no
+ * members is an empty frame to drop into). Never a ref node: it stands for a whole canvas, so it
+ * keeps its box.
+ */
+export function isFrameCandidate(n: Node): boolean {
+  if ('ref' in n && n.ref) return false;
+  return isZoneNode(n) || (typeOf(n)?.startsWith('zone/') ?? false);
+}
+
+/**
+ * Everything a zone's frame is drawn round: its members, nested zones' members included, in
+ * pre-order and file order. Never `zoneId` itself, and each id once even where `contains` loops.
+ */
+export function frameMemberIds(model: FrameModel, zoneId: string): string[] {
+  const seen = new Set([zoneId]);
+  const out: string[] = [];
+  const visit = (id: string) => {
+    for (const m of model.frames.get(id)?.members ?? []) {
+      if (seen.has(m)) continue;
+      seen.add(m);
+      out.push(m);
+      visit(m);
+    }
+  };
+  visit(zoneId);
+  return out;
+}
 
 /**
  * Everything a canvas needs to draw its zones as frames: which zones are frames,
@@ -28,10 +56,9 @@ export function buildFrameModel(project: ResolvedProject, canvasId: string): Fra
 
   // A zone that lost to an earlier duplicate id is never a frame.
   const frameNodes = nodes.filter((n) => {
-    if (isRefNode(n)) return false;
+    if (!isFrameCandidate(n)) return false;
     const owner = tree.byId.get(n.id);
-    if (owner) return owner.address === addressOf(n.id);
-    return !isZoneNode(n) && (typeOf(n)?.startsWith('zone/') ?? false);
+    return owner ? owner.address === addressOf(n.id) : !isZoneNode(n);
   });
   const frameIds = new Set(frameNodes.map((n) => n.id));
 

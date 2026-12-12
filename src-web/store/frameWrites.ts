@@ -4,9 +4,10 @@ import type { Box, FrameModel, MembershipChange, Point, Size } from '@/core/fram
 import { EMPTY_FRAME, UNMEASURED_NODE, frameRects } from '@/core/frames/geometry';
 import { resolvePushes } from '@/core/frames/push';
 import { frameAt, membershipAfterDrop } from '@/core/frames/drop';
+import { frameMemberIds, isFrameCandidate } from '@/core/frames/model';
 import { patchCheckNewId } from '@/core/graph/patchEdit';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
-import { isZoneNode, type Edge, type Node } from '@/types';
+import type { Edge, Node } from '@/types';
 import { viewportDuration } from '@/lib/motion';
 import { getReactFlowInstance } from '@/lib/reactFlowRef';
 import { useCanvasStore } from './canvasStore';
@@ -43,25 +44,6 @@ export function displayedBoxes(
     else if (zone.members.length === 0) zoneOrigins.set(n.id, { x: at.x, y: at.y });
   }
   return { boxes, zoneOrigins };
-}
-
-/**
- * Everything a zone's frame is drawn round: its members, nested zones' members included, in
- * pre-order and file order. Never `zoneId` itself, and each id once even where `contains` loops.
- */
-export function frameMemberIds(model: FrameModel, zoneId: string): string[] {
-  const seen = new Set([zoneId]);
-  const out: string[] = [];
-  const visit = (id: string) => {
-    for (const m of model.frames.get(id)?.members ?? []) {
-      if (seen.has(m)) continue;
-      seen.add(m);
-      out.push(m);
-      visit(m);
-    }
-  };
-  visit(zoneId);
-  return out;
 }
 
 const plus = (p: Point, delta: Point): Point => ({ x: p.x + delta.x, y: p.y + delta.y });
@@ -224,13 +206,6 @@ export function commitMoves(
   } finally {
     history.commitBatch();
   }
-}
-
-/** Drawn as a frame (design §1): a zone, or a node of a `zone/` type, but never a ref node. */
-function isFrameCandidate(n: Node): boolean {
-  if ('ref' in n && n.ref) return false;
-  const type = (n as { type?: unknown }).type;
-  return isZoneNode(n) || (typeof type === 'string' && type.startsWith('zone/'));
 }
 
 /**
