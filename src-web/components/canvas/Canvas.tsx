@@ -38,7 +38,7 @@ import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitFor
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
 import { computeLayout } from "@/core/layout/elk";
-import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes } from "./layoutInput";
+import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes, layoutGroupsOf } from "./layoutInput";
 import { usePlacementStore } from "@/store/placementStore";
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
@@ -409,7 +409,13 @@ export function Canvas() {
         );
       } else {
         const input = buildLayoutInput(loaded.data, canvasId, navState.breadcrumb, navState.parentEdges);
-        positions = (await computeLayout(input.canvas, { ghostNodes: input.ghostNodes, ghostEdges: input.ghostEdges })).positions;
+        // Measured sizes go only with zones, so a canvas without them lays out as placement does.
+        const groups = layoutGroupsOf(getFrameModel(canvasId));
+        positions = (await computeLayout(input.canvas, {
+          ghostNodes: input.ghostNodes,
+          ghostEdges: input.ghostEdges,
+          ...(groups.length > 0 ? { groups, sizes: useNodeSizeStore.getState().sizes.get(canvasId) } : {}),
+        })).positions;
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

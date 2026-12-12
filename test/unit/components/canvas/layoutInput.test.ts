@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buildLayoutInput } from '@/components/canvas/layoutInput';
+import { buildLayoutInput, layoutGroupsOf } from '@/components/canvas/layoutInput';
 import { placeUnpositioned } from '@/core/layout/placement';
+import type { FrameModel, FrameZone } from '@/core/frames/types';
 import type { Canvas } from '@/types';
 
 const canvas: Canvas = {
@@ -121,5 +122,50 @@ describe('layoutAddedEntries (the view shown before the base is ready)', () => {
     const out = await layoutAddedEntries(canvas, isBase, drawn, '__root__', [{}], []);
     expect([...out.keys()].sort()).toEqual(['a1', 'a2']);
     for (const p of out.values()) expect(p.y).toBeGreaterThan(400);
+  });
+});
+
+describe('layoutGroupsOf', () => {
+  const zone = (id: string, members: string[], depth: number, parent?: string): FrameZone =>
+    ({ id, displayName: id, members, depth, parent, setsTrust: false });
+  const model: FrameModel = {
+    frames: new Map([
+      ['z1', zone('z1', ['a', 'z2', 'x', 'k'], 0)],
+      ['z2', zone('z2', ['b', 'x'], 1, 'z1')],
+      ['z3', zone('z3', ['k', 'c'], 0)],
+    ]),
+    order: ['z2', 'z1', 'z3'],
+    memberOf: new Map([['a', ['z1']], ['z2', ['z1']], ['x', ['z1', 'z2']], ['k', ['z1', 'z3']], ['b', ['z2']], ['c', ['z3']]]),
+    conflicts: new Set(['k']),
+  };
+
+  it('is empty without a frame model', () => {
+    expect(layoutGroupsOf(undefined)).toEqual([]);
+  });
+
+  it('lists each node once, in its innermost zone, a conflict under its first, nesting only through parent', () => {
+    expect(layoutGroupsOf(model)).toEqual([
+      { id: 'z1', members: ['a', 'k'] },
+      { id: 'z2', members: ['b', 'x'], parent: 'z1' },
+      { id: 'z3', members: ['c'] },
+    ]);
+  });
+
+  it('puts a conflict node under its first zone even when a later one is deeper', () => {
+    const deeper: FrameModel = {
+      frames: new Map([
+        ['z3', zone('z3', ['k'], 0)],
+        ['z1', zone('z1', ['z2'], 0)],
+        ['z2', zone('z2', ['k'], 1, 'z1')],
+      ]),
+      order: ['z2', 'z3', 'z1'],
+      memberOf: new Map([['k', ['z3', 'z2']], ['z2', ['z1']]]),
+      conflicts: new Set(['k']),
+    };
+    expect(layoutGroupsOf(deeper)).toEqual([
+      { id: 'z3', members: ['k'] },
+      { id: 'z1', members: [] },
+      { id: 'z2', members: [], parent: 'z1' },
+    ]);
   });
 });

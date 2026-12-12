@@ -1,7 +1,8 @@
 import type { Canvas, Edge, Node } from '@/types';
 import { placeUnpositioned, type PlacementInput } from '@/core/layout/placement';
 import { isBaseNode, type Combined } from '@/core/graph/combined';
-import type { GhostLayoutEdge, GhostLayoutNode } from '@/core/layout/elk';
+import type { GhostLayoutEdge, GhostLayoutNode, LayoutGroup } from '@/core/layout/elk';
+import type { FrameModel } from '@/core/frames/types';
 import { extractInheritedEdges } from './inheritedEdges';
 import { remapCrossScopeEdgesForLayout } from './layoutEdges';
 
@@ -52,6 +53,30 @@ export function buildLayoutInput(
     ghostNodes,
     ghostEdges: ghostEdges.filter((e) => known.has(e.source) && known.has(e.target)),
   };
+}
+
+/**
+ * The zones Auto Layout lays out as boxes: one per frame, in the model's order. A frame lists the
+ * zones nested in it, and two frames can list one node, but ELK needs a tree. So each node goes in
+ * one zone, its innermost (a node two unrelated zones list, in the first), and a nested zone is
+ * placed only through `parent`.
+ */
+export function layoutGroupsOf(model: FrameModel | undefined): LayoutGroup[] {
+  if (!model) return [];
+  const home = (id: string): string | undefined => {
+    const zones = model.memberOf.get(id) ?? [];
+    if (model.conflicts.has(id)) return zones[0];
+    let inner: string | undefined;
+    for (const z of zones) {
+      if (inner === undefined || (model.frames.get(z)?.depth ?? 0) > (model.frames.get(inner)?.depth ?? 0)) inner = z;
+    }
+    return inner;
+  };
+  return [...model.frames.values()].map((zone) => ({
+    id: zone.id,
+    members: zone.members.filter((id) => !model.frames.has(id) && home(id) === zone.id),
+    parent: zone.parent,
+  }));
 }
 
 type Positions = ReadonlyMap<string, { x: number; y: number }>;
