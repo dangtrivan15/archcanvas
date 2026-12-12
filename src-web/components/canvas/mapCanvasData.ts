@@ -138,11 +138,10 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
     const position = node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 };
     const zone = frames?.frames.get(node.id);
     if (frames && zone) {
-      // Dragging a frame moves what it's drawn round, and a base node never moves; an empty frame
-      // sits at the zone's own position instead.
-      const locked = zone.members.length
-        ? frameMemberIds(frames, node.id).some((m) => fixedNodeIds?.has(m))
-        : !!fixedNodeIds?.has(node.id);
+      // A base node never moves: not the zone itself (its membership is the base's, so a drop into
+      // another frame could only be refused), nor anything its frame is drawn round.
+      const locked =
+        !!fixedNodeIds?.has(node.id) || frameMemberIds(frames, node.id).some((m) => fixedNodeIds?.has(m));
       // Hidden until `placeFrames` gives it a rectangle: its own position is not where it's drawn.
       return {
         id: node.id,

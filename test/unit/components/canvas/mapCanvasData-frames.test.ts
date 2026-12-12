@@ -92,14 +92,16 @@ describe('mapCanvasNodes with a frame model', () => {
     expect(byId(nodes, 'api').draggable).toBe(false);
   });
 
-  it("a base zone whose members are all this project's own stays draggable; an empty base zone is locked", () => {
+  it("a base zone is locked whatever its members: all this project's own, or none", () => {
     const nodes = base(MODEL, new Set(['cluster', 'vendor']));
-    // Drawn round its members, a zone's own position is never written.
-    expect(byId(nodes, 'cluster').draggable).toBeUndefined();
-    expect(byId(nodes, 'cluster').data.frame!.locked).toBeUndefined();
-    // An empty frame sits at the zone's own position, which is the base's.
-    expect(byId(nodes, 'vendor').draggable).toBe(false);
-    expect(byId(nodes, 'vendor').data.frame!.locked).toBe(true);
+    // Its membership is the base's: a drop into another frame could only be refused.
+    for (const id of ['cluster', 'vendor']) {
+      expect(byId(nodes, id).draggable, id).toBe(false);
+      expect(byId(nodes, id).data.frame!.locked, id).toBe(true);
+    }
+    // A zone of this project's inside it is not.
+    expect(byId(nodes, 'apps').draggable).toBeUndefined();
+    expect(byId(nodes, 'apps').data.frame!.locked).toBeUndefined();
   });
 
   it('without a frame model, zones render as nodes as today', () => {

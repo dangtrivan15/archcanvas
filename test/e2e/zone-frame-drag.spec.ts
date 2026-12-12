@@ -1,6 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/githubRoute';
 import {
+  BASE_ZONES,
+  LOCAL_ZONES,
   boxOf,
   centre,
   containsOf,
@@ -117,6 +119,29 @@ test("a frame with a base member can't be dragged and shows the not-allowed curs
   expect(await translate(page, 'api')).toEqual(api);
   // Not even a pan.
   expect(await viewport(page).evaluate((el) => (el as HTMLElement).style.transform)).toBe(transform);
+  expect(await dirtyCount(page)).toBe(0);
+});
+
+test("a base zone holding only this project's nodes can't be dragged either", async ({ page }) => {
+  // Edge is empty in the base; the project appends its own Cache to it.
+  await openExtending(
+    page,
+    `${LOCAL_ZONES}  - { id: edge, contains: { append: [cache] } }\n`,
+    `${BASE_ZONES}  - { id: edge, type: zone/network, displayName: Edge, position: { x: 400, y: 0 } }\n`,
+  );
+  await expect(label(page, 'edge')).toHaveCSS('cursor', 'not-allowed');
+  const edge = await boxOf(page, 'edge');
+  const cache = await translate(page, 'cache');
+
+  const from = await labelCentre(page, 'edge');
+  await drag(page, from, { x: from.x + 80, y: from.y }, async () => {
+    expect(await boxOf(page, 'edge')).toEqual(edge);
+    expect(await translate(page, 'cache')).toEqual(cache);
+  });
+
+  expect(await boxOf(page, 'edge')).toEqual(edge);
+  expect(await translate(page, 'cache')).toEqual(cache);
+  expect(await containsOf(page, 'edge')).toEqual({ append: ['cache'] });
   expect(await dirtyCount(page)).toBe(0);
 });
 

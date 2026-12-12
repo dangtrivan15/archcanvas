@@ -142,10 +142,10 @@ export async function openZones(page: Page): Promise<void> {
 }
 
 /**
- * Opens `LOCAL_ZONES` on an in-memory filesystem (`window.__files__`), with `BASE_ZONES` injected as its
- * base through the opener override, so no request reaches GitHub.
+ * Opens `local` (by default `LOCAL_ZONES`) on an in-memory filesystem (`window.__files__`), with `base`
+ * (by default `BASE_ZONES`) injected as its base through the opener override, so no request reaches GitHub.
  */
-export async function openExtending(page: Page): Promise<void> {
+export async function openExtending(page: Page, local = LOCAL_ZONES, base = BASE_ZONES): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
   await page.evaluate(
@@ -179,7 +179,7 @@ export async function openExtending(page: Page): Promise<void> {
       w.__archcanvas_baseStore__.getState().setOpenerOverride(async () => baseFs);
       await w.__archcanvas_fileStore__.getState().openProject(makeFs('local', files));
     },
-    [LOCAL_ZONES, BASE_ZONES] as const,
+    [local, base] as const,
   );
   await expect(node(page, 'cache')).toBeVisible();
   await settle(page, ['core']);
