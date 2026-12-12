@@ -256,4 +256,21 @@ describe('pushed spots are written with the next position write', () => {
     expect(usePlacementStore.getState().pushed.has(id)).toBe(false);
     expect(undoDepth()).toBe(before + 1);
   });
+
+  it('a move with nothing to pin still drops the pushed spots before the next write in the batch', () => {
+    // No displayed spot for c and only a pushed: once the move skips a's own spot, it has no pins.
+    usePlacementStore.getState().setDisplayed(id, new Map());
+    usePlacementStore.getState().setPushed(id, new Map([['a', { x: 300, y: 0 }]]));
+    const hs = useHistoryStore.getState();
+    hs.beginBatch();
+    try {
+      useGraphStore.getState().updateNodePosition(id, 'a', { x: 5, y: 5 });
+      useGraphStore.getState().updateNodePosition(id, 'b', { x: 20, y: 20 });
+    } finally {
+      hs.commitBatch();
+    }
+    expect(nodeOf('a').position).toMatchObject({ x: 5, y: 5 });
+    expect(nodeOf('b').position).toMatchObject({ x: 20, y: 20 });
+    expect(usePlacementStore.getState().pushed.has(id)).toBe(false);
+  });
 });

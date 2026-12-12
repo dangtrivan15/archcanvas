@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, cleanup } from '@testing-library/react';
 
 type Pos = { x: number; y: number };
 const pendingRuns: Array<{ input: { canvas: { nodes?: Array<{ id: string }> } }; resolve: (m: Map<string, Pos>) => void }> = [];
@@ -708,7 +708,7 @@ describe('useCanvasRenderer: zone frames', () => {
   const S = { width: 140, height: 60 };
   const measure = (m: Record<string, { width: number; height: number }>) =>
     act(() => useNodeSizeStore.getState().record(ROOT_CANVAS_KEY, Object.entries(m)));
-  const nodeOf = (nodes: { id: string }[], id: string) => nodes.find((n) => n.id === id)!;
+  const nodeOf = <T extends { id: string }>(nodes: T[], id: string): T => nodes.find((n) => n.id === id)!;
   const stored = (id: string) =>
     useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === id)!.position;
 
@@ -735,6 +735,8 @@ describe('useCanvasRenderer: zone frames', () => {
   });
 
   afterEach(() => {
+    // Unmount first: the hook subscribes to sizes, and a reset while mounted re-renders it outside act.
+    cleanup();
     usePlacementStore.setState({ pushed: new Map() });
     useNodeSizeStore.getState().reset();
   });
