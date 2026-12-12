@@ -1,0 +1,45 @@
+/* Zone frame, look H: a solid line round the members, no fill. A zone that sets trust gets the heavy line.
+   No transition, animation or keyframes (milestone 47): frames appear, resize and recolour instantly. */
+.zone-frame { --_frame-line: var(--color-frame-faint); position: relative; box-sizing: border-box; border: 1px solid var(--_frame-line); pointer-events: none; }
+/* 3px, not the design's 2.75px: Chromium floors border widths to whole pixels. */
+.zone-frame-trust { --_frame-line: var(--color-frame-strong); border-width: 3px; }
+.zone-frame-group { --_frame-line: var(--color-frame-faint); border-width: 1px; }
+.zone-frame:hover:not(.selected) { border-color: color-mix(in srgb, var(--color-node-selected-border) 45%, var(--_frame-line)); }
+/* The ring too: on Rosé Pine Dawn the selection colour barely differs from the heavy line. */
+.zone-frame.selected { border-color: var(--color-node-selected-border); box-shadow: 0 0 0 2px var(--color-node-selected-ring); }
+.zone-frame-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: calc(0.75rem * var(--node-text-scale, 1));
+  font-weight: 600;
+  color: var(--color-frame-label);
+  pointer-events: auto;
+  user-select: none;
+}
+.zone-frame-icon { flex: none; display: flex; }
+.zone-frame-name { overflow: hidden; text-overflow: ellipsis; }
+.zone-frame-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  font-size: calc(0.625rem * var(--node-text-scale, 1));
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+  background-color: var(--color-muted);
+}
+.zone-frame-locked .zone-frame-label { cursor: not-allowed; }
+/* Strips reach 5px outside to 3px inside the padding edge, covering both line widths. */
+.zone-frame-hit { position: absolute; pointer-events: auto; }
+.zone-frame-hit[data-side='top'] { top: -5px; left: -5px; right: -5px; height: 8px; }
+.zone-frame-hit[data-side='bottom'] { bottom: -5px; left: -5px; right: -5px; height: 8px; }
+.zone-frame-hit[data-side='left'] { left: -5px; top: -5px; bottom: -5px; width: 8px; }
+.zone-frame-hit[data-side='right'] { right: -5px; top: -5px; bottom: -5px; width: 8px; }

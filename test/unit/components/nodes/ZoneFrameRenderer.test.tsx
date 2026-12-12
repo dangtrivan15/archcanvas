@@ -1,0 +1,94 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { FrameNodeData } from '@/components/canvas/types';
+import type { NodeDef } from '@/types/nodeDefSchema';
+import type { InlineNode } from '@/types/schema';
+import { FRAME_RADIUS, FRAME_LABEL_BAND } from '@/core/frames/geometry';
+import { environmentZoneDef } from '@/core/registry/builtins/zone/environment';
+import { vendorZoneDef } from '@/core/registry/builtins/zone/vendor';
+import { cloudAccountZoneDef } from '@/core/registry/builtins/zone/cloudAccount';
+
+vi.mock('@xyflow/react', () => ({
+  Handle: ({ type, position, id, title }: { type: string; position: string; id?: string; title?: string }) => (
+    <div
+      data-testid={`handle-${type}`}
+      data-handle-type={type}
+      data-handle-position={position}
+      data-handle-id={id}
+      data-handle-title={title}
+    />
+  ),
+  Position: { Left: 'left', Right: 'right' },
+}));
+
+const selected = new Set<string>();
+vi.mock('@/store/canvasStore', () => {
+  const state = {
+    get selectedNodeIds() { return selected; },
+  };
+  const hook = (selector?: (s: typeof state) => any) => (selector ? selector(state) : state);
+  hook.getState = () => state;
+  return { useCanvasStore: hook };
+});
+
+import { ZoneFrameRenderer } from '@/components/nodes/ZoneFrameRenderer';
+
+// Vitest compiles imported CSS to an empty module (css.include: [] by default), so the rules are read as text, as motion.test.ts:44 reads index.css.
+const CSS = readFileSync(resolve(__dirname, '../../../../src-web/components/nodes/zoneFrame.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const rule = (sel: string) => CSS.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+function zone(frame: Partial<FrameNodeData> = {}, nodeDef: NodeDef = environmentZoneDef, node: Partial<InlineNode> = {}) {
+  const data = { node: { id: 'prod', type: 'zone/environment', displayName: 'Production', ...node }, nodeDef, isRef: false,
+    frame: { setsTrust: false, width: 300, height: 200, ...frame } };
+  return render(<ZoneFrameRenderer {...({ data } as unknown as Parameters<typeof ZoneFrameRenderer>[0])} />).container.firstElementChild as HTMLElement;
+}
+beforeEach(() => selected.clear());
+
+describe('ZoneFrameRenderer', () => {
+  it('draws a zone that sets trust with the heavy line, any other zone with the thin one', () => {
+    expect(zone({ setsTrust: true, trust: 'internal' }).className).toBe('zone-frame zone-frame-trust');
+    expect(zone().className).toBe('zone-frame zone-frame-group');
+  });
+  it('is exactly width × height, with the frame radius and the label band', () => {
+    const root = zone({ width: 320, height: 180 });
+    expect([root.style.width, root.style.height, root.style.borderRadius]).toEqual(['320px', '180px', `${FRAME_RADIUS}px`]);
+    expect(root.querySelector<HTMLElement>('.zone-frame-label')!.style.height).toBe(`${FRAME_LABEL_BAND}px`);
+  });
+  it('labels the zone with its display name, else its id', () => {
+    expect(zone().querySelector('.zone-frame-label')!.textContent).toBe('Production');
+    expect(zone({}, environmentZoneDef, { displayName: undefined }).querySelector('.zone-frame-label')!.textContent).toBe('prod');
+  });
+  it('shows "trust: <level>" only on a zone that sets trust itself', () => {
+    expect(zone({ setsTrust: true, trust: 'internal' }).querySelector('.zone-frame-tag')?.textContent).toBe('trust: internal');
+    expect(zone().querySelector('.zone-frame-tag')).toBeNull();
+  });
+  it.each([['zone/vendor', vendorZoneDef, 'lucide-cloud-cog'], ['zone/cloud-account', cloudAccountZoneDef, 'lucide-cloud']] as const)(
+    'puts the cloud mark on a %s label', (_type, def, icon) => {
+      expect(zone({}, def).querySelector(`.zone-frame-label svg.${icon}`)).not.toBeNull();
+    });
+  it('lets pointer events through its body; only the label and the line take them', () => {
+    expect([...zone().querySelectorAll<HTMLElement>('.zone-frame-hit')].map((el) => el.dataset.side)).toEqual(['top', 'right', 'bottom', 'left']);
+    expect(rule('.zone-frame')).toMatch(/pointer-events:\s*none/);
+    expect(rule('.zone-frame-label')).toMatch(/pointer-events:\s*auto/);
+    expect(rule('.zone-frame-hit')).toMatch(/pointer-events:\s*auto/);
+  });
+  it('has the default handles, after the line strips so a connection can start on the line', () => {
+    const root = zone();
+    const target = screen.getByTestId('handle-target');
+    const source = screen.getByTestId('handle-source');
+    expect([target.dataset.handleId, target.dataset.handlePosition, source.dataset.handleId, source.dataset.handlePosition])
+      .toEqual(['target', 'left', 'source', 'right']);
+    const lastStrip = [...root.querySelectorAll('.zone-frame-hit')].at(-1)!;
+    expect(lastStrip.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  it('draws a selected zone in the selection style', () => {
+    selected.add('prod');
+    expect(zone().classList).toContain('selected');
+  });
+  it("shows not-allowed on a locked zone's label", () => {
+    expect(zone({ locked: true }).classList).toContain('zone-frame-locked');
+    expect(rule('.zone-frame-locked .zone-frame-label')).toMatch(/cursor:\s*not-allowed/);
+  });
+  it('never animates (milestone 47)', () => expect(CSS).not.toMatch(/transition|animation|@keyframes/));
+});

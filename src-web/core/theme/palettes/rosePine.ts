@@ -44,6 +44,9 @@ export const rosePine: ThemePalette = {
     edgeAsync: '#907aa9',
     edgeDefault: '#9893a5',
     canvasDot: '#dfdad9',
+    frameStrong: '#797593', // Subtle, = input
+    frameFaint: '#9893a5', // Muted, = nodeRefBorder
+    frameLabel: '#575279', // Text, = foreground
     // Namespace tints — light (Rose Pine Dawn)
     nsComputeBg: '#f2f0ff',
     nsComputeBorder: '#907aa9',
@@ -115,6 +118,9 @@ export const rosePine: ThemePalette = {
     edgeAsync: '#c4a7e7',
     edgeDefault: '#6e6a86',
     canvasDot: '#393552',
+    frameStrong: '#908caa', // Subtle, = mutedForeground
+    frameFaint: '#524f67', // Highlight High
+    frameLabel: '#908caa', // Subtle, = mutedForeground
     // Namespace tints — dark (Rose Pine)
     nsComputeBg: '#231f3a',
     nsComputeBorder: '#c4a7e7',
