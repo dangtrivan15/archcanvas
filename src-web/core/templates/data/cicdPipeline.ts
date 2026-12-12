@@ -81,6 +81,14 @@ export const cicdPipelineTemplate: ArchTemplate = {
         args: { engine: 'HashiCorp Vault' },
         position: { x: 100, y: 400 },
       },
+      {
+        id: 'docker-hub',
+        type: 'zone/vendor',
+        displayName: 'Docker Hub',
+        description: 'Image registry hosted by Docker Hub',
+        contains: ['registry'],
+        position: { x: 376, y: -36 },
+      },
     ],
     entities: [
       { name: 'Build', description: 'A single CI build run' },
