@@ -11,7 +11,7 @@ const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 
 /** One zone drawn as a frame: a line round its members, a label top left. No fill, so what's inside stays clickable. */
 export function ZoneFrameRenderer({ data }: NodeProps<RFNode<CanvasNodeData>>) {
-  const { node, nodeDef, frame } = data;
+  const { node, nodeDef, frame, diffStatus } = data;
   const isSelected = useCanvasStore((s) => s.selectedNodeIds.has(node.id));
   if (!frame) return null;
 
@@ -21,6 +21,8 @@ export function ZoneFrameRenderer({ data }: NodeProps<RFNode<CanvasNodeData>>) {
     frame.setsTrust ? 'zone-frame-trust' : 'zone-frame-group',
     isSelected ? 'selected' : '',
     frame.locked ? 'zone-frame-locked' : '',
+    diffStatus ? `diff-${diffStatus}` : '',
+    frame.ghost ? 'zone-frame-ghost' : '',
   ]
     .filter(Boolean)
     .join(' ');

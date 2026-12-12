@@ -46,3 +46,14 @@
 .zone-frame-hit[data-side='bottom'] { bottom: -5px; left: -5px; right: -5px; height: 8px; }
 .zone-frame-hit[data-side='left'] { left: -5px; top: -5px; bottom: -5px; width: 8px; }
 .zone-frame-hit[data-side='right'] { right: -5px; top: -5px; bottom: -5px; width: 8px; }
+
+/* Diff overlay. Last, and `.react-flow__node` ahead of each line rule, so diff beats hover (0,3,0) and selection as on nodes.
+   Only colours: the line keeps its width, and nothing animates. */
+.react-flow__node .zone-frame.diff-added { border-color: var(--color-diff-added-border); }
+.react-flow__node .zone-frame.diff-modified { border-color: var(--color-diff-modified-border); }
+.react-flow__node .zone-frame.diff-removed { border-color: color-mix(in srgb, var(--color-diff-removed-border) 65%, var(--color-background)); }
+.zone-frame.diff-added .zone-frame-label { color: var(--color-success-foreground); background-color: var(--color-diff-added-bg); box-shadow: 0 0 0 4px var(--color-diff-added-bg); border-radius: 4px; }
+.zone-frame.diff-modified .zone-frame-label { color: var(--color-warning-foreground); background-color: var(--color-diff-modified-bg); box-shadow: 0 0 0 4px var(--color-diff-modified-bg); border-radius: 4px; }
+.zone-frame.diff-removed .zone-frame-label { color: var(--color-destructive); background-color: var(--color-diff-removed-bg); box-shadow: 0 0 0 4px var(--color-diff-removed-bg); border-radius: 4px; }
+.zone-frame.zone-frame-ghost,
+.zone-frame.zone-frame-ghost * { pointer-events: none; }

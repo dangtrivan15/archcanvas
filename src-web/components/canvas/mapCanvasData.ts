@@ -1,5 +1,5 @@
 import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
-import { hasNodeType, listEntries, type Canvas, type InlineNode } from '@/types';
+import { hasNodeType, listEntries, isAppend, type Canvas, type InlineNode } from '@/types';
 import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types';
 import { PROTOCOL_STYLES } from './types';
 import type { CanvasDiff } from '@/core/diff/types';
@@ -11,6 +11,8 @@ import type { Box, FrameModel, Point, Size } from '@/core/frames/types';
 import { EMPTY_FRAME, UNMEASURED_NODE, frameRects } from '@/core/frames/geometry';
 import { resolvePushes } from '@/core/frames/push';
 import { frameMemberIds } from '@/store/frameWrites';
+import { buildFrameModel } from '@/core/frames/model';
+import { ROOT_CANVAS_KEY, MAIN_CANVAS_FILE, type LoadedCanvas } from '@/storage/fileResolver';
 
 // ---------------------------------------------------------------------------
 // Helpers for computing derived node data
@@ -350,6 +352,37 @@ interface MapRemovedNodesOptions {
   resolve: (type: string) => import('@/types/nodeDefSchema').NodeDef | undefined;
   /** Where a ghost of a node with no saved position is drawn: where the base places it. */
   placed?: ReadonlyMap<string, { x: number; y: number }>;
+  /** The live canvas draws zones as frames, so a removed zone is drawn as a ghost frame too. */
+  drawFrames?: boolean;
+  /** This canvas's measured node sizes (the node minimum for a node not in it). */
+  sizes?: ReadonlyMap<string, Size>;
+}
+
+/**
+ * Frame model and rectangles of the base canvas alone: a ghost needs only its members, its nesting
+ * on this canvas and whether it sets trust. Undefined when the base writes `contains` as `{ append }`,
+ * as the overlay functions only take plain lists.
+ */
+function ghostFrames(
+  baseCanvas: Canvas,
+  placed: ReadonlyMap<string, Point> | undefined,
+  sizes: ReadonlyMap<string, Size> | undefined,
+): { model: FrameModel; rects: Map<string, Box> } | undefined {
+  const nodes = baseCanvas.nodes ?? [];
+  if (nodes.some((n) => 'contains' in n && isAppend(n.contains))) return undefined;
+  const root: LoadedCanvas = { filePath: MAIN_CANVAS_FILE, data: baseCanvas };
+  const model = buildFrameModel(
+    { root, canvases: new Map([[ROOT_CANVAS_KEY, root]]), byFile: new Map([[MAIN_CANVAS_FILE, root]]), errors: [] },
+    ROOT_CANVAS_KEY,
+  );
+  const boxes = new Map<string, Box>();
+  const origins = new Map<string, Point>();
+  for (const n of nodes) {
+    const p = n.position ?? placed?.get(n.id);
+    if (model.frames.has(n.id)) origins.set(n.id, p ?? { x: 0, y: 0 });
+    else if (p) boxes.set(n.id, { ...p, ...(sizes?.get(n.id) ?? UNMEASURED_NODE) });
+  }
+  return { model, rects: frameRects(model, boxes, origins) };
 }
 
 /**
@@ -359,8 +392,9 @@ interface MapRemovedNodesOptions {
  * dashed border, etc.).
  */
 export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNodeData>[] {
-  const { diff, baseCanvas, resolve, placed } = opts;
+  const { diff, baseCanvas, resolve, placed, drawFrames, sizes } = opts;
   if (!diff || !baseCanvas) return [];
+  const framed = drawFrames ? ghostFrames(baseCanvas, placed, sizes) : undefined;
 
   const baseNodeMap = new Map(
     (baseCanvas.nodes ?? []).map((n) => [n.id, n]),
@@ -375,6 +409,38 @@ export function mapRemovedNodes(opts: MapRemovedNodesOptions): RFNode<CanvasNode
 
     const isRef = 'ref' in baseNode;
     const nodeDef = hasNodeType(baseNode) ? resolve(baseNode.type) : undefined;
+
+    const zone = framed?.model.frames.get(nodeId);
+    const rect = framed?.rects.get(nodeId);
+    if (zone && rect) {
+      // Beneath every live frame; `style` overrides the pointer-events ReactFlow sets on the wrapper.
+      ghosts.push({
+        id: nodeId,
+        type: FRAME_NODE_TYPE,
+        position: { x: rect.x, y: rect.y },
+        width: rect.width,
+        height: rect.height,
+        zIndex: -3000 + zone.depth,
+        selectable: false,
+        draggable: false,
+        connectable: false,
+        style: { pointerEvents: 'none' },
+        data: {
+          node: baseNode,
+          nodeDef,
+          isRef: false,
+          diffStatus: 'removed',
+          frame: {
+            setsTrust: zone.setsTrust,
+            trust: zone.setsTrust ? zone.trust : undefined,
+            width: rect.width,
+            height: rect.height,
+            ghost: true,
+          },
+        },
+      });
+      continue;
+    }
 
     ghosts.push({
       id: nodeId,

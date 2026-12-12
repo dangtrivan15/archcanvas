@@ -224,6 +224,7 @@ export function useCanvasRenderer(): {
   );
 
   // Ghost nodes/edges for removed items (from the base canvas, not in current)
+  const drawFrames = frameModel !== undefined;
   const { removedNodes, removedEdges } = useMemo(() => {
     const none = { removedNodes: [] as RFNode<CanvasNodeData>[], removedEdges: [] as RFEdge<CanvasEdgeData>[] };
     let ghosts = none;
@@ -232,13 +233,13 @@ export function useCanvasRenderer(): {
     if (diffEnabled) {
       if (showRemoved) {
         ghosts = {
-          removedNodes: mapRemovedNodes({ diff: canvasDiff, baseCanvas, resolve }),
+          removedNodes: mapRemovedNodes({ diff: canvasDiff, baseCanvas, resolve, drawFrames, sizes }),
           removedEdges: mapRemovedEdges({ diff: canvasDiff, baseCanvas }),
         };
       }
     } else if (combined) {
       ghosts = {
-        removedNodes: mapRemovedNodes({ diff: combined.diff, baseCanvas: baseOfCanvas, resolve, placed: stage1Result?.positions }),
+        removedNodes: mapRemovedNodes({ diff: combined.diff, baseCanvas: baseOfCanvas, resolve, placed: stage1Result?.positions, drawFrames, sizes }),
         removedEdges: mapRemovedEdges({ diff: combined.diff, baseCanvas: baseOfCanvas }),
       };
     }
@@ -254,7 +255,7 @@ export function useCanvasRenderer(): {
           && !edgeHiddenIds?.has(e.source) && !edgeHiddenIds?.has(e.target),
       ),
     };
-  }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve, combined, baseOfCanvas, awaitingFirstPlacement, stage1Result, edgeHiddenIds]);
+  }, [diffEnabled, showRemoved, canvasDiff, baseCanvas, resolve, combined, baseOfCanvas, awaitingFirstPlacement, stage1Result, edgeHiddenIds, drawFrames, sizes]);
 
   // Inherited edges from parent scope (only when inside a child canvas)
   const { inheritedRFEdges, ghostNodes } = useMemo(() => {

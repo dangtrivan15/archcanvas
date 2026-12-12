@@ -2,10 +2,12 @@ import { describe, it, expect } from 'vitest';
 import type { Node as RFNode } from '@xyflow/react';
 import type { Canvas } from '@/types';
 import type { Box, FrameModel, FrameZone, Size } from '@/core/frames/types';
-import { EMPTY_FRAME } from '@/core/frames/geometry';
+import { EMPTY_FRAME, FRAME_PADDING, FRAME_LABEL_BAND } from '@/core/frames/geometry';
+import { diffCanvas } from '@/core/diff/engine';
 import type { CanvasNodeData } from '@/components/canvas/types';
 import {
   mapCanvasNodes,
+  mapRemovedNodes,
   layoutFrames,
   placeFrames,
   isMeasuredNode,
@@ -248,5 +250,66 @@ describe('node identity helpers', () => {
 
     const local = [localA, b];
     expect(keepUnchangedNodes([a, b], [a, b], local)).toBe(local);
+  });
+});
+
+describe('frames in the diff overlay', () => {
+  const makeCanvas = (partial: Partial<Canvas> = {}): Canvas => ({ project: { name: 'Test' }, nodes: [], edges: [], ...partial }) as Canvas;
+  const baseNodes = (contains: unknown = ['api', 'db']) => [
+    { id: 'edge', type: 'zone/network', displayName: 'Edge', trust: 'internal', contains, position: { x: 0, y: 0 } },
+    { id: 'api', type: 'compute/service', position: { x: 100, y: 100 } },
+    { id: 'db', type: 'data/database', position: { x: 300, y: 100 } },
+  ];
+  const baseC = makeCanvas({ trustLevels: ['internal'], nodes: baseNodes() } as any);
+  const current = makeCanvas({ trustLevels: ['internal'], nodes: [{ id: 'api', type: 'compute/service', position: { x: 100, y: 100 } }] } as any);
+  const sizes = new Map([['api', { width: 160, height: 60 }]]);
+  const ghostsOf = (b: Canvas, c: Canvas, drawFrames?: boolean) =>
+    mapRemovedNodes({ diff: diffCanvas(b, c, 'test'), baseCanvas: b, resolve: () => undefined, drawFrames, sizes });
+
+  it('a removed zone becomes one ghost frame around its base members, beneath live frames', () => {
+    const ghosts = ghostsOf(baseC, current, true);
+    expect(ghosts.map((g) => [g.id, g.type])).toEqual([['edge', 'archZoneFrame'], ['db', 'archNode']]);
+    const frame = ghosts[0];
+    expect(frame).toMatchObject({
+      position: { x: 100 - FRAME_PADDING, y: 100 - FRAME_LABEL_BAND },
+      width: 320 + 2 * FRAME_PADDING,
+      height: 60 + FRAME_LABEL_BAND + FRAME_PADDING,
+      zIndex: -3000, selectable: false, draggable: false, connectable: false, style: { pointerEvents: 'none' },
+      data: { diffStatus: 'removed', isRef: false, frame: { setsTrust: true, trust: 'internal', width: 368, height: 120, ghost: true } },
+    });
+    expect(frame.zIndex).toBeLessThan(-2000);
+  });
+
+  it('a removed zone with no members is an empty ghost frame at its base position', () => {
+    const b = makeCanvas({ nodes: [{ id: 'vendor', type: 'zone/vendor', displayName: 'Vendor', position: { x: 400, y: 50 } }] } as any);
+    const ghosts = ghostsOf(b, makeCanvas(), true);
+    expect(ghosts).toHaveLength(1);
+    expect(ghosts[0]).toMatchObject({
+      type: 'archZoneFrame', position: { x: 400, y: 50 }, width: EMPTY_FRAME.width, height: EMPTY_FRAME.height,
+      data: { frame: { setsTrust: false, ghost: true } },
+    });
+  });
+
+  it('without frames on the live canvas a removed zone stays an ordinary ghost', () => {
+    const edge = ghostsOf(baseC, current).find((g) => g.id === 'edge')!;
+    expect(edge).toMatchObject({ type: 'archNode', zIndex: -1 });
+  });
+
+  it('a base that writes contains as { append } draws no ghost frames', () => {
+    const b = makeCanvas({ trustLevels: ['internal'], nodes: baseNodes({ append: ['api', 'db'] }) } as any);
+    expect(ghostsOf(b, current, true).find((g) => g.id === 'edge')!.type).toBe('archNode');
+  });
+
+  it('a modified zone keeps its frame and carries the status', () => {
+    const cur = makeCanvas({ trustLevels: ['internal'], nodes: baseNodes(['api']) } as any);
+    const model: FrameModel = {
+      frames: new Map([['edge', z('edge', ['api'], { setsTrust: true, trust: 'internal' })]]),
+      order: ['edge'], memberOf: new Map([['api', ['edge']]]), conflicts: new Set(),
+    };
+    const nodes = mapCanvasNodes({
+      canvas: cur, resolve: () => undefined, canvasesRef: undefined, frames: model,
+      diff: diffCanvas(baseC, cur, 'test'),
+    });
+    expect(byId(nodes, 'edge')).toMatchObject({ type: 'archZoneFrame', data: { diffStatus: 'modified' } });
   });
 });

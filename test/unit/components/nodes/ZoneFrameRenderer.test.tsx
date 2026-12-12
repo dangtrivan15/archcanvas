@@ -103,4 +103,48 @@ describe('ZoneFrameRenderer', () => {
     expect(rule('.zone-frame-locked .zone-frame-label')).toMatch(/cursor:\s*not-allowed/);
   });
   it('never animates (milestone 47)', () => expect(CSS).not.toMatch(/transition|animation|@keyframes/));
+
+  describe('diff overlay', () => {
+    for (const status of ['added', 'modified', 'removed'] as const) {
+      it(`a ${status} frame takes diff-${status}, keeps its line class, and holds its label`, () => {
+        const data = { node: { id: 'prod', type: 'zone/environment', displayName: 'Production' }, nodeDef: environmentZoneDef, isRef: false,
+          diffStatus: status, frame: { setsTrust: true, trust: 'internal', width: 300, height: 200 } };
+        const root = render(<ZoneFrameRenderer {...({ data } as unknown as Parameters<typeof ZoneFrameRenderer>[0])} />).container.firstElementChild as HTMLElement;
+        expect(root.classList.contains(`diff-${status}`)).toBe(true);
+        expect(root.classList.contains('zone-frame-trust')).toBe(true);
+        expect(root.querySelector('.zone-frame-label')).not.toBeNull();
+      });
+    }
+
+    it('a frame without a diff status has no diff class', () => {
+      expect(zone({ setsTrust: true }).className).not.toMatch(/diff-/);
+    });
+
+    it('a ghost frame is marked zone-frame-ghost', () => {
+      expect(zone({ ghost: true }).classList.contains('zone-frame-ghost')).toBe(true);
+      expect(zone().classList.contains('zone-frame-ghost')).toBe(false);
+    });
+
+    it('the diff rules recolour the line and never change its width or animate', () => {
+      const rules = CSS.match(/[^{}]*\.diff-(added|removed|modified)[^{}]*\{[^}]*\}/g) ?? [];
+      expect(rules.length).toBeGreaterThanOrEqual(6);
+      for (const r of rules) {
+        expect(r).not.toMatch(/border(-[a-z]+)?-width|\bborder\s*:/);
+        expect(r).not.toMatch(/transition/);
+      }
+    });
+
+    it('the line rules out-rank hover and selection (three classes or more)', () => {
+      const lines = CSS.match(/[^{}]*\.diff-(added|removed|modified)\s*\{[^}]*border-color[^}]*\}/g) ?? [];
+      expect(lines).toHaveLength(3);
+      for (const r of lines) {
+        const sel = r.split('{')[0];
+        expect((sel.match(/\.[a-z-]+/g) ?? []).length).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it('nothing on a ghost frame takes pointer events', () => {
+      expect(CSS).toMatch(/\.zone-frame\.zone-frame-ghost \*[^{]*\{[^}]*pointer-events:\s*none/);
+    });
+  });
 });
