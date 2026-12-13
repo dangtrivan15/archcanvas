@@ -311,19 +311,64 @@ export function isMeasuredNode(n: RFNode<CanvasNodeData>): boolean {
 }
 
 /**
- * `nextStore` with each node whose store object is the same as in `prevStore` replaced by
- * ReactFlow's local copy of it. The local copy carries `measured`; a node object ReactFlow hasn't
- * seen is rebuilt without it, hidden and measured again. Returns `local` itself when nothing changed.
+ * True when ReactFlow sizes `next` from the DOM the way it sized `mine`, its copy of the node before
+ * it was mapped again: same renderer, drawn, and no size of its own (a frame has one).
  */
-export function keepUnchangedNodes<T extends { id: string }>(
-  prevStore: readonly T[],
-  nextStore: readonly T[],
-  local: T[],
-): T[] {
+function sizedLike(mine: RFNode<CanvasNodeData>, next: RFNode<CanvasNodeData>): boolean {
+  return next.type === mine.type && !next.hidden && next.width === undefined && next.height === undefined;
+}
+
+/**
+ * `nextStore` as ReactFlow is to be given it. ReactFlow forgets what it knows of a node object it
+ * hasn't seen: it hides the node until measured again, and drops its selection. So:
+ * - a node whose store object is the same as in `prevStore` is ReactFlow's copy (`local`);
+ * - a node mapped again (same id, a new object, as after every edit and registry replace) keeps
+ *   ReactFlow's measured size, unless ReactFlow now sizes it another way (`sizedLike`). ReactFlow
+ *   goes on observing it, so a size that really changed is still reported;
+ * - and it stays selected if ReactFlow had it selected and `selectedIds`, the selection store's
+ *   nodes, still holds it. The store moves on without ReactFlow (a paste selects the copies), and a
+ *   selection the user no longer sees must not be kept for a drag to move.
+ * Returns `local` itself when nothing changed.
+ */
+export function keepReactFlowState(
+  prevStore: readonly RFNode<CanvasNodeData>[],
+  nextStore: readonly RFNode<CanvasNodeData>[],
+  local: RFNode<CanvasNodeData>[],
+  selectedIds: ReadonlySet<string>,
+): RFNode<CanvasNodeData>[] {
   const prevById = new Map(prevStore.map((n) => [n.id, n]));
   const localById = new Map(local.map((n) => [n.id, n]));
-  const out = nextStore.map((n) => (prevById.get(n.id) === n ? (localById.get(n.id) ?? n) : n));
+  const out = nextStore.map((n) => {
+    const before = prevById.get(n.id);
+    const mine = localById.get(n.id);
+    if (!before || !mine) return n;
+    if (before === n) return mine;
+    const { width, height } = mine.measured ?? {};
+    const measured = width !== undefined && height !== undefined && sizedLike(mine, n) ? { width, height } : undefined;
+    const selected = !!mine.selected && selectedIds.has(n.id);
+    return measured || selected ? { ...n, ...(measured && { measured }), ...(selected && { selected }) } : n;
+  });
   return out.length === local.length && out.every((n, i) => n === local[i]) ? local : out;
+}
+
+/**
+ * Ids of the nodes mapped again that keep their measured size (as `keepReactFlowState` gives it) and
+ * may draw other handles than before. ReactFlow reads handle positions only when it measures a node,
+ * and it measures one again by itself only when its size changes. A node's handles are its type's
+ * ports, which change only when the type resolves to another definition (a registry replace, a type
+ * now known or unknown).
+ */
+export function handlesToRemeasure(
+  prevStore: readonly RFNode<CanvasNodeData>[],
+  nextStore: readonly RFNode<CanvasNodeData>[],
+): string[] {
+  const prevById = new Map(prevStore.map((n) => [n.id, n]));
+  return nextStore
+    .filter((n) => {
+      const before = prevById.get(n.id);
+      return !!before && before !== n && sizedLike(before, n) && before.data.nodeDef !== n.data.nodeDef;
+    })
+    .map((n) => n.id);
 }
 
 interface MapEdgesOptions {

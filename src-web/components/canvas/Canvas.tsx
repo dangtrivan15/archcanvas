@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, applyNodeChanges } from "@xyflow/react";
+import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, useUpdateNodeInternals, applyNodeChanges } from "@xyflow/react";
 import type { Node as RFNode, Edge as RFEdge, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
 import { useCanvasRenderer } from "./hooks/useCanvasRenderer";
 import { useCanvasKeyboard } from "./hooks/useCanvasKeyboard";
@@ -49,7 +49,7 @@ import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
-import { FRAME_NODE_TYPE, isMeasuredNode, keepUnchangedNodes } from './mapCanvasData';
+import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState } from './mapCanvasData';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { getFrameModel } from '@/store/frameModel';
 import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
@@ -107,20 +107,40 @@ export function Canvas() {
   // Where dropped nodes stay while the zone dialog asks about them; nothing is written until it is answered.
   const heldRef = useRef<ReadonlyMap<string, Point> | null>(null);
   const followRef = useRef<Follow | null>(null);
+  // The canvas the last sync's nodes are on: a node of the same id on another canvas is another node.
+  const canvasId = useNavigationStore((s) => s.currentCanvasId);
+  const syncedCanvasRef = useRef(canvasId);
+  // Nodes whose handles ReactFlow is to measure again once it has been given them.
+  const remeasureRef = useRef<string[]>([]);
+  const updateNodeInternals = useUpdateNodeInternals();
 
   useEffect(() => {
-    const prev = prevStoreNodesRef.current;
+    const sameCanvas = syncedCanvasRef.current === canvasId;
+    syncedCanvasRef.current = canvasId;
+    const prev = sameCanvas ? prevStoreNodesRef.current : [];
     prevStoreNodesRef.current = storeNodes;
     frameIdsRef.current = idsWhere(storeNodes, isFrameNode);
     measuredIdsRef.current = idsWhere(storeNodes, isMeasuredNode);
-    // A node object ReactFlow hasn't seen loses `measured` and is hidden and measured again; a size
-    // update re-lays only frames and pushed nodes, so every other node keeps ReactFlow's copy.
+    // Every edit and registry replace maps every node again. ReactFlow keeps each node's measured
+    // size and selection across it (keepReactFlowState), so no node is hidden to be measured again.
+    // The selection is read, not subscribed to: selecting must never map the nodes again.
+    const selectedIds = useCanvasStore.getState().selectedNodeIds;
+    remeasureRef.current.push(...handlesToRemeasure(prev, storeNodes));
     const held = heldRef.current;
     setRfNodes((local) => {
-      const kept = keepUnchangedNodes(prev, storeNodes, local);
+      const kept = keepReactFlowState(prev, storeNodes, local, selectedIds);
       return held ? placeAt(kept, held) : kept;
     });
-  }, [storeNodes]);
+  }, [storeNodes, canvasId]);
+
+  // A node that keeps its measured size also keeps its old handle positions, so one whose ports may
+  // have changed is measured again. Runs once ReactFlow has the nodes; the measuring waits a frame.
+  useEffect(() => {
+    const ids = remeasureRef.current;
+    if (ids.length === 0) return;
+    remeasureRef.current = [];
+    updateNodeInternals(ids);
+  }, [rfNodes, updateNodeInternals]);
 
   // Every node back where the store has it. A dragged node's local copy keeps its dropped spot even
   // though its store object never changed, so positions come from the store, not the keep rule.
