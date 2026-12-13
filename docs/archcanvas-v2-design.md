@@ -504,7 +504,7 @@ Three layers, loaded in priority order:
     internal-service.yaml
 ```
 
-Loaded on project open. If a project-local NodeDef has the same `namespace/name` as a built-in, the project-local version wins.
+Loaded on project open. If a project-local NodeDef has the same `namespace/name` as a built-in, the project-local version wins when its version is higher than the built-in's, or when the lockfile records it as the project's own; an unrecorded copy that is not newer loses, with a warning.
 
 #### Remote Registry
 

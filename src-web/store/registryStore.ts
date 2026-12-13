@@ -163,6 +163,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
       let remoteInstalled = new Map<string, NodeDef>();
       let remoteOfficialNodeDefs = new Map<string, NodeDef>();
       let loadErrors: Array<{ file: string; message: string }> = [];
+      let loadWarnings: string[] = [];
 
       let lockfile: LockfileData | null = null;
       if (fs) {
@@ -174,6 +175,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         remoteInstalled = result.remoteInstalledNodeDefs;
         remoteOfficialNodeDefs = result.remoteOfficialNodeDefs;
         loadErrors = result.errors;
+        loadWarnings = result.warnings;
       }
 
       const own = createRegistry(builtins, authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
@@ -216,8 +218,8 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
       if (loadErrors.length > 0) {
         console.warn('[registryStore] NodeDef load errors:', loadErrors);
       }
-      if (warnings.length > 0) {
-        console.warn('[registryStore] Registry warnings:', warnings);
+      if (loadWarnings.length > 0 || warnings.length > 0) {
+        console.warn('[registryStore] Registry warnings:', [...loadWarnings, ...warnings]);
       }
 
       if (remoteInstalled.size > 0) {

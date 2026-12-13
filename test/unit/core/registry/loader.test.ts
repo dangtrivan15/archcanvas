@@ -322,3 +322,64 @@ spec:
     expect(result.remoteInstalledNodeDefs.has('community/remote-node')).toBe(true);
   });
 });
+
+describe('unrecorded copies of a built-in type', () => {
+  const [builtin] = [...loadBuiltins().values()];
+  const key = `${builtin.metadata.namespace}/${builtin.metadata.name}`;
+  const [major] = builtin.metadata.version.split('.').map(Number);
+  const copy = (version: string) =>
+    validNodeDefYaml
+      .replace('custom-node', builtin.metadata.name)
+      .replace('namespace: custom', `namespace: ${builtin.metadata.namespace}`)
+      .replace('"1.0.0"', `"${version}"`);
+  const seed = (version: string) => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/nodedefs/copy.yaml': copy(version) });
+    return fs;
+  };
+
+  it('an older unrecorded copy is not authored and a warning names the file and both versions', async () => {
+    const result = await loadProjectLocal(seed('0.0.1'));
+    expect(result.nodeDefs.has(key)).toBe(false);
+    expect(result.warnings).toEqual([
+      `copy.yaml is an older copy of the built-in type ${key} (0.0.1 < ${builtin.metadata.version}), so the built-in is used. Raise its version to use your copy.`,
+    ]);
+  });
+
+  it('a copy at the same version loses too', async () => {
+    const result = await loadProjectLocal(seed(builtin.metadata.version));
+    expect(result.nodeDefs.has(key)).toBe(false);
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  it('a higher-version unrecorded copy is authored, without a warning', async () => {
+    const result = await loadProjectLocal(seed(`${major + 1}.0.0`));
+    expect(result.nodeDefs.has(key)).toBe(true);
+    expect(result.warnings).toHaveLength(0);
+  });
+
+  it('a copy recorded as local stays authored', async () => {
+    const lockfile: LockfileData = {
+      lockfileVersion: 1,
+      resolvedAt: '2026-04-14T12:00:00Z',
+      entries: { [key]: { version: '0.0.1', source: 'local' } },
+    };
+    const result = await loadProjectLocal(seed('0.0.1'), lockfile);
+    expect(result.nodeDefs.has(key)).toBe(true);
+    expect(result.warnings).toHaveLength(0);
+  });
+
+  it('a copy whose version does not compare cleanly stays authored', async () => {
+    const result = await loadProjectLocal(seed('not-a-version'));
+    expect(result.nodeDefs.has(key)).toBe(true);
+    expect(result.warnings).toHaveLength(0);
+  });
+
+  it('a file with a new key stays authored, without a warning', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml });
+    const result = await loadProjectLocal(fs);
+    expect(result.nodeDefs.has('custom/custom-node')).toBe(true);
+    expect(result.warnings).toHaveLength(0);
+  });
+});
