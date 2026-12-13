@@ -103,7 +103,7 @@ export function subscribeValidationAutoRun(): () => void {
     if (state.version !== prev.version || state.status !== prev.status) scheduleRun();
   });
   const unsubRegistry = useRegistryStore.subscribe((state, prev) => {
-    if (state.loadWarnings !== prev.loadWarnings) scheduleRun();
+    if (state.registry !== prev.registry || state.loadWarnings !== prev.loadWarnings) scheduleRun();
   });
   const unsubNav = useNavigationStore.subscribe((state, prev) => {
     if (state.currentCanvasId !== prev.currentCanvasId) {

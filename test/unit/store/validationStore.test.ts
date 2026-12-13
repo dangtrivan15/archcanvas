@@ -93,6 +93,34 @@ describe('subscribeValidationAutoRun', () => {
     }
   });
 
+  it('re-runs when the registry is replaced with no warning change', () => {
+    const unsubscribe = subscribeValidationAutoRun();
+    try {
+      useRegistryStore.setState({ registry: { ...useRegistryStore.getState().registry! } as any });
+      vi.advanceTimersByTime(500);
+      expect(useValidationStore.getState().report).not.toBeNull();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('re-runs once when the registry is replaced, even with the warnings changing too', () => {
+    const unsubscribe = subscribeValidationAutoRun();
+    const spy = vi.spyOn(useValidationStore.getState(), 'runValidation');
+    try {
+      const registry = useRegistryStore.getState().registry;
+      useRegistryStore.setState({ registry: { ...registry! } as any });
+      expect(useValidationStore.getState().report).toBeNull();
+      useRegistryStore.setState({ registry: { ...registry! } as any, loadWarnings: [{ file: 'a.yaml', message: 'm' }] });
+      vi.advanceTimersByTime(500);
+      expect(useValidationStore.getState().report).not.toBeNull();
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+      spy.mockRestore();
+    }
+  });
+
   it('coalesces rapid canvas mutations into a single debounced run', () => {
     const unsubscribe = subscribeValidationAutoRun();
     try {
