@@ -230,7 +230,9 @@ test.describe('first-open framing', () => {
   // Type keys are set in the code font, and several here are wider than their node's name, so the
   // font widens those nodes when it arrives. Held back, it lands after the canvas is first drawn.
   test('the opening fit waits for the code font that sizes the nodes', async ({ page }, testInfo) => {
+    let held = 0;
     await page.route('**/fonts/monaspace-argon/**', async (route) => {
+      held++;
       await new Promise((r) => setTimeout(r, 500));
       await route.continue();
     });
@@ -238,6 +240,8 @@ test.describe('first-open framing', () => {
     await recordTimeline(page);
     await openFromGate(page);
     await expectFramed(page, testInfo);
+    // The font really was held back: moved font files would leave this test proving nothing.
+    expect(held, 'requests for the code font that were held back').toBeGreaterThan(0);
 
     const opened = parseTransform(await viewportTransform(page));
     const refitted = parseTransform(await fitViewTransform(page));
