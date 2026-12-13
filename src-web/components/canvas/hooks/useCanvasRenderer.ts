@@ -121,8 +121,12 @@ export function useCanvasRenderer(): {
     for (const n of combined.canvas.nodes ?? []) if (!n.position && baseNodeIds?.has(n.id)) free.add(n.id);
     for (const [id, d] of combined.diff.nodes) if (d.status === 'removed') free.add(id);
     if (!(baseOfCanvas.nodes ?? []).some((n) => !n.position && free.has(n.id))) return null;
-    return buildLayoutInput(baseOfCanvas, canvasId, breadcrumb, parentEdges, groups, framed);
-  }, [combined, baseOfCanvas, baseNodeIds, canvasId, breadcrumb, parentEdges, groups, framed]);
+    // A zone is framed here only by members the base lists: own members of a base zone must not
+    // change the base-alone placement, or base nodes would move when the project adds to a zone.
+    const baseIds = new Set((baseOfCanvas.nodes ?? []).map((n) => n.id));
+    const baseFramed = framedZonesOf(frameModel, (id) => baseIds.has(id));
+    return buildLayoutInput(baseOfCanvas, canvasId, breadcrumb, parentEdges, groups, baseFramed);
+  }, [combined, baseOfCanvas, baseNodeIds, canvasId, breadcrumb, parentEdges, groups, frameModel]);
   const stage1Key = useMemo(() => (stage1Input ? placementKey(stage1Input) : null), [stage1Input]);
   const stage1Result = usePlacementStore((s) => s.results.get(stage1Id));
   const stage1Current = stage1Key === null || stage1Result?.key === stage1Key;

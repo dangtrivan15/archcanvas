@@ -29,6 +29,7 @@ import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { placementKey, type PlacementInput } from '@/core/layout/placement';
 import { useCanvasRenderer } from '@/components/canvas/hooks/useCanvasRenderer';
 
 function yamlOf(data: Record<string, unknown>): string {
@@ -661,6 +662,34 @@ describe('useCanvasRenderer: layout of a project that extends another (1A)', () 
     await settle();
     expect(result.current.nodes.find((n) => n.id === 'b1')!.position).toEqual(pos(10, 10));
     expect(result.current.nodes.find((n) => n.id === 'mine')!.position).toEqual(pos(10, 600));
+  });
+
+  it('an own node added to an empty base zone leaves the base-alone placement input unchanged', () => {
+    const baseRoot = {
+      nodes: [
+        { id: 'z', type: 'zone/network', contains: [] },
+        { id: 'b1', type: 'compute/service' },
+        { id: 'b2', type: 'compute/service' },
+      ],
+    };
+    baseReady(baseRoot);
+    open({ nodes: [{ id: 'mine', add: true, type: 'data/cache' }] });
+    const alone = renderHook(() => useCanvasRenderer());
+    const before = pendingRuns[0].input as unknown as PlacementInput;
+    alone.unmount();
+    pendingRuns.length = 0;
+    usePlacementStore.getState().reset();
+
+    open({
+      nodes: [
+        { id: 'z', contains: { append: ['mine'] } },
+        { id: 'mine', add: true, type: 'data/cache' },
+      ],
+    });
+    renderHook(() => useCanvasRenderer());
+    const after = pendingRuns[0].input as unknown as PlacementInput;
+    expect(after.framed).toBeUndefined();
+    expect(placementKey(after)).toBe(placementKey(before));
   });
 
   it('a positionless added node is placed below all base nodes', async () => {

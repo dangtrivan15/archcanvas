@@ -75,9 +75,16 @@ export function buildLayoutInput(
   };
 }
 
-/** The zones a canvas draws round members (`PlacementInput.framed`), from its frame model. */
-export function framedZonesOf(model: FrameModel | undefined): string[] {
-  return model ? [...model.frames.values()].filter((z) => z.members.length > 0).map((z) => z.id) : [];
+/**
+ * The zones a canvas draws round members (`PlacementInput.framed`), from its frame model.
+ * With `isMember`, a zone counts only when one of its members passes (the base's own members, for
+ * the base-alone placement).
+ */
+export function framedZonesOf(model: FrameModel | undefined, isMember?: (id: string) => boolean): string[] {
+  if (!model) return [];
+  return [...model.frames.values()]
+    .filter((z) => (isMember ? z.members.some(isMember) : z.members.length > 0))
+    .map((z) => z.id);
 }
 
 /**

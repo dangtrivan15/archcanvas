@@ -65,6 +65,11 @@ describe('framedZonesOf', () => {
     expect(framedZonesOf(model)).toEqual(['z1', 'z2']);
     expect(framedZonesOf(undefined)).toEqual([]);
   });
+
+  it('with a member test, only zones that have a passing member', () => {
+    const model = frameModelOf({ z1: { members: ['base'] }, z2: { members: ['own'] }, e: { members: [] } }, ['base', 'own']);
+    expect(framedZonesOf(model, (id) => id === 'base')).toEqual(['z1']);
+  });
 });
 
 describe('layoutAddedNodes', () => {
