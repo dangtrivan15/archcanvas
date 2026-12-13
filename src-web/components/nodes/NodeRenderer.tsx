@@ -68,6 +68,9 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   // Per-instance color override — set via CSS custom properties so the CSS cascade
   // can still let diff overlay classes win (inline bg/border would beat everything).
   const instanceColor = !isRef && 'color' in node ? (node as { color?: string }).color : undefined;
+  const badgeCount = badges
+    ? Number(badges.hasNotes) + Number(badges.hasCodeRefs) + Number(badges.childCount > 0)
+    : 0;
   const nodeStyle = useMemo(() => {
     const style: Record<string, string> = {};
     if (instanceColor) {
@@ -77,14 +80,18 @@ export function NodeRenderer({ data }: NodeRendererProps) {
     if (customClipPath) {
       style['clipPath'] = customClipPath;
     }
+    if (badgeCount > 0) {
+      style['--badge-count'] = String(badgeCount);
+    }
     return Object.keys(style).length > 0 ? (style as unknown as React.CSSProperties) : undefined;
-  }, [instanceColor, customClipPath]);
+  }, [instanceColor, customClipPath, badgeCount]);
 
   const classNames = [
     'arch-node',
     `node-shape-${shape}`,
     isSelected ? 'selected' : '',
     isRef ? 'ref-node' : '',
+    badgeCount > 0 ? 'has-badges' : '',
     nodeDef === undefined && !isRef && nodeType ? 'unknown-type' : '',
     diffStatus ? `diff-${diffStatus}` : '',
   ]
@@ -131,7 +138,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
       )}
 
       {/* Metadata badges — notes, code refs, child count */}
-      {badges && (badges.hasNotes || badges.hasCodeRefs || badges.childCount > 0) && (
+      {badges && badgeCount > 0 && (
         <div className="arch-node-badges">
           {badges.hasNotes && (
             <span className="arch-node-badge" title="Has notes">
