@@ -76,6 +76,22 @@ async function createCopies(canvasId: string, nodes: Node[], edges: Edge[]): Pro
   return result;
 }
 
+let watching = false;
+/**
+ * Every project write goes through the file store, so any successful write clears a "Not saved"
+ * pill. A refusal changes nothing there, so it never clears the pill it has just set. Subscribed on
+ * first use: the file store isn't loaded yet when this module is.
+ */
+function watchProjectWrites(): void {
+  if (watching) return;
+  watching = true;
+  useFileStore.subscribe((state, prev) => {
+    if (state.project !== prev.project && useCanvasStore.getState().writeError !== null) {
+      useCanvasStore.getState().setWriteError(null);
+    }
+  });
+}
+
 export type ZoomTier = 'far' | 'medium' | 'close';
 
 /** Convert a raw zoom level to one of the three display density tiers. */
@@ -270,6 +286,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   },
 
   setWriteError(error) {
+    if (error !== null) watchProjectWrites();
     if (get().writeError !== error) set({ writeError: error });
   },
 }));

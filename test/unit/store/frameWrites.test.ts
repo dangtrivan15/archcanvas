@@ -19,6 +19,7 @@ import {
   dropOutcome,
   viewportToShow,
 } from '@/store/frameWrites';
+import { useGraphStore } from '@/store/graphStore';
 import { writeRefusalText } from '@/store/writeRefusal';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { useZoneDialogStore } from '@/store/zoneDialogStore';
@@ -557,5 +558,33 @@ describe('the Not saved pill', () => {
     useDiskSyncStore.setState({ readOnly: new Map() });
     await createInFrames(ROOT, [{ ...node('n3'), position: { x: 900, y: 900 } }], []);
     expect(err()).toBeNull();
+  });
+
+  it('any successful write clears the pill, not only a drop or create', () => {
+    open(own(), BASE);
+    expect(commitDrop(ROOT, P(['api', { x: 500, y: 0 }]), [{ nodeId: 'api', from: 'core' }])).toBe(false);
+    expect(err()).not.toBeNull();
+
+    expect(useGraphStore.getState().updateNode(ROOT, 'mine', { displayName: 'Renamed' }).ok).toBe(true);
+    expect(err()).toBeNull();
+  });
+
+  it('a create refused with no dialog, or after "Keep outside", stays silent', async () => {
+    const node = (id: string) => ({ id, type: 'compute/service', displayName: 'S', position: { x: 10, y: 0 } }) as unknown as Node;
+    open(c({ trustLevels: TRUST, nodes: [{ id: 'z', type: 'zone/network', displayName: 'Z', trust: 'internal', contains: ['a'] }, svc('a', 0, 0)] }));
+    // No dialog: a read-only canvas refuses the create without asking.
+    useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
+    expect((await createInFrames(ROOT, [node('n0')], []))?.ok).toBe(false);
+    expect(useZoneDialogStore.getState().pending).toBeNull();
+    expect(err()).toBeNull();
+    useDiskSyncStore.setState({ readOnly: new Map() });
+
+    // Keep outside, then the write is refused.
+    const p = createInFrames(ROOT, [node('n1')], []);
+    useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
+    useZoneDialogStore.getState().answer('decline');
+    expect((await p)?.ok).toBe(false);
+    expect(err()).toBeNull();
+    useDiskSyncStore.setState({ readOnly: new Map() });
   });
 });
