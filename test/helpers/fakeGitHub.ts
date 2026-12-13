@@ -25,11 +25,13 @@ export interface FakeGitHubOptions {
 export interface FakeGitHub {
   fetch: typeof fetch;
   handle(req: Request): Promise<Response>;
-  /** "<METHOD> <url>" for every request, in order. */
+  /** "<METHOD> <url>" for every GitHub request, in order. */
   requests: string[];
   /** Replaces, adds (or with null removes) a path; a replaced file keeps its listed sha, so the bytes served no longer match it. */
   edit(owner: string, repo: string, rev: string, path: string, entry: FakeEntry | null): void;
 }
+
+const GITHUB_HOSTS = new Set(['api.github.com', 'raw.githubusercontent.com']);
 
 interface Slot {
   entry: FakeEntry;
@@ -95,6 +97,9 @@ export function fakeGitHub(repos: FakeRepo[], opts: FakeGitHubOptions = {}): Fak
     states.set(`${def.owner}/${def.repo}`.toLowerCase(), state);
   }
   const requests: string[] = [];
+  // Installed as the global fetch, the fake answers GitHub only. Any other host goes to the fetch it
+  // replaced (in unit tests, the guard that refuses the community registry), unrecorded.
+  const elsewhere = globalThis.fetch;
 
   const treeRows = (state: RepoState, rev: string, dir: string, recursive: boolean): TreeRow[] => {
     const slots = state.commits.get(rev)!;
@@ -208,8 +213,10 @@ export function fakeGitHub(repos: FakeRepo[], opts: FakeGitHubOptions = {}): Fak
   return {
     handle,
     requests,
-    fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
-      handle(new Request(input, init))) as typeof fetch,
+    fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      return GITHUB_HOSTS.has(new URL(req.url).hostname) ? handle(req) : elsewhere(input, init);
+    }) as typeof fetch,
     edit(owner, repo, rev, path, entry) {
       const state = states.get(`${owner}/${repo}`.toLowerCase());
       const slots = state?.commits.get(rev);

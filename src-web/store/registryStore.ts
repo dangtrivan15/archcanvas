@@ -11,9 +11,11 @@ import { fetchRegistryStats } from '@/core/registry/remoteRegistry';
 import { checkNodeDefUpdates } from '@/core/registry/updateChecker';
 import { syncOfficialNodeDefs as syncOfficialNodeDefsFn } from '@/core/registry/officialSync';
 
+export type RegistryStatus = 'idle' | 'loading' | 'ready' | 'error';
+
 interface RegistryStoreState {
   registry: NodeDefRegistry | null;
-  status: 'idle' | 'loading' | 'ready' | 'error';
+  status: RegistryStatus;
   /** Types inherited from the projects this one extends; they rank above built-ins and below every tier of this project. */
   inherited: Map<string, NodeDef>;
 
@@ -63,6 +65,12 @@ interface Tiers {
   lockfile: LockfileData | null;
 }
 let lastTiers: Tiers | null = null;
+
+/**
+ * Counts `initialize` calls. A load publishes only while it is the latest, so the types of a
+ * project opened earlier never replace those of the one opened after it, whichever finishes last.
+ */
+let typeLoads = 0;
 
 /** Built-ins overridden by inherited types, outermost base first so the nearest base wins. */
 function withInherited(builtins: Map<string, NodeDef>, inherited: Map<string, NodeDef>): Map<string, NodeDef> {
@@ -157,6 +165,8 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   },
 
   initialize: async (fs?: FileSystem) => {
+    const load = ++typeLoads;
+    const superseded = () => load !== typeLoads;
     set({ status: 'loading' });
     lastTiers = null;
     try {
@@ -181,12 +191,15 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         loadWarnings = result.warnings;
       }
 
+      if (superseded()) return;
+
       const own = createRegistry(builtins, authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
 
-      // Auto-generate lockfile if none existed (from this project's own types only)
-      if (!lockfile && fs) {
+      // A lockfile is generated when none existed (from this project's own types only). It is
+      // written after the types are published: opening waits for them, not for the write.
+      const writeLockfile = !lockfile && !!fs;
+      if (writeLockfile) {
         lockfile = generateLockfile(own.registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), remoteOfficialNodeDefs);
-        await saveLockfile(fs, lockfile);
       }
 
       const inherited = get().inherited;
@@ -226,6 +239,16 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
       }
 
+      if (writeLockfile) {
+        try {
+          await saveLockfile(fs!, lockfile!);
+        } catch (err) {
+          // The types are loaded either way; the next reload writes the lockfile again.
+          console.warn('[registryStore] Could not write the registry lockfile:', err);
+        }
+        if (superseded()) return;
+      }
+
       if (remoteInstalled.size > 0) {
         // Fire-and-forget; errors are silent per spec
         get().checkForUpdates().catch(() => {});
@@ -244,12 +267,14 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         get().fetchRemoteRegistryStatus().catch(() => {});
       }, 5 * 60 * 1000);
     } catch (err) {
+      if (superseded()) return;
       set({ status: 'error' });
       throw err;
     }
   },
 
   reloadProjectLocal: async (fs: FileSystem) => {
+    const load = typeLoads;
     try {
       const builtins = loadBuiltins();
 
@@ -271,7 +296,10 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         new Set(remoteInstalled.keys()),  // preserves source:'remote' entries
         remoteOfficialNodeDefs,  // preserves source:'remote-official' entries
       );
+      // A project opened since this reload started owns the registry now.
+      if (load !== typeLoads) return;
       await saveLockfile(fs, lockfile);
+      if (load !== typeLoads) return;
 
       // Step 4: Final registry with lockfile for resolveVersioned()
       const { registry, warnings } = createRegistry(
@@ -307,6 +335,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
       }
     } catch (err) {
+      if (load !== typeLoads) return;
       // Surface the error in loadErrors so the UI can display it.
       // Keep the previous registry working for continuity.
       const errorMessage = err instanceof Error ? err.message : String(err);

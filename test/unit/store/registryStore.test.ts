@@ -830,3 +830,117 @@ spec:
     expect(Object.keys(useRegistryStore.getState().lockfile?.entries ?? {})).not.toContain('custom/only-in-base');
   });
 });
+
+describe('registryStore — type loads', () => {
+  const LOCK = '.archcanvas/registry.lock.yaml';
+  const typeYaml = (name: string) => validNodeDefYaml.replace('name: custom-node', `name: ${name}`);
+
+  /** A project with one NodeDef of its own, whose reads and writes of a path can be held. */
+  class HeldFs extends InMemoryFileSystem {
+    private holds = new Map<string, { gate: Promise<void>; reached: () => void }>();
+    writeFailure: Error | null = null;
+
+    constructor(typeName: string) {
+      super(typeName);
+      this.seed({ [`.archcanvas/nodedefs/${typeName}.yaml`]: typeYaml(typeName) });
+    }
+
+    /** Holds reads (or writes) of `path`; `reached` resolves once one waits, `release` lets them through. */
+    hold(kind: 'read' | 'write', path: string) {
+      let release!: () => void;
+      let reached!: () => void;
+      const reachedP = new Promise<void>((r) => (reached = r));
+      const gate = new Promise<void>((r) => (release = r));
+      this.holds.set(`${kind}:${path}`, { gate, reached });
+      return { reached: reachedP, release };
+    }
+
+    private async wait(kind: 'read' | 'write', path: string) {
+      const h = this.holds.get(`${kind}:${path}`);
+      if (!h) return;
+      h.reached();
+      await h.gate;
+    }
+
+    async readFile(path: string): Promise<string> {
+      await this.wait('read', path);
+      return super.readFile(path);
+    }
+
+    async writeFile(path: string, content: string): Promise<void> {
+      await this.wait('write', path);
+      if (this.writeFailure && path === LOCK) throw this.writeFailure;
+      return super.writeFile(path, content);
+    }
+  }
+
+  beforeEach(() => {
+    useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map(), lockfile: null });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("a late result from an earlier open is dropped: the later open's types stay", async () => {
+    const a = new HeldFs('from-a');
+    const b = new HeldFs('from-b');
+    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+
+    const first = useRegistryStore.getState().initialize(a);
+    await useRegistryStore.getState().initialize(b);
+    expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
+
+    slowRead.release();
+    await first;
+
+    const state = useRegistryStore.getState();
+    expect(state.resolve('custom/from-b')).toBeDefined();
+    expect(state.resolve('custom/from-a')).toBeUndefined();
+    expect([...state.projectLocalKeys]).toEqual(['custom/from-b']);
+    expect(state.status).toBe('ready');
+    expect(await a.exists(LOCK)).toBe(false);
+  });
+
+  it('the types are published before a missing lockfile is written', async () => {
+    const fs = new HeldFs('own');
+    const write = fs.hold('write', LOCK);
+
+    const load = useRegistryStore.getState().initialize(fs);
+    await write.reached;
+    expect(useRegistryStore.getState().resolve('custom/own')).toBeDefined();
+    expect(useRegistryStore.getState().status).toBe('ready');
+    expect(useRegistryStore.getState().lockfile?.entries['custom/own']).toBeDefined();
+
+    write.release();
+    await load;
+    expect(await fs.readFile(LOCK)).toContain('custom/own');
+  });
+
+  it('a lockfile that cannot be written leaves the types loaded', async () => {
+    const fs = new HeldFs('own');
+    fs.writeFailure = new Error('read-only folder');
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(useRegistryStore.getState().initialize(fs)).resolves.toBeUndefined();
+
+    expect(useRegistryStore.getState().resolve('custom/own')).toBeDefined();
+    expect(useRegistryStore.getState().status).toBe('ready');
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('lockfile'), fs.writeFailure);
+  });
+
+  it('a reload of an earlier project that ends after another opens is dropped', async () => {
+    const a = new HeldFs('from-a');
+    await useRegistryStore.getState().initialize(a);
+    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+    const reload = useRegistryStore.getState().reloadProjectLocal(a);
+
+    const b = new HeldFs('from-b');
+    await useRegistryStore.getState().initialize(b);
+    slowRead.release();
+    await reload;
+
+    expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
+    expect(useRegistryStore.getState().resolve('custom/from-a')).toBeUndefined();
+  });
+});

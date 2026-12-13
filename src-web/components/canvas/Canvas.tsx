@@ -5,6 +5,7 @@ import { useCanvasRenderer } from "./hooks/useCanvasRenderer";
 import { useCanvasKeyboard } from "./hooks/useCanvasKeyboard";
 import { useCanvasInteractions } from "./hooks/useCanvasInteractions";
 import { useCanvasNavigation } from "./hooks/useCanvasNavigation";
+import { useLateTypesRefit } from "./hooks/useLateTypesRefit";
 import { NodeRenderer } from "../nodes/NodeRenderer";
 import { GhostNodeRenderer } from "../nodes/GhostNodeRenderer";
 import { ZoneFrameRenderer } from "../nodes/ZoneFrameRenderer";
@@ -208,6 +209,12 @@ export function Canvas() {
   const prevBaseStatusRef = useRef(baseStatus);
   const hasFittedRef = useRef(false);
   const pendingFitRef = useRef<{ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | null>(null);
+  // The project's own types arrived after this canvas was framed: the fit effect frames it again
+  // once the nodes have been measured with them.
+  const rearmFit = useCallback(() => {
+    hasFittedRef.current = false;
+  }, []);
+  const { onMoveStart: noteMoveStart, touched: viewportTouched } = useLateTypesRefit(rearmFit);
 
   const onNodesChange = useCallback((changes: NodeChange<RFNode<CanvasNodeData>>[]) => {
     // Worked out here, not in the updater: the drag end below clears the ref before React runs it.
@@ -483,6 +490,10 @@ export function Canvas() {
     clearTimeout(moveSettleTimer.current);
     moveSettleTimer.current = setTimeout(() => setCanvasBusy('viewportMoving', false), 200);
   }, [setCanvasBusy]);
+  const onMoveStart = useCallback((event: MouseEvent | TouchEvent | null) => {
+    noteMoveStart(event);
+    onViewportMove();
+  }, [noteMoveStart, onViewportMove]);
   const onDragStart = useCallback(() => setCanvasBusy('nodesDragging', true), [setCanvasBusy]);
   const onDragStop = useCallback(() => setCanvasBusy('nodesDragging', false), [setCanvasBusy]);
 
@@ -695,7 +706,7 @@ export function Canvas() {
         selectionOnDrag={toolMode === 'select'}
         onNodesChange={onNodesChange}
         onSelectionChange={onSelectionChange}
-        onMoveStart={onViewportMove}
+        onMoveStart={onMoveStart}
         onMove={onViewportMove}
         onMoveEnd={onMoveEnd}
         onNodeDragStart={onNodeDragStart}
@@ -714,7 +725,7 @@ export function Canvas() {
         onEdgeContextMenu={onEdgeContextMenu}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
-        <Controls />
+        <Controls onZoomIn={viewportTouched} onZoomOut={viewportTouched} onFitView={viewportTouched} />
       </ReactFlow>
 
       <CanvasKey />

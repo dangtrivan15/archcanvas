@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter, type AutoFitAction } from '@/components/canvas/autoFitAction';
+import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter, shouldRefitForLateTypes, type AutoFitAction } from '@/components/canvas/autoFitAction';
 import { useNavigationStore } from '@/store/navigationStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 
@@ -244,5 +244,22 @@ describe('auto-fit when the base becomes ready after the canvas mounted', () => 
     expect(mountedWithNodesAfter(true, true, 'ready')).toBe(true);
     expect(mountedWithNodesAfter(true, false, 'failed')).toBe(true);
     expect(mountedWithNodesAfter(false, false, 'failed')).toBe(false);
+  });
+});
+
+describe("auto-fit when the project's own types arrive after the canvas was drawn", () => {
+  it('refits once when the types land on a viewport nobody has moved', () => {
+    expect(shouldRefitForLateTypes('loading', 'ready', false)).toBe(true);
+  });
+
+  it('leaves a viewport the person has moved', () => {
+    expect(shouldRefitForLateTypes('loading', 'ready', true)).toBe(false);
+  });
+
+  it('does not refit for a reload, a failed load, or the start-up built-ins', () => {
+    expect(shouldRefitForLateTypes('ready', 'ready', false)).toBe(false);
+    expect(shouldRefitForLateTypes('loading', 'error', false)).toBe(false);
+    expect(shouldRefitForLateTypes('error', 'ready', false)).toBe(false);
+    expect(shouldRefitForLateTypes('idle', 'ready', false)).toBe(false);
   });
 });

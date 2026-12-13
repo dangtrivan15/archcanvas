@@ -1,5 +1,6 @@
 import type { Viewport } from '@/store/navigationStore';
 import type { BaseStatus } from '@/store/baseStore';
+import type { RegistryStatus } from '@/store/registryStore';
 
 // ---------------------------------------------------------------------------
 // Auto-fit decision logic — pure function for testability
@@ -89,4 +90,13 @@ export function shouldRefitForCombined(prev: BaseStatus, next: BaseStatus, saved
 export function mountedWithNodesAfter(mounted: boolean, countedOnlyForBase: boolean, status: BaseStatus): boolean {
   if (countedOnlyForBase && (status === 'failed' || status === 'needs-cli')) return false;
   return mounted;
+}
+
+/**
+ * The project's own types arrived after the canvas was drawn: the open stopped waiting for them,
+ * so the opening fit framed built-in sizes. It is fitted once more, unless the person has moved
+ * the viewport since. A reload of types that were already there (`ready` to `ready`) is not this.
+ */
+export function shouldRefitForLateTypes(prev: RegistryStatus, next: RegistryStatus, touched: boolean): boolean {
+  return prev === 'loading' && next === 'ready' && !touched;
 }

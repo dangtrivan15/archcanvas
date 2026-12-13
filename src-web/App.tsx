@@ -83,17 +83,10 @@ export function App() {
     let watcher: NodeDefWatcher | null = null;
     const unwatchProjectFiles = watchProjectFiles();
 
-    // When a project loads, re-initialize with project-local defs and start watcher
+    // Opening a project loads its own types (fileStore.loadProject); once it is open, watch them.
     const unsub = useFileStore.subscribe((state, prev) => {
       if (state.status === 'loaded' && state.fs && state.status !== prev.status) {
         const currentFs = state.fs;
-
-        // Re-initialize registry with project-local defs.
-        // Paths are resolved by the FileSystem against its own root, so no
-        // project path needs to be threaded through here.
-        useRegistryStore.getState().initialize(currentFs);
-
-        // Start watching for changes
         watcher?.stop();
         watcher = createNodeDefWatcher(currentFs, () =>
           useRegistryStore.getState().reloadProjectLocal(currentFs),
