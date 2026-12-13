@@ -20,6 +20,8 @@ import { contentHash } from '../storage/contentHash';
 import { usePlacementStore } from './placementStore';
 import { useBaseStore, declaredBaseEntry, pinIdentity } from './baseStore';
 import { useRegistryStore } from './registryStore';
+import { settleWithin } from '../lib/settleWithin';
+import { loadNodeFonts } from '../lib/nodeFonts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -259,17 +261,8 @@ export const TYPE_LOAD_WAIT_MS = 2000;
  */
 function loadOwnTypes(fs: FileSystem): Promise<void> {
   const load = useRegistryStore.getState().initialize(fs);
-  return new Promise((resolve) => {
-    const limit = setTimeout(resolve, TYPE_LOAD_WAIT_MS);
-    const done = () => {
-      clearTimeout(limit);
-      resolve();
-    };
-    load.then(done, (err: unknown) => {
-      console.error("[fileStore] Loading the project's own types failed:", err);
-      done();
-    });
-  });
+  load.catch((err: unknown) => console.error("[fileStore] Loading the project's own types failed:", err));
+  return settleWithin(load, TYPE_LOAD_WAIT_MS);
 }
 
 /**
@@ -666,8 +659,10 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // A reload of the project already open (disk sync) keeps its placements; any other project starts clean.
     const sameProject = get().fs === fs;
     // A reload also keeps its types, so an outside edit never brings back the loading screen.
-    // Any other open shows the project only once its own types are loaded.
+    // Any other open shows the project only once its own types and the fonts its nodes are set
+    // in have loaded: the canvas is measured, and the opening fit framed, from final sizes.
     const typesLoaded = sameProject && get().status === 'loaded';
+    const nodeFonts = typesLoaded ? undefined : loadNodeFonts();
     if (!sameProject) resetSessionFiles();
     const extendedBefore = get().extendsBase;
     const before = get().project;
@@ -681,7 +676,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       const project = await loadProjectFile(fs);
       // Every file already under `.archcanvas`, loaded or not: a new file must not take one.
       for (const name of await filesOnDisk(fs)) noteSessionFile(name);
-      if (!typesLoaded) await loadOwnTypes(fs);
+      if (!typesLoaded) await Promise.all([loadOwnTypes(fs), nodeFonts]);
       set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
 
       // The base loads in the background: the project opens even when the base is slow or unreachable.

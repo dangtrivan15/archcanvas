@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useFileStore, TYPE_LOAD_WAIT_MS } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { NODE_FONTS, NODE_FONT_WAIT_MS } from '@/lib/nodeFonts';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 
 // Opening a project includes its own types: the project shows ('loaded') once they are loaded,
@@ -161,5 +162,86 @@ describe('opening a project waits for its own types', () => {
 
     expect(useFileStore.getState().status).toBe('loaded');
     expect(resolvesQueue()).toBe(true);
+  });
+});
+
+describe('opening a project waits for the fonts its nodes are set in', () => {
+  /** Stands in for the browser's `document.fonts`; each `load` waits until released (or fails). */
+  function stubFonts() {
+    let release!: () => void;
+    let fail!: (err: Error) => void;
+    const loaded = new Promise<void>((res, rej) => {
+      release = res;
+      fail = rej;
+    });
+    loaded.catch(() => {});
+    const load = vi.fn(async () => {
+      await loaded;
+      return [];
+    });
+    Object.defineProperty(document, 'fonts', { value: { load }, configurable: true });
+    return { load, release, fail };
+  }
+
+  beforeEach(async () => {
+    useFileStore.setState({ project: null, fs: null, status: 'idle', error: null, dirtyCanvases: new Set(), extendsBase: undefined });
+    useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map() });
+    await useRegistryStore.getState().initialize();
+  });
+
+  afterEach(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    delete (document as any).fonts;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("stays 'loading' until the node fonts have loaded", async () => {
+    const fonts = stubFonts();
+    const fs = new HeldFs('app');
+
+    const open = useFileStore.getState().openProject(fs);
+    await vi.waitFor(() => expect(resolvesQueue()).toBe(true));
+    expect(useFileStore.getState().status).toBe('loading');
+    expect(fonts.load.mock.calls.map((c) => (c as unknown[])[0])).toEqual(NODE_FONTS);
+
+    fonts.release();
+    await open;
+    expect(useFileStore.getState().status).toBe('loaded');
+  });
+
+  it('opens once the limit passes when the fonts never arrive', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const fonts = stubFonts();
+    const open = useFileStore.getState().openProject(new HeldFs('app'));
+    // The limit starts when the fonts are asked for (setImmediate is not faked here).
+    while (fonts.load.mock.calls.length === 0) await new Promise((r) => setImmediate(r));
+
+    await vi.advanceTimersByTimeAsync(NODE_FONT_WAIT_MS - 1);
+    expect(useFileStore.getState().status).toBe('loading');
+    await vi.advanceTimersByTimeAsync(1);
+    await open;
+    expect(useFileStore.getState().status).toBe('loaded');
+  });
+
+  it('a font that fails to load still opens the project', async () => {
+    const fonts = stubFonts();
+    fonts.fail(new Error('font download failed'));
+
+    await useFileStore.getState().openProject(new HeldFs('app'));
+
+    expect(useFileStore.getState().status).toBe('loaded');
+  });
+
+  it('a reload of the open project never waits for fonts', async () => {
+    const fonts = stubFonts();
+    fonts.release();
+    const fs = new HeldFs('app');
+    await useFileStore.getState().openProject(fs);
+    fonts.load.mockClear();
+
+    await useFileStore.getState().loadProject(fs);
+
+    expect(fonts.load).not.toHaveBeenCalled();
   });
 });
