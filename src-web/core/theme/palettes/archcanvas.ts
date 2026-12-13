@@ -43,6 +43,9 @@ export const archcanvas: ThemePalette = {
     edgeAsync: '#6366f1',
     edgeDefault: '#9ca3af',
     canvasDot: '#d1d5db',
+    frameStrong: '#6b7280', // = nodeRefBorder
+    frameFaint: '#9ca3af', // = edgeDefault
+    frameLabel: '#6b6b80', // = mutedForeground
     // Namespace tints — light
     nsComputeBg: '#eff6ff',
     nsComputeBorder: '#93c5fd',
@@ -113,6 +116,9 @@ export const archcanvas: ThemePalette = {
     edgeAsync: '#818cf8',
     edgeDefault: '#71717a',
     canvasDot: '#333333',
+    frameStrong: '#71717a', // = input
+    frameFaint: '#3f3f46', // = nodeBorder
+    frameLabel: '#a1a1aa', // = mutedForeground
     // Namespace tints — dark
     nsComputeBg: '#172554',
     nsComputeBorder: '#3b82f6',

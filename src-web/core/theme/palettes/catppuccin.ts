@@ -44,6 +44,9 @@ export const catppuccin: ThemePalette = {
     edgeAsync: '#7287fd',
     edgeDefault: '#9ca0b0',
     canvasDot: '#bcc0cc',
+    frameStrong: '#6c6f85', // Subtext 0
+    frameFaint: '#9ca0b0', // = nodeRefBorder
+    frameLabel: '#5c5f77', // = mutedForeground
     // Namespace tints — light (Catppuccin Latte)
     nsComputeBg: '#dce5f5',
     nsComputeBorder: '#1e66f5',
@@ -115,6 +118,9 @@ export const catppuccin: ThemePalette = {
     edgeAsync: '#b4befe',
     edgeDefault: '#6c7086',
     canvasDot: '#45475a',
+    frameStrong: '#7f849c', // Overlay 1
+    frameFaint: '#585b70', // Surface 2
+    frameLabel: '#a6adc8', // = mutedForeground
     // Namespace tints — dark (Catppuccin Mocha)
     nsComputeBg: '#1a2040',
     nsComputeBorder: '#89b4fa',

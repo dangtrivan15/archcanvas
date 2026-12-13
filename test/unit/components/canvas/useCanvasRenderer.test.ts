@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, cleanup } from '@testing-library/react';
 
 type Pos = { x: number; y: number };
 const pendingRuns: Array<{ input: { canvas: { nodes?: Array<{ id: string }> } }; resolve: (m: Map<string, Pos>) => void }> = [];
@@ -22,6 +22,9 @@ import { useRegistryStore } from '@/store/registryStore';
 import { useBaseStore } from '@/store/baseStore';
 import { useDiffStore } from '@/store/diffStore';
 import { useCanvasStore } from '@/store/canvasStore';
+import { useNodeSizeStore } from '@/store/nodeSizeStore';
+import { commitMoves } from '@/store/frameWrites';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -699,5 +702,297 @@ describe('useCanvasRenderer: layout of a project that extends another (1A)', () 
     const q = result.current.nodes.find((n) => n.id === 'q')!;
     expect(q.data.diffStatus).toBe('removed');
     expect(q.position).toEqual(pos(333, 444));
+  });
+});
+
+describe('useCanvasRenderer: zone frames', () => {
+  const S = { width: 140, height: 60 };
+  const measure = (m: Record<string, { width: number; height: number }>) =>
+    act(() => useNodeSizeStore.getState().record(ROOT_CANVAS_KEY, Object.entries(m)));
+  const nodeOf = <T extends { id: string }>(nodes: T[], id: string): T => nodes.find((n) => n.id === id)!;
+  const stored = (id: string) =>
+    useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === id)!.position;
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map(), pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    await useRegistryStore.getState().initialize();
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Frames' },
+        nodes: [
+          { id: 'apps', type: 'zone/namespace', contains: ['api'], position: { x: 0, y: 0 } },
+          { id: 'api', type: 'compute/service', position: { x: 100, y: 100 } },
+          { id: 'db', type: 'data/database', position: { x: 600, y: 100 } },
+          { id: 'stray', type: 'compute/service', position: { x: 110, y: 110 } },
+        ],
+      },
+    });
+  });
+
+  afterEach(() => {
+    // Unmount first: the hook subscribes to sizes, and a reset while mounted re-renders it outside act.
+    cleanup();
+    usePlacementStore.setState({ pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+  });
+
+  it('draws the zone as a hidden frame until a size is recorded, then around its member', () => {
+    const { result } = renderHook(() => useCanvasRenderer());
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ type: 'archZoneFrame', hidden: true });
+    measure({ api: S, db: S, stray: S });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({
+      hidden: false,
+      position: { x: 76, y: 64 },
+      width: 188,
+      height: 120,
+    });
+  });
+
+  it('a size update keeps every node object except frames and pushed nodes', () => {
+    const { result } = renderHook(() => useCanvasRenderer());
+    measure({ api: S, db: S, stray: S });
+    const before = result.current.nodes;
+    measure({ api: { width: 300, height: 60 } });
+    const after = result.current.nodes;
+    expect(nodeOf(after, 'api')).toBe(nodeOf(before, 'api'));
+    expect(nodeOf(after, 'db')).toBe(nodeOf(before, 'db'));
+    expect(nodeOf(after, 'apps')).toMatchObject({ width: 348 });
+  });
+
+  it('shows a non-member pushed out without writing or dirtying', () => {
+    const { result } = renderHook(() => useCanvasRenderer());
+    measure({ api: S, db: S, stray: S });
+    expect(nodeOf(result.current.nodes, 'stray').position).not.toEqual({ x: 110, y: 110 });
+    expect(usePlacementStore.getState().pushed.get(ROOT_CANVAS_KEY)?.has('stray')).toBe(true);
+    expect(useFileStore.getState().isDirty()).toBe(false);
+    expect(stored('stray')).toEqual({ x: 110, y: 110 });
+  });
+});
+
+describe('useCanvasRenderer: a zone that loses its last member', () => {
+  const S = { width: 140, height: 60 };
+  const nodeOf = <T extends { id: string }>(nodes: T[], id: string): T => nodes.find((n) => n.id === id)!;
+  const stored = (id: string) =>
+    useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === id)!.position;
+  const pushedSpot = (id: string) => usePlacementStore.getState().pushed.get(ROOT_CANVAS_KEY)?.get(id);
+  const undoDepth = () => useHistoryStore.getState().undoStack.length;
+  const NODES = [
+    // Stored before zones were frames: its own position is ignored while it has members.
+    { id: 'apps', type: 'zone/namespace', contains: ['api'], position: { x: 0, y: 0 } },
+    { id: 'vault', type: 'zone/vendor', contains: ['db'] },
+    { id: 'api', type: 'compute/service', position: { x: 100, y: 100 } },
+    { id: 'db', type: 'data/database', position: { x: 600, y: 100 } },
+    { id: 'far', type: 'compute/service', position: { x: 0, y: 900 } },
+    // Drawn empty at its own stored spot from the start.
+    { id: 'spare', type: 'zone/vendor', contains: [], position: { x: 900, y: 100 } },
+  ];
+
+  const open = (nodes: unknown[] = NODES) =>
+    seedAndOpen({ '.archcanvas/main.yaml': { project: { name: 'Emptied' }, nodes } });
+  const drawn = () => {
+    const hook = renderHook(() => useCanvasRenderer());
+    act(() => useNodeSizeStore.getState().record(ROOT_CANVAS_KEY, [['api', S], ['db', S], ['far', S]]));
+    return hook;
+  };
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map(), pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+    useHistoryStore.getState().clear();
+    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    await useRegistryStore.getState().initialize();
+    await open();
+  });
+
+  afterEach(() => {
+    cleanup();
+    usePlacementStore.setState({ pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+  });
+
+  it("deleting a zone's only member leaves it an empty frame at its frame's last corner, on screen only", () => {
+    const { result } = drawn();
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 188, height: 120 });
+    expect(nodeOf(result.current.nodes, 'vault')).toMatchObject({ position: { x: 576, y: 64 }, width: 188, height: 120 });
+
+    act(() => {
+      useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'api');
+      useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'db');
+    });
+    // Neither jumps: not to the old stored spot, nor to a placement below everything.
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ hidden: false, position: { x: 76, y: 64 }, width: 240, height: 140 });
+    expect(nodeOf(result.current.nodes, 'vault')).toMatchObject({ hidden: false, position: { x: 576, y: 64 }, width: 240, height: 140 });
+    expect(result.current.placementPending).toBe(false);
+    expect(pendingRuns).toHaveLength(0);
+    expect(pushedSpot('apps')).toEqual({ x: 76, y: 64 });
+    expect(pushedSpot('vault')).toEqual({ x: 576, y: 64 });
+    expect(stored('apps')).toEqual({ x: 0, y: 0 });
+    expect(stored('vault')).toBeUndefined();
+  });
+
+  it('the spot is written with the next position write, as one undo step; Undo shows it there still', () => {
+    const { result } = drawn();
+    act(() => {
+      useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'api');
+    });
+    const depth = undoDepth();
+
+    act(() => {
+      expect(commitMoves(ROOT_CANVAS_KEY, new Map([['far', { x: 0, y: 1000 }]])).ok).toBe(true);
+    });
+    expect(undoDepth()).toBe(depth + 1);
+    expect(stored('apps')).toEqual({ x: 76, y: 64 });
+    expect(stored('far')).toEqual({ x: 0, y: 1000 });
+
+    act(() => useHistoryStore.getState().undo());
+    expect(stored('apps')).toEqual({ x: 0, y: 0 });
+    expect(stored('far')).toEqual({ x: 0, y: 900 });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 } });
+
+    // The store's own position writes pin it too.
+    act(() => {
+      expect(useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'far', { x: 0, y: 1100 }).ok).toBe(true);
+    });
+    expect(undoDepth()).toBe(depth + 1);
+    expect(stored('apps')).toEqual({ x: 76, y: 64 });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 240, height: 140 });
+  });
+
+  it('an empty zone filled by a Move goes back to its stored spot on Undo; nothing is pushed and the next write keeps it', () => {
+    const { result } = drawn();
+    expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 900, y: 100 }, width: 240, height: 140 });
+
+    act(() => {
+      expect(commitMoves(ROOT_CANVAS_KEY, new Map([['far', { x: 950, y: 150 }]]), [{ nodeId: 'far', to: 'spare' }]).ok).toBe(true);
+    });
+    // Round its new member: its corner now is not its stored spot.
+    expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 926, y: 114 } });
+
+    act(() => useHistoryStore.getState().undo());
+    expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 900, y: 100 }, width: 240, height: 140 });
+    expect(pushedSpot('spare')).toBeUndefined();
+    act(() => {
+      expect(useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 110, y: 100 }).ok).toBe(true);
+    });
+    expect(stored('spare')).toEqual({ x: 900, y: 100 });
+    expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 900, y: 100 } });
+  });
+
+  it('an edit on disk that empties a zone and moves it draws it at the new position, and the next app write keeps it', () => {
+    const { result } = drawn();
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 } });
+    const data = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    const edited = {
+      ...data,
+      nodes: data.nodes!.map((n) => (n.id === 'apps' ? { ...n, contains: [], position: { x: 300, y: 700 } } : n)),
+    };
+    act(() => useFileStore.getState().replaceFromDisk(ROOT_CANVAS_KEY, edited, 'h2'));
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 300, y: 700 }, width: 240, height: 140 });
+    expect(pushedSpot('apps')).toBeUndefined();
+    expect(useFileStore.getState().isDirty()).toBe(false);
+
+    act(() => {
+      expect(commitMoves(ROOT_CANVAS_KEY, new Map([['far', { x: 0, y: 1000 }]])).ok).toBe(true);
+    });
+    expect(stored('apps')).toEqual({ x: 300, y: 700 });
+  });
+
+  it('a Move that empties a zone, then Undo and Redo: at its corner, saved there; round its member; at its corner again', () => {
+    const { result } = drawn();
+    const leave = () => commitMoves(ROOT_CANVAS_KEY, new Map([['api', { x: 100, y: 500 }]]), [{ nodeId: 'api', from: 'apps' }]);
+    act(() => {
+      expect(leave().ok).toBe(true);
+    });
+    expect(stored('apps')).toEqual({ x: 76, y: 64 });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 240, height: 140 });
+    expect(pushedSpot('apps')).toBeUndefined();
+
+    act(() => useHistoryStore.getState().undo());
+    expect(stored('apps')).toEqual({ x: 0, y: 0 });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 188, height: 120 });
+
+    act(() => useHistoryStore.getState().redo());
+    expect(stored('apps')).toEqual({ x: 76, y: 64 });
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 76, y: 64 }, width: 240, height: 140 });
+    expect(pushedSpot('apps')).toBeUndefined();
+  });
+
+  it('opening never writes it: a project opened anew remembers nothing, so an empty zone is drawn where it is stored', async () => {
+    drawn();
+    cleanup();
+    await open(NODES.map((n) => (n.id === 'apps' ? { ...n, contains: [] } : n)));
+    const { result } = drawn();
+    expect(nodeOf(result.current.nodes, 'apps')).toMatchObject({ position: { x: 0, y: 0 }, width: 240, height: 140 });
+    expect(pushedSpot('apps')).toBeUndefined();
+    expect(useFileStore.getState().isDirty()).toBe(false);
+    expect(undoDepth()).toBe(0);
+  });
+});
+
+describe('useCanvasRenderer: a zone with members waiting for placement', () => {
+  const S = { width: 140, height: 60 };
+  const edgeOf = (edges: Array<{ source: string; target: string }>, from: string, to: string) =>
+    edges.find((e) => e.source === from && e.target === to);
+
+  beforeEach(async () => {
+    pendingRuns.length = 0;
+    usePlacementStore.setState({ results: new Map(), displayed: new Map(), pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }], parentCanvasId: null, parentEdges: [] });
+    useDiffStore.setState({ enabled: false, canvasDiffs: new Map(), baseCanvases: new Map() });
+    useBaseStore.getState().reset();
+    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    await useRegistryStore.getState().initialize();
+    await seedAndOpen({
+      '.archcanvas/main.yaml': {
+        project: { name: 'Waiting' },
+        nodes: [
+          { id: 'core', type: 'zone/network', contains: ['api', 'cache'] },
+          { id: 'api', type: 'compute/service', position: { x: 0, y: 0 } },
+          { id: 'cache', type: 'data/cache' },
+          { id: 'web', type: 'client/web-app', position: { x: 0, y: 300 } },
+        ],
+        edges: [
+          { from: { node: 'web' }, to: { node: 'core' } },
+          { from: { node: 'api' }, to: { node: 'cache' } },
+        ],
+      },
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    usePlacementStore.setState({ pushed: new Map() });
+    useNodeSizeStore.getState().reset();
+  });
+
+  it("is never placed, yet draws its frame and its edges once the frame has a rectangle", async () => {
+    const { result } = renderHook(() => useCanvasRenderer());
+    await vi.waitFor(() => expect(pendingRuns.length).toBe(1));
+    expect((pendingRuns[0].input as { groups?: unknown }).groups).toEqual([{ id: 'core', members: ['api', 'cache'] }]);
+    expect((pendingRuns[0].input as { framed?: unknown }).framed).toEqual(['core']);
+    await act(async () => {
+      pendingRuns[0].resolve(new Map([['cache', { x: 280, y: 0 }]]));
+    });
+    await vi.waitFor(() => expect(result.current.placementPending).toBe(false));
+
+    expect(result.current.nodes.find((n) => n.id === 'core')).toMatchObject({ type: 'archZoneFrame', hidden: true });
+    expect(edgeOf(result.current.edges, 'api', 'cache')).toBeDefined();
+    expect(edgeOf(result.current.edges, 'web', 'core')).toBeUndefined();
+
+    act(() => useNodeSizeStore.getState().record(ROOT_CANVAS_KEY, [['api', S], ['cache', S], ['web', S]]));
+    expect(result.current.nodes.find((n) => n.id === 'core')).toMatchObject({ hidden: false });
+    expect(edgeOf(result.current.edges, 'web', 'core')).toBeDefined();
+    expect(usePlacementStore.getState().displayed.get(ROOT_CANVAS_KEY)?.has('core')).toBe(false);
   });
 });

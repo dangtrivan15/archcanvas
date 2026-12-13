@@ -153,18 +153,18 @@ describe('cutSelection', () => {
 // =====================================================================
 
 describe('pasteFromClipboard', () => {
-  it('returns null when clipboard is empty', () => {
+  it('returns null when clipboard is empty', async () => {
     setupProject([{ id: 'n1' }]);
-    const result = useCanvasStore.getState().pasteFromClipboard(ROOT);
+    const result = await useCanvasStore.getState().pasteFromClipboard(ROOT);
     expect(result).toBeNull();
   });
 
-  it('adds new nodes with fresh IDs', () => {
+  it('adds new nodes with fresh IDs', async () => {
     setupProject([{ id: 'n1', displayName: 'A', position: { x: 100, y: 200 } }]);
 
     useCanvasStore.getState().selectNodes(['n1']);
     useCanvasStore.getState().copySelection(ROOT);
-    useCanvasStore.getState().pasteFromClipboard(ROOT);
+    await useCanvasStore.getState().pasteFromClipboard(ROOT);
 
     const nodes = getCanvasNodes();
     expect(nodes).toHaveLength(2);
@@ -175,24 +175,24 @@ describe('pasteFromClipboard', () => {
     expect(newNode.id).not.toBe('n1');
   });
 
-  it('offsets pasted positions', () => {
+  it('offsets pasted positions', async () => {
     setupProject([{ id: 'n1', position: { x: 100, y: 200 } }]);
 
     useCanvasStore.getState().selectNodes(['n1']);
     useCanvasStore.getState().copySelection(ROOT);
-    useCanvasStore.getState().pasteFromClipboard(ROOT);
+    await useCanvasStore.getState().pasteFromClipboard(ROOT);
 
     const nodes = getCanvasNodes();
     const newNode = nodes.find((n) => n.id !== 'n1')!;
     expect(newNode.position).toEqual({ x: 130, y: 230 });
   });
 
-  it('selects the pasted nodes', () => {
+  it('selects the pasted nodes', async () => {
     setupProject([{ id: 'n1' }, { id: 'n2' }]);
 
     useCanvasStore.getState().selectNodes(['n1', 'n2']);
     useCanvasStore.getState().copySelection(ROOT);
-    useCanvasStore.getState().pasteFromClipboard(ROOT);
+    await useCanvasStore.getState().pasteFromClipboard(ROOT);
 
     const selected = useCanvasStore.getState().selectedNodeIds;
     expect(selected.size).toBe(2);
@@ -202,7 +202,7 @@ describe('pasteFromClipboard', () => {
     expect(selected.has('n2')).toBe(false);
   });
 
-  it('recreates internal edges with remapped IDs', () => {
+  it('recreates internal edges with remapped IDs', async () => {
     setupProject(
       [{ id: 'n1' }, { id: 'n2' }],
       [{ from: { node: 'n1' }, to: { node: 'n2' } }],
@@ -210,7 +210,7 @@ describe('pasteFromClipboard', () => {
 
     useCanvasStore.getState().selectNodes(['n1', 'n2']);
     useCanvasStore.getState().copySelection(ROOT);
-    useCanvasStore.getState().pasteFromClipboard(ROOT);
+    await useCanvasStore.getState().pasteFromClipboard(ROOT);
 
     const edges = getCanvasEdges();
     expect(edges).toHaveLength(2); // original + pasted
@@ -225,12 +225,12 @@ describe('pasteFromClipboard', () => {
     expect(newNodes.some((n) => n.id === newEdge!.to.node)).toBe(true);
   });
 
-  it('paste is undoable as a single step', () => {
+  it('paste is undoable as a single step', async () => {
     setupProject([{ id: 'n1' }]);
 
     useCanvasStore.getState().selectNodes(['n1']);
     useCanvasStore.getState().copySelection(ROOT);
-    useCanvasStore.getState().pasteFromClipboard(ROOT);
+    await useCanvasStore.getState().pasteFromClipboard(ROOT);
 
     expect(getCanvasNodes()).toHaveLength(2);
 
@@ -239,14 +239,14 @@ describe('pasteFromClipboard', () => {
     expect(getCanvasNodes()[0].id).toBe('n1');
   });
 
-  it('can paste multiple times', () => {
+  it('can paste multiple times', async () => {
     setupProject([{ id: 'n1' }]);
 
     useCanvasStore.getState().selectNodes(['n1']);
     useCanvasStore.getState().copySelection(ROOT);
 
-    useCanvasStore.getState().pasteFromClipboard(ROOT);
-    useCanvasStore.getState().pasteFromClipboard(ROOT);
+    await useCanvasStore.getState().pasteFromClipboard(ROOT);
+    await useCanvasStore.getState().pasteFromClipboard(ROOT);
 
     expect(getCanvasNodes()).toHaveLength(3);
     // All IDs should be unique
@@ -260,19 +260,19 @@ describe('pasteFromClipboard', () => {
 // =====================================================================
 
 describe('duplicateSelection', () => {
-  it('returns null with empty selection', () => {
+  it('returns null with empty selection', async () => {
     setupProject([{ id: 'n1' }]);
-    const result = useCanvasStore.getState().duplicateSelection(ROOT);
+    const result = await useCanvasStore.getState().duplicateSelection(ROOT);
     expect(result).toBeNull();
   });
 
-  it('creates a copy with new IDs', () => {
+  it('creates a copy with new IDs', async () => {
     setupProject([
       { id: 'n1', displayName: 'A', position: { x: 100, y: 200 } },
     ]);
 
     useCanvasStore.getState().selectNodes(['n1']);
-    useCanvasStore.getState().duplicateSelection(ROOT);
+    await useCanvasStore.getState().duplicateSelection(ROOT);
 
     const nodes = getCanvasNodes();
     expect(nodes).toHaveLength(2);
@@ -282,45 +282,45 @@ describe('duplicateSelection', () => {
     expect(newNode.position).toEqual({ x: 130, y: 230 });
   });
 
-  it('selects the duplicated nodes', () => {
+  it('selects the duplicated nodes', async () => {
     setupProject([{ id: 'n1' }]);
 
     useCanvasStore.getState().selectNodes(['n1']);
-    useCanvasStore.getState().duplicateSelection(ROOT);
+    await useCanvasStore.getState().duplicateSelection(ROOT);
 
     const selected = useCanvasStore.getState().selectedNodeIds;
     expect(selected.size).toBe(1);
     expect(selected.has('n1')).toBe(false);
   });
 
-  it('does not use the clipboard', () => {
+  it('does not use the clipboard', async () => {
     setupProject([{ id: 'n1' }]);
 
     useCanvasStore.getState().selectNodes(['n1']);
-    useCanvasStore.getState().duplicateSelection(ROOT);
+    await useCanvasStore.getState().duplicateSelection(ROOT);
 
     // Clipboard should remain empty
     expect(useClipboardStore.getState().payload).toBeNull();
   });
 
-  it('duplicates nodes with internal edges', () => {
+  it('duplicates nodes with internal edges', async () => {
     setupProject(
       [{ id: 'n1' }, { id: 'n2' }],
       [{ from: { node: 'n1' }, to: { node: 'n2' } }],
     );
 
     useCanvasStore.getState().selectNodes(['n1', 'n2']);
-    useCanvasStore.getState().duplicateSelection(ROOT);
+    await useCanvasStore.getState().duplicateSelection(ROOT);
 
     expect(getCanvasNodes()).toHaveLength(4);
     expect(getCanvasEdges()).toHaveLength(2);
   });
 
-  it('is undoable as a single step', () => {
+  it('is undoable as a single step', async () => {
     setupProject([{ id: 'n1' }, { id: 'n2' }]);
 
     useCanvasStore.getState().selectNodes(['n1', 'n2']);
-    useCanvasStore.getState().duplicateSelection(ROOT);
+    await useCanvasStore.getState().duplicateSelection(ROOT);
 
     expect(getCanvasNodes()).toHaveLength(4);
 

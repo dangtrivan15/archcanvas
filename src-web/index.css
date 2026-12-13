@@ -67,6 +67,9 @@
   --color-edge-async: #6366f1;
   --color-edge-default: #9ca3af;
   --color-canvas-dot: #d1d5db;
+  --color-frame-strong: #6b7280;
+  --color-frame-faint: #9ca3af;
+  --color-frame-label: #6b6b80;
 
   /* Node minimum-size scale */
   --node-min-width-xs: 80px;

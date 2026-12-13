@@ -269,6 +269,53 @@ describe('patchUpdateNode on an added node', () => {
   });
 });
 
+describe('patchUpdateNode: contains on a base zone', () => {
+  const zoneBase = c({ nodes: [
+    { id: 'dmz', type: 'zone/network', trust: 'dmz', contains: ['web'] },
+    { id: 'ops', type: 'zone/vendor' },
+    { id: 'web', type: 'compute/service' },
+  ] });
+  const zctx = (patch: Record<string, unknown>): PatchCtx => {
+    const p = c(patch);
+    const combined = composeCanvas({
+      canvasId: ROOT,
+      baseName: 'core',
+      base: zoneBase,
+      own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true },
+    })!;
+    return { patch: p, base: zoneBase, combined };
+  };
+  const zshown = (patch: Canvas) => zctx(patch as unknown as Record<string, unknown>).combined.canvas;
+  const API = { id: 'api', type: 'compute/service', add: true };
+  const WORKER = { id: 'worker', type: 'compute/service', add: true };
+  const replace = { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId: 'dmz' } };
+
+  it('adding an own node writes { append: [id] }, also on a base zone with no list', () => {
+    const out = data(patchUpdateNode(zctx({ nodes: [API] }), 'dmz', { contains: ['web', 'api'] }));
+    expect(out.nodes).toEqual([API, { id: 'dmz', contains: { append: ['api'] } }]);
+    expect(node(zshown(out), 'dmz')?.contains).toEqual(['web', 'api']);
+    expect(data(patchUpdateNode(zctx({ nodes: [API] }), 'ops', { contains: ['api'] })).nodes![1]).toEqual({ id: 'ops', contains: { append: ['api'] } });
+  });
+  it('an existing append list is extended', () => {
+    const c0 = zctx({ nodes: [{ id: 'dmz', contains: { append: ['api'] } }, API, WORKER] });
+    expect(data(patchUpdateNode(c0, 'dmz', { contains: ['web', 'api', 'worker'] })).nodes![0]).toEqual({ id: 'dmz', contains: { append: ['api', 'worker'] } });
+  });
+  it('removing an appended member edits the list; the last one drops the key, then the bare entry', () => {
+    const two = zctx({ nodes: [{ id: 'dmz', description: 'edge', contains: { append: ['api', 'worker'] } }, API, WORKER] });
+    expect(data(patchUpdateNode(two, 'dmz', { contains: ['web', 'worker'] })).nodes![0]).toEqual({ id: 'dmz', description: 'edge', contains: { append: ['worker'] } });
+    expect(data(patchUpdateNode(zctx({ nodes: [{ id: 'dmz', contains: { append: ['api'] } }, API] }), 'dmz', { contains: ['web'] })).nodes).toEqual([API]);
+  });
+  it("removing or deleting what the base lists is refused: a base zone's list is never replaced", () => {
+    const c0 = zctx({ nodes: [{ id: 'dmz', contains: { append: ['api'] } }, API] });
+    expect(patchUpdateNode(c0, 'dmz', { contains: ['api'] })).toEqual(replace);
+    expect(patchUpdateNode(c0, 'dmz', { contains: undefined })).toEqual(replace);
+  });
+  it('an entry that already replaces the list stays editable', () => {
+    const c0 = zctx({ nodes: [{ id: 'dmz', contains: ['api'] }, API, WORKER] });
+    expect(data(patchUpdateNode(c0, 'dmz', { contains: ['api', 'worker'] })).nodes![0]).toEqual({ id: 'dmz', contains: ['api', 'worker'] });
+  });
+});
+
 describe('patchRemoveNode', () => {
   it('removeNode on a base node writes exactly { id, remove: true } and drops edge entries touching it', () => {
     const before = {

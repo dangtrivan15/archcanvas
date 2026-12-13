@@ -213,10 +213,10 @@ describe('the name of the new patch file', () => {
 describe('copy and duplicate in a combined canvas', () => {
   beforeEach(() => open({}));
 
-  it('duplicate of a base node creates an added copy with the full type and content', () => {
+  it('duplicate of a base node creates an added copy with the full type and content', async () => {
     open({ nodes: [{ id: 'api', description: 'mine' }] });
     useCanvasStore.getState().selectNodes(['api']);
-    expect(useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY)).toBeNull();
+    expect(await useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY)).toBeNull();
 
     const added = own(ROOT_CANVAS_KEY)!.data.nodes!.filter((n) => 'add' in n && n.add === true) as unknown as Record<string, unknown>[];
     expect(added).toHaveLength(1);
@@ -235,15 +235,15 @@ describe('copy and duplicate in a combined canvas', () => {
     expect(useClipboardStore.getState().payload!.nodes[0]).toMatchObject({ id: 'db', type: 'data/database', position: { x: 5, y: 6 } });
   });
 
-  it('base subsystem ref nodes are left out of copy and duplicate; nothing is written when only they are selected', () => {
+  it('base subsystem ref nodes are left out of copy and duplicate; nothing is written when only they are selected', async () => {
     useCanvasStore.getState().selectNodes(['svc']);
     useCanvasStore.getState().copySelection(ROOT_CANVAS_KEY);
     expect(useClipboardStore.getState().payload).toBeNull();
-    expect(useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY)).toBeNull();
+    expect(await useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY)).toBeNull();
     expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
 
     useCanvasStore.getState().selectNodes(['svc', 'api']);
-    useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
+    await useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
     const added = own(ROOT_CANVAS_KEY)!.data.nodes as unknown as Record<string, unknown>[];
     expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({ type: 'compute/service', add: true });
@@ -257,7 +257,7 @@ describe('copy and duplicate in a combined canvas', () => {
     expect(useClipboardStore.getState().payload!.nodes[0]).toMatchObject({ id: 'mine', ref: 'mine.yaml' });
   });
 
-  it('edges between two copied nodes are copied with them, remapped', () => {
+  it('edges between two copied nodes are copied with them, remapped', async () => {
     useBaseStore.setState({
       canvases: new Map([...baseCanvases, [ROOT_CANVAS_KEY, c({
         nodes: [{ id: 'a', type: 'compute/service' }, { id: 'b', type: 'data/database' }, { id: 'svc', ref: 'svc.yaml' }],
@@ -265,7 +265,7 @@ describe('copy and duplicate in a combined canvas', () => {
       })]]),
     });
     useCanvasStore.getState().selectNodes(['a', 'b', 'svc']);
-    useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
+    await useCanvasStore.getState().duplicateSelection(ROOT_CANVAS_KEY);
     const d = own(ROOT_CANVAS_KEY)!.data as unknown as { nodes: { id: string }[]; edges: { from: { node: string }; to: { node: string }; add?: boolean }[] };
     expect(d.nodes).toHaveLength(2);
     expect(d.edges).toHaveLength(1);
@@ -273,10 +273,10 @@ describe('copy and duplicate in a combined canvas', () => {
     expect([d.edges[0].from.node, d.edges[0].to.node].sort()).toEqual(d.nodes.map((n) => n.id).sort());
   });
 
-  it('pasting into an unpatched base subsystem creates its patch first', () => {
+  it('pasting into an unpatched base subsystem creates its patch first', async () => {
     useCanvasStore.getState().selectNodes(['w']);
     useCanvasStore.getState().copySelection('svc');
-    expect(useCanvasStore.getState().pasteFromClipboard('svc')).toBeNull();
+    expect(await useCanvasStore.getState().pasteFromClipboard('svc')).toBeNull();
     expect(own('svc')!.data.nodes).toHaveLength(1);
     expect(useHistoryStore.getState().undoStack.map((e) => e.canvasId)).toEqual([ROOT_CANVAS_KEY, 'svc']);
   });
@@ -353,10 +353,10 @@ describe('batch ops bootstrap only when something applies', () => {
     untouched();
   });
 
-  it('paste with nothing copyable and duplicate with nothing selected write nothing', () => {
+  it('paste with nothing copyable and duplicate with nothing selected write nothing', async () => {
     useClipboardStore.setState({ payload: { nodes: [], edges: [], sourceCanvasId: 'svc' } } as never);
-    useCanvasStore.getState().pasteFromClipboard('svc');
-    expect(useCanvasStore.getState().duplicateSelection('svc')).toBeNull();
+    await useCanvasStore.getState().pasteFromClipboard('svc');
+    expect(await useCanvasStore.getState().duplicateSelection('svc')).toBeNull();
     untouched();
   });
 });

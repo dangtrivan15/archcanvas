@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { EdgeEndpoint } from '@/types';
+import type { Edge, EdgeEndpoint, Node } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
 import { edgeRefKey, type EdgeRef } from '@/core/graph/engine';
 import { serializeSelection, deserializeForPaste } from '@/core/graph/clipboard';
@@ -8,10 +8,11 @@ import { useHistoryStore } from './historyStore';
 import { useFileStore } from './fileStore';
 import { useClipboardStore } from './clipboardStore';
 import { usePlacementStore } from './placementStore';
+import { createInFrames } from './frameWrites';
 import type { Canvas } from '@/types';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
 import { getCombined, viewOf } from './combinedCanvas';
-import { patchCheckNewId, patchRemoveEdge, patchRemoveNode } from '@/core/graph/patchEdit';
+import { patchRemoveEdge, patchRemoveNode } from '@/core/graph/patchEdit';
 import { nodeOrigin } from '@/core/graph/combined';
 
 /**
@@ -66,6 +67,15 @@ function withDrawnPositions(canvas: Canvas, canvasId: string, fromCombined = fal
   };
 }
 
+/** Creates copies the way every new node is created (asking when one lands in a frame), then selects those the canvas now shows. */
+async function createCopies(canvasId: string, nodes: Node[], edges: Edge[]): Promise<EngineResult | null> {
+  const result = await createInFrames(canvasId, nodes, edges);
+  const shown = new Set((viewOf(canvasId)?.nodes ?? []).map((n) => n.id));
+  const copies = nodes.map((n) => n.id).filter((id) => shown.has(id));
+  if (copies.length > 0) useCanvasStore.getState().selectNodes(copies);
+  return result;
+}
+
 export type ZoomTier = 'far' | 'medium' | 'close';
 
 /** Convert a raw zoom level to one of the three display density tiers. */
@@ -93,8 +103,8 @@ interface CanvasStoreState {
   deleteSelection(canvasId: string): EngineResult | null;
   copySelection(canvasId: string): void;
   cutSelection(canvasId: string): void;
-  pasteFromClipboard(canvasId: string): EngineResult | null;
-  duplicateSelection(canvasId: string): EngineResult | null;
+  pasteFromClipboard(canvasId: string): Promise<EngineResult | null>;
+  duplicateSelection(canvasId: string): Promise<EngineResult | null>;
   highlightEdges(edgeIds: string[]): void;
   clearHighlight(): void;
   setZoomTier(tier: ZoomTier): void;
@@ -215,52 +225,15 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     get().deleteSelection(canvasId);
   },
 
-  pasteFromClipboard(canvasId) {
+  async pasteFromClipboard(canvasId) {
     const payload = useClipboardStore.getState().payload;
     if (!payload) return null;
 
     const { nodes, edges } = deserializeForPaste(payload);
-    const gs = useGraphStore.getState();
-    const hs = useHistoryStore.getState();
-    let firstFailure: EngineResult | null = null;
-
-    // Only when at least one copy can be added; a refused or empty paste creates nothing.
-    const refused = ensureOwnPatch(canvasId, (ctx) => {
-      if (nodes.length === 0) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: '' } };
-      const clashes = nodes.map((n) => patchCheckNewId(ctx, n.id));
-      return clashes.some((r) => r === null) ? null : clashes[0];
-    });
-    if (refused) return refused;
-
-    hs.beginBatch();
-    try {
-      for (const node of nodes) {
-        const result = gs.addNode(canvasId, node);
-        if (!result.ok && firstFailure === null) {
-          firstFailure = result;
-        }
-      }
-
-      for (const edge of edges) {
-        const result = gs.addEdge(canvasId, edge);
-        if (!result.ok && firstFailure === null) {
-          firstFailure = result;
-        }
-      }
-    } finally {
-      hs.commitBatch();
-    }
-
-    // Select the newly pasted nodes
-    set({
-      selectedNodeIds: new Set(nodes.map((n) => n.id)),
-      selectedEdgeKeys: new Set(),
-    });
-
-    return firstFailure;
+    return createCopies(canvasId, nodes, edges);
   },
 
-  duplicateSelection(canvasId) {
+  async duplicateSelection(canvasId) {
     const { selectedNodeIds } = get();
     if (selectedNodeIds.size === 0) return null;
 
@@ -271,44 +244,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     if (!payload) return null;
 
     const { nodes, edges } = deserializeForPaste(payload);
-    const gs = useGraphStore.getState();
-    const hs = useHistoryStore.getState();
-    let firstFailure: EngineResult | null = null;
-
-    // Only when at least one copy can be added; a refused or empty paste creates nothing.
-    const refused = ensureOwnPatch(canvasId, (ctx) => {
-      if (nodes.length === 0) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: '' } };
-      const clashes = nodes.map((n) => patchCheckNewId(ctx, n.id));
-      return clashes.some((r) => r === null) ? null : clashes[0];
-    });
-    if (refused) return refused;
-
-    hs.beginBatch();
-    try {
-      for (const node of nodes) {
-        const result = gs.addNode(canvasId, node);
-        if (!result.ok && firstFailure === null) {
-          firstFailure = result;
-        }
-      }
-
-      for (const edge of edges) {
-        const result = gs.addEdge(canvasId, edge);
-        if (!result.ok && firstFailure === null) {
-          firstFailure = result;
-        }
-      }
-    } finally {
-      hs.commitBatch();
-    }
-
-    // Select the newly duplicated nodes
-    set({
-      selectedNodeIds: new Set(nodes.map((n) => n.id)),
-      selectedEdgeKeys: new Set(),
-    });
-
-    return firstFailure;
+    return createCopies(canvasId, nodes, edges);
   },
 
   highlightEdges(edgeIds) {

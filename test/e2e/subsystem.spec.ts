@@ -201,6 +201,25 @@ test.describe('subsystem creation', () => {
     expect(after.x).toBeCloseTo(before.x, 0);
     expect(after.y).toBeCloseTo(before.y, 0);
   });
+
+  test('a subsystem whose ref node a zone lists shows "In zone"', async ({ page }) => {
+    await createSubsystem(page, 'Order Service', /Service compute\/service/);
+    const added = await page.evaluate(() => {
+      const w = window as any;
+      const root = w.__archcanvas_fileStore__.getState().project.canvases.get('__root__');
+      const refId = root.data.nodes.find((n: any) => 'ref' in n).id;
+      return w.__archcanvas_graphStore__.getState().addNode('__root__',
+        { id: 'cluster', type: 'zone/cluster', displayName: 'Cluster', contains: [refId] }).ok;
+    });
+    expect(added).toBe(true);
+    const label = page.getByTestId('zone-context-label');
+    await expect(label).toHaveCount(0);
+    await diveIntoSubsystem(page, 'Order Service');
+    await expect(label).toHaveText('In zone: Cluster');
+    await page.locator('[data-testid="breadcrumb"]').getByText('Root').click();
+    await page.waitForTimeout(700);
+    await expect(label).toHaveCount(0);
+  });
 });
 
 // ==========================================================================

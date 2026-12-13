@@ -10,9 +10,10 @@ const mockCanvas = {
   },
 };
 
-const mockAddNode = vi.fn().mockReturnValue({ ok: true });
-vi.mock('@/store/graphStore', () => ({
-  useGraphStore: { getState: () => ({ addNode: mockAddNode }) },
+// The arrow keeps the reference lazy: the mock factory runs before this module's consts exist.
+const mockCreate = vi.fn().mockResolvedValue(null);
+vi.mock('@/store/frameWrites', () => ({
+  createInFrames: (...a: unknown[]) => mockCreate(...a),
 }));
 
 vi.mock('@/store/fileStore', () => ({
@@ -52,14 +53,17 @@ describe('createNodeFromType', () => {
     vi.spyOn(document, 'querySelector').mockReturnValue(mockEl as unknown as Element);
   });
 
-  it('calls graphStore.addNode with correct type and unique displayName', () => {
-    createNodeFromType('__root__', 'compute/service');
-    expect(mockAddNode).toHaveBeenCalledWith(
+  it('creates through the frame gate with correct type and unique displayName', async () => {
+    await expect(createNodeFromType('__root__', 'compute/service')).resolves.toBeNull();
+    expect(mockCreate).toHaveBeenCalledWith(
       '__root__',
-      expect.objectContaining({
-        type: 'compute/service',
-        displayName: 'Service 3', // 2 existing → next is 3
-      }),
+      [
+        expect.objectContaining({
+          type: 'compute/service',
+          displayName: 'Service 3', // 2 existing → next is 3
+        }),
+      ],
+      [],
     );
   });
 
@@ -67,7 +71,7 @@ describe('createNodeFromType', () => {
     createNodeFromType('__root__', 'compute/service');
     // Should have called screenToFlowPosition with screen center of the canvas
     expect(mockScreenToFlowPosition).toHaveBeenCalledWith({ x: 400, y: 300 });
-    const node = mockAddNode.mock.calls[0][1];
+    const node = mockCreate.mock.calls[0][1][0];
     // Position should be near 100,200 (mocked flow center) ± 30px offset
     expect(node.position.x).toBeGreaterThanOrEqual(100 - 30);
     expect(node.position.x).toBeLessThanOrEqual(100 + 30);
@@ -77,7 +81,7 @@ describe('createNodeFromType', () => {
 
   it('uses provided position when given', () => {
     createNodeFromType('__root__', 'compute/service', { x: 500, y: 300 });
-    const node = mockAddNode.mock.calls[0][1];
+    const node = mockCreate.mock.calls[0][1][0];
     expect(node.position).toEqual({ x: 500, y: 300 });
     // Should NOT call screenToFlowPosition when position is explicit
     expect(mockScreenToFlowPosition).not.toHaveBeenCalled();
@@ -85,13 +89,13 @@ describe('createNodeFromType', () => {
 
   it('generates a node id with node- prefix', () => {
     createNodeFromType('__root__', 'compute/service');
-    const node = mockAddNode.mock.calls[0][1];
+    const node = mockCreate.mock.calls[0][1][0];
     expect(node.id).toMatch(/^node-[a-f0-9]{8}$/);
   });
 
   it('uses type key as fallback displayName when NodeDef not found', () => {
     createNodeFromType('__root__', 'unknown/type');
-    const node = mockAddNode.mock.calls[0][1];
+    const node = mockCreate.mock.calls[0][1][0];
     expect(node.displayName).toBe('type');
   });
 });

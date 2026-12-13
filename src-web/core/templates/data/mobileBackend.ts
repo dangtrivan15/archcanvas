@@ -31,7 +31,7 @@ export const mobileBackendTemplate: ArchTemplate = {
         displayName: 'Auth Service',
         description: 'OAuth2 + biometric authentication',
         args: { provider: 'Firebase Auth', protocol: 'OAuth2', mfa: true },
-        position: { x: 100, y: 150 },
+        position: { x: 600, y: 150 },
       },
       {
         id: 'bff-service',
@@ -80,6 +80,14 @@ export const mobileBackendTemplate: ArchTemplate = {
         description: 'Serves media and API responses from edge locations',
         args: { provider: 'CloudFront' },
         position: { x: 100, y: 300 },
+      },
+      {
+        id: 'firebase',
+        type: 'zone/vendor',
+        displayName: 'Firebase',
+        description: 'Sign-in and push delivery run by Firebase',
+        contains: ['auth', 'push-service'],
+        position: { x: 576, y: 114 },
       },
     ],
     entities: [

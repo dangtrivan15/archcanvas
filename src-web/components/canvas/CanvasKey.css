@@ -35,3 +35,13 @@
   transform: translate(-50%, -50%) scale(0.7);
   transition: none;
 }
+
+/* A frame glyph is a real frame line (.zone-frame plus -trust or -group) on a
+   small box, with no label band or handles. Unlike the outline glyphs it keeps
+   its own colours and is not scaled, so the Key shows the canvas's exact line
+   colours and widths. */
+.canvas-key-glyph > .zone-frame {
+  width: 32px;
+  height: 20px;
+  border-radius: 4px;
+}

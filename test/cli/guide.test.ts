@@ -137,6 +137,20 @@ describe('guide', () => {
     expect(s6).toContain('zone/vendor');
     expect(s6).toContain('availability zone');
   });
+
+  it('says how the app draws zones', () => {
+    const s6 = GUIDE_MARKDOWN.slice(GUIDE_MARKDOWN.indexOf('## 6.'), GUIDE_MARKDOWN.indexOf('## 7.'));
+    for (const s of [
+      'The app draws each zone as a frame around the nodes its `contains` lists on the same canvas.',
+      'A zone that sets `trust` is drawn with a heavy line',
+      'is drawn with a thin line',
+      "A zone's own `position` is ignored while it has members on its canvas.",
+      "The app places a member that has no position beside its zone's other members.",
+      'is shown moved out of the frame',
+      'The file keeps its position until someone next moves a node or lays out that canvas in the app.',
+      'is shown as a label, not a frame',
+    ]) expect(s6).toContain(s);
+  });
 });
 
 /** The text of every .ts/.tsx file under a repo-relative folder. */

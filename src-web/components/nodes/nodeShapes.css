@@ -746,7 +746,8 @@
 
 /* ---------------------------------------------------------- */
 /* Zoom tier — adaptive detail levels                          */
-/* CSS-only visibility toggling for performance                */
+/* The small print hides but keeps its space, so a node is the */
+/* same size at every zoom, and so are the frames round it.    */
 /* ---------------------------------------------------------- */
 
 /* Far tier (< 0.4): hide key args, badges, child summary,
@@ -757,12 +758,12 @@
 .zoom-tier-far .arch-node-type,
 .zoom-tier-far .arch-node-diff-badge,
 .zoom-tier-far .arch-node-warning {
-  display: none;
+  visibility: hidden;
 }
 
 /* Medium tier (0.4 – 0.75): hide key args only */
 .zoom-tier-medium .arch-node-key-args {
-  display: none;
+  visibility: hidden;
 }
 
 /* Close tier (> 0.75): everything visible — no overrides needed */

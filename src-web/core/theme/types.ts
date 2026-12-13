@@ -40,6 +40,10 @@ export interface ThemeTokens {
   edgeAsync: string;
   edgeDefault: string;
   canvasDot: string;
+  // Zone frame tokens (zoneFrame.css)
+  frameStrong: string;
+  frameFaint: string;
+  frameLabel: string;
   // Namespace tint tokens (bg + border per built-in namespace)
   nsComputeBg: string;
   nsComputeBorder: string;

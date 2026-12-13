@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import type { NodeProps } from '@xyflow/react';
 import type { Node as RFNode } from '@xyflow/react';
 import type { CanvasNodeData } from '../canvas/types';
 import type { PortDef } from '@/types/nodeDefSchema';
@@ -7,6 +7,7 @@ import { viewOf } from '@/store/combinedCanvas';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useDiffStore } from '@/store/diffStore';
 import { NodeIcon } from './NodeIcon';
+import { PortHandles } from './NodeHandles';
 import { StickyNote, Code2 } from 'lucide-react';
 import { DiffTooltip } from './DiffTooltip';
 import { extractNamespace } from '@/core/namespaceColors';
@@ -92,29 +93,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
 
   return (
     <div className={classNames} data-ns={namespace} style={nodeStyle}>
-      {/* Default target handle — always present so edges can connect */}
-      {inboundPorts.length === 0 && (
-        <Handle
-          type="target"
-          position={Position.Left}
-          id="target"
-          style={{ top: '50%' }}
-        />
-      )}
-
-      {/* Named inbound port handles */}
-      {inboundPorts.map((port, idx) => (
-        <Handle
-          key={port.name}
-          type="target"
-          position={Position.Left}
-          id={port.name}
-          style={{
-            top: `${((idx + 1) / (inboundPorts.length + 1)) * 100}%`,
-          }}
-          title={port.name}
-        />
-      ))}
+      <PortHandles type="target" ports={inboundPorts} />
 
       {/* Header: icon + display name */}
       <div className="arch-node-header">
@@ -191,29 +170,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
         </DiffTooltip>
       )}
 
-      {/* Default source handle — always present so edges can connect */}
-      {outboundPorts.length === 0 && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="source"
-          style={{ top: '50%' }}
-        />
-      )}
-
-      {/* Named outbound port handles */}
-      {outboundPorts.map((port, idx) => (
-        <Handle
-          key={port.name}
-          type="source"
-          position={Position.Right}
-          id={port.name}
-          style={{
-            top: `${((idx + 1) / (outboundPorts.length + 1)) * 100}%`,
-          }}
-          title={port.name}
-        />
-      ))}
+      <PortHandles type="source" ports={outboundPorts} />
     </div>
   );
 }
