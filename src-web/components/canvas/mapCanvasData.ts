@@ -210,6 +210,9 @@ export function layoutFrames(
   }
   if (!sizes && boxes.size > 0) return undefined;
 
+  const key = layoutKey(model, boxes, origins, fixed);
+  if (lastLayout?.key === key) return lastLayout.layout;
+
   const pushed = resolvePushes(model, boxes, origins, fixed);
   for (const [id, p] of pushed) {
     const b = boxes.get(id);
@@ -220,7 +223,36 @@ export function layoutFrames(
   for (const id of pushed.keys()) {
     if ((model.frames.get(id)?.members.length ?? 0) > 0) pushed.delete(id);
   }
-  return { rects, pushed };
+  const layout = { rects, pushed };
+  lastLayout = { key, layout };
+  return layout;
+}
+
+/**
+ * The last layout and the content it was computed from. The inputs are rebuilt on every call, so
+ * equality is by content; the canvas is part of that content, so a different canvas misses and
+ * replaces the entry. Callers only read a layout, never edit it.
+ */
+let lastLayout: { key: string; layout: FrameLayout } | undefined;
+
+/** Every input of `resolvePushes` and `frameRects`, as one string. */
+function layoutKey(
+  model: FrameModel,
+  boxes: ReadonlyMap<string, Box>,
+  origins: ReadonlyMap<string, Point>,
+  fixed: ReadonlySet<string> | undefined,
+): string {
+  const parts: string[] = [];
+  for (const id of model.order) {
+    const f = model.frames.get(id);
+    parts.push(`z${JSON.stringify([id, f?.parent, f?.depth, f?.members])}`);
+  }
+  for (const [id, hosts] of model.memberOf) parts.push(`m${JSON.stringify([id, hosts])}`);
+  parts.push(`c${JSON.stringify([...model.conflicts].sort())}`);
+  for (const [id, b] of boxes) parts.push(`b${id}\u0000${b.x},${b.y},${b.width},${b.height}`);
+  for (const [id, o] of origins) parts.push(`o${id}\u0000${o.x},${o.y}`);
+  parts.push(`f${JSON.stringify(fixed ? [...fixed].sort() : [])}`);
+  return parts.join('\n');
 }
 
 /**
