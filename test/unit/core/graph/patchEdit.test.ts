@@ -782,11 +782,16 @@ describe('patchRemoveNode scrubs zone acceptsFrom and default', () => {
     expect(out.nodes).toEqual([{ ...own('z'), acceptsFrom: ['inner'] }]);
   });
 
-  it('a patch root default naming the deleted own zone is dropped and the base default shows again', () => {
-    const out = data(patchRemoveNode(zctx({ default: 'a', nodes: [own('a')] }), 'a'));
-    expect('default' in out).toBe(false);
+  it('a patch root default naming the deleted own zone is written as null: the resolved view has no default', () => {
+    const start = c({ default: 'a', nodes: [own('a')] });
+    const out = data(patchRemoveNode(zctx(start as never), 'a'));
+    expect(out.default).toBeNull();
     expect(out.nodes).toEqual([]);
-    expect(reshow(out)).toEqual(zbase);
+    expect(reshow(out).default).toBeUndefined();
+    // Undo restores the zone and the patch's default.
+    const r = patchRemoveNode(zctx(start as never), 'a');
+    if (!r.ok) throw new Error('expected ok');
+    expect(applyPatches(r.data, r.inversePatches)).toEqual(start);
     const other = data(patchRemoveNode(zctx({ default: 'inner', nodes: [own('a')] }), 'a'));
     expect(other.default).toBe('inner');
   });

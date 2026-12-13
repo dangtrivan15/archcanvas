@@ -258,3 +258,14 @@ describe('a recursive YAML alias', () => {
     expect(project.errors[0].message).not.toContain('call stack');
   });
 });
+
+describe('a patch file with default: null', () => {
+  it('saves as canonical YAML and re-reads the same', () => {
+    const patch = PatchCanvas.parse({ extends: 'b', default: null, nodes: [] });
+    const text = serializeCanvas(patch as never, PatchCanvas);
+    expect(text).toContain('default: null');
+    const back = parseCanvas(text, PatchCanvas);
+    expect(back.data).toMatchObject({ default: null });
+    expect(serializeCanvas(back.data as never, PatchCanvas)).toBe(text);
+  });
+});

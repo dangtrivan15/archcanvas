@@ -207,11 +207,12 @@ function changeList(
 
 /**
  * Drops `id` from every patch node entry's `contains` and `acceptsFrom` (a plain list
- * or `{ append }`), and from the patch's root `default`. A base entry left with only
+ * or `{ append }`), and clears the patch's root `default` that names it. A base entry left with only
  * its id is removed, as `writeEntry` does.
  */
 function scrubZoneRefs(draft: Canvas, nodes: Obj[], id: string): void {
-  if (draft.default === id) delete draft.default;
+  // `null` clears the default; deleting the key would bring the base's zone back.
+  if (draft.default === id) (draft as { default?: string | null }).default = null;
   for (const nodeId of dropFromZoneLists(nodes, id)) {
     const i = nodes.findIndex((n) => n.id === nodeId && !isAdd(n) && !keepsEntry(n, ['id']));
     if (i !== -1) nodes.splice(i, 1);
