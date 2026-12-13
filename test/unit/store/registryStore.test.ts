@@ -317,6 +317,48 @@ describe('registryStore', () => {
     });
   });
 
+  describe('outdated copy of a built-in type', () => {
+    const outdated = `
+kind: NodeDef
+apiVersion: v1
+metadata:
+  name: service
+  namespace: compute
+  version: "0.0.1"
+  displayName: Old Service
+  description: old
+  icon: Box
+  shape: rectangle
+spec:
+  ports:
+    - name: in
+      direction: inbound
+      protocol: [HTTP]
+`;
+    const warned = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.some((c) => JSON.stringify(c).includes('older copy of the built-in type compute/service'));
+
+    it('initialize warns and the built-in resolves', async () => {
+      const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const fs = new InMemoryFileSystem();
+      fs.seed({ '.archcanvas/nodedefs/old.yaml': outdated });
+      await useRegistryStore.getState().initialize(fs);
+      expect(warned(spy)).toBe(true);
+      expect(useRegistryStore.getState().resolve('compute/service')?.metadata.version).not.toBe('0.0.1');
+      spy.mockRestore();
+    });
+
+    it('reloadProjectLocal warns too', async () => {
+      const fs = new InMemoryFileSystem();
+      await useRegistryStore.getState().initialize(fs);
+      const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fs.seed({ '.archcanvas/nodedefs/old.yaml': outdated });
+      await useRegistryStore.getState().reloadProjectLocal(fs);
+      expect(warned(spy)).toBe(true);
+      spy.mockRestore();
+    });
+  });
+
   describe('reloadProjectLocal', () => {
     it('updates counts and registry', async () => {
       const fs = new InMemoryFileSystem();

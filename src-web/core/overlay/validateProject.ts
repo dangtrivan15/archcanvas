@@ -134,6 +134,8 @@ export async function validateProject(
     /** `chain` is the resolved view's: pass `model.view.chain`. */
     links: LinkCheckOptions;
     nodeDefIssues?: { file: string; message: string }[];
+    /** Files of this project's own whose type lost to a newer built-in. */
+    nodeDefWarnings?: { file: string; message: string }[];
     /** Bases whose type definitions had problems: `project` is the chain's name for the base. */
     baseNodeDefProblems?: { project: string; count: number }[];
     /**
@@ -172,6 +174,9 @@ export async function validateProject(
     const message = firstLine(issue.message);
     const code = message.startsWith('Invalid YAML') ? 'file-unparseable' : 'file-invalid';
     placed.push(integrityFinding(code, 'error', message, { file: `.archcanvas/nodedefs/${issue.file}` }));
+  }
+  for (const w of opts.nodeDefWarnings ?? []) {
+    placed.push(integrityFinding('nodedef-copy-outdated', 'warning', w.message, { file: `.archcanvas/nodedefs/${w.file}` }));
   }
   // A base's are its own CI's job, but types it defines may be missing here, so say so once per base.
   for (const { project, count } of opts.baseNodeDefProblems ?? []) {

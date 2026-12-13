@@ -107,6 +107,21 @@ describe('validate', () => {
     expect(missing.message).toBe("Failed to load ref 'missing.yaml': not found");
   });
 
+  it('an older unrecorded copy of a built-in type -> nodedef-copy-outdated warning', async () => {
+    const { builtinNodeDefs } = await import('../../src-web/core/registry/builtins');
+    const b = builtinNodeDefs[0];
+    mkdirSync(join(tmp, '.archcanvas', 'nodedefs'), { recursive: true });
+    writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'apiVersion: v1\nnodes: []\n');
+    writeFileSync(
+      join(tmp, '.archcanvas', 'nodedefs', 'old.yaml'),
+      `kind: NodeDef\napiVersion: v1\nmetadata:\n  name: ${b.metadata.name}\n  namespace: ${b.metadata.namespace}\n  version: "0.0.1"\n  displayName: Old\n  description: old\n  icon: Box\n  shape: rectangle\nspec:\n  ports:\n    - name: in\n      direction: inbound\n      protocol: [HTTP]\n`,
+    );
+    const { doc } = await validateJson(['--root', tmp]);
+    const f = doc.result.findings.find((x: any) => x.id === 'nodedef-copy-outdated');
+    expect(f).toMatchObject({ severity: 'warning', file: '.archcanvas/nodedefs/old.yaml' });
+    expect(f.message).toContain('Raise its version');
+  });
+
   it('main.yaml apiVersion v9: exit 2, project-unloadable, envelope under --json', async () => {
     mkdirSync(join(tmp, '.archcanvas'));
     writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');

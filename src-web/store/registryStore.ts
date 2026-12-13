@@ -163,7 +163,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
       let remoteInstalled = new Map<string, NodeDef>();
       let remoteOfficialNodeDefs = new Map<string, NodeDef>();
       let loadErrors: Array<{ file: string; message: string }> = [];
-      let loadWarnings: string[] = [];
+      let loadWarnings: Array<{ file: string; message: string }> = [];
 
       let lockfile: LockfileData | null = null;
       if (fs) {
@@ -219,7 +219,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         console.warn('[registryStore] NodeDef load errors:', loadErrors);
       }
       if (loadWarnings.length > 0 || warnings.length > 0) {
-        console.warn('[registryStore] Registry warnings:', [...loadWarnings, ...warnings]);
+        console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
       }
 
       if (remoteInstalled.size > 0) {
@@ -253,7 +253,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
       const existingLockfile = await loadLockfile(fs);
 
       // Step 2: Classify files using existing lockfile
-      const { nodeDefs: authored, remoteInstalledNodeDefs: remoteInstalled, remoteOfficialNodeDefs, errors: loadErrors } =
+      const { nodeDefs: authored, remoteInstalledNodeDefs: remoteInstalled, remoteOfficialNodeDefs, errors: loadErrors, warnings: loadWarnings } =
         await loadProjectLocal(fs, existingLockfile);
 
       // Step 3: Generate fresh lockfile — pass remoteInstalled and remoteOfficialNodeDefs to temp registry
@@ -297,6 +297,10 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         loadErrors,
         lockfile,
       });
+
+      if (loadWarnings.length > 0 || warnings.length > 0) {
+        console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
+      }
     } catch (err) {
       // Surface the error in loadErrors so the UI can display it.
       // Keep the previous registry working for continuity.

@@ -13,7 +13,7 @@ export interface LoadProjectLocalResult {
   remoteOfficialNodeDefs: Map<string, NodeDef>;  // official registry files (source:'remote-official' in lockfile)
   errors: Array<{ file: string; message: string }>;
   /** Files whose type lost to a built-in of the same key; the built-in is used. */
-  warnings: string[];
+  warnings: Array<{ file: string; message: string }>;
 }
 
 export function loadBuiltins(): Map<string, NodeDef> {
@@ -35,7 +35,7 @@ export async function loadProjectLocal(
 ): Promise<LoadProjectLocalResult> {
   const allLoaded = new Map<string, NodeDef>();
   const errors: Array<{ file: string; message: string }> = [];
-  const warnings: string[] = [];
+  const warnings: Array<{ file: string; message: string }> = [];
   const fileOf = new Map<string, string>();
 
   // Path is relative to the FileSystem root — the platform layer resolves it.
@@ -95,9 +95,11 @@ export async function loadProjectLocal(
         const mine = def.metadata.version;
         const theirs = builtin.metadata.version;
         const what = cmp < 0 ? 'an older copy' : 'a copy at the same version';
-        warnings.push(
-          `${fileOf.get(key)} is ${what} of the built-in type ${key} (${mine} ${cmp < 0 ? '<' : '='} ${theirs}), so the built-in is used. Raise its version to use your copy.`,
-        );
+        const file = fileOf.get(key)!;
+        warnings.push({
+          file,
+          message: `${file} is ${what} of the built-in type ${key} (${mine} ${cmp < 0 ? '<' : '='} ${theirs}), so the built-in is used. Raise its version to use your copy.`,
+        });
       } else {
         nodeDefs.set(key, def);
       }

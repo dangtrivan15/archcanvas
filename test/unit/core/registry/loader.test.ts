@@ -341,9 +341,10 @@ describe('unrecorded copies of a built-in type', () => {
   it('an older unrecorded copy is not authored and a warning names the file and both versions', async () => {
     const result = await loadProjectLocal(seed('0.0.1'));
     expect(result.nodeDefs.has(key)).toBe(false);
-    expect(result.warnings).toEqual([
-      `copy.yaml is an older copy of the built-in type ${key} (0.0.1 < ${builtin.metadata.version}), so the built-in is used. Raise its version to use your copy.`,
-    ]);
+    expect(result.warnings).toEqual([{
+      file: 'copy.yaml',
+      message: `copy.yaml is an older copy of the built-in type ${key} (0.0.1 < ${builtin.metadata.version}), so the built-in is used. Raise its version to use your copy.`,
+    }]);
   });
 
   it('a copy at the same version loses too', async () => {
@@ -381,5 +382,27 @@ describe('unrecorded copies of a built-in type', () => {
     const result = await loadProjectLocal(fs);
     expect(result.nodeDefs.has('custom/custom-node')).toBe(true);
     expect(result.warnings).toHaveLength(0);
+  });
+});
+
+describe('a copy recorded as builtin in the lockfile', () => {
+  it('loses to a newer built-in', async () => {
+    const [builtin] = [...loadBuiltins().values()];
+    const key = `${builtin.metadata.namespace}/${builtin.metadata.name}`;
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      '.archcanvas/nodedefs/copy.yaml': validNodeDefYaml
+        .replace('custom-node', builtin.metadata.name)
+        .replace('namespace: custom', `namespace: ${builtin.metadata.namespace}`)
+        .replace('"1.0.0"', '"0.0.1"'),
+    });
+    const lockfile: LockfileData = {
+      lockfileVersion: 1,
+      resolvedAt: '2026-04-14T12:00:00Z',
+      entries: { [key]: { version: builtin.metadata.version, source: 'builtin' } },
+    };
+    const result = await loadProjectLocal(fs, lockfile);
+    expect(result.nodeDefs.has(key)).toBe(false);
+    expect(result.warnings).toHaveLength(1);
   });
 });
