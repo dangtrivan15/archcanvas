@@ -51,7 +51,7 @@ import { zoomAroundPoint } from './zoomAroundPoint';
 import { FRAME_NODE_TYPE, isMeasuredNode, keepUnchangedNodes } from './mapCanvasData';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { getFrameModel } from '@/store/frameModel';
-import { commitMoves, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
+import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
 import { frameMemberIds } from '@/core/frames/model';
 import { useZoneDialogStore } from '@/store/zoneDialogStore';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
@@ -148,9 +148,7 @@ export function Canvas() {
   const finishDrop = useCallback(
     async (canvasId: string, dragged: ReadonlyMap<string, Point>, held: ReadonlyMap<string, Point> = dragged) => {
       const commit = (positions: ReadonlyMap<string, Point>, changes?: readonly MembershipChange[]) => {
-        const before = useFileStore.getState().getCanvas(canvasId)?.data;
-        const result = commitMoves(canvasId, positions, changes);
-        if (!result.ok || useFileStore.getState().getCanvas(canvasId)?.data === before) restore();
+        if (!commitDrop(canvasId, positions, changes)) restore();
       };
       const model = getFrameModel(canvasId);
       // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking

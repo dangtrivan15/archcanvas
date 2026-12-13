@@ -629,6 +629,7 @@ components/
       useCanvasNavigation.ts  ← dive-in / go-up
   nodes/
     NodeRenderer.tsx          ← resolves NodeDef → shape, icon, ports
+    ZoneFrameRenderer.tsx     ← draws a zone as a frame round its members
   edges/
     EdgeRenderer.tsx          ← renders based on protocol
   panels/
@@ -636,7 +637,6 @@ components/
     EntityPanel.tsx           ← browse entities in current scope
   shared/
     CommandPalette.tsx        ← Cmd+K unified search (pluggable providers)
-    Toast.tsx
   dialogs/
     registry.ts              ← self-registering dialog pattern
     DialogHost.tsx

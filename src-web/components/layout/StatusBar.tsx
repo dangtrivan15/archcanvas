@@ -47,6 +47,7 @@ export function StatusBar() {
   const selectedEdgeCount = useCanvasStore((s) => s.selectedEdgeKeys.size);
   const selectionCount = selectedNodeCount + selectedEdgeCount;
   const layoutError = useCanvasStore((s) => s.layoutError);
+  const writeError = useCanvasStore((s) => s.writeError);
   const pinError = usePinActionStore((s) => s.error);
   const dismissPinError = usePinActionStore((s) => s.dismiss);
 
@@ -194,6 +195,23 @@ export function StatusBar() {
               onClick={dismissPinError}
             >
               Update failed
+            </motion.button>
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {writeError && (
+            <motion.button
+              type="button"
+              data-testid="write-error"
+              initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95 }}
+              transition={{ duration: duration.normal, ease: ease.out }}
+              className="rounded bg-destructive/10 px-1.5 py-0.5 text-destructive font-medium cursor-pointer"
+              title={writeError}
+              onClick={() => useCanvasStore.getState().setWriteError(null)}
+            >
+              Not saved
             </motion.button>
           )}
         </AnimatePresence>

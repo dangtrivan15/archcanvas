@@ -11,6 +11,7 @@ import { getFrameModel } from '@/store/frameModel';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import {
+  commitDrop,
   commitMoves,
   createInFrames,
   describeChanges,
@@ -18,6 +19,7 @@ import {
   dropOutcome,
   viewportToShow,
 } from '@/store/frameWrites';
+import { writeRefusalText } from '@/store/writeRefusal';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { useZoneDialogStore } from '@/store/zoneDialogStore';
 
@@ -484,5 +486,76 @@ describe('viewportToShow', () => {
       .toEqual({ x: 0, y: -200, zoom: 1 });
     expect(viewportToShow({ x: 0, y: 0, zoom: 2 }, size, { x: -300, y: 100, width: 120, height: 52 }))
       .toEqual({ x: 648, y: 0, zoom: 2 });
+  });
+});
+
+describe('the Not saved pill', () => {
+  const BASE = c({
+    trustLevels: TRUST,
+    nodes: [
+      { id: 'core', type: 'zone/network', displayName: 'Core', trust: 'internal', contains: ['api'] },
+      svc('api', 0, 0),
+      svc('basesvc', 280, 60),
+    ],
+  });
+  const own = () => c({ nodes: [svc('mine', 0, 300, { add: true })] });
+  const err = () => useCanvasStore.getState().writeError;
+
+  beforeEach(() => {
+    useHistoryStore.getState().clear();
+    usePlacementStore.getState().reset();
+    useZoneDialogStore.getState().dismiss();
+    useDiskSyncStore.setState({ readOnly: new Map() });
+    useCanvasStore.getState().setWriteError(null);
+  });
+
+  it('maps each code to its sentence, and any other code to the engine message', () => {
+    const fail = (error: object) => ({ ok: false, error }) as never;
+    expect(writeRefusalText(fail({ code: 'BASE_NODE_POSITION', nodeId: 'a' }))).toBe(
+      "This node comes from the base project, so it can't be moved into or out of a zone here.",
+    );
+    expect(writeRefusalText(fail({ code: 'BASE_CONTAINS_REPLACE', nodeId: 'a' }))).toBe(
+      'This zone comes from the base project, so its members can only be added to here, not replaced.',
+    );
+    expect(writeRefusalText(fail({ code: 'CANVAS_READ_ONLY', canvasId: 'x' }))).toBe('This canvas is read-only.');
+    expect(writeRefusalText(fail({ code: 'INVALID_CROSS_SCOPE_REF', message: 'bad ref' }))).toBe('bad ref');
+    expect(writeRefusalText({ ok: true } as never)).toBeUndefined();
+  });
+
+  it('a refused Move sets the pill; the next write that goes through clears it', () => {
+    open(own(), BASE);
+    expect(commitDrop(ROOT, P(['api', { x: 500, y: 0 }]), [{ nodeId: 'api', from: 'core' }])).toBe(false);
+    expect(err()).toMatch(/comes from the base project/);
+
+    expect(commitDrop(ROOT, P(['mine', { x: 600, y: 300 }]))).toBe(true);
+    expect(err()).toBeNull();
+  });
+
+  it('a drop that changes nothing leaves the pill alone', () => {
+    open(own(), BASE);
+    useCanvasStore.getState().setWriteError('kept');
+    expect(commitDrop(ROOT, new Map())).toBe(false);
+    expect(err()).toBe('kept');
+  });
+
+  it('a refused Add after "Add to <zone>" sets the pill, and "Keep outside" never does', async () => {
+    useDiskSyncStore.setState({ readOnly: new Map() });
+    open(c({ trustLevels: TRUST, nodes: [{ id: 'z', type: 'zone/network', displayName: 'Z', trust: 'internal', contains: ['a'] }, svc('a', 0, 0)] }));
+    const node = (id: string) => ({ id, type: 'compute/service', displayName: 'S', position: { x: 10, y: 0 } }) as unknown as Node;
+    const p = createInFrames(ROOT, [node('n1')], []);
+    useZoneDialogStore.getState().answer('decline');
+    await p;
+    expect(err()).toBeNull();
+
+    // The canvas turns read-only after the dialog opened: the confirmed write is refused.
+    const q = createInFrames(ROOT, [node('n2')], []);
+    useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
+    useZoneDialogStore.getState().answer('confirm');
+    await q;
+    expect(err()).toBe('This canvas is read-only.');
+
+    useDiskSyncStore.setState({ readOnly: new Map() });
+    await createInFrames(ROOT, [{ ...node('n3'), position: { x: 900, y: 900 } }], []);
+    expect(err()).toBeNull();
   });
 });

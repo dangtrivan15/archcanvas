@@ -241,6 +241,12 @@ test('a drop into a zone on a read-only canvas asks nothing and puts the node ba
   await dropLooseInGap(page);
   await expect.poll(() => translate(page, 'loose')).toEqual(start);
   await expect(alertDialogs(page)).toHaveCount(0);
+  // The refused write says so, and a click dismisses it.
+  const pill = page.getByTestId('write-error');
+  await expect(pill).toHaveText('Not saved');
+  await expect(pill).toHaveAttribute('title', 'This canvas is read-only.');
+  await pill.click();
+  await expect(pill).toBeHidden();
   expect(await dirtyCount(page)).toBe(0);
   expect(await containsOf(page, 'internal')).toEqual(['api', 'team']);
 });

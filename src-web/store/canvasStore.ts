@@ -93,6 +93,8 @@ interface CanvasStoreState {
   zoomTier: ZoomTier;
   /** Transient error surfaced by auto-layout; cleared on next successful run. */
   layoutError: string | null;
+  /** Why the last zone write was refused (shown as "Not saved"); cleared by the next write that goes through. */
+  writeError: string | null;
 
   selectNodes(ids: string[]): void;
   selectEdge(edge: EdgeRef): void;
@@ -109,6 +111,7 @@ interface CanvasStoreState {
   clearHighlight(): void;
   setZoomTier(tier: ZoomTier): void;
   setLayoutError(error: string | null): void;
+  setWriteError(error: string | null): void;
 }
 
 export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
@@ -118,6 +121,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   highlightedEdgeIds: [],
   zoomTier: 'close' as ZoomTier,
   layoutError: null,
+  writeError: null,
 
   selectNodes(ids) {
     set({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() });
@@ -263,5 +267,9 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
 
   setLayoutError(error) {
     set({ layoutError: error });
+  },
+
+  setWriteError(error) {
+    if (get().writeError !== error) set({ writeError: error });
   },
 }));

@@ -19,7 +19,27 @@ import { ensureOwnPatch, useGraphStore } from './graphStore';
 import { useHistoryStore } from './historyStore';
 import { useNodeSizeStore } from './nodeSizeStore';
 import { usePlacementStore } from './placementStore';
+import { writeRefusalText } from './writeRefusal';
 import { useZoneDialogStore, type ZoneDialogAnswer, type ZoneDialogRequest, type ZoneDialogRow } from './zoneDialogStore';
+
+/** Shows why a zone write was refused, or clears the pill once a write has gone through. */
+function noteWrite(result: EngineResult | null, wrote: boolean): void {
+  const text = result && writeRefusalText(result);
+  if (text) useCanvasStore.getState().setWriteError(text);
+  else if (wrote) useCanvasStore.getState().setWriteError(null);
+}
+
+/**
+ * Writes a finished drag and reports it: true when the canvas changed. A refusal sets the "Not
+ * saved" pill; a write that changed the canvas clears it.
+ */
+export function commitDrop(canvasId: string, positions: ReadonlyMap<string, Point>, changes?: readonly MembershipChange[]): boolean {
+  const before = useFileStore.getState().getCanvas(canvasId)?.data;
+  const result = commitMoves(canvasId, positions, changes);
+  const wrote = result.ok && useFileStore.getState().getCanvas(canvasId)?.data !== before;
+  noteWrite(result, wrote);
+  return wrote;
+}
 
 /**
  * Each non-frame node's box and each empty frame's origin, where the canvas draws them now: a
@@ -362,7 +382,10 @@ export async function createInFrames(canvasId: string, nodes: Node[], edges: Edg
     const clashes = nodes.map((n) => patchCheckNewId(ctx, n.id));
     return clashes.some((r) => r === null) ? null : clashes[0];
   });
-  if (refused) return refused;
+  if (refused) {
+    if (choice === 'confirm') noteWrite(refused, false);
+    return refused;
+  }
 
   const graph = useGraphStore.getState();
   const history = useHistoryStore.getState();
@@ -394,6 +417,9 @@ export async function createInFrames(canvasId: string, nodes: Node[], edges: Edg
     history.commitBatch();
   }
 
+  // Only a refused "Add to <zone>" is the user's to hear about; a failed push after "Keep outside" is not.
+  if (choice === 'confirm') noteWrite(firstFailure, added.size > 0);
+  else if (!firstFailure && added.size > 0) noteWrite(null, true);
   if (choice === 'decline') revealCreated(canvasId, nodes);
   return firstFailure;
 }
