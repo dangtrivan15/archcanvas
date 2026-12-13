@@ -402,13 +402,10 @@ spec:
       await useRegistryStore.getState().initialize(fs);
       const prevCount = useRegistryStore.getState().list().length;
 
-      // Simulate by using a fs that throws on exists
-      const brokenFs = {
-        ...fs,
-        exists: async () => { throw new Error('disk error'); },
-      } as any;
+      // The project's folder starts failing on exists
+      vi.spyOn(fs, 'exists').mockRejectedValue(new Error('disk error'));
 
-      await useRegistryStore.getState().reloadProjectLocal(brokenFs);
+      await useRegistryStore.getState().reloadProjectLocal(fs);
 
       // Previous registry should still work
       expect(useRegistryStore.getState().list().length).toBe(prevCount);
@@ -845,7 +842,10 @@ describe('registryStore — type loads', () => {
       this.seed({ [`.archcanvas/nodedefs/${typeName}.yaml`]: typeYaml(typeName) });
     }
 
-    /** Holds reads (or writes) of `path`; `reached` resolves once one waits, `release` lets them through. */
+    /**
+     * Holds the next read (or write) of `path`; `reached` resolves once it waits, `release` lets it
+     * through. A held read returns the file as it was when the read started.
+     */
     hold(kind: 'read' | 'write', path: string) {
       let release!: () => void;
       let reached!: () => void;
@@ -858,13 +858,15 @@ describe('registryStore — type loads', () => {
     private async wait(kind: 'read' | 'write', path: string) {
       const h = this.holds.get(`${kind}:${path}`);
       if (!h) return;
+      this.holds.delete(`${kind}:${path}`);
       h.reached();
       await h.gate;
     }
 
     async readFile(path: string): Promise<string> {
+      const text = await super.readFile(path);
       await this.wait('read', path);
-      return super.readFile(path);
+      return text;
     }
 
     async writeFile(path: string, content: string): Promise<void> {
@@ -942,5 +944,56 @@ describe('registryStore — type loads', () => {
 
     expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
     expect(useRegistryStore.getState().resolve('custom/from-a')).toBeUndefined();
+  });
+
+  describe('two loads of the same project', () => {
+    const TYPE = '.archcanvas/nodedefs/own.yaml';
+    const described = () => useRegistryStore.getState().resolve('custom/own')?.metadata.description;
+    const edit = (fs: HeldFs) => fs.seed({ [TYPE]: typeYaml('own').replace('A custom node', 'Edited on disk') });
+
+    it("an open that timed out never lands on top of a newer reload, and still starts the project's follow-up work", async () => {
+      const fs = new HeldFs('own');
+      const slowRead = fs.hold('read', TYPE);
+      const sync = vi.spyOn(useRegistryStore.getState(), 'syncOfficialNodeDefs').mockResolvedValue();
+
+      const open = useRegistryStore.getState().initialize(fs);
+      await slowRead.reached;
+      edit(fs);
+      await useRegistryStore.getState().reloadProjectLocal(fs);
+      expect(described()).toBe('Edited on disk');
+
+      slowRead.release();
+      await open;
+
+      expect(described()).toBe('Edited on disk');
+      expect(useRegistryStore.getState().status).toBe('ready');
+      expect(sync).toHaveBeenCalledWith(fs);
+    });
+
+    it("of two reloads, the newer one's result stays whichever finishes last", async () => {
+      const fs = new HeldFs('own');
+      await useRegistryStore.getState().initialize(fs);
+      const slowRead = fs.hold('read', TYPE);
+
+      const older = useRegistryStore.getState().reloadProjectLocal(fs);
+      await slowRead.reached;
+      edit(fs);
+      await useRegistryStore.getState().reloadProjectLocal(fs);
+      slowRead.release();
+      await older;
+
+      expect(described()).toBe('Edited on disk');
+    });
+
+    it('a reload of a project other than the open one is ignored', async () => {
+      const a = new HeldFs('from-a');
+      const b = new HeldFs('from-b');
+      await useRegistryStore.getState().initialize(b);
+
+      await useRegistryStore.getState().reloadProjectLocal(a);
+
+      expect(useRegistryStore.getState().resolve('custom/from-a')).toBeUndefined();
+      expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
+    });
   });
 });
