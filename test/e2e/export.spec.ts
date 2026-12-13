@@ -480,6 +480,25 @@ nodes:
     return colors;
   }
 
+  /**
+   * Moves the pipe's face sample onto the middle of the face's stroke. The sample starts where the
+   * stroke should be from the computed width; the border snaps to device pixels and the host's
+   * layout differs by up to a CSS px, which is enough to land on the fill instead. The stroke is
+   * found by colour: it is the same colour as the pipe's top stroke.
+   */
+  async function centreFaceSample(page: import('@playwright/test').Page, points: Sample[]): Promise<void> {
+    const face = points.find((p) => p.part === 'face');
+    const outline = points.find((p) => p.part === 'outline' && p.id === face?.id);
+    if (!face || !outline) return;
+    const stroke = await colorAt(page, outline.x, outline.y);
+    const hits: number[] = [];
+    for (let dx = -3; dx <= 3; dx += 0.25) {
+      if (channelDiff(await colorAt(page, face.x + dx, face.y), stroke) <= 8) hits.push(dx);
+    }
+    expect(hits.length, 'the face stroke is within 3 CSS px of where its width puts it').toBeGreaterThan(0);
+    face.x += (hits[0] + hits[hits.length - 1]) / 2;
+  }
+
   for (const mode of ['light', 'dark'] as const) {
     test(`SVG export paints hexagon, diamond, parallelogram and pipe like the canvas (${mode})`, async ({ page }) => {
       await page.addInitScript((m) => {
@@ -496,6 +515,7 @@ nodes:
       await waitForViewportToSettle(page);
 
       const points = await samplePoints(page);
+      await centreFaceSample(page, points);
       const onCanvas = await colorsAt(page, points);
       // The points really hit different layers of each shape: every stroke sample differs from the fill.
       for (const [i, p] of points.entries()) {
