@@ -27,6 +27,8 @@ interface RegistryStoreState {
   remoteInstalledVersions: Map<string, string>;
   overrides: string[];
   loadErrors: Array<{ file: string; message: string }>;
+  /** Project files whose type lost to a newer built-in of the same key. */
+  loadWarnings: Array<{ file: string; message: string }>;
   lockfile: LockfileData | null;
 
   availableUpdates: Map<string, string>;
@@ -118,6 +120,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   remoteInstalledVersions: new Map(),
   overrides: [],
   loadErrors: [],
+  loadWarnings: [],
   lockfile: null,
   availableUpdates: new Map(),
   updatesCheckStatus: 'idle',
@@ -212,6 +215,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
           : new Map(),
         overrides,
         loadErrors,
+        loadWarnings,
         lockfile,
       });
 
@@ -295,6 +299,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
           : new Map(),
         overrides,
         loadErrors,
+        loadWarnings,
         lockfile,
       });
 

@@ -344,6 +344,7 @@ spec:
       fs.seed({ '.archcanvas/nodedefs/old.yaml': outdated });
       await useRegistryStore.getState().initialize(fs);
       expect(warned(spy)).toBe(true);
+      expect(useRegistryStore.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
       expect(useRegistryStore.getState().resolve('compute/service')?.metadata.version).not.toBe('0.0.1');
       spy.mockRestore();
     });
@@ -355,6 +356,7 @@ spec:
       fs.seed({ '.archcanvas/nodedefs/old.yaml': outdated });
       await useRegistryStore.getState().reloadProjectLocal(fs);
       expect(warned(spy)).toBe(true);
+      expect(useRegistryStore.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
       spy.mockRestore();
     });
   });

@@ -40,6 +40,22 @@ describe('ValidationPanel', () => {
     expect(screen.queryAllByTestId('validation-finding')).toHaveLength(0);
   });
 
+  it('renders a project-level finding that has a file but no node, and clicking it reveals nothing', () => {
+    setReport({
+      canvasId: '__root__',
+      ranAt: 0,
+      summary: { error: 0, critical: 0, warning: 1, info: 0, total: 1 },
+      findings: [
+        { ruleId: 'nodedef-copy-outdated', severity: 'warning', title: 'Nodedef copy outdated', message: 'old.yaml is an older copy', canvasId: '__root__', file: '.archcanvas/nodedefs/old.yaml', source: 'integrity' },
+      ],
+    });
+    render(<ValidationPanel />);
+    expect(screen.getByText('old.yaml is an older copy')).toBeTruthy();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+    fireEvent.click(screen.getByTestId('validation-finding'));
+    expect(revealNode).not.toHaveBeenCalled();
+  });
+
   it('renders findings grouped by severity', () => {
     setReport({
       canvasId: '__root__',
