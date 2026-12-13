@@ -361,8 +361,15 @@ export function Canvas() {
 
   // Entering or leaving a subsystem is a new canvas to frame. The navigation's own fit runs before the
   // frames exist, so this one, which waits for them to be measured, sets the final view.
+  // The empty-canvas guard is recomputed for the canvas entered too: an empty one must not fit
+  // (and so restore an old view) when its first node is added later.
   useEffect(() => {
     hasFittedRef.current = false;
+    mountedWithNodesRef.current = mountedWithContent(
+      viewOf(canvasId)?.nodes?.length ?? 0,
+      !!useFileStore.getState().project?.extends,
+      useBaseStore.getState().status,
+    );
   }, [canvasId]);
 
   useEffect(() => {
