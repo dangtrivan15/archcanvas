@@ -1064,3 +1064,30 @@ describe('removeNode and zone contains', () => {
     expect('contains' in byId('z2')).toBe(false);
   });
 });
+
+describe('removeNode and zone acceptsFrom / default', () => {
+  const zone = (id: string, extra: Record<string, unknown>) => makeNode({ id, type: 'zone/group', trust: 't', ...extra } as never);
+
+  it('drops the id from every acceptsFrom and clears a default naming it, as one Undo step', () => {
+    const canvas = makeCanvas({
+      nodes: [zone('gone', {}), zone('keep', {}), zone('p', { acceptsFrom: ['gone', 'keep', 'gone'] }), zone('q', { acceptsFrom: ['gone'] }), zone('r', { acceptsFrom: { append: ['gone'] } }), zone('s', { acceptsFrom: { append: ['gone', 'keep'] } })],
+      default: 'gone',
+    } as never);
+    const result = removeNode(canvas, 'gone');
+    if (!result.ok) throw new Error('expected ok');
+    const byId = (id: string) => result.data.nodes!.find((n) => n.id === id) as Record<string, unknown>;
+    expect(byId('p').acceptsFrom).toEqual(['keep']);
+    expect(byId('q').acceptsFrom).toEqual([]);
+    expect('acceptsFrom' in byId('r')).toBe(false);
+    expect(byId('s').acceptsFrom).toEqual({ append: ['keep'] });
+    expect('default' in result.data).toBe(false);
+    expect(applyPatches(result.data, result.inversePatches)).toEqual(canvas);
+  });
+
+  it('keeps a default that names another zone', () => {
+    const canvas = makeCanvas({ nodes: [zone('gone', {}), zone('keep', {})], default: 'keep' } as never);
+    const result = removeNode(canvas, 'gone');
+    if (!result.ok) throw new Error('expected ok');
+    expect((result.data as { default?: string }).default).toBe('keep');
+  });
+});

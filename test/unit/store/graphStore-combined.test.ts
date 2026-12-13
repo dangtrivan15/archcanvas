@@ -282,6 +282,35 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
     expect(patchData()).toEqual(after);
   });
 
+  it('delete two own zones named by acceptsFrom and a root default is one undo step, Undo and Redo exact', () => {
+    const zbase = c({ nodes: [{ id: 'z', type: 'zone/group', trust: 'low' }] });
+    const before = c({
+      default: 'a',
+      nodes: [
+        { id: 'a', add: true, type: 'zone/group', trust: 'x' },
+        { id: 'b', add: true, type: 'zone/group', trust: 'y' },
+        { id: 'z', acceptsFrom: { append: ['a', 'b'] } },
+        { id: 'w', add: true, type: 'zone/group', trust: 'w', acceptsFrom: ['a', 'b', 'z'] },
+      ],
+    });
+    openWith(before, zbase);
+    const depth = useHistoryStore.getState().undoStack.length;
+    const h = useHistoryStore.getState();
+    h.beginBatch();
+    expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'a').ok).toBe(true);
+    expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'b').ok).toBe(true);
+    h.commitBatch();
+    const after = patchData();
+    expect(after).toEqual(c({ nodes: [{ id: 'w', add: true, type: 'zone/group', trust: 'w', acceptsFrom: ['z'] }] }));
+    expect(shownNode('z').acceptsFrom).toBeUndefined();
+    expect(useHistoryStore.getState().undoStack.length).toBe(depth + 1);
+
+    useHistoryStore.getState().undo();
+    expect(patchData()).toEqual(before);
+    useHistoryStore.getState().redo();
+    expect(patchData()).toEqual(after);
+  });
+
   it('edits route to today\'s ops when the base is not ready', () => {
     const before = c({ nodes: [{ id: 'api', description: 'mine' }] });
     openWith(before);

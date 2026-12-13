@@ -42,28 +42,34 @@ export function addNode(
 }
 
 /**
- * Drops `id` from the `contains` of every node in `nodes` that lists it, in either
+ * Drops `id` from the `field` list of every node in `nodes` that lists it, in either
  * shape (a plain list, or `{ append }`). An `{ append }` list that empties loses
- * its `contains` key; a plain list stays, empty. Returns the ids of the nodes
- * whose `contains` key was deleted.
+ * its key; a plain list stays, empty. Returns the ids of the nodes whose key was deleted.
  */
-export function dropFromContains(nodes: readonly object[], id: string): string[] {
+function dropFromList(nodes: readonly object[], id: string, field: 'contains' | 'acceptsFrom'): string[] {
   const emptied: string[] = [];
-  for (const n of nodes as { id: string; contains?: Appendable<string> }[]) {
-    const c = n.contains;
+  for (const n of nodes as { id: string; contains?: Appendable<string>; acceptsFrom?: Appendable<string> }[]) {
+    const c = n[field];
     if (!c || !listEntries(c).includes(id)) continue;
     if (Array.isArray(c)) {
-      n.contains = c.filter((m) => m !== id);
+      n[field] = c.filter((m) => m !== id);
     } else {
       const left = c.append.filter((m) => m !== id);
-      if (left.length) n.contains = { append: left };
+      if (left.length) n[field] = { append: left };
       else {
-        delete n.contains;
+        delete n[field];
         emptied.push(n.id);
       }
     }
   }
   return emptied;
+}
+
+export const dropFromContains = (nodes: readonly object[], id: string): string[] => dropFromList(nodes, id, 'contains');
+
+/** Drops `id` from every zone's `contains` and `acceptsFrom`; returns the ids of nodes that lost a key. */
+export function dropFromZoneLists(nodes: readonly object[], id: string): string[] {
+  return [...new Set([...dropFromList(nodes, id, 'contains'), ...dropFromList(nodes, id, 'acceptsFrom')])];
 }
 
 export function removeNode(
@@ -78,7 +84,8 @@ export function removeNode(
 
   const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
     draft.nodes = (draft.nodes ?? []).filter((n) => n.id !== nodeId);
-    dropFromContains(draft.nodes, nodeId);
+    dropFromZoneLists(draft.nodes, nodeId);
+    if (draft.default === nodeId) delete draft.default;
     draft.edges = (draft.edges ?? []).filter(
       (e) => e.from.node !== nodeId && e.to.node !== nodeId &&
         !e.from.node.startsWith(`@${nodeId}/`) && !e.to.node.startsWith(`@${nodeId}/`),

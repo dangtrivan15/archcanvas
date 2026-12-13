@@ -464,13 +464,17 @@ export function applyPatch(
     }
   }
 
-  // Removed nodes leave no dangling zone membership. Appends are already plain lists here.
+  // Removed nodes leave no dangling zone membership or trust. Appends are already plain lists here.
   if (removedIds.size > 0) {
+    const scrub = (list: string[] | undefined) =>
+      Array.isArray(list) && list.some((c) => removedIds.has(c)) ? list.filter((c) => !removedIds.has(c)) : list;
     nodes = nodes.map((n) => {
-      const contains = (n as { contains?: string[] }).contains;
-      return Array.isArray(contains) && contains.some((c) => removedIds.has(c))
-        ? ({ ...n, contains: contains.filter((c) => !removedIds.has(c)) } as Node)
-        : n;
+      const { contains, acceptsFrom } = n as { contains?: string[]; acceptsFrom?: string[] };
+      const c = scrub(contains);
+      const a = scrub(acceptsFrom);
+      return c === contains && a === acceptsFrom
+        ? n
+        : ({ ...n, ...(c !== contains && { contains: c }), ...(a !== acceptsFrom && { acceptsFrom: a }) } as Node);
     });
   }
 
@@ -480,6 +484,7 @@ export function applyPatch(
   const { entry: patchRoot, kept } = expandAppends(baseRoot, without(patch, ...STRUCTURAL), APPEND_FIELDS.canvas);
   const canvas = mergePatch(baseRoot, patchRoot) as Canvas;
   setOwner(prov.rootPathFields, 'codeRefs', own(patchRoot, 'codeRefs'), kept.get('codeRefs'), ctx.project);
+  if (canvas.default !== undefined && removedIds.has(canvas.default)) delete canvas.default;
   if (base.nodes !== undefined || nodes.length > 0) canvas.nodes = nodes;
   if (base.edges !== undefined || edges.length > 0) canvas.edges = edges;
   if (base.entities !== undefined || entities.length > 0) canvas.entities = entities;

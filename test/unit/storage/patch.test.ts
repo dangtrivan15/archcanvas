@@ -633,6 +633,25 @@ describe('applyPatch { append }', () => {
     expect(nodeOf(later, 'z').contains).toEqual(['a']);
   });
 
+  it('a removed base zone leaves no acceptsFrom entry and no default naming it', () => {
+    const b = appendBase();
+    (b as { default?: string }).default = 'y';
+    const r = apply({ nodes: [{ id: 'y', remove: true }] }, b);
+    expect(r.issues).toEqual([]);
+    expect(nodeOf(r, 'z').acceptsFrom).toEqual([]);
+    expect(nodeOf(r, 'sub').acceptsFrom).toEqual([]);
+    expect('default' in r.canvas).toBe(false);
+    expect(nodeOf(r, 'z').trust).toBe('high');
+  });
+
+  it('a patch default naming another zone survives a removal; an appended acceptsFrom id is dropped too', () => {
+    const b = appendBase();
+    (b as { default?: string }).default = 'y';
+    const r = apply({ default: 'z', nodes: [{ id: 'b', remove: true }, { id: 'a', remove: true }, { id: 'sub', acceptsFrom: { append: ['b'] } }, { id: 'y', remove: true }] }, b);
+    expect(r.canvas.default).toBe('z');
+    expect(nodeOf(r, 'sub').acceptsFrom).toEqual([]);
+  });
+
   it('append on a field outside the list (an unknown field) merges as an object', () => {
     const r = apply({ nodes: [{ id: 'a', custom: { append: ['x'] } }] });
     expect(nodeOf(r, 'a').custom).toEqual({ append: ['x'] });
