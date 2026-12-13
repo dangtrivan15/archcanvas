@@ -256,13 +256,16 @@ export function neverWrittenReachableFrom(project: ResolvedProject | null | unde
 export const TYPE_LOAD_WAIT_MS = 2000;
 
 /**
- * Loads the project's own types, waiting for them at most TYPE_LOAD_WAIT_MS. A load that fails
- * doesn't stop the open: the project opens with the built-ins, as it does after the limit.
+ * Loads the project's own types, waiting at most TYPE_LOAD_WAIT_MS for them to be shown; the
+ * lockfile written after that and the registry's follow-up work go on without the open. A load that
+ * fails doesn't stop the open: the project opens with the built-ins, as it does after the limit.
  */
 function loadOwnTypes(fs: FileSystem): Promise<void> {
-  const load = useRegistryStore.getState().initialize(fs);
+  let published!: () => void;
+  const shown = new Promise<void>((resolve) => (published = resolve));
+  const load = useRegistryStore.getState().initialize(fs, published);
   load.catch((err: unknown) => console.error("[fileStore] Loading the project's own types failed:", err));
-  return settleWithin(load, TYPE_LOAD_WAIT_MS);
+  return settleWithin(Promise.race([shown, load]), TYPE_LOAD_WAIT_MS);
 }
 
 /**

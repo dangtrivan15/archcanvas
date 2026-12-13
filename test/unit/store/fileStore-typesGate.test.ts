@@ -28,7 +28,7 @@ nodes:
   - { id: svc, type: compute/service }
 `;
 
-/** A project whose reads of one file can be held until released. */
+/** A project whose reads (or writes) of one file can be held until released. */
 class HeldFs extends InMemoryFileSystem {
   private held = new Map<string, { gate: Promise<void>; reached: () => void }>();
   listFailure: Error | null = null;
@@ -38,29 +38,39 @@ class HeldFs extends InMemoryFileSystem {
     this.seed({ '.archcanvas/main.yaml': MAIN, [TYPE_FILE]: QUEUE });
   }
 
-  /** Holds the next reads of `path`. `reached` resolves once one is waiting; `release` lets them through. */
-  hold(path: string): { reached: Promise<void>; release: () => void } {
+  /** Holds the next reads (or writes) of `path`. `reached` resolves once one is waiting; `release` lets them through. */
+  hold(path: string, kind: 'read' | 'write' = 'read'): { reached: Promise<void>; release: () => void } {
     let release!: () => void;
     let reached!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const reachedP = new Promise<void>((r) => (reached = r));
-    this.held.set(path, { gate, reached });
+    const key = `${kind}:${path}`;
+    this.held.set(key, { gate, reached });
     return {
       reached: reachedP,
       release: () => {
-        this.held.delete(path);
+        this.held.delete(key);
         release();
       },
     };
   }
 
-  async readFile(path: string): Promise<string> {
-    const h = this.held.get(path);
+  private async wait(kind: 'read' | 'write', path: string) {
+    const h = this.held.get(`${kind}:${path}`);
     if (h) {
       h.reached();
       await h.gate;
     }
+  }
+
+  async readFile(path: string): Promise<string> {
+    await this.wait('read', path);
     return super.readFile(path);
+  }
+
+  async writeFile(path: string, content: string): Promise<void> {
+    await this.wait('write', path);
+    return super.writeFile(path, content);
   }
 
   async listFiles(path: string): Promise<string[]> {
@@ -101,6 +111,23 @@ describe('opening a project waits for its own types', () => {
 
     expect(useFileStore.getState().status).toBe('loaded');
     expect(atLoaded).toEqual([true]);
+  });
+
+  it('waits for the types to be shown, not for the lockfile written after them', async () => {
+    const fs = new HeldFs('app');
+    const write = fs.hold('.archcanvas/registry.lock.yaml', 'write');
+    let opened = false;
+
+    const open = useFileStore.getState().openProject(fs).then(() => (opened = true));
+    await write.reached;
+    for (let i = 0; i < 20 && !opened; i++) await new Promise((r) => setImmediate(r));
+
+    expect(opened).toBe(true);
+    expect(useFileStore.getState().status).toBe('loaded');
+    expect(resolvesQueue()).toBe(true);
+    write.release();
+    await open;
+    await vi.waitFor(async () => expect(await fs.exists('.archcanvas/registry.lock.yaml')).toBe(true));
   });
 
   it('opens with the built-ins once the limit passes, and the types follow when they arrive', async () => {

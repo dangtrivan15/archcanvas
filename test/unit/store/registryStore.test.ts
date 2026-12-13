@@ -904,6 +904,22 @@ describe('registryStore — type loads', () => {
     expect(await a.exists(LOCK)).toBe(false);
   });
 
+  it("an open replaced by another project's open never starts the earlier project's follow-up work", async () => {
+    const a = new HeldFs('from-a');
+    const b = new HeldFs('from-b');
+    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+    const sync = vi.spyOn(useRegistryStore.getState(), 'syncOfficialNodeDefs').mockResolvedValue();
+
+    const first = useRegistryStore.getState().initialize(a);
+    await slowRead.reached;
+    await useRegistryStore.getState().initialize(b);
+    slowRead.release();
+    await first;
+
+    expect(sync).toHaveBeenCalledWith(b);
+    expect(sync).not.toHaveBeenCalledWith(a);
+  });
+
   it('the types are published before a missing lockfile is written', async () => {
     const fs = new HeldFs('own');
     const write = fs.hold('write', LOCK);
@@ -968,6 +984,25 @@ describe('registryStore — type loads', () => {
       expect(described()).toBe('Edited on disk');
       expect(useRegistryStore.getState().status).toBe('ready');
       expect(sync).toHaveBeenCalledWith(fs);
+    });
+
+    it("an open overtaken by a reload that fails still shows the project's own types", async () => {
+      const fs = new HeldFs('own');
+      fs.writeFailure = new Error('read-only folder'); // the reload writes the lockfile before it publishes
+      const slowRead = fs.hold('read', TYPE);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const open = useRegistryStore.getState().initialize(fs);
+      await slowRead.reached;
+      await useRegistryStore.getState().reloadProjectLocal(fs);
+      expect(useRegistryStore.getState().loadErrors.map((e) => e.file)).toEqual(['(reload)']);
+
+      slowRead.release();
+      await open;
+
+      expect(described()).toBe('A custom node');
+      expect(useRegistryStore.getState().status).toBe('ready');
     });
 
     it("of two reloads, the newer one's result stays whichever finishes last", async () => {

@@ -43,7 +43,12 @@ interface RegistryStoreState {
   disposeRemoteStatus(): void;
 
   setInherited(defs: Map<string, NodeDef>): void;
-  initialize(fs?: FileSystem): Promise<void>;
+  /**
+   * Loads the built-ins, plus `fs`'s own types when given. `onPublished` runs once the types are in
+   * the registry (this load's, or a newer one's), before a missing lockfile is written and the
+   * follow-up work starts; the returned promise settles after those.
+   */
+  initialize(fs?: FileSystem, onPublished?: () => void): Promise<void>;
   reloadProjectLocal(fs: FileSystem): Promise<void>;
   installRemoteNodeDef(fs: FileSystem, summary: RemoteNodeDefRef): Promise<void>;
   uninstallRemoteNodeDef(fs: FileSystem, namespace: string, name: string): Promise<void>;
@@ -68,12 +73,20 @@ let lastTiers: Tiers | null = null;
 
 /**
  * Counts type loads: every `initialize` and `reloadProjectLocal` call takes the next number. A load
- * publishes only while it is the latest, so an older read never replaces a newer one, whether it is
- * of the same project (a slow open under a reload) or of a project opened before this one.
+ * publishes unless a newer one already has, so an older read never replaces a newer result, of the
+ * same project (a slow open under a reload) or not. A newer load that fails publishes nothing, and
+ * so never costs an older one its result.
  */
 let typeLoads = 0;
+/** The number of the load whose types the registry holds. */
+let publishedLoad = 0;
 /** The project the latest `initialize` was for. The registry holds its types, and reloads only of it. */
 let registryFs: FileSystem | undefined;
+
+/** Whether load number `load`, of `fs`, may still publish: it is of the open project and nothing newer has published. */
+function mayPublish(load: number, fs: FileSystem | undefined): boolean {
+  return (registryFs === undefined || fs === registryFs) && load > publishedLoad;
+}
 
 /** Built-ins overridden by inherited types, outermost base first so the nearest base wins. */
 function withInherited(builtins: Map<string, NodeDef>, inherited: Map<string, NodeDef>): Map<string, NodeDef> {
@@ -167,10 +180,9 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
     set({ registry, overrides: extractOverrideKeys(warnings) });
   },
 
-  initialize: async (fs?: FileSystem) => {
+  initialize: async (fs?: FileSystem, onPublished?: () => void) => {
     const load = ++typeLoads;
     registryFs = fs;
-    const latest = () => load === typeLoads;
     set({ status: 'loading' });
     lastTiers = null;
     try {
@@ -195,17 +207,18 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         loadWarnings = result.warnings;
       }
 
-      // Only the latest load publishes. When a newer one has started since (another open, or a
-      // reload of this project), its result stands; after a reload of this project, this open
-      // still starts the project's follow-up work below.
-      if (latest()) {
+      // When a newer load (another open, or a reload of this project) has published since this one
+      // started, its result stands; after a reload of this project, this open still starts the
+      // project's follow-up work below.
+      let lockfileToWrite: LockfileData | null = null;
+      if (mayPublish(load, fs)) {
         const own = createRegistry(builtins, authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
 
         // A lockfile is generated when none existed (from this project's own types only). It is
         // written after the types are published: opening waits for them, not for the write.
-        const writeLockfile = !lockfile && !!fs;
-        if (writeLockfile) {
+        if (!lockfile && fs) {
           lockfile = generateLockfile(own.registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), remoteOfficialNodeDefs);
+          lockfileToWrite = lockfile;
         }
 
         const inherited = get().inherited;
@@ -237,6 +250,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
           loadWarnings,
           lockfile,
         });
+        publishedLoad = load;
 
         if (loadErrors.length > 0) {
           console.warn('[registryStore] NodeDef load errors:', loadErrors);
@@ -244,14 +258,15 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         if (loadWarnings.length > 0 || warnings.length > 0) {
           console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
         }
+      }
+      onPublished?.();
 
-        if (writeLockfile) {
-          try {
-            await saveLockfile(fs!, lockfile!);
-          } catch (err) {
-            // The types are loaded either way; the next reload writes the lockfile again.
-            console.warn('[registryStore] Could not write the registry lockfile:', err);
-          }
+      if (lockfileToWrite) {
+        try {
+          await saveLockfile(fs!, lockfileToWrite);
+        } catch (err) {
+          // The types are loaded either way; the next reload writes the lockfile again.
+          console.warn('[registryStore] Could not write the registry lockfile:', err);
         }
       }
 
@@ -276,7 +291,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         get().fetchRemoteRegistryStatus().catch(() => {});
       }, 5 * 60 * 1000);
     } catch (err) {
-      if (!latest()) return;
+      if (!mayPublish(load, fs)) return;
       set({ status: 'error' });
       throw err;
     }
@@ -307,10 +322,10 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         new Set(remoteInstalled.keys()),  // preserves source:'remote' entries
         remoteOfficialNodeDefs,  // preserves source:'remote-official' entries
       );
-      // A newer load (another reload, or another project's open) has started: its result stands.
-      if (load !== typeLoads) return;
+      // A newer load (another reload, or another project's open) has published: its result stands.
+      if (!mayPublish(load, fs)) return;
       await saveLockfile(fs, lockfile);
-      if (load !== typeLoads) return;
+      if (!mayPublish(load, fs)) return;
 
       // Step 4: Final registry with lockfile for resolveVersioned()
       const { registry, warnings } = createRegistry(
@@ -341,12 +356,13 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         loadWarnings,
         lockfile,
       });
+      publishedLoad = load;
 
       if (loadWarnings.length > 0 || warnings.length > 0) {
         console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
       }
     } catch (err) {
-      if (load !== typeLoads) return;
+      if (!mayPublish(load, fs)) return;
       // Surface the error in loadErrors so the UI can display it.
       // Keep the previous registry working for continuity.
       const errorMessage = err instanceof Error ? err.message : String(err);
