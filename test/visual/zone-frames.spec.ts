@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "../e2e/helpers/offlineRegistry";
 import { openMemoryProject } from "../e2e/helpers/memoryProject";
 
 /**

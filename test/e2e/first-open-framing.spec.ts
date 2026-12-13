@@ -1,4 +1,5 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Page, type TestInfo } from '@playwright/test';
+import { test } from './helpers/offlineRegistry';
 
 // Opening a project with explicit positions must frame the whole diagram: every node inside the
 // pane, the diagram centred in it, and filling most of it. The project is opened the way a user

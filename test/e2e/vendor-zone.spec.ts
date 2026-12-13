@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './helpers/offlineRegistry';
 import { openMemoryProject } from './helpers/memoryProject';
 
 test('a vendor zone shows the cloud mark on its label', async ({ page }) => {

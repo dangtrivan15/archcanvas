@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from './helpers/offlineRegistry';
 
 const yaml = (ids: string[]) =>
   `apiVersion: v1\nproject:\n  name: disk\nnodes:\n${ids
