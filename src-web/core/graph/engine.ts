@@ -41,12 +41,21 @@ export function addNode(
   return { ok: true, data, patches, inversePatches, warnings };
 }
 
+type ZoneListField = 'contains' | 'acceptsFrom';
+
 /**
  * Drops `id` from the `field` list of every node in `nodes` that lists it, in either
- * shape (a plain list, or `{ append }`). An `{ append }` list that empties loses
- * its key; a plain list stays, empty. Returns the ids of the nodes whose key was deleted.
+ * shape (a plain list, or `{ append }`). A plain list stays, empty. An `{ append }`
+ * list that empties loses its key, so the base's list applies, unless `keepEmpty`
+ * says the node has no list underneath: then it becomes `[]` (a zone stays a zone,
+ * and an empty `acceptsFrom` stays closed). Returns the ids of the nodes whose key was deleted.
  */
-function dropFromList(nodes: readonly object[], id: string, field: 'contains' | 'acceptsFrom'): string[] {
+function dropFromList(
+  nodes: readonly object[],
+  id: string,
+  field: ZoneListField,
+  keepEmpty?: (nodeId: string, field: ZoneListField) => boolean,
+): string[] {
   const emptied: string[] = [];
   for (const n of nodes as { id: string; contains?: Appendable<string>; acceptsFrom?: Appendable<string> }[]) {
     const c = n[field];
@@ -56,6 +65,7 @@ function dropFromList(nodes: readonly object[], id: string, field: 'contains' | 
     } else {
       const left = c.append.filter((m) => m !== id);
       if (left.length) n[field] = { append: left };
+      else if (keepEmpty?.(n.id, field)) n[field] = [];
       else {
         delete n[field];
         emptied.push(n.id);
@@ -65,11 +75,13 @@ function dropFromList(nodes: readonly object[], id: string, field: 'contains' | 
   return emptied;
 }
 
-export const dropFromContains = (nodes: readonly object[], id: string): string[] => dropFromList(nodes, id, 'contains');
-
 /** Drops `id` from every zone's `contains` and `acceptsFrom`; returns the ids of nodes that lost a key. */
-export function dropFromZoneLists(nodes: readonly object[], id: string): string[] {
-  return [...new Set([...dropFromList(nodes, id, 'contains'), ...dropFromList(nodes, id, 'acceptsFrom')])];
+export function dropFromZoneLists(
+  nodes: readonly object[],
+  id: string,
+  keepEmpty?: (nodeId: string, field: ZoneListField) => boolean,
+): string[] {
+  return [...new Set([...dropFromList(nodes, id, 'contains', keepEmpty), ...dropFromList(nodes, id, 'acceptsFrom', keepEmpty)])];
 }
 
 export function removeNode(

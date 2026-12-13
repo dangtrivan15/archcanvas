@@ -301,8 +301,8 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
     expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'b').ok).toBe(true);
     h.commitBatch();
     const after = patchData();
-    expect(after).toEqual(c({ default: null, nodes: [{ id: 'w', add: true, type: 'zone/group', trust: 'w', acceptsFrom: ['z'] }] }));
-    expect(shownNode('z').acceptsFrom).toBeUndefined();
+    expect(after).toEqual(c({ nodes: [{ id: 'z', acceptsFrom: [] }, { id: 'w', add: true, type: 'zone/group', trust: 'w', acceptsFrom: ['z'] }] }));
+    expect(shownNode('z').acceptsFrom).toEqual([]);
     expect(getCombined(ROOT_CANVAS_KEY)!.canvas.default).toBeUndefined();
     expect(useHistoryStore.getState().undoStack.length).toBe(depth + 1);
 

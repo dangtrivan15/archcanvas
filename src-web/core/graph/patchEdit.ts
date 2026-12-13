@@ -207,13 +207,20 @@ function changeList(
 
 /**
  * Drops `id` from every patch node entry's `contains` and `acceptsFrom` (a plain list
- * or `{ append }`), and clears the patch's root `default` that names it. A base entry left with only
+ * or `{ append }`), and clears the patch's root `default` that names it. An `{ append }`
+ * that empties becomes `[]` when the base has no list there (so the node stays a zone
+ * and an `acceptsFrom` stays closed), else loses its key. A base entry left with only
  * its id is removed, as `writeEntry` does.
  */
-function scrubZoneRefs(draft: Canvas, nodes: Obj[], id: string): void {
-  // `null` clears the default; deleting the key would bring the base's zone back.
-  if (draft.default === id) (draft as { default?: string | null }).default = null;
-  for (const nodeId of dropFromZoneLists(nodes, id)) {
+function scrubZoneRefs(draft: Canvas, nodes: Obj[], id: string, base: Canvas): void {
+  if (draft.default === id) {
+    // `null` clears the base's default; with none there, deleting the key says the same.
+    if (base.default === undefined) delete draft.default;
+    else (draft as { default?: string | null }).default = null;
+  }
+  const baseHas = (nodeId: string, field: 'contains' | 'acceptsFrom') =>
+    (base.nodes ?? []).find((n) => n.id === nodeId)?.[field] != null;
+  for (const nodeId of dropFromZoneLists(nodes, id, (n, f) => !baseHas(n, f))) {
     const i = nodes.findIndex((n) => n.id === nodeId && !isAdd(n) && !keepsEntry(n, ['id']));
     if (i !== -1) nodes.splice(i, 1);
   }
@@ -279,7 +286,7 @@ export function patchRemoveNode(ctx: PatchCtx, nodeId: string): EngineResult {
     if (index === -1) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
     return changeList(ctx, 'nodes', (nodes, draft) => {
       nodes.splice(index, 1);
-      scrubZoneRefs(draft, nodes, nodeId);
+      scrubZoneRefs(draft, nodes, nodeId, ctx.base);
       dropEdgesTouching(draft, nodeId);
     }, []);
   }

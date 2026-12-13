@@ -652,6 +652,17 @@ describe('applyPatch { append }', () => {
     expect(nodeOf(r, 'sub').acceptsFrom).toEqual([]);
   });
 
+  it('an id the patch removes and adds back keeps its references (default, acceptsFrom, contains)', () => {
+    const b = appendBase();
+    (b as { default?: string }).default = 'y';
+    (b.nodes as any[]).push(node('in', { type: 'zone/group', trust: 'low', acceptsFrom: ['y'], contains: ['y'] }));
+    const r = apply({ nodes: [{ id: 'y', remove: true }, { id: 'y', type: 'zone/group', trust: 'high', add: true }] }, b);
+    expect(r.issues).toEqual([]);
+    expect(nodeOf(r, 'in').acceptsFrom).toEqual(['y']);
+    expect(nodeOf(r, 'in').contains).toEqual(['y']);
+    expect(r.canvas.default).toBe('y');
+  });
+
   it('append on a field outside the list (an unknown field) merges as an object', () => {
     const r = apply({ nodes: [{ id: 'a', custom: { append: ['x'] } }] });
     expect(nodeOf(r, 'a').custom).toEqual({ append: ['x'] });

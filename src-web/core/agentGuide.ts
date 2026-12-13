@@ -280,7 +280,7 @@ nodes:
 |---|---|
 | Id is in the base; no \`type\` (or the same one), no \`remove\` | **Enrich.** The entry's fields are merged into the base node. |
 | Id is in the base; a different \`type\` | **Replace.** The type is swapped and the other fields are merged. The new type must be no worse for the node's edges on that canvas: for each edge with a \`protocol\`, if the old type had a port in that direction accepting it, the new type must have one too (\`replace-incompatible\`, error). |
-| Id is in the base; \`remove: true\` | **Remove** the node, every edge touching it, and its id from every \`contains\` and \`acceptsFrom\` list, and from the canvas \`default\` (no finding). |
+| Id is in the base; \`remove: true\` | **Remove** the node, every edge touching it, and its id from every \`contains\` and \`acceptsFrom\` list and the \`default\` on that canvas (no finding). A reference from another canvas still gives \`zone-unknown\`. |
 | Id is in the base; \`add: true\` | \`patch-target-exists\` (error), and the entry is not applied. The base has gained the node since the patch was written. |
 | Id is not in the base; \`add: true\` and a \`type\` or \`ref\` | **Add** a node or subsystem that exists only in this project. With \`ref\` and no \`type\` it adds a subsystem. Without either, \`file-invalid\` (error) and the entry is ignored. |
 | Id is not in the base; no \`add: true\` (an enrichment, a replacement or \`remove: true\`) | \`patch-target-missing\` (error); an entry that is not a removal also says \`; to add it, set add: true\`. The base probably renamed or deleted the node, so the patch has drifted. |
@@ -310,7 +310,7 @@ nodes:
   - entities: \`codeRefs\`;
   - the canvas itself (\`main.yaml\` and subsystem patches): \`codeRefs\`, \`notes\`.
 - \`trustLevels\` is ordered, lowest trust first, so appending has no clear meaning there: replace it with the full list.
-- On an entry with \`add: true\` there is no base list, so \`{ append: [...] }\` is just the list. A node removal still drops the id from every \`contains\` and \`acceptsFrom\`, appended ones included.
+- On an entry with \`add: true\` there is no base list, so \`{ append: [...] }\` is just the list. A node removal still drops the id from every \`contains\` and \`acceptsFrom\` on that canvas, appended ones included.
 - The shape is exactly \`{ append: [items] }\`. Another shape on a field named above, or \`{ append }\` on \`trustLevels\`, is a schema error.
 - In a file that is not a patch (any file of a project without \`extends\`, a base's own files, a subsystem this project adds), \`{ append }\` on a field named above is a schema error too. It gives \`file-invalid\` (error) on that file, except in a \`main.yaml\`, which then cannot load: exit \`2\` with \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
 - \`{ append }\` on a field the format does not define (for example \`tags\`) is no append: unknown fields are kept as written, so the field holds the object \`{ append: [...] }\` itself, and a base list of that name is replaced.

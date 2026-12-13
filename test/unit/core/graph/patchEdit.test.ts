@@ -764,9 +764,23 @@ describe('patchRemoveNode scrubs zone acceptsFrom and default', () => {
     const second = data(patchRemoveNode(zctx(first as never), 'b'));
     expect(second.nodes).toEqual([{ id: 'edge', description: 'keep' }]);
     expect(accepts(reshow(second), 'edge')).toEqual(['inner']);
-    const third = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'inner', acceptsFrom: { append: ['a'] } }] }), 'a'));
+    // 'edge' has a base list, so its key goes and the base list applies.
+    const third = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'edge', acceptsFrom: { append: ['a'] } }] }), 'a'));
     expect(third.nodes).toEqual([]);
     expect(reshow(third)).toEqual(zbase);
+  });
+
+  it('an emptied append on a base zone with no list of its own becomes [], so acceptsFrom stays closed', () => {
+    const out = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'inner', acceptsFrom: { append: ['a'] } }] }), 'a'));
+    expect(out.nodes).toEqual([{ id: 'inner', acceptsFrom: [] }]);
+    expect(accepts(reshow(out), 'inner')).toEqual([]);
+    expect(node(reshow(out), 'inner')?.acceptsFrom).toEqual([]);
+  });
+
+  it('an emptied contains append on a base entry with no list becomes [] and the node stays a zone', () => {
+    const out = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'inner', contains: { append: ['a'] } }] }), 'a'));
+    expect(out.nodes).toEqual([{ id: 'inner', contains: [] }]);
+    expect(node(reshow(out), 'inner')?.contains).toEqual([]);
   });
 
   it('a bare list is scrubbed; an emptied bare list stays []', () => {
@@ -794,6 +808,14 @@ describe('patchRemoveNode scrubs zone acceptsFrom and default', () => {
     expect(applyPatches(r.data, r.inversePatches)).toEqual(start);
     const other = data(patchRemoveNode(zctx({ default: 'inner', nodes: [own('a')] }), 'a'));
     expect(other.default).toBe('inner');
+  });
+
+  it('with no base default the key is deleted, not nulled', () => {
+    const nb = c({ nodes: [{ id: 'api', type: 'compute/service' }] });
+    const p = c({ default: 'a', nodes: [own('a')] });
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: nb, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    const out = data(patchRemoveNode({ patch: p, base: nb, combined }, 'a'));
+    expect('default' in out).toBe(false);
   });
 
   it('removing a base zone writes only the removal; its refs are dropped on resolve', () => {
