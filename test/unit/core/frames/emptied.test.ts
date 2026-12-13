@@ -54,6 +54,22 @@ describe('emptiedSpots', () => {
     expect(spotOf(settled, P)).toBeUndefined();
   });
 
+  it('a frame moved since it was filled (frame drag, Auto Layout): the zone stays at the last corner, not its seen position', () => {
+    const C2 = { x: 300, y: 220 };
+    const moved = run([[empty, P, box(P.x, P.y, 240, 140)], framedAtC(P), [filled, P, box(C2.x, C2.y, 188, 120)]]);
+    expect(spotOf(moved, P)).toEqual(C2);
+    // Two members, one deleted (the frame shrinks to a new corner), then the other: the last corner.
+    const shrunk = run([[empty, P, box(P.x, P.y, 240, 140)], framedAtC(P), [filled, P, box(C.x + 40, C.y + 30, 100, 80)]]);
+    expect(spotOf(shrunk, P)).toEqual({ x: C.x + 40, y: C.y + 30 });
+  });
+
+  it('settles: once drawn at its stored position, a later stored change and its revert never bring the corner back', () => {
+    const memory = run([framedAtC({ x: 0, y: 0 })]);
+    expect(spotOf(memory, { x: 0, y: 0 })).toEqual(C);
+    const drawnElsewhere = run([[empty, { x: 300, y: 700 }, undefined]], memory);
+    expect(spotOf(drawnElsewhere, { x: 0, y: 0 })).toBeUndefined();
+  });
+
   it('a stored position that changed as the zone emptied wins (an edit on disk that moves it, or a Move that saved its corner)', () => {
     expect(spotOf(run([framedAtC({ x: 0, y: 0 })]), { x: 300, y: 700 })).toBeUndefined();
     expect(spotOf(run([framedAtC()]), C)).toBeUndefined();
