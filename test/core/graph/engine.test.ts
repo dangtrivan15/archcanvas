@@ -1031,3 +1031,36 @@ describe('addEdge — typeless patch entries', () => {
     expect(result.ok).toBe(true);
   });
 });
+
+describe('removeNode and zone contains', () => {
+  const zone = (id: string, contains: unknown) => makeNode({ id, type: 'zone/group', contains } as never);
+
+  it('drops the id from every zone that lists it, nested zones and duplicates included, and Undo restores them', () => {
+    const canvas = makeCanvas({
+      nodes: [
+        makeNode({ id: 'a' }),
+        makeNode({ id: 'b' }),
+        zone('outer', ['a', 'inner', 'b']),
+        zone('inner', ['a', 'a', 'b']),
+        zone('other', ['b']),
+      ],
+    });
+    const result = removeNode(canvas, 'a');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const contains = (id: string) => (result.data.nodes!.find((n) => n.id === id) as { contains?: unknown }).contains;
+    expect(contains('outer')).toEqual(['inner', 'b']);
+    expect(contains('inner')).toEqual(['b']);
+    expect(contains('other')).toEqual(['b']);
+    expect(applyPatches(result.data, result.inversePatches)).toEqual(canvas);
+  });
+
+  it('keeps an emptied plain list and drops an emptied append list', () => {
+    const canvas = makeCanvas({ nodes: [makeNode({ id: 'a' }), zone('z1', ['a']), zone('z2', { append: ['a'] })] });
+    const result = removeNode(canvas, 'a');
+    if (!result.ok) throw new Error('expected ok');
+    const byId = (id: string) => result.data.nodes!.find((n) => n.id === id) as Record<string, unknown>;
+    expect(byId('z1').contains).toEqual([]);
+    expect('contains' in byId('z2')).toBe(false);
+  });
+});

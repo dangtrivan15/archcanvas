@@ -7,6 +7,7 @@ import { APPEND_FIELDS, appendTo, canonical, matchEdgeEntry, touchesEdgeEndpoint
 import { edgeOrigin, entityOrigin, nodeOrigin, type Combined } from './combined';
 import {
   addEdge as engineAddEdge,
+  dropFromContains,
   removeEdge as engineRemoveEdge,
   removeEntity as engineRemoveEntity,
   removeNode as engineRemoveNode,
@@ -204,6 +205,17 @@ function changeList(
   return { ok: true, data, patches, inversePatches, warnings };
 }
 
+/**
+ * Drops `id` from every patch node entry's `contains` (a plain list or `{ append }`).
+ * A base entry left with only its id is removed, as `writeEntry` does.
+ */
+function scrubContains(nodes: Obj[], id: string): void {
+  for (const nodeId of dropFromContains(nodes, id)) {
+    const i = nodes.findIndex((n) => n.id === nodeId && !isAdd(n) && !keepsEntry(n, ['id']));
+    if (i !== -1) nodes.splice(i, 1);
+  }
+}
+
 /** Drops every edge entry with an end on node `id`, or on a node inside it. */
 function dropEdgesTouching(draft: Canvas, id: string): void {
   const touches = (e: Pick<Edge, 'from' | 'to'>) => touchesEdgeEndpoint(e.from.node, id) || touchesEdgeEndpoint(e.to.node, id);
@@ -264,6 +276,7 @@ export function patchRemoveNode(ctx: PatchCtx, nodeId: string): EngineResult {
     if (index === -1) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
     return changeList(ctx, 'nodes', (nodes, draft) => {
       nodes.splice(index, 1);
+      scrubContains(nodes, nodeId);
       dropEdgesTouching(draft, nodeId);
     }, []);
   }

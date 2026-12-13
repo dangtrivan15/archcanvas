@@ -41,6 +41,31 @@ export function addNode(
   return { ok: true, data, patches, inversePatches, warnings };
 }
 
+/**
+ * Drops `id` from the `contains` of every node in `nodes` that lists it, in either
+ * shape (a plain list, or `{ append }`). An `{ append }` list that empties loses
+ * its `contains` key; a plain list stays, empty. Returns the ids of the nodes
+ * whose `contains` key was deleted.
+ */
+export function dropFromContains(nodes: readonly object[], id: string): string[] {
+  const emptied: string[] = [];
+  for (const n of nodes as { id: string; contains?: Appendable<string> }[]) {
+    const c = n.contains;
+    if (!c || !listEntries(c).includes(id)) continue;
+    if (Array.isArray(c)) {
+      n.contains = c.filter((m) => m !== id);
+    } else {
+      const left = c.append.filter((m) => m !== id);
+      if (left.length) n.contains = { append: left };
+      else {
+        delete n.contains;
+        emptied.push(n.id);
+      }
+    }
+  }
+  return emptied;
+}
+
 export function removeNode(
   canvas: Canvas,
   nodeId: string,
@@ -53,6 +78,7 @@ export function removeNode(
 
   const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
     draft.nodes = (draft.nodes ?? []).filter((n) => n.id !== nodeId);
+    dropFromContains(draft.nodes, nodeId);
     draft.edges = (draft.edges ?? []).filter(
       (e) => e.from.node !== nodeId && e.to.node !== nodeId &&
         !e.from.node.startsWith(`@${nodeId}/`) && !e.to.node.startsWith(`@${nodeId}/`),

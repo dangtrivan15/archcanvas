@@ -125,7 +125,7 @@ test("deleting a zone's only member leaves its frame where it was", async ({ pag
   await expect(node(page, 'db').locator('.arch-node')).toHaveClass(/\bselected\b/);
   await page.keyboard.press('Delete');
   await expect(node(page, 'db')).toHaveCount(0);
-  expect(await containsOf(page, 'team')).toEqual(['db']);
+  expect(await containsOf(page, 'team')).toEqual([]);
 
   await expect
     .poll(async () => {
