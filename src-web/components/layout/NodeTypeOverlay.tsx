@@ -37,6 +37,7 @@ export function NodeTypeOverlay({
       grouped.get(ns)!.push(def);
     }
     return grouped;
+  // `registry` is a dependency so that a replaced registry (reload, install, sync) re-lists the types.
   }, [filter, registry]);
 
   const handleClick = useCallback(

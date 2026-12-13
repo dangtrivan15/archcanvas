@@ -75,6 +75,7 @@ describe('validationStore.runValidation', () => {
 describe('subscribeValidationAutoRun', () => {
   beforeEach(async () => {
     await setupStores();
+    useValidationStore.setState({ report: null, status: 'idle' });
     vi.useFakeTimers();
   });
 
@@ -118,6 +119,17 @@ describe('subscribeValidationAutoRun', () => {
     } finally {
       unsubscribe();
       spy.mockRestore();
+    }
+  });
+
+  it('does not re-run for an unrelated registry store update', () => {
+    const unsubscribe = subscribeValidationAutoRun();
+    try {
+      useRegistryStore.setState({ remoteStatus: 'offline', updatesCheckStatus: 'checking' });
+      vi.advanceTimersByTime(500);
+      expect(useValidationStore.getState().report).toBeNull();
+    } finally {
+      unsubscribe();
     }
   });
 

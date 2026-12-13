@@ -359,6 +359,12 @@ export function Canvas() {
     if (baseStatus !== 'idle' && baseStatus !== 'loading') countedOnlyForBaseRef.current = false;
   }, [baseStatus]);
 
+  // Entering or leaving a subsystem is a new canvas to frame. The navigation's own fit runs before the
+  // frames exist, so this one, which waits for them to be measured, sets the final view.
+  useEffect(() => {
+    hasFittedRef.current = false;
+  }, [canvasId]);
+
   useEffect(() => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
     const saved = useNavigationStore.getState().getSavedViewport(canvasId);
