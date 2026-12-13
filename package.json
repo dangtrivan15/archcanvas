@@ -12,6 +12,7 @@
     "test:cli-binary": "npm run build:cli && bun scripts/cli-binary-smoke.ts",
     "preview": "vite preview",
     "test": "npm install && vitest run && npm run test:e2e && npm run test:visual",
+    "test:vitest": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:e2e": "npm run build && npm run test:e2e-no-bridge",
     "test:e2e-no-bridge": "playwright test --config playwright.config.no-bridge.ts",

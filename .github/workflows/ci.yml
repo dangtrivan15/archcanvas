@@ -28,7 +28,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npx vitest run
+      - run: npm run test:vitest
       - run: npm run build
 
   # The e2e and visual jobs run in the image the Linux screenshot baselines

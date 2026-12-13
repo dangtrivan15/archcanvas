@@ -24,7 +24,7 @@ export default defineConfig({
   retries: 0,
 
   forbidOnly: !!process.env.CI,
-  reporter: "line",
+  reporter: process.env.CI ? [["line"], ["html", { open: "never" }]] : "line",
 
   expect: {
     toHaveScreenshot: {
@@ -40,7 +40,7 @@ export default defineConfig({
     baseURL: "http://localhost:4173",
     /* Fixed viewport for consistent screenshots */
     viewport: { width: 1280, height: 720 },
-    trace: "off",
+    trace: process.env.CI ? "retain-on-failure" : "off",
     screenshot: "off",
   },
 
