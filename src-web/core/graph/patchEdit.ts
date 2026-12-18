@@ -266,6 +266,8 @@ export function patchUpdateNode(ctx: PatchCtx, nodeId: string, updates: InlineNo
     if ('refused' in args) return { ok: false, error: { code: 'BASE_ARG_REMOVAL', nodeId, arg: args.refused } };
     values.push([key, args.value]);
   }
+  // A bare list left equal to the base's is kept on purpose: it still means "exactly these" if the
+  // base list grows later, where dropping it would let the new entries in.
   // A patch can only add to the base's list. A bare list the entry already holds is the author's own replacement.
   const replaced = values.find(([k, v]) => k === 'contains' && v !== DROP && !isAppend(v) && !Array.isArray((entry as Obj | undefined)?.contains));
   if (replaced) return { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId } };

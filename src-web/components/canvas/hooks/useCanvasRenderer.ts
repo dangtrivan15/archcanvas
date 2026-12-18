@@ -50,13 +50,9 @@ export function useCanvasRenderer(): {
   // the NodeDef watcher reloads them. Rebuilds are rare, so re-mapping on each one is cheap.
   const registry = useRegistryStore((s) => s.registry);
   const resolve = useCallback((type: string) => registry?.resolve(type), [registry]);
-  // NOTE: selectedNodeIds is intentionally NOT subscribed here. Each
-  // NodeRenderer subscribes to its own selection state directly from
-  // canvasStore. This keeps the rfNodes array stable across selection
-  // changes — otherwise the entire array gets fresh object references on
-  // every click, ReactFlow loses internal `measured` state during the
-  // re-sync, and a fast click→drag races into ReactFlow error #015 (the
-  // disappearing-node bug, particularly on WebKit).
+  // NOTE: selectedNodeIds is intentionally NOT subscribed here. Each NodeRenderer subscribes
+  // to its own selection state directly from canvasStore, so a click does not map every node
+  // again. A subscription here once caused disappearing nodes on WebKit (ReactFlow error #015).
   const selectedEdgeKeys = useCanvasStore((s) => s.selectedEdgeKeys);
   const breadcrumb = useNavigationStore((s) => s.breadcrumb);
   const parentEdges = useNavigationStore((s) => s.parentEdges);
@@ -121,8 +117,9 @@ export function useCanvasRenderer(): {
     for (const n of combined.canvas.nodes ?? []) if (!n.position && baseNodeIds?.has(n.id)) free.add(n.id);
     for (const [id, d] of combined.diff.nodes) if (d.status === 'removed') free.add(id);
     if (!(baseOfCanvas.nodes ?? []).some((n) => !n.position && free.has(n.id))) return null;
-    // A zone is framed here only by members the base lists: own members of a base zone must not
-    // change the base-alone placement, or base nodes would move when the project adds to a zone.
+    // A zone is framed here by any member that is a base node, whichever file lists it. Members
+    // the project adds are not base nodes, so they cannot change the base-alone placement: base
+    // nodes would otherwise move when the project adds to a zone.
     const baseIds = new Set((baseOfCanvas.nodes ?? []).map((n) => n.id));
     const baseFramed = framedZonesOf(frameModel, (id) => baseIds.has(id));
     return buildLayoutInput(baseOfCanvas, canvasId, breadcrumb, parentEdges, groups, baseFramed);

@@ -185,6 +185,13 @@ export interface FrameLayout {
 }
 
 /**
+ * The last layout and the content it was computed from. The inputs are rebuilt on every call, so
+ * equality is by content; the canvas is part of that content, so a different canvas misses and
+ * replaces the entry. Callers only read a layout, never edit it.
+ */
+let lastLayout: { key: string; layout: FrameLayout } | undefined;
+
+/**
  * Frame rectangles and screen pushes for `nodes` as `mapCanvasNodes` drew them. A member's box is
  * its drawn position plus its measured size (the node minimum until measured). Pushes come out of
  * this and are never read back in, so a push can't feed itself. Undefined while a canvas with
@@ -227,13 +234,6 @@ export function layoutFrames(
   lastLayout = { key, layout };
   return layout;
 }
-
-/**
- * The last layout and the content it was computed from. The inputs are rebuilt on every call, so
- * equality is by content; the canvas is part of that content, so a different canvas misses and
- * replaces the entry. Callers only read a layout, never edit it.
- */
-let lastLayout: { key: string; layout: FrameLayout } | undefined;
 
 /** Every input of `resolvePushes` and `frameRects`, as one string. */
 function layoutKey(
