@@ -220,6 +220,8 @@ function scrubZoneRefs(draft: Canvas, nodes: Obj[], id: string, base: Canvas): v
   }
   const baseHas = (nodeId: string, field: 'contains' | 'acceptsFrom') =>
     (base.nodes ?? []).find((n) => n.id === nodeId)?.[field] != null;
+  // A bare list left equal to the base's list is kept on purpose: a bare list in a patch means
+  // "exactly these", and it keeps that meaning if the base list grows later.
   for (const nodeId of dropFromZoneLists(nodes, id, (n, f) => !baseHas(n, f))) {
     const i = nodes.findIndex((n) => n.id === nodeId && !isAdd(n) && !keepsEntry(n, ['id']));
     if (i !== -1) nodes.splice(i, 1);
@@ -266,8 +268,6 @@ export function patchUpdateNode(ctx: PatchCtx, nodeId: string, updates: InlineNo
     if ('refused' in args) return { ok: false, error: { code: 'BASE_ARG_REMOVAL', nodeId, arg: args.refused } };
     values.push([key, args.value]);
   }
-  // A bare list left equal to the base's is kept on purpose: it still means "exactly these" if the
-  // base list grows later, where dropping it would let the new entries in.
   // A patch can only add to the base's list. A bare list the entry already holds is the author's own replacement.
   const replaced = values.find(([k, v]) => k === 'contains' && v !== DROP && !isAppend(v) && !Array.isArray((entry as Obj | undefined)?.contains));
   if (replaced) return { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId } };
