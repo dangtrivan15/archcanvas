@@ -77,6 +77,24 @@ const settled = (page: Page) =>
   page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 test.describe('a selection the app changes reaches ReactFlow', () => {
+  // ReactFlow resets its own selection as soon as a box starts, whatever key is held and whatever
+  // the box then holds, and reports an empty selection the app does not take as a clear.
+  test('an empty box after a selection clears both selections', async ({ page }) => {
+    await open(page);
+    const before = await stored(page);
+    await boxRoundBAndC(page);
+
+    // Empty pane right of d, below c.
+    const c = await boxOf(page, 'c');
+    const from = { x: c.x + 40, y: c.y + c.height + 120 };
+    await drag(page, from, { x: from.x + 60, y: from.y + 60 });
+    await expect.poll(() => selectedBy(page)).toEqual(NONE);
+
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+    await settled(page);
+    expect(await stored(page)).toEqual(before);
+  });
+
   test("Escape clears ReactFlow's selection with the store's", async ({ page }) => {
     await open(page);
     await boxRoundBAndC(page);

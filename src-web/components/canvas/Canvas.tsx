@@ -317,14 +317,26 @@ export function Canvas() {
     }
   }, []);
 
+  // A box resets ReactFlow's selection when it starts to be drawn (resetSelectedElements in Pane's
+  // pointer-move, before this fires), whatever key is held, and it reports that empty selection,
+  // which onSelectionChange ignores. Clearing the store here keeps the two the same when the box
+  // then holds nothing; a box that holds nodes selects them as it grows.
+  const onSelectionStart = useCallback(() => {
+    useCanvasStore.getState().clearSelection();
+  }, []);
+
   // ---------------------------------------------------------------------------
   // Selection sync: Zustand → ReactFlow.
   // Escape, Select All, the palette, the context menu, reveal and navigation select through the
   // store alone, while ReactFlow's own selection is what a drag and the arrow keys move. Each
   // store change reaches ReactFlow as its own select changes, on the nodes whose flag differs
-  // (withSelection), so no other node becomes a new object. Subscribed outside React: selecting must
-  // never render the canvas or map the nodes again (that once hid nodes on WebKit, ReactFlow #015).
-  // The echo, ReactFlow reporting the same selection back, changes nothing.
+  // (withSelection), so no other node becomes a new object. Subscribed outside React so that
+  // selecting never maps the nodes again (that once hid nodes on WebKit, ReactFlow #015); setRfNodes
+  // does render the canvas when a flag differs.
+  // The echo, ReactFlow reporting the same selection back, changes nothing. It also cannot arrive
+  // after a newer store selection: ReactFlow's reports come from sync-lane commits, and React 19 runs
+  // a sync-lane commit's effects inside that commit. A React or ReactFlow upgrade that defers those
+  // effects would reopen that race.
   // ---------------------------------------------------------------------------
   useEffect(
     () =>
@@ -765,6 +777,7 @@ export function Canvas() {
       <ReactFlow
         nodes={rfNodes}
         edges={edges}
+        onSelectionStart={onSelectionStart}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         proOptions={{ hideAttribution: true }}
