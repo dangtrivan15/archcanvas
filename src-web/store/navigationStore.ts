@@ -37,6 +37,16 @@ const ROOT_ENTRY: BreadcrumbEntry = {
   displayName: 'Root',
 };
 
+/**
+ * What every route to another canvas leaves behind: the undo history, highlighted edges and the
+ * selection belong to the canvas left. A node of the same id on the canvas entered is another node.
+ */
+function leaveCanvas(): void {
+  useHistoryStore.getState().clear();
+  useCanvasStore.getState().clearHighlight();
+  useCanvasStore.getState().clearSelection();
+}
+
 export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
   currentCanvasId: ROOT_CANVAS_KEY,
   breadcrumb: [ROOT_ENTRY],
@@ -59,8 +69,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
     // A subsystem whose file isn't loaded still opens: the canvas area then says why.
     const displayName = viewOf(targetCanvasId)?.displayName ?? refNodeId;
 
-    useHistoryStore.getState().clear();
-    useCanvasStore.getState().clearHighlight();
+    leaveCanvas();
     set((state) => ({
       currentCanvasId: targetCanvasId,
       breadcrumb: [
@@ -78,8 +87,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
 
     const newBreadcrumb = breadcrumb.slice(0, -1);
     const target = newBreadcrumb[newBreadcrumb.length - 1];
-    useHistoryStore.getState().clear();
-    useCanvasStore.getState().clearHighlight();
+    leaveCanvas();
 
     // Restore parent context if still nested (depth >= 2)
     if (newBreadcrumb.length >= 2) {
@@ -97,8 +105,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
   },
 
   goToRoot() {
-    useHistoryStore.getState().clear();
-    useCanvasStore.getState().clearHighlight();
+    leaveCanvas();
     set({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [ROOT_ENTRY], parentCanvasId: null, parentEdges: [] });
   },
 
@@ -108,8 +115,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
 
     const newBreadcrumb = breadcrumb.slice(0, index + 1);
     const target = newBreadcrumb[index];
-    useHistoryStore.getState().clear();
-    useCanvasStore.getState().clearHighlight();
+    leaveCanvas();
 
     // Restore parent context if target is nested (index >= 1)
     if (index >= 1) {
@@ -127,8 +133,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
   },
 
   navigateTo(canvasId) {
-    useHistoryStore.getState().clear();
-    useCanvasStore.getState().clearHighlight();
+    leaveCanvas();
     if (canvasId === ROOT_CANVAS_KEY) {
       set({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [ROOT_ENTRY], parentCanvasId: null, parentEdges: [] });
       return;

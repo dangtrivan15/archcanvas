@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Node as RFNode } from '@xyflow/react';
 import type { CanvasNodeData } from '@/components/canvas/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
-import { FRAME_NODE_TYPE, handlesToRemeasure, keepReactFlowState } from '@/components/canvas/mapCanvasData';
+import { FRAME_NODE_TYPE, handlesToRemeasure, keepReactFlowState, selectionChanges, withSelection } from '@/components/canvas/mapCanvasData';
 
 type N = RFNode<CanvasNodeData>;
 
@@ -117,5 +117,42 @@ describe('handlesToRemeasure', () => {
     const unknown = mapped('a', null);
     expect(handlesToRemeasure([known], [unknown])).toEqual(['a']);
     expect(handlesToRemeasure([unknown], [known])).toEqual(['a']);
+  });
+});
+
+describe('withSelection', () => {
+  it("gives the nodes the store's selection, as ReactFlow's own select changes on the nodes whose flag differs", () => {
+    const a = shown(mapped('a'), { selected: true });
+    const b = shown(mapped('b'));
+    const c = shown(mapped('c'), { selected: true });
+    const out = withSelection([a, b, c], new Set(['b', 'c']));
+    expect(out.map((n) => n.selected ?? false)).toEqual([false, true, true]);
+    // Already right: ReactFlow's own object.
+    expect(out[2]).toBe(c);
+    // A new object keeps the size ReactFlow measured: without one, ReactFlow hides the node again.
+    expect(out[0]).not.toBe(a);
+    expect(out[0].measured).toEqual(a.measured);
+    expect(out[1].measured).toEqual(b.measured);
+    expect(out[1].data).toBe(b.data);
+  });
+
+  it('returns the array itself when every flag already agrees, whatever the store holds that is not drawn', () => {
+    const local = [shown(mapped('a'), { selected: true }), shown(mapped('b'))];
+    expect(withSelection(local, new Set(['a']))).toBe(local);
+    expect(withSelection(local, new Set(['a', 'elsewhere']))).toBe(local);
+  });
+
+  it('never selects a node ReactFlow does not let be selected (a ghost)', () => {
+    const local = [mapped('g', null, { selectable: false })];
+    expect(withSelection(local, new Set(['g']))).toBe(local);
+    expect(selectionChanges(local, new Set(['g']))).toEqual([]);
+  });
+
+  it('lists one select change per node whose flag differs', () => {
+    const local = [shown(mapped('a'), { selected: true }), shown(mapped('b')), shown(mapped('c'))];
+    expect(selectionChanges(local, new Set(['b']))).toEqual([
+      { type: 'select', id: 'a', selected: false },
+      { type: 'select', id: 'b', selected: true },
+    ]);
   });
 });

@@ -3,15 +3,17 @@ import type { Node as RFNode, Connection } from '@xyflow/react';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { edgeRefKey } from '@/core/graph/engine';
+import { isMultiSelectClick } from '../multiSelect';
 import type { CanvasEdgeData, CanvasNodeData } from '../types';
 
 export function useCanvasInteractions() {
   // NOTE: onNodesChange is handled in Canvas.tsx (needs applyNodeChanges +
   // local state for smooth drag). This hook only handles click/connect events.
 
+  // ReactFlow has already acted on the click by the keys it is given (MULTI_SELECT_KEYS); the store
+  // goes the same way, so the two selections stay the same.
   const onNodeClick = useCallback((event: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
-    const isMulti = event.shiftKey || event.metaKey || event.ctrlKey;
-    if (isMulti) {
+    if (isMultiSelectClick(event)) {
       // Toggle-additive: add or remove this node from the current selection
       const { selectedNodeIds, selectedEdgeKeys } = useCanvasStore.getState();
       // If there are selected edges, clear them and start fresh with node selection
@@ -35,8 +37,7 @@ export function useCanvasInteractions() {
     (event: React.MouseEvent, rfEdge: { data?: CanvasEdgeData }) => {
       const edge = rfEdge.data?.edge;
       if (!edge) return;
-      const isMulti = event.shiftKey || event.metaKey || event.ctrlKey;
-      if (isMulti) {
+      if (isMultiSelectClick(event)) {
         // Toggle-additive: add or remove this edge from the current selection
         const { selectedEdgeKeys, selectedNodeIds } = useCanvasStore.getState();
         // If there are selected nodes, clear them and start fresh with edge selection

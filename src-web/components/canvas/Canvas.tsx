@@ -49,7 +49,8 @@ import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
-import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState } from './mapCanvasData';
+import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState, selectionChanges, withSelection } from './mapCanvasData';
+import { MULTI_SELECT_KEYS } from './multiSelect';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { getFrameModel } from '@/store/frameModel';
 import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
@@ -122,13 +123,15 @@ export function Canvas() {
     frameIdsRef.current = idsWhere(storeNodes, isFrameNode);
     measuredIdsRef.current = idsWhere(storeNodes, isMeasuredNode);
     // Every edit and registry replace maps every node again. ReactFlow keeps each node's measured
-    // size and selection across it (keepReactFlowState), so no node is hidden to be measured again.
+    // size across it (keepReactFlowState), so no node is hidden to be measured again. Every node
+    // then has the store's selection (withSelection), one ReactFlow is given for the first time
+    // too: a paste selects its copies before they are drawn.
     // The selection is read, not subscribed to: selecting must never map the nodes again.
     const selectedIds = useCanvasStore.getState().selectedNodeIds;
     remeasureRef.current.push(...handlesToRemeasure(prev, storeNodes));
     const held = heldRef.current;
     setRfNodes((local) => {
-      const kept = keepReactFlowState(prev, storeNodes, local, selectedIds);
+      const kept = withSelection(keepReactFlowState(prev, storeNodes, local, selectedIds), selectedIds);
       return held ? placeAt(kept, held) : kept;
     });
   }, [storeNodes, canvasId]);
@@ -198,6 +201,7 @@ export function Canvas() {
   // ReactFlow instance — needed by onNodesChange, auto-fit, auto-layout, etc.
   // -------------------------------------------------------------------------
   const reactFlow = useReactFlow();
+  const rfStore = useStoreApi();
 
   useEffect(() => {
     setReactFlowInstance(reactFlow);
@@ -298,7 +302,7 @@ export function Canvas() {
   }, [reactFlow, finishDrop]);
 
   // ---------------------------------------------------------------------------
-  // Rubber-band selection sync: ReactFlow → Zustand (one-directional).
+  // Selection sync: ReactFlow → Zustand.
   // When the user drag-selects nodes on the canvas, ReactFlow fires
   // onSelectionChange with the currently selected nodes. We sync these IDs
   // back to the Zustand store, filtering out ghost nodes which are render-only.
@@ -312,6 +316,31 @@ export function Canvas() {
       useCanvasStore.getState().selectNodes(ids);
     }
   }, []);
+
+  // ---------------------------------------------------------------------------
+  // Selection sync: Zustand → ReactFlow.
+  // Escape, Select All, the palette, the context menu, reveal and navigation select through the
+  // store alone, while ReactFlow's own selection is what a drag and the arrow keys move. Each
+  // store change reaches ReactFlow as its own select changes, on the nodes whose flag differs
+  // (withSelection), so no other node becomes a new object. Subscribed outside React: selecting must
+  // never render the canvas or map the nodes again (that once hid nodes on WebKit, ReactFlow #015).
+  // The echo, ReactFlow reporting the same selection back, changes nothing.
+  // ---------------------------------------------------------------------------
+  useEffect(
+    () =>
+      useCanvasStore.subscribe((state, prev) => {
+        const selected = state.selectedNodeIds;
+        if (selected === prev.selectedNodeIds) return;
+        // ReactFlow draws a box round a selection it made by dragging one, and gives it focus so the
+        // arrow keys move what it holds. A selection the store made has no box.
+        const rf = rfStore.getState();
+        if (rf.nodesSelectionActive && selectionChanges(rf.nodeLookup.values(), selected).length > 0) {
+          rfStore.setState({ nodesSelectionActive: false });
+        }
+        setRfNodes((nds) => withSelection(nds, selected));
+      }),
+    [rfStore],
+  );
 
   // -------------------------------------------------------------------------
   // Delete confirmation state
@@ -598,7 +627,6 @@ export function Canvas() {
   // Stands in for ReactFlow's double-click zoom (switched off below), whose
   // fixed 250 ms d3 tween ignores reduced motion (R6). Same gesture: x2 around
   // the cursor, x0.5 with Shift, on this canvas's empty pane only.
-  const rfStore = useStoreApi();
   const onPaneDoubleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as Element;
     // Not a node, edge or control, nor the pane of a subsystem preview inside a node.
@@ -747,6 +775,11 @@ export function Canvas() {
         // engine — exactly the symptom of the disappearing-node bug if a stray
         // Backspace fires (e.g., WKWebView synthesizing it from gestures).
         deleteKeyCode={null}
+        // Shift-click adds a node to the selection, as Cmd-click (Ctrl-click off a Mac) does. A box is
+        // a plain drag on the empty canvas in Select mode, and no key draws one: with Shift as the box
+        // key, a Shift-press on a node that moves a pixel would start a box and lose the click.
+        multiSelectionKeyCode={MULTI_SELECT_KEYS}
+        selectionKeyCode={null}
         panOnDrag={toolMode === 'pan' ? true : [1, 2]}
         panOnScroll
         zoomOnScroll={false}
