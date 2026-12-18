@@ -96,6 +96,7 @@ test('adding the first node on a first visit to an empty subsystem leaves the vi
   await diveIntoSubsystem(page, 'Payments');
   await waitForViewportToSettle(page);
   const entered = await transform(page);
+  expectDefaultView(entered);
 
   await addFirstNodeFromPalette(page);
   expect(await transform(page)).toEqual(entered);
@@ -214,17 +215,22 @@ async function settleBase(page: Page, ok: boolean) {
   await waitForViewportToSettle(page);
 }
 
-// A subsystem only this project has: the base brings nothing to it.
-const ADDED_PAY_ROOT = extendingRoot(`  - { id: pay, ref: pay.yaml, add: true, position: { x: 0, y: 200 } }
+// A subsystem only this project has (the base has no `ledger`): the base brings nothing to it.
+const LEDGER = `id: ledger
+type: compute/service
+displayName: Ledger
+nodes: []
+`;
+const ADDED_LEDGER_ROOT = extendingRoot(`  - { id: ledger, ref: ledger.yaml, add: true, position: { x: 0, y: 200 } }
   - { id: far, type: compute/service, add: true, position: { x: 1400, y: 900 } }
 `);
 
 for (const ok of [true, false]) {
   test(`an empty subsystem entered while the base loads: the first node leaves the view alone once the base ${ok ? 'arrives' : 'fails'}`, async ({ page }) => {
-    await openWithPendingBase(page, { '.archcanvas/main.yaml': ADDED_PAY_ROOT, '.archcanvas/pay.yaml': PAY });
-    await expect(canvasNodes(page).filter({ hasText: 'Payments' })).toBeVisible();
+    await openWithPendingBase(page, { '.archcanvas/main.yaml': ADDED_LEDGER_ROOT, '.archcanvas/ledger.yaml': LEDGER });
+    await expect(canvasNodes(page).filter({ hasText: 'Ledger' })).toBeVisible();
     await waitForViewportToSettle(page);
-    await diveIntoSubsystem(page, 'Payments');
+    await diveIntoSubsystem(page, 'Ledger');
     await waitForViewportToSettle(page);
     expect(await baseStatus(page)).toBe('loading');
     expectDefaultView(await transform(page));
