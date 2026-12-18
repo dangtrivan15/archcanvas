@@ -48,13 +48,16 @@ type ZoneListField = 'contains' | 'acceptsFrom';
  * shape (a plain list, or `{ append }`). A plain list stays, empty. An `{ append }`
  * list that empties loses its key, so the base's list applies, unless `keepEmpty`
  * says the node has no list underneath: then it becomes `[]` (a zone stays a zone,
- * and an empty `acceptsFrom` stays closed). Returns the ids of the nodes whose key was deleted.
+ * and an empty `acceptsFrom` stays closed). With `keepAppend`, an emptied `{ append }`
+ * stays `{ append: [] }`: it leaves a base list as it is and resolves to `[]` where the
+ * base has none, so the writer need not know the base. Returns the ids of the nodes whose key was deleted.
  */
 function dropFromList(
   nodes: readonly object[],
   id: string,
   field: ZoneListField,
   keepEmpty?: (nodeId: string, field: ZoneListField) => boolean,
+  keepAppend?: boolean,
 ): string[] {
   const emptied: string[] = [];
   for (const n of nodes as { id: string; contains?: Appendable<string>; acceptsFrom?: Appendable<string> }[]) {
@@ -64,7 +67,7 @@ function dropFromList(
       n[field] = c.filter((m) => m !== id);
     } else {
       const left = c.append.filter((m) => m !== id);
-      if (left.length) n[field] = { append: left };
+      if (left.length || keepAppend) n[field] = { append: left };
       else if (keepEmpty?.(n.id, field)) n[field] = [];
       else {
         delete n[field];
@@ -80,13 +83,26 @@ export function dropFromZoneLists(
   nodes: readonly object[],
   id: string,
   keepEmpty?: (nodeId: string, field: ZoneListField) => boolean,
+  keepAppend?: boolean,
 ): string[] {
-  return [...new Set([...dropFromList(nodes, id, 'contains', keepEmpty), ...dropFromList(nodes, id, 'acceptsFrom', keepEmpty)])];
+  return [
+    ...new Set([
+      ...dropFromList(nodes, id, 'contains', keepEmpty, keepAppend),
+      ...dropFromList(nodes, id, 'acceptsFrom', keepEmpty, keepAppend),
+    ]),
+  ];
 }
 
+/**
+ * `patchFile` says `canvas` is an extending project's patch file edited without its
+ * base: what the base lists or sets is unknown, so an emptied `{ append }` stays
+ * `{ append: [] }` and a `default` naming the node is written as `null` (it clears
+ * the base's default). A plain canvas passes nothing.
+ */
 export function removeNode(
   canvas: Canvas,
   nodeId: string,
+  opts: { patchFile?: boolean } = {},
 ): EngineResult {
   const nodes = canvas.nodes ?? [];
 
@@ -96,12 +112,20 @@ export function removeNode(
 
   const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
     draft.nodes = (draft.nodes ?? []).filter((n) => n.id !== nodeId);
-    dropFromZoneLists(draft.nodes, nodeId);
-    if (draft.default === nodeId) delete draft.default;
-    draft.edges = (draft.edges ?? []).filter(
-      (e) => e.from.node !== nodeId && e.to.node !== nodeId &&
-        !e.from.node.startsWith(`@${nodeId}/`) && !e.to.node.startsWith(`@${nodeId}/`),
-    );
+    dropFromZoneLists(draft.nodes, nodeId, undefined, opts.patchFile);
+    if (draft.default === nodeId) {
+      if (opts.patchFile) (draft as { default?: string | null }).default = null;
+      else delete draft.default;
+    }
+    const touches = (e: Edge) =>
+      e.from.node === nodeId || e.to.node === nodeId ||
+      e.from.node.startsWith(`@${nodeId}/`) || e.to.node.startsWith(`@${nodeId}/`);
+    if (opts.patchFile) {
+      // Leave no `edges: []` in a file that had none.
+      if ((draft.edges ?? []).some(touches)) draft.edges = draft.edges!.filter((e) => !touches(e));
+    } else {
+      draft.edges = (draft.edges ?? []).filter((e) => !touches(e));
+    }
   });
 
   return { ok: true, data, patches, inversePatches, warnings: [] };

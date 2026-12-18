@@ -153,6 +153,31 @@ describe('removeNode', () => {
   });
 });
 
+describe('removeNode on a canvas that is not a patch file', () => {
+  it('deletes a default that names the node and leaves no new edges key', () => {
+    const canvas = makeCanvas({ nodes: [makeNode({ id: 'a' }), makeNode({ id: 'b' })] });
+    (canvas as { default?: string }).default = 'a';
+    const result = removeNode(canvas, 'a');
+    if (!result.ok) throw new Error('expected ok');
+    expect('default' in result.data).toBe(false);
+  });
+});
+
+describe('removeNode on a patch file edited without its base', () => {
+  it('keeps an emptied append list, writes default null, adds no edges key', () => {
+    const canvas = {
+      default: 'a',
+      nodes: [
+        { id: 'a', add: true, type: 'compute/service' },
+        { id: 'z', acceptsFrom: { append: ['a'] }, contains: [] },
+      ],
+    } as never;
+    const result = removeNode(canvas, 'a', { patchFile: true });
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.data).toEqual({ default: null, nodes: [{ id: 'z', acceptsFrom: { append: [] }, contains: [] }] });
+  });
+});
+
 describe('updateNode', () => {
   it('updates inline node fields', () => {
     const canvas = makeCanvas({ nodes: [makeNode({ id: 'a' })] });

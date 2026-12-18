@@ -112,6 +112,12 @@ function patchCtx(canvasId: string, patch: Canvas): PatchCtx | undefined {
   return { patch, base, combined, registry: getRegistry() };
 }
 
+/** Whether `canvasId` is an extending project's own patch file (edited as it is when the base is not ready). */
+function isPatchFile(canvasId: string): boolean {
+  const project = useFileStore.getState().project;
+  return !!project && isPatchCanvas(project, canvasId);
+}
+
 /** The base canvas holding the ref node `id`, and that node's ref (the base's file name). */
 function baseParentOf(id: string): { parent: string; ref: string } | undefined {
   for (const [parent, canvas] of useBaseStore.getState().canvases) {
@@ -408,7 +414,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   removeNode(canvasId, nodeId) {
     const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveNode(ctx, nodeId)));
     if (target.error) return target.error;
-    const result = target.ctx ? patchRemoveNode(target.ctx, nodeId) : engineRemoveNode(target.data, nodeId);
+    const result = target.ctx ? patchRemoveNode(target.ctx, nodeId) : engineRemoveNode(target.data, nodeId, { patchFile: isPatchFile(canvasId) });
     return applyResult(canvasId, result);
   },
 
