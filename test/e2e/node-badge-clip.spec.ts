@@ -9,7 +9,9 @@ import { channelDiff, colorAt, type Rgb } from './helpers/pixels';
 /**
  * The outlines drawn with a clip-path clip only the layers that paint them, never the node, so a
  * node's metadata badges and connection handles are drawn whole. Where the outline slopes away at
- * the top right, the badges move in along the slope, so each one sits inside the outline.
+ * the top right, the badges move in along the slope, so each one sits inside the outline. A slanted
+ * corner is the same size on a wide node as on a narrow one, so the badges and the node's text stay
+ * inside however long its name is.
  *
  * The outline's extent is read from the polygon its layer is clipped to. The node itself is not
  * clipped, so a hit-test would find it anywhere in its box and prove nothing.
@@ -41,27 +43,44 @@ entities:
   - name: Outline
 `;
 
+/** The slanted outlines whose corners are a fixed size, so a wider node keeps a short node's corners. */
+const FIXED_CORNER_SHAPES = ['trapezoid', 'hexagon', 'octagon', 'arrow-right', 'parallelogram'] as const;
+/** Every outline with a slanted corner, the pentagon included. The diamond's slopes grow with its width. */
+const SLANTED_SHAPES = ['trapezoid', 'hexagon', 'octagon', 'pentagon', 'arrow-right', 'parallelogram'] as const;
+
+const SHORT_NAME = 'Orders';
+const LONG_NAME = 'Order events dead-letter queue (retries)';
+
 const WITH_BADGES = {
   notes: [{ author: 'ops', content: 'Partitioned by customer id.' }],
   codeRefs: ['src/orders/queue.ts'],
 };
 
-async function addNode(page: Page, id: string, type: string, position = { x: 200, y: 200 }) {
+async function addNode(
+  page: Page,
+  id: string,
+  type: string,
+  { position = { x: 200, y: 200 }, name = SHORT_NAME, badges = true } = {},
+) {
   await page.evaluate(
-    ({ id, type, position, extra }) => {
+    ({ id, type, position, name, extra }) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__archcanvas_graphStore__.getState().addNode('__root__', {
         id,
         type,
-        displayName: 'Orders',
+        displayName: name,
         position,
         ...extra,
       });
     },
-    { id, type, position, extra: WITH_BADGES },
+    { id, type, position, name, extra: badges ? WITH_BADGES : {} },
   );
   const node = page.locator(`.react-flow__node[data-id="${id}"] .arch-node`);
-  await expect(node.locator('.arch-node-badge')).toHaveCount(2);
+  const title = node.locator('.arch-node-header-name');
+  await expect(title).toHaveText(name);
+  await expect(node.locator('.arch-node-badge')).toHaveCount(badges ? 2 : 0);
+  // The whole name is drawn: a long one widens the node instead of being cut short.
+  expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth), `"${name}" is drawn in full`).toBe(true);
   return node;
 }
 
@@ -85,6 +104,66 @@ async function expectBadgesInside(node: Locator, label: string) {
   for (const [i, { box, radius }] of (await badgeBoxes(node)).entries()) {
     const clearance = clearanceInside(polygon, box, radius);
     expect(clearance, `${label}: badge ${i + 1} clears the outline by ${clearance.toFixed(2)} px`).toBeGreaterThanOrEqual(0);
+  }
+}
+
+/**
+ * The box (page px) of each line of text the node draws: its title (with the type's icon), its type
+ * label, and any key-argument or child-summary lines. A line's box spans its text, not the row it
+ * sits in, and stops where an ancestor with hidden overflow cuts the text off.
+ */
+const textLineBoxes = (node: Locator) =>
+  node.evaluate((el: HTMLElement) => {
+    const lines = el.querySelectorAll<HTMLElement>(
+      ':scope > .arch-node-header, :scope > .arch-node-type, .arch-node-key-arg, .arch-node-child-summary',
+    );
+    return [...lines].map((line) => {
+      let box: { left: number; top: number; right: number; bottom: number } | null = null;
+      const include = (r: DOMRect, from: Element) => {
+        let b = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        for (let a: Element | null = from; a; a = a === line ? null : a.parentElement) {
+          if (getComputedStyle(a).overflowX === 'visible') continue;
+          const c = a.getBoundingClientRect();
+          b = {
+            left: Math.max(b.left, c.left),
+            top: Math.max(b.top, c.top),
+            right: Math.min(b.right, c.right),
+            bottom: Math.min(b.bottom, c.bottom),
+          };
+        }
+        if (b.right <= b.left || b.bottom <= b.top) return;
+        box = box
+          ? {
+              left: Math.min(box.left, b.left),
+              top: Math.min(box.top, b.top),
+              right: Math.max(box.right, b.right),
+              bottom: Math.max(box.bottom, b.bottom),
+            }
+          : b;
+      };
+      const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+        if (!t.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        for (const r of range.getClientRects()) include(r, t.parentElement!);
+      }
+      for (const icon of line.querySelectorAll('svg')) include(icon.getBoundingClientRect(), icon);
+      return { line: line.className, box: box! };
+    });
+  });
+
+/**
+ * Asserts every line of the node's text lies inside the outline's inner edge, so no text is drawn
+ * on or past the outline.
+ */
+async function expectTextInside(node: Locator, label: string) {
+  const inner = await outlinePolygon(node, 'inner');
+  const lines = await textLineBoxes(node);
+  expect(lines.map((l) => l.line.split(' ')[0])).toEqual(expect.arrayContaining(['arch-node-header', 'arch-node-type']));
+  for (const { line, box } of lines) {
+    const clearance = clearanceInside(inner, box, 0);
+    expect.soft(clearance, `${label}: ${line} clears the outline by ${clearance.toFixed(2)} px`).toBeGreaterThanOrEqual(0);
   }
 }
 
@@ -147,6 +226,29 @@ test.describe('Clip-path outlines: badges and handles are drawn whole', () => {
     });
   }
 
+  // A long name widens the node. The slanted corners keep the size they have on a short node, so the
+  // badges, placed in px from the right edge, stay inside at every width.
+  for (const shape of FIXED_CORNER_SHAPES) {
+    test(`${shape}: both badges are inside the outline with a long name`, async ({ page }) => {
+      const node = await addNode(page, 'badged', `legacy/${shape}`, { name: LONG_NAME });
+      await expect(node).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
+      await expectBadgesInside(node, `${shape}, long name`);
+    });
+  }
+
+  for (const shape of SLANTED_SHAPES) {
+    for (const [width, name] of [['short name', SHORT_NAME], ['long name', LONG_NAME]] as const) {
+      for (const badges of [false, true]) {
+        const variant = `${width}, ${badges ? 'two badges' : 'no badges'}`;
+        test(`${shape}: the node's text is inside the outline (${variant})`, async ({ page }) => {
+          const node = await addNode(page, 'n', `legacy/${shape}`, { name, badges });
+          await expect(node).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
+          await expectTextInside(node, `${shape} (${variant})`);
+        });
+      }
+    }
+  }
+
   test('custom polygon: the outline is the NodeDef polygon, and the badges keep the corner, whole', async ({ page }) => {
     const node = await addNode(page, 'badged', 'legacy/pennant');
     await expect(node).toHaveClass(/\bnode-shape-custom\b/);
@@ -171,7 +273,7 @@ test.describe('Clip-path outlines: badges and handles are drawn whole', () => {
   test('edges start and end at the handles of clip-path outlines', async ({ page }) => {
     const ids = CLIP_SHAPES.map((shape, i) => ({ id: `n${i}`, shape }));
     for (const [i, { id, shape }] of ids.entries()) {
-      await addNode(page, id, `legacy/${shape}`, { x: (i % 4) * 260, y: Math.floor(i / 4) * 160 });
+      await addNode(page, id, `legacy/${shape}`, { position: { x: (i % 4) * 260, y: Math.floor(i / 4) * 160 } });
     }
     await page.evaluate((pairs) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

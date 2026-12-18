@@ -161,6 +161,12 @@
 /* Each shape sets its polygon as --_clip. Only these layers   */
 /* are clipped, never the node, so its text, badges and        */
 /* handles are drawn whole.                                    */
+/* A slanted corner's run across is a fixed length, not a      */
+/* percentage: a long name widens the node, and the corner     */
+/* keeps the size it has on a short node, so the badges and    */
+/* the text, placed in px from the edges, stay inside. Its run */
+/* down stays a percentage: a name never changes the height.   */
+/* The diamond is the exception: its slopes are its shape.     */
 /* ---------------------------------------------------------- */
 
 :is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
@@ -254,7 +260,7 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-hexagon {
-  --_clip: polygon(14% 0%, 86% 0%, 100% 50%, 86% 100%, 14% 100%, 0% 50%);
+  --_clip: polygon(21px 0%, calc(100% - 21px) 0%, 100% 50%, calc(100% - 21px) 100%, 21px 100%, 0% 50%);
   padding: 12px 24px;
   min-width: var(--node-min-width-md, 140px);
 }
@@ -264,7 +270,7 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-parallelogram {
-  --_clip: polygon(12% 0%, 100% 0%, 88% 100%, 0% 100%);
+  --_clip: polygon(21px 0%, 100% 0%, calc(100% - 21px) 100%, 0% 100%);
   padding: 10px 24px;
   min-width: var(--node-min-width-md, 140px);
 }
@@ -360,7 +366,7 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-trapezoid {
-  --_clip: polygon(10% 0%, 90% 0%, 100% 100%, 0% 100%);
+  --_clip: polygon(14px 0%, calc(100% - 14px) 0%, 100% 100%, 0% 100%);
   padding: 10px 20px;
   min-width: var(--node-min-width-md, 140px);
 }
@@ -370,7 +376,8 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-octagon {
-  --_clip: polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%);
+  --_clip: polygon(49px 0%, calc(100% - 49px) 0%, 100% 30%, 100% 70%,
+                   calc(100% - 49px) 100%, 49px 100%, 0% 70%, 0% 30%);
   padding: 12px 20px;
   min-width: var(--node-min-width-md, 140px);
 }
@@ -396,7 +403,7 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-arrow-right {
-  --_clip: polygon(0% 0%, 75% 0%, 100% 50%, 75% 100%, 0% 100%);
+  --_clip: polygon(0% 0%, calc(100% - 40px) 0%, 100% 50%, calc(100% - 40px) 100%, 0% 100%);
   padding: 10px 28px 10px 16px;
   min-width: var(--node-min-width-md, 140px);
 }

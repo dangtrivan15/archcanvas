@@ -16,10 +16,16 @@ export interface Box {
  * The polygon a clip-path outline is drawn with, in page px: the clip-path of the node's outline
  * layer (`::before`), resolved against that layer's box. The node itself is not clipped, so it is
  * hit everywhere in its box: a hit-test can't tell where the shape ends, this can.
+ *
+ * `edge: 'inner'` gives the outline's inner edge instead: the polygon of the band layer drawn just
+ * inside the outline (the header's `::before`). It is placed against the node, like the outline.
  */
-export function outlinePolygon(node: Locator): Promise<Point[]> {
-  return node.evaluate((el: HTMLElement) => {
-    const layer = getComputedStyle(el, '::before');
+export function outlinePolygon(node: Locator, edge: 'outer' | 'inner' = 'outer'): Promise<Point[]> {
+  return node.evaluate((el: HTMLElement, edge) => {
+    const layer =
+      edge === 'inner'
+        ? getComputedStyle(el.querySelector(':scope > .arch-node-header')!, '::before')
+        : getComputedStyle(el, '::before');
     const match = /^polygon\((.*)\)$/.exec(layer.clipPath);
     if (!match) throw new Error(`the outline layer is not clipped to a polygon: "${layer.clipPath}"`);
 
@@ -73,7 +79,7 @@ export function outlinePolygon(node: Locator): Promise<Point[]> {
       const [x, y] = split(pair, ' ');
       return { x: r.left + (left + resolve(x, width)) * zoom, y: r.top + (top + resolve(y, height)) * zoom };
     });
-  });
+  }, edge);
 }
 
 /**
