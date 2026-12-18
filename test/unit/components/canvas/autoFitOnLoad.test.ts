@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter, shouldRefitForLateTypes, type AutoFitAction } from '@/components/canvas/autoFitAction';
+import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter, shouldRefitForLateTypes, resolveArrivalAction, DEFAULT_VIEWPORT, type AutoFitAction } from '@/components/canvas/autoFitAction';
 import { useNavigationStore } from '@/store/navigationStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 
@@ -193,6 +193,24 @@ describe('auto-fit store integration', () => {
       type: 'restoreViewport',
       viewport: vp,
     });
+  });
+});
+
+describe('the view on arriving in a canvas by navigation', () => {
+  const saved = { x: 5, y: 6, zoom: 0.8 };
+
+  it('restores the view saved when the canvas was left, whether or not it has nodes', () => {
+    expect(resolveArrivalAction(saved, true)).toEqual({ type: 'restoreViewport', viewport: saved });
+    expect(resolveArrivalAction(saved, false)).toEqual({ type: 'restoreViewport', viewport: saved });
+  });
+
+  it('frames a canvas with nodes on a first visit', () => {
+    expect(resolveArrivalAction(undefined, true)).toEqual({ type: 'fitView' });
+  });
+
+  it('shows an empty canvas at the default view, which is where an empty project opens', () => {
+    expect(resolveArrivalAction(undefined, false)).toEqual({ type: 'defaultView' });
+    expect(DEFAULT_VIEWPORT).toEqual({ x: 0, y: 0, zoom: 1 });
   });
 });
 

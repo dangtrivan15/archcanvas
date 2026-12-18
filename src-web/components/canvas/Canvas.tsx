@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, useUpdateNodeInternals, applyNodeChanges } from "@xyflow/react";
-import type { Node as RFNode, Edge as RFEdge, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
+import type { Node as RFNode, Edge as RFEdge, FitViewOptions, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
 import { useCanvasRenderer } from "./hooks/useCanvasRenderer";
 import { useCanvasKeyboard } from "./hooks/useCanvasKeyboard";
 import { useCanvasInteractions } from "./hooks/useCanvasInteractions";
@@ -345,9 +345,10 @@ export function Canvas() {
     prevBaseStatusRef.current = baseStatus;
     const saved = useNavigationStore.getState().getSavedViewport(useNavigationStore.getState().currentCanvasId);
     if (shouldRefitForCombined(prev, baseStatus, saved)) {
-      // The combined canvas has arrived over the fallback view the first fit framed.
+      // The combined canvas has arrived over the fallback view the first fit framed. One the base
+      // left empty counts as mounted empty: its first node added must not fit.
       hasFittedRef.current = false;
-      mountedWithNodesRef.current = true;
+      mountedWithNodesRef.current = (viewOf(useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) > 0;
       countedOnlyForBaseRef.current = false;
       return;
     }
@@ -362,14 +363,17 @@ export function Canvas() {
   // Entering or leaving a subsystem is a new canvas to frame. The navigation's own fit runs before the
   // frames exist, so this one, which waits for them to be measured, sets the final view.
   // The empty-canvas guard is recomputed for the canvas entered too: an empty one must not fit
-  // (and so restore an old view) when its first node is added later.
+  // (and so restore an old view) when its first node is added later. So is whether it counts as
+  // content only because the base is pending, which decides the guard once the base settles.
   useEffect(() => {
     hasFittedRef.current = false;
+    const count = viewOf(canvasId)?.nodes?.length ?? 0;
     mountedWithNodesRef.current = mountedWithContent(
-      viewOf(canvasId)?.nodes?.length ?? 0,
+      count,
       !!useFileStore.getState().project?.extends,
       useBaseStore.getState().status,
     );
+    countedOnlyForBaseRef.current = mountedWithNodesRef.current && count === 0;
   }, [canvasId]);
 
   useEffect(() => {
@@ -417,6 +421,20 @@ export function Canvas() {
 
     return () => clearTimeout(safetyTimer);
   }, [storeNodes, reactFlow, placementPending, baseWaiting, autoPlacedCount]);
+
+  // ReactFlow holds a fit until a node has been measured: one asked for on an empty canvas would
+  // run on the first node added and frame it at 2x. With nothing to frame, a fit does nothing.
+  const fitNodes = useCallback((options: FitViewOptions) => {
+    if (reactFlow.getNodes().length > 0) void reactFlow.fitView(options);
+  }, [reactFlow]);
+
+  // The controls' Fit View button fits through ReactFlow itself: on an empty canvas its click stops
+  // here, before the button sees it, for the same reason.
+  const stopEmptyControlsFit = useCallback((e: React.MouseEvent) => {
+    if (reactFlow.getNodes().length === 0 && (e.target as Element).closest('.react-flow__controls-fitview')) {
+      e.stopPropagation();
+    }
+  }, [reactFlow]);
 
   const handleAutoLayout = useCallback(async () => {
     const navState = useNavigationStore.getState();
@@ -471,8 +489,8 @@ export function Canvas() {
     applyLayout(canvasId, positions);
 
     // Fit view after layout settles
-    requestAnimationFrame(() => reactFlow.fitView({ duration: viewportDuration(400), padding: 0.15 }));
-  }, [reactFlow]);
+    requestAnimationFrame(() => fitNodes({ duration: viewportDuration(400), padding: 0.15 }));
+  }, [fitNodes]);
 
   useCanvasKeyboard({ onOpenPalette: openPalette, onAutoLayout: handleAutoLayout, onGoUp: goUp });
 
@@ -481,7 +499,7 @@ export function Canvas() {
   // LeftToolbar buttons
   // -------------------------------------------------------------------------
   useEffect(() => {
-    const handleFitView = () => reactFlow.fitView({ duration: viewportDuration(300) });
+    const handleFitView = () => fitNodes({ duration: viewportDuration(300) });
     const handleLayout = () => void handleAutoLayout();
     const handleOpenPalette = (e: Event) => {
       const detail = (e as CustomEvent<{ prefix?: string; mode?: string }>).detail;
@@ -496,7 +514,7 @@ export function Canvas() {
       window.removeEventListener('archcanvas:auto-layout', handleLayout);
       window.removeEventListener('archcanvas:open-palette', handleOpenPalette);
     };
-  }, [reactFlow, handleAutoLayout, openPalette]);
+  }, [fitNodes, handleAutoLayout, openPalette]);
 
   // ---------------------------------------------------------------------------
   // Zoom tier tracking — updates CSS class on the wrapper for density control
@@ -656,8 +674,8 @@ export function Canvas() {
   // -------------------------------------------------------------------------
 
   const handleCanvasFitView = useCallback(() => {
-    reactFlow.fitView({ duration: viewportDuration(300) });
-  }, [reactFlow]);
+    fitNodes({ duration: viewportDuration(300) });
+  }, [fitNodes]);
 
   const handleNodeEditProperties = useCallback((nodeId: string) => {
     useCanvasStore.getState().selectNodes([nodeId]);
@@ -711,6 +729,7 @@ export function Canvas() {
       ref={canvasRootRef}
       data-testid="main-canvas"
       className={`relative h-full w-full zoom-tier-${zoomTier}`}
+      onClickCapture={stopEmptyControlsFit}
     >
       <Breadcrumb />
       <UnavailableCanvas />
