@@ -50,6 +50,28 @@ const SLANTED_SHAPES = ['trapezoid', 'hexagon', 'octagon', 'pentagon', 'arrow-ri
 
 const SHORT_NAME = 'Orders';
 const LONG_NAME = 'Order events dead-letter queue (retries)';
+const NAMES = [['short name', SHORT_NAME], ['long name', LONG_NAME]] as const;
+
+/**
+ * One type per outline, each declaring two arguments. A node that sets both shows two key-argument
+ * lines, which makes it about 35px taller; one that sets neither looks as with no arguments declared.
+ */
+const SHAPE_FILES = Object.fromEntries(
+  Object.entries(legacyShapeFiles('legacy', CLIP_SHAPES)).map(([path, yaml]) => [
+    path,
+    yaml.replace(
+      'spec: {}\n',
+      `spec:
+  args:
+    - name: engine
+      type: string
+    - name: replicas
+      type: number
+`,
+    ),
+  ]),
+);
+const KEY_ARGS = { engine: 'postgres', replicas: 3 };
 
 const WITH_BADGES = {
   notes: [{ author: 'ops', content: 'Partitioned by customer id.' }],
@@ -60,7 +82,7 @@ async function addNode(
   page: Page,
   id: string,
   type: string,
-  { position = { x: 200, y: 200 }, name = SHORT_NAME, badges = true } = {},
+  { position = { x: 200, y: 200 }, name = SHORT_NAME, badges = true, tall = false } = {},
 ) {
   await page.evaluate(
     ({ id, type, position, name, extra }) => {
@@ -73,12 +95,13 @@ async function addNode(
         ...extra,
       });
     },
-    { id, type, position, name, extra: badges ? WITH_BADGES : {} },
+    { id, type, position, name, extra: { ...(badges ? WITH_BADGES : {}), ...(tall ? { args: KEY_ARGS } : {}) } },
   );
   const node = page.locator(`.react-flow__node[data-id="${id}"] .arch-node`);
   const title = node.locator('.arch-node-header-name');
   await expect(title).toHaveText(name);
   await expect(node.locator('.arch-node-badge')).toHaveCount(badges ? 2 : 0);
+  await expect(node.locator('.arch-node-key-arg')).toHaveCount(tall ? 2 : 0);
   // The whole name is drawn: a long one widens the node instead of being cut short.
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth), `"${name}" is drawn in full`).toBe(true);
   return node;
@@ -203,7 +226,7 @@ test.describe('Clip-path outlines: badges and handles are drawn whole', () => {
     await openMemoryProject(
       page,
       {
-        ...legacyShapeFiles('legacy', CLIP_SHAPES),
+        ...SHAPE_FILES,
         '.archcanvas/nodedefs/legacy-pennant.yaml': CUSTOM_NODEDEF,
         '.archcanvas/main.yaml': NO_NODES,
       },
@@ -226,25 +249,36 @@ test.describe('Clip-path outlines: badges and handles are drawn whole', () => {
     });
   }
 
-  // A long name widens the node. The slanted corners keep the size they have on a short node, so the
-  // badges, placed in px from the right edge, stay inside at every width.
+  // A long name widens the node, and key-argument lines make it taller. The slanted corners keep the
+  // size they have on a short node either way, so the badges, placed in px from the right edge, stay
+  // inside.
   for (const shape of FIXED_CORNER_SHAPES) {
     test(`${shape}: both badges are inside the outline with a long name`, async ({ page }) => {
       const node = await addNode(page, 'badged', `legacy/${shape}`, { name: LONG_NAME });
       await expect(node).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
       await expectBadgesInside(node, `${shape}, long name`);
     });
+
+    for (const [width, name] of NAMES) {
+      test(`${shape}: both badges are inside the outline on a tall node (${width})`, async ({ page }) => {
+        const node = await addNode(page, 'badged', `legacy/${shape}`, { name, tall: true });
+        await expect(node).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
+        await expectBadgesInside(node, `${shape}, tall, ${width}`);
+      });
+    }
   }
 
   for (const shape of SLANTED_SHAPES) {
-    for (const [width, name] of [['short name', SHORT_NAME], ['long name', LONG_NAME]] as const) {
+    for (const [width, name] of NAMES) {
       for (const badges of [false, true]) {
-        const variant = `${width}, ${badges ? 'two badges' : 'no badges'}`;
-        test(`${shape}: the node's text is inside the outline (${variant})`, async ({ page }) => {
-          const node = await addNode(page, 'n', `legacy/${shape}`, { name, badges });
-          await expect(node).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
-          await expectTextInside(node, `${shape} (${variant})`);
-        });
+        for (const tall of [false, true]) {
+          const variant = `${width}, ${badges ? 'two badges' : 'no badges'}${tall ? ', two key-arg lines' : ''}`;
+          test(`${shape}: the node's text is inside the outline (${variant})`, async ({ page }) => {
+            const node = await addNode(page, 'n', `legacy/${shape}`, { name, badges, tall });
+            await expect(node).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
+            await expectTextInside(node, `${shape} (${variant})`);
+          });
+        }
       }
     }
   }
