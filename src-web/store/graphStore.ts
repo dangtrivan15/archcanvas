@@ -421,6 +421,12 @@ export const useGraphStore = create<GraphStoreState>(() => ({
   updateNode(canvasId, nodeId, updates) {
     const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateNode(ctx, nodeId, updates)));
     if (target.error) return target.error;
+    if (!target.ctx && isPatchFile(canvasId) && isBaseOwned(canvasId, nodeId)) {
+      // Base not ready: a bare list would replace the base's once it loads (the ready path refuses it too).
+      const held = target.data.nodes?.find((n) => n.id === nodeId) as { contains?: unknown } | undefined;
+      const bare = Array.isArray(updates.contains) && !Array.isArray(held?.contains);
+      if (bare) return { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId } };
+    }
     const result = target.ctx
       ? patchUpdateNode(target.ctx, nodeId, updates)
       : engineUpdateNode(target.data, nodeId, updates, getRegistry());
