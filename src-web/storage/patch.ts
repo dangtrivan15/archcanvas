@@ -297,6 +297,7 @@ export function applyPatch(
   let edges: Edge[] = (base.edges ?? []).map((e) => ({ ...e }));
   const entities: Entity[] = (base.entities ?? []).map((e) => ({ ...e }));
   const removedIds = new Set<string>();
+  const readdedIds = new Set<string>();
 
   /** `kept` comes from `expandAppends`: the fields the entry appended to. */
   const recordPathFields = (id: string, entry: Obj, kept: Map<string, number>) => {
@@ -367,6 +368,7 @@ export function applyPatch(
     const { entry: fields, kept } = expandAppends({}, without(e), APPEND_FIELDS.node);
     const added = mergePatch({}, fields) as Node;
     nodes.push(added);
+    readdedIds.add(e.id);
     prov.nodes.set(e.id, mark('added'));
     recordPathFields(e.id, added as Obj, kept);
     if (typeof ref === 'string' && type === undefined) addedRefs.set(e.id, ref);
@@ -464,13 +466,19 @@ export function applyPatch(
     }
   }
 
-  // Removed nodes leave no dangling zone membership. Appends are already plain lists here.
-  if (removedIds.size > 0) {
+  // Removed nodes leave no dangling zone membership or trust. Appends are already plain lists here.
+  // An id the patch removes and adds back is still there.
+  const gone = new Set([...removedIds].filter((id) => !readdedIds.has(id)));
+  if (gone.size > 0) {
+    const scrub = (list: string[] | undefined) =>
+      Array.isArray(list) && list.some((c) => gone.has(c)) ? list.filter((c) => !gone.has(c)) : list;
     nodes = nodes.map((n) => {
-      const contains = (n as { contains?: string[] }).contains;
-      return Array.isArray(contains) && contains.some((c) => removedIds.has(c))
-        ? ({ ...n, contains: contains.filter((c) => !removedIds.has(c)) } as Node)
-        : n;
+      const { contains, acceptsFrom } = n as { contains?: string[]; acceptsFrom?: string[] };
+      const c = scrub(contains);
+      const a = scrub(acceptsFrom);
+      return c === contains && a === acceptsFrom
+        ? n
+        : ({ ...n, ...(c !== contains && { contains: c }), ...(a !== acceptsFrom && { acceptsFrom: a }) } as Node);
     });
   }
 
@@ -480,6 +488,7 @@ export function applyPatch(
   const { entry: patchRoot, kept } = expandAppends(baseRoot, without(patch, ...STRUCTURAL), APPEND_FIELDS.canvas);
   const canvas = mergePatch(baseRoot, patchRoot) as Canvas;
   setOwner(prov.rootPathFields, 'codeRefs', own(patchRoot, 'codeRefs'), kept.get('codeRefs'), ctx.project);
+  if (canvas.default !== undefined && gone.has(canvas.default)) delete canvas.default;
   if (base.nodes !== undefined || nodes.length > 0) canvas.nodes = nodes;
   if (base.edges !== undefined || edges.length > 0) canvas.edges = edges;
   if (base.entities !== undefined || entities.length > 0) canvas.entities = entities;

@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './helpers/offlineRegistry';
 import { gotoApp } from './e2e-helpers';
 
 test.describe('Entity CRUD', () => {

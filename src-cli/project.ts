@@ -57,6 +57,7 @@ export interface CliProject {
   registry: NodeDefRegistry;
   /** This project's own type-definition problems; a base's belong to the base (spec rule 5). */
   nodeDefIssues: { file: string; message: string }[];
+  nodeDefWarnings: { file: string; message: string }[];
   /** Bases whose type definitions had problems, by the name the chain gives them, with how many. */
   baseNodeDefProblems: { project: string; count: number }[];
   /** Where each node type key comes from; the highest tier wins, as in the registry. */
@@ -202,6 +203,7 @@ export async function openProject(root: string, _global: GlobalOptions, io: CliI
     view,
     registry,
     nodeDefIssues: local.errors,
+    nodeDefWarnings: local.warnings,
     baseNodeDefProblems,
     registrySources,
     loadModel: () => buildProjectModel(view, registry),

@@ -27,7 +27,7 @@ vi.mock('@/store/registryStore', () => ({
         availableUpdates: new Map(), pinnedVersions: new Map(), remoteStatus: 'unknown', communityTotalCount: 0,
       }),
     ),
-    { getState: () => ({ setInherited: () => {} }) },
+    { getState: () => ({ setInherited: () => {}, initialize: () => Promise.resolve() }) },
   ),
   computeEffectiveUpdateCount: () => 0,
 }));

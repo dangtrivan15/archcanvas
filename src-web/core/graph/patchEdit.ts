@@ -7,6 +7,7 @@ import { APPEND_FIELDS, appendTo, canonical, matchEdgeEntry, touchesEdgeEndpoint
 import { edgeOrigin, entityOrigin, nodeOrigin, type Combined } from './combined';
 import {
   addEdge as engineAddEdge,
+  dropFromZoneLists,
   removeEdge as engineRemoveEdge,
   removeEntity as engineRemoveEntity,
   removeNode as engineRemoveNode,
@@ -204,6 +205,29 @@ function changeList(
   return { ok: true, data, patches, inversePatches, warnings };
 }
 
+/**
+ * Drops `id` from every patch node entry's `contains` and `acceptsFrom` (a plain list
+ * or `{ append }`), and clears the patch's root `default` that names it. An `{ append }`
+ * that empties becomes `[]` when the base has no list there (so the node stays a zone
+ * and an `acceptsFrom` stays closed), else loses its key. A base entry left with only
+ * its id is removed, as `writeEntry` does.
+ */
+function scrubZoneRefs(draft: Canvas, nodes: Obj[], id: string, base: Canvas): void {
+  if (draft.default === id) {
+    // `null` clears the base's default; with none there, deleting the key says the same.
+    if (base.default === undefined) delete draft.default;
+    else (draft as { default?: string | null }).default = null;
+  }
+  const baseHas = (nodeId: string, field: 'contains' | 'acceptsFrom') =>
+    (base.nodes ?? []).find((n) => n.id === nodeId)?.[field] != null;
+  // A bare list left equal to the base's list is kept on purpose: a bare list in a patch means
+  // "exactly these", and it keeps that meaning if the base list grows later.
+  for (const nodeId of dropFromZoneLists(nodes, id, (n, f) => !baseHas(n, f))) {
+    const i = nodes.findIndex((n) => n.id === nodeId && !isAdd(n) && !keepsEntry(n, ['id']));
+    if (i !== -1) nodes.splice(i, 1);
+  }
+}
+
 /** Drops every edge entry with an end on node `id`, or on a node inside it. */
 function dropEdgesTouching(draft: Canvas, id: string): void {
   const touches = (e: Pick<Edge, 'from' | 'to'>) => touchesEdgeEndpoint(e.from.node, id) || touchesEdgeEndpoint(e.to.node, id);
@@ -264,6 +288,7 @@ export function patchRemoveNode(ctx: PatchCtx, nodeId: string): EngineResult {
     if (index === -1) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
     return changeList(ctx, 'nodes', (nodes, draft) => {
       nodes.splice(index, 1);
+      scrubZoneRefs(draft, nodes, nodeId, ctx.base);
       dropEdgesTouching(draft, nodeId);
     }, []);
   }

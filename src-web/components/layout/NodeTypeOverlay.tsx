@@ -24,6 +24,7 @@ export function NodeTypeOverlay({
   onMouseLeave,
 }: NodeTypeOverlayProps) {
   const [filter, setFilter] = useState('');
+  const registry = useRegistryStore((s) => s.registry);
 
   const types = useMemo(() => {
     const store = useRegistryStore.getState();
@@ -36,7 +37,8 @@ export function NodeTypeOverlay({
       grouped.get(ns)!.push(def);
     }
     return grouped;
-  }, [filter]);
+  // `registry` is a dependency so that a replaced registry (reload, install, sync) re-lists the types.
+  }, [filter, registry]);
 
   const handleClick = useCallback(
     (typeKey: string) => {

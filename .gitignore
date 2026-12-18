@@ -48,3 +48,6 @@ vitest.config.d.ts
 .playwright-cli
 
 .superpowers/
+
+# Only Linux visual baselines are committed
+test/visual/**/*-darwin.png

@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './helpers/offlineRegistry';
 
 // The default headless shell never evaluates installability (it reports no
 // errors even with the manifest missing), so this file runs in full Chromium.

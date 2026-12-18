@@ -26,6 +26,7 @@ async function setupStores() {
   });
   await useFileStore.getState().openProject(fs);
   await useRegistryStore.getState().initialize();
+  useRegistryStore.setState({ loadWarnings: [] });
 }
 
 describe('validationStore.runValidation', () => {
@@ -50,6 +51,19 @@ describe('validationStore.runValidation', () => {
     expect(useValidationStore.getState().status).toBe('done');
   });
 
+  it('adds a nodedef-copy-outdated warning per loader warning, counted in the summary', () => {
+    const before = useValidationStore.getState().runValidation().summary;
+    useRegistryStore.setState({
+      loadWarnings: [{ file: 'old.yaml', message: 'old.yaml is an older copy of the built-in type compute/service (0.0.1 < 1.0.0), so the built-in is used. Raise its version to use your copy.' }],
+    });
+    const report = useValidationStore.getState().runValidation();
+    const f = report.findings.filter((x) => x.ruleId === 'nodedef-copy-outdated');
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ severity: 'warning', file: '.archcanvas/nodedefs/old.yaml', canvasId: ROOT_CANVAS_KEY });
+    expect(report.summary.warning).toBe(before.warning + 1);
+    expect(report.summary.total).toBe(before.total + 1);
+  });
+
   it('clear() resets report and status', () => {
     useValidationStore.getState().runValidation();
     useValidationStore.getState().clear();
@@ -61,11 +75,62 @@ describe('validationStore.runValidation', () => {
 describe('subscribeValidationAutoRun', () => {
   beforeEach(async () => {
     await setupStores();
+    useValidationStore.setState({ report: null, status: 'idle' });
     vi.useFakeTimers();
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('re-runs when the registry loader warnings change', () => {
+    const unsubscribe = subscribeValidationAutoRun();
+    try {
+      useRegistryStore.setState({ loadWarnings: [{ file: 'old.yaml', message: 'm' }] });
+      vi.advanceTimersByTime(500);
+      expect(useValidationStore.getState().report?.findings.some((f) => f.ruleId === 'nodedef-copy-outdated')).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('re-runs when the registry is replaced with no warning change', () => {
+    const unsubscribe = subscribeValidationAutoRun();
+    try {
+      useRegistryStore.setState({ registry: { ...useRegistryStore.getState().registry! } as any });
+      vi.advanceTimersByTime(500);
+      expect(useValidationStore.getState().report).not.toBeNull();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('re-runs once when the registry is replaced, even with the warnings changing too', () => {
+    const unsubscribe = subscribeValidationAutoRun();
+    const spy = vi.spyOn(useValidationStore.getState(), 'runValidation');
+    try {
+      const registry = useRegistryStore.getState().registry;
+      useRegistryStore.setState({ registry: { ...registry! } as any });
+      expect(useValidationStore.getState().report).toBeNull();
+      useRegistryStore.setState({ registry: { ...registry! } as any, loadWarnings: [{ file: 'a.yaml', message: 'm' }] });
+      vi.advanceTimersByTime(500);
+      expect(useValidationStore.getState().report).not.toBeNull();
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+      spy.mockRestore();
+    }
+  });
+
+  it('does not re-run for an unrelated registry store update', () => {
+    const unsubscribe = subscribeValidationAutoRun();
+    try {
+      useRegistryStore.setState({ remoteStatus: 'offline', updatesCheckStatus: 'checking' });
+      vi.advanceTimersByTime(500);
+      expect(useValidationStore.getState().report).toBeNull();
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('coalesces rapid canvas mutations into a single debounced run', () => {

@@ -142,3 +142,56 @@ describe('opener', () => {
     expect(err.message).toContain('EACCES');
   });
 });
+
+describe('a patch that removes a base zone', () => {
+  const zoned = (own: string) => {
+    const main = readFileSync(join(tmp, 'core', '.archcanvas', 'main.yaml'), 'utf8').replace(
+      'nodes:\n',
+      'default: gone\nnodes:\n  - id: gone\n    type: zone/network\n    trust: low\n  - id: keeper\n    type: zone/network\n    trust: high\n    acceptsFrom: [gone]\n',
+    );
+    writeFileSync(join(tmp, 'core', '.archcanvas', 'main.yaml'), main);
+    const cloud = readFileSync(join(tmp, 'cloud', '.archcanvas', 'main.yaml'), 'utf8').replace('nodes:\n', `nodes:\n${own}`);
+    writeFileSync(join(tmp, 'cloud', '.archcanvas', 'main.yaml'), cloud);
+  };
+
+  it('validate gives no zone-unknown for an acceptsFrom or a default that named it', async () => {
+    zoned('  - id: gone\n    remove: true\n');
+    const { doc } = await json('validate', ['--root', join(tmp, 'cloud')], tmp, editedChain());
+    expect(doc.result.findings.map((f: any) => f.id)).not.toContain('zone-unknown');
+  });
+
+  it('control: without the removal the same project resolves cleanly too (the zone exists)', async () => {
+    zoned('');
+    const { doc } = await json('validate', ['--root', join(tmp, 'cloud')], tmp, editedChain());
+    expect(doc.result.findings.map((f: any) => f.id)).not.toContain('zone-unknown');
+  });
+});
+
+describe('a zone whose acceptsFrom emptied in a patch stays closed', () => {
+  const setup = (acceptsLine: string) => {
+    const core = join(tmp, 'core', '.archcanvas', 'main.yaml');
+    writeFileSync(
+      core,
+      readFileSync(core, 'utf8').replace(
+        'nodes:\n',
+        'nodes:\n  - id: zin\n    type: zone/network\n    trust: low\n    contains: [api]\n  - id: zout\n    type: zone/network\n    trust: high\n    contains: [db]\n',
+      ),
+    );
+    const cloud = join(tmp, 'cloud', '.archcanvas', 'main.yaml');
+    writeFileSync(cloud, readFileSync(cloud, 'utf8').replace('nodes:\n', `nodes:\n  - id: zout\n${acceptsLine}`));
+  };
+  const ids = async () => {
+    const { doc } = await json('validate', ['--root', join(tmp, 'cloud')], tmp, editedChain());
+    return doc.result.findings.map((f: any) => f.id);
+  };
+
+  it('acceptsFrom: [] (what the app writes) still reports the crossing', async () => {
+    setup('    acceptsFrom: []\n');
+    expect(await ids()).toContain('access-rule-violated');
+  });
+
+  it('control: with the key gone the zone admits everything, so the finding disappears', async () => {
+    setup('    description: x\n');
+    expect(await ids()).not.toContain('access-rule-violated');
+  });
+});

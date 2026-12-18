@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { validateArchitecture } from '@/core/validation';
+import { validateArchitecture, integrityFinding } from '@/core/validation';
 import type { ValidationReport } from '@/core/validation';
 import { useFileStore } from './fileStore';
 import { useNavigationStore } from './navigationStore';
@@ -43,7 +43,20 @@ export const useValidationStore = create<ValidationStoreState>((set) => ({
       return report;
     }
 
-    const report = validateArchitecture(canvas, registry, { canvasId: resolvedCanvasId });
+    const base = validateArchitecture(canvas, registry, { canvasId: resolvedCanvasId });
+    // Project-level: the same finding the CLI reports, shown with whichever canvas is open.
+    const outdated = useRegistryStore.getState().loadWarnings.map((w) =>
+      integrityFinding('nodedef-copy-outdated', 'warning', w.message, {
+        canvasId: resolvedCanvasId,
+        file: `.archcanvas/nodedefs/${w.file}`,
+      }),
+    );
+    const summary = { ...base.summary };
+    for (const f of outdated) {
+      summary[f.severity]++;
+      summary.total++;
+    }
+    const report = { ...base, findings: [...base.findings, ...outdated], summary };
     set({ report, status: 'done' });
     return report;
   },
@@ -89,6 +102,9 @@ export function subscribeValidationAutoRun(): () => void {
   const unsubBase = useBaseStore.subscribe((state, prev) => {
     if (state.version !== prev.version || state.status !== prev.status) scheduleRun();
   });
+  const unsubRegistry = useRegistryStore.subscribe((state, prev) => {
+    if (state.registry !== prev.registry || state.loadWarnings !== prev.loadWarnings) scheduleRun();
+  });
   const unsubNav = useNavigationStore.subscribe((state, prev) => {
     if (state.currentCanvasId !== prev.currentCanvasId) {
       scheduleRun();
@@ -104,6 +120,7 @@ export function subscribeValidationAutoRun(): () => void {
     }
     unsubFile();
     unsubBase();
+    unsubRegistry();
     unsubNav();
     activeUnsubscribe = undefined;
   };

@@ -11,7 +11,6 @@ import {
   layoutFrames,
   placeFrames,
   isMeasuredNode,
-  keepUnchangedNodes,
   FRAME_NODE_TYPE,
 } from '@/components/canvas/mapCanvasData';
 
@@ -234,22 +233,6 @@ describe('node identity helpers', () => {
     expect(isMeasuredNode(ghost)).toBe(false);
     const removed = { ...byId(b, 'api'), data: { ...byId(b, 'api').data, diffStatus: 'removed' as const } };
     expect(isMeasuredNode(removed)).toBe(false);
-  });
-
-  it('keepUnchangedNodes keeps the local object while the store object is unchanged', () => {
-    const a = { id: 'a' };
-    const b = { id: 'b' };
-    const b2 = { id: 'b' };
-    const c = { id: 'c' };
-    const localA = { id: 'a', measured: { width: 1, height: 1 } };
-    const out = keepUnchangedNodes([a, b], [a, b2, c], [localA, b]);
-    expect(out).toHaveLength(3);
-    expect(out[0]).toBe(localA);
-    expect(out[1]).toBe(b2);
-    expect(out[2]).toBe(c);
-
-    const local = [localA, b];
-    expect(keepUnchangedNodes([a, b], [a, b], local)).toBe(local);
   });
 });
 

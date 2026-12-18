@@ -56,23 +56,24 @@ const allNodeDefs = [
   },
 ];
 
-vi.mock('@/store/registryStore', () => ({
-  useRegistryStore: {
-    getState: () => ({
-      list: () => allNodeDefs,
-      search: (query: string) => {
-        if (!query) return allNodeDefs;
-        const q = query.toLowerCase();
-        return allNodeDefs.filter(
-          (d) =>
-            d.metadata.name.includes(q) ||
-            d.metadata.namespace.includes(q) ||
-            d.metadata.displayName.toLowerCase().includes(q),
-        );
-      },
-    }),
-  },
-}));
+vi.mock('@/store/registryStore', async () => {
+  const { create } = await import('zustand');
+  const store = create(() => ({
+    registry: {} as object | null,
+    list: () => allNodeDefs,
+    search: (query: string) => {
+      if (!query) return allNodeDefs;
+      const q = query.toLowerCase();
+      return allNodeDefs.filter(
+        (d) =>
+          d.metadata.name.includes(q) ||
+          d.metadata.namespace.includes(q) ||
+          d.metadata.displayName.toLowerCase().includes(q),
+      );
+    },
+  }));
+  return { useRegistryStore: store };
+});
 
 vi.mock('@/store/navigationStore', () => ({
   useNavigationStore: { getState: () => ({ currentCanvasId: '__root__' }) },
@@ -94,9 +95,27 @@ vi.mock('@/components/nodes/iconMap', () => ({
 
 import { NodeTypeOverlay } from '@/components/layout/NodeTypeOverlay';
 import { createNodeFromType } from '@/lib/createNodeFromType';
+import { useRegistryStore } from '@/store/registryStore';
 
 describe('NodeTypeOverlay', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('lists a type added by a registry change without typing a filter', () => {
+    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    expect(screen.getByTestId('node-type-overlay').textContent).not.toContain('Queue');
+    const own = {
+      kind: 'NodeDef', apiVersion: 'v1',
+      metadata: { namespace: 'mine', name: 'queue', displayName: 'Queue', icon: 'Server', shape: 'rectangle', version: '1.0' },
+      spec: {},
+    };
+    allNodeDefs.push(own);
+    try {
+      act(() => { useRegistryStore.setState({ registry: {} as never }); });
+      expect(screen.getByTestId('node-type-overlay').textContent).toContain('Queue');
+    } finally {
+      allNodeDefs.pop();
+    }
+  });
 
   it('renders nothing when not visible', () => {
     render(<NodeTypeOverlay visible={false} pinned={false} onPin={vi.fn()} />);

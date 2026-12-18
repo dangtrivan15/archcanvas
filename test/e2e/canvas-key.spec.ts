@@ -1,4 +1,5 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { test } from './helpers/offlineRegistry';
 import { gotoApp } from './e2e-helpers';
 import { openMemoryProject } from './helpers/memoryProject';
 

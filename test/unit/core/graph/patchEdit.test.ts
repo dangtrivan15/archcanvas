@@ -661,3 +661,166 @@ describe('an edge with a port on one end only, next to one with both ports', () 
     expect(shown(r.data)).toEqual(['p>x both']);
   });
 });
+
+describe('patchRemoveNode scrubs zone contains', () => {
+  const zbase = c({
+    nodes: [
+      { id: 'api', type: 'compute/service' },
+      { id: 'edge', type: 'zone/group', contains: ['api'] },
+      { id: 'inner', type: 'zone/group' },
+    ],
+  });
+  const zctx = (patch: Record<string, unknown>): PatchCtx => {
+    const p = c(patch);
+    const combined = composeCanvas({
+      canvasId: ROOT,
+      baseName: 'core',
+      base: zbase,
+      own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true },
+    })!;
+    return { patch: p, base: zbase, combined };
+  };
+  const reshow = (patch: Canvas) => zctx(patch as unknown as Record<string, unknown>).combined.canvas;
+  const members = (canvas: Canvas, id: string) => ((node(canvas, id)?.contains as string[] | undefined) ?? []);
+  const own = (id: string) => ({ id, type: 'compute/service', add: true });
+
+  it('append list shrinks, then the contains key and the empty entry go', () => {
+    const start = { nodes: [own('a'), own('b'), { id: 'edge', contains: { append: ['a', 'b'] }, description: 'keep' }] };
+    const first = data(patchRemoveNode(zctx(start), 'a'));
+    expect(first.nodes).toEqual([own('b'), { id: 'edge', contains: { append: ['b'] }, description: 'keep' }]);
+    expect(members(reshow(first), 'edge')).toEqual(['api', 'b']);
+
+    const second = data(patchRemoveNode(zctx(first as never), 'b'));
+    expect(second.nodes).toEqual([{ id: 'edge', description: 'keep' }]);
+    expect(members(reshow(second), 'edge')).toEqual(['api']);
+  });
+
+  it('an entry left with only its id is removed', () => {
+    const out = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'edge', contains: { append: ['a'] } }] }), 'a'));
+    expect(out.nodes).toEqual([]);
+    expect(reshow(out)).toEqual(zbase);
+  });
+
+  it('a bare list on a base zone loses the id; other fields and nodes survive', () => {
+    const out = data(patchRemoveNode(zctx({
+      nodes: [own('a'), { id: 'edge', description: 'd', contains: ['api', 'a', 'a'] }],
+    }), 'a'));
+    expect(out.nodes).toEqual([{ id: 'edge', description: 'd', contains: ['api'] }]);
+    expect(members(reshow(out), 'edge')).toEqual(['api']);
+    expect(node(reshow(out), 'edge')?.description).toBe('d');
+  });
+
+  it('an added zone with a plain list and a nested added zone both lose the id', () => {
+    const out = data(patchRemoveNode(zctx({
+      nodes: [
+        own('a'),
+        { id: 'z', type: 'zone/group', add: true, contains: ['a', 'api'] },
+        { id: 'inner', contains: { append: ['a', 'z'] } },
+      ],
+    }), 'a'));
+    expect(out.nodes).toEqual([
+      { id: 'z', type: 'zone/group', add: true, contains: ['api'] },
+      { id: 'inner', contains: { append: ['z'] } },
+    ]);
+    const shownCanvas = reshow(out);
+    expect(members(shownCanvas, 'z')).toEqual(['api']);
+    expect(members(shownCanvas, 'inner')).toEqual(['z']);
+  });
+
+  it('removing a base node needs no contains write', () => {
+    const out = data(patchRemoveNode(zctx({ nodes: [{ id: 'edge', contains: { append: ['x'] } }] }), 'api'));
+    expect(out.nodes).toEqual([{ id: 'edge', contains: { append: ['x'] } }, { id: 'api', remove: true }]);
+  });
+});
+
+describe('patchRemoveNode scrubs zone acceptsFrom and default', () => {
+  const zbase = c({
+    nodes: [
+      { id: 'api', type: 'compute/service' },
+      { id: 'edge', type: 'zone/group', trust: 'low', acceptsFrom: ['inner'] },
+      { id: 'inner', type: 'zone/group', trust: 'high' },
+    ],
+    default: 'edge',
+  });
+  const zctx = (patch: Record<string, unknown>): PatchCtx => {
+    const p = c(patch);
+    const combined = composeCanvas({
+      canvasId: ROOT,
+      baseName: 'core',
+      base: zbase,
+      own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true },
+    })!;
+    return { patch: p, base: zbase, combined };
+  };
+  const reshow = (patch: Canvas) => zctx(patch as unknown as Record<string, unknown>).combined.canvas;
+  const own = (id: string) => ({ id, type: 'zone/group', trust: 'x', add: true });
+  const accepts = (canvas: Canvas, id: string) => (node(canvas, id)?.acceptsFrom as string[] | undefined) ?? [];
+
+  it('append list shrinks, then the key and the empty entry go; no dangling id after each write', () => {
+    const start = { nodes: [own('a'), own('b'), { id: 'edge', acceptsFrom: { append: ['a', 'b'] }, description: 'keep' }] };
+    const first = data(patchRemoveNode(zctx(start), 'a'));
+    expect(first.nodes).toEqual([own('b'), { id: 'edge', acceptsFrom: { append: ['b'] }, description: 'keep' }]);
+    expect(accepts(reshow(first), 'edge')).toEqual(['inner', 'b']);
+    const second = data(patchRemoveNode(zctx(first as never), 'b'));
+    expect(second.nodes).toEqual([{ id: 'edge', description: 'keep' }]);
+    expect(accepts(reshow(second), 'edge')).toEqual(['inner']);
+    // 'edge' has a base list, so its key goes and the base list applies.
+    const third = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'edge', acceptsFrom: { append: ['a'] } }] }), 'a'));
+    expect(third.nodes).toEqual([]);
+    expect(reshow(third)).toEqual(zbase);
+  });
+
+  it('an emptied append on a base zone with no list of its own becomes [], so acceptsFrom stays closed', () => {
+    const out = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'inner', acceptsFrom: { append: ['a'] } }] }), 'a'));
+    expect(out.nodes).toEqual([{ id: 'inner', acceptsFrom: [] }]);
+    expect(accepts(reshow(out), 'inner')).toEqual([]);
+    expect(node(reshow(out), 'inner')?.acceptsFrom).toEqual([]);
+  });
+
+  it('an emptied contains append on a base entry with no list becomes [] and the node stays a zone', () => {
+    const out = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'inner', contains: { append: ['a'] } }] }), 'a'));
+    expect(out.nodes).toEqual([{ id: 'inner', contains: [] }]);
+    expect(node(reshow(out), 'inner')?.contains).toEqual([]);
+  });
+
+  it('a bare list is scrubbed; an emptied bare list stays []', () => {
+    const out = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'edge', description: 'd', acceptsFrom: ['a', 'inner', 'a'] }] }), 'a'));
+    expect(out.nodes).toEqual([{ id: 'edge', description: 'd', acceptsFrom: ['inner'] }]);
+    const only = data(patchRemoveNode(zctx({ nodes: [own('a'), { id: 'edge', acceptsFrom: ['a'] }] }), 'a'));
+    expect(only.nodes).toEqual([{ id: 'edge', acceptsFrom: [] }]);
+    expect(accepts(reshow(only), 'edge')).toEqual([]);
+  });
+
+  it('an added zone with acceptsFrom loses the id and stays', () => {
+    const out = data(patchRemoveNode(zctx({ nodes: [own('a'), { ...own('z'), acceptsFrom: ['a', 'inner'] }] }), 'a'));
+    expect(out.nodes).toEqual([{ ...own('z'), acceptsFrom: ['inner'] }]);
+  });
+
+  it('a patch root default naming the deleted own zone is written as null: the resolved view has no default', () => {
+    const start = c({ default: 'a', nodes: [own('a')] });
+    const out = data(patchRemoveNode(zctx(start as never), 'a'));
+    expect(out.default).toBeNull();
+    expect(out.nodes).toEqual([]);
+    expect(reshow(out).default).toBeUndefined();
+    // Undo restores the zone and the patch's default.
+    const r = patchRemoveNode(zctx(start as never), 'a');
+    if (!r.ok) throw new Error('expected ok');
+    expect(applyPatches(r.data, r.inversePatches)).toEqual(start);
+    const other = data(patchRemoveNode(zctx({ default: 'inner', nodes: [own('a')] }), 'a'));
+    expect(other.default).toBe('inner');
+  });
+
+  it('with no base default the key is deleted, not nulled', () => {
+    const nb = c({ nodes: [{ id: 'api', type: 'compute/service' }] });
+    const p = c({ default: 'a', nodes: [own('a')] });
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: nb, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    const out = data(patchRemoveNode({ patch: p, base: nb, combined }, 'a'));
+    expect('default' in out).toBe(false);
+  });
+
+  it('removing a base zone writes only the removal; its refs are dropped on resolve', () => {
+    const out = data(patchRemoveNode(zctx({}), 'inner'));
+    expect(out.nodes).toEqual([{ id: 'inner', remove: true }]);
+    expect(accepts(reshow(out), 'edge')).toEqual([]);
+  });
+});

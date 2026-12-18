@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "../e2e/helpers/offlineRegistry";
 import { gotoApp } from "../e2e/e2e-helpers";
 import { LEGACY_SHAPES, legacyShapeFiles } from "../e2e/helpers/legacyShapes";
 import { openMemoryProject } from "../e2e/helpers/memoryProject";

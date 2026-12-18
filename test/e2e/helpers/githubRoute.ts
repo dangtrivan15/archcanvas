@@ -1,4 +1,5 @@
-import { test as base, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test as base } from './offlineRegistry';
 import { fakeGitHub, filesFromFolder, type FakeGitHub, type FakeGitHubOptions } from '../../helpers/fakeGitHub';
 
 export const REV = '0123456789abcdef0123456789abcdef01234567';

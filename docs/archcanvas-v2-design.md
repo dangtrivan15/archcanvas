@@ -504,7 +504,7 @@ Three layers, loaded in priority order:
     internal-service.yaml
 ```
 
-Loaded on project open. If a project-local NodeDef has the same `namespace/name` as a built-in, the project-local version wins.
+Loaded on project open. If a project-local NodeDef has the same `namespace/name` as a built-in, the project-local version wins when its version is higher than the built-in's, or when the lockfile records it as the project's own; an unrecorded copy that is not newer loses, with a warning.
 
 #### Remote Registry
 
@@ -629,6 +629,7 @@ components/
       useCanvasNavigation.ts  ← dive-in / go-up
   nodes/
     NodeRenderer.tsx          ← resolves NodeDef → shape, icon, ports
+    ZoneFrameRenderer.tsx     ← draws a zone as a frame round its members
   edges/
     EdgeRenderer.tsx          ← renders based on protocol
   panels/
@@ -636,7 +637,6 @@ components/
     EntityPanel.tsx           ← browse entities in current scope
   shared/
     CommandPalette.tsx        ← Cmd+K unified search (pluggable providers)
-    Toast.tsx
   dialogs/
     registry.ts              ← self-registering dialog pattern
     DialogHost.tsx

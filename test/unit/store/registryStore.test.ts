@@ -317,6 +317,50 @@ describe('registryStore', () => {
     });
   });
 
+  describe('outdated copy of a built-in type', () => {
+    const outdated = `
+kind: NodeDef
+apiVersion: v1
+metadata:
+  name: service
+  namespace: compute
+  version: "0.0.1"
+  displayName: Old Service
+  description: old
+  icon: Box
+  shape: rectangle
+spec:
+  ports:
+    - name: in
+      direction: inbound
+      protocol: [HTTP]
+`;
+    const warned = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.some((c) => JSON.stringify(c).includes('older copy of the built-in type compute/service'));
+
+    it('initialize warns and the built-in resolves', async () => {
+      const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const fs = new InMemoryFileSystem();
+      fs.seed({ '.archcanvas/nodedefs/old.yaml': outdated });
+      await useRegistryStore.getState().initialize(fs);
+      expect(warned(spy)).toBe(true);
+      expect(useRegistryStore.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
+      expect(useRegistryStore.getState().resolve('compute/service')?.metadata.version).not.toBe('0.0.1');
+      spy.mockRestore();
+    });
+
+    it('reloadProjectLocal warns too', async () => {
+      const fs = new InMemoryFileSystem();
+      await useRegistryStore.getState().initialize(fs);
+      const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fs.seed({ '.archcanvas/nodedefs/old.yaml': outdated });
+      await useRegistryStore.getState().reloadProjectLocal(fs);
+      expect(warned(spy)).toBe(true);
+      expect(useRegistryStore.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
+      spy.mockRestore();
+    });
+  });
+
   describe('reloadProjectLocal', () => {
     it('updates counts and registry', async () => {
       const fs = new InMemoryFileSystem();
@@ -358,13 +402,10 @@ describe('registryStore', () => {
       await useRegistryStore.getState().initialize(fs);
       const prevCount = useRegistryStore.getState().list().length;
 
-      // Simulate by using a fs that throws on exists
-      const brokenFs = {
-        ...fs,
-        exists: async () => { throw new Error('disk error'); },
-      } as any;
+      // The project's folder starts failing on exists
+      vi.spyOn(fs, 'exists').mockRejectedValue(new Error('disk error'));
 
-      await useRegistryStore.getState().reloadProjectLocal(brokenFs);
+      await useRegistryStore.getState().reloadProjectLocal(fs);
 
       // Previous registry should still work
       expect(useRegistryStore.getState().list().length).toBe(prevCount);
@@ -784,5 +825,210 @@ spec:
     useRegistryStore.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
     await useRegistryStore.getState().initialize(new InMemoryFileSystem());
     expect(Object.keys(useRegistryStore.getState().lockfile?.entries ?? {})).not.toContain('custom/only-in-base');
+  });
+});
+
+describe('registryStore — type loads', () => {
+  const LOCK = '.archcanvas/registry.lock.yaml';
+  const typeYaml = (name: string) => validNodeDefYaml.replace('name: custom-node', `name: ${name}`);
+
+  /** A project with one NodeDef of its own, whose reads and writes of a path can be held. */
+  class HeldFs extends InMemoryFileSystem {
+    private holds = new Map<string, { gate: Promise<void>; reached: () => void }>();
+    writeFailure: Error | null = null;
+
+    constructor(typeName: string) {
+      super(typeName);
+      this.seed({ [`.archcanvas/nodedefs/${typeName}.yaml`]: typeYaml(typeName) });
+    }
+
+    /**
+     * Holds the next read (or write) of `path`; `reached` resolves once it waits, `release` lets it
+     * through. A held read returns the file as it was when the read started.
+     */
+    hold(kind: 'read' | 'write', path: string) {
+      let release!: () => void;
+      let reached!: () => void;
+      const reachedP = new Promise<void>((r) => (reached = r));
+      const gate = new Promise<void>((r) => (release = r));
+      this.holds.set(`${kind}:${path}`, { gate, reached });
+      return { reached: reachedP, release };
+    }
+
+    private async wait(kind: 'read' | 'write', path: string) {
+      const h = this.holds.get(`${kind}:${path}`);
+      if (!h) return;
+      this.holds.delete(`${kind}:${path}`);
+      h.reached();
+      await h.gate;
+    }
+
+    async readFile(path: string): Promise<string> {
+      const text = await super.readFile(path);
+      await this.wait('read', path);
+      return text;
+    }
+
+    async writeFile(path: string, content: string): Promise<void> {
+      await this.wait('write', path);
+      if (this.writeFailure && path === LOCK) throw this.writeFailure;
+      return super.writeFile(path, content);
+    }
+  }
+
+  beforeEach(() => {
+    useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map(), lockfile: null });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("a late result from an earlier open is dropped: the later open's types stay", async () => {
+    const a = new HeldFs('from-a');
+    const b = new HeldFs('from-b');
+    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+
+    const first = useRegistryStore.getState().initialize(a);
+    await useRegistryStore.getState().initialize(b);
+    expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
+
+    slowRead.release();
+    await first;
+
+    const state = useRegistryStore.getState();
+    expect(state.resolve('custom/from-b')).toBeDefined();
+    expect(state.resolve('custom/from-a')).toBeUndefined();
+    expect([...state.projectLocalKeys]).toEqual(['custom/from-b']);
+    expect(state.status).toBe('ready');
+    expect(await a.exists(LOCK)).toBe(false);
+  });
+
+  it("an open replaced by another project's open never starts the earlier project's follow-up work", async () => {
+    const a = new HeldFs('from-a');
+    const b = new HeldFs('from-b');
+    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+    const sync = vi.spyOn(useRegistryStore.getState(), 'syncOfficialNodeDefs').mockResolvedValue();
+
+    const first = useRegistryStore.getState().initialize(a);
+    await slowRead.reached;
+    await useRegistryStore.getState().initialize(b);
+    slowRead.release();
+    await first;
+
+    expect(sync).toHaveBeenCalledWith(b);
+    expect(sync).not.toHaveBeenCalledWith(a);
+  });
+
+  it('the types are published before a missing lockfile is written', async () => {
+    const fs = new HeldFs('own');
+    const write = fs.hold('write', LOCK);
+
+    const load = useRegistryStore.getState().initialize(fs);
+    await write.reached;
+    expect(useRegistryStore.getState().resolve('custom/own')).toBeDefined();
+    expect(useRegistryStore.getState().status).toBe('ready');
+    expect(useRegistryStore.getState().lockfile?.entries['custom/own']).toBeDefined();
+
+    write.release();
+    await load;
+    expect(await fs.readFile(LOCK)).toContain('custom/own');
+  });
+
+  it('a lockfile that cannot be written leaves the types loaded', async () => {
+    const fs = new HeldFs('own');
+    fs.writeFailure = new Error('read-only folder');
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(useRegistryStore.getState().initialize(fs)).resolves.toBeUndefined();
+
+    expect(useRegistryStore.getState().resolve('custom/own')).toBeDefined();
+    expect(useRegistryStore.getState().status).toBe('ready');
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('lockfile'), fs.writeFailure);
+  });
+
+  it('a reload of an earlier project that ends after another opens is dropped', async () => {
+    const a = new HeldFs('from-a');
+    await useRegistryStore.getState().initialize(a);
+    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+    const reload = useRegistryStore.getState().reloadProjectLocal(a);
+
+    const b = new HeldFs('from-b');
+    await useRegistryStore.getState().initialize(b);
+    slowRead.release();
+    await reload;
+
+    expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
+    expect(useRegistryStore.getState().resolve('custom/from-a')).toBeUndefined();
+  });
+
+  describe('two loads of the same project', () => {
+    const TYPE = '.archcanvas/nodedefs/own.yaml';
+    const described = () => useRegistryStore.getState().resolve('custom/own')?.metadata.description;
+    const edit = (fs: HeldFs) => fs.seed({ [TYPE]: typeYaml('own').replace('A custom node', 'Edited on disk') });
+
+    it("an open that timed out never lands on top of a newer reload, and still starts the project's follow-up work", async () => {
+      const fs = new HeldFs('own');
+      const slowRead = fs.hold('read', TYPE);
+      const sync = vi.spyOn(useRegistryStore.getState(), 'syncOfficialNodeDefs').mockResolvedValue();
+
+      const open = useRegistryStore.getState().initialize(fs);
+      await slowRead.reached;
+      edit(fs);
+      await useRegistryStore.getState().reloadProjectLocal(fs);
+      expect(described()).toBe('Edited on disk');
+
+      slowRead.release();
+      await open;
+
+      expect(described()).toBe('Edited on disk');
+      expect(useRegistryStore.getState().status).toBe('ready');
+      expect(sync).toHaveBeenCalledWith(fs);
+    });
+
+    it("an open overtaken by a reload that fails still shows the project's own types", async () => {
+      const fs = new HeldFs('own');
+      fs.writeFailure = new Error('read-only folder'); // the reload writes the lockfile before it publishes
+      const slowRead = fs.hold('read', TYPE);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const open = useRegistryStore.getState().initialize(fs);
+      await slowRead.reached;
+      await useRegistryStore.getState().reloadProjectLocal(fs);
+      expect(useRegistryStore.getState().loadErrors.map((e) => e.file)).toEqual(['(reload)']);
+
+      slowRead.release();
+      await open;
+
+      expect(described()).toBe('A custom node');
+      expect(useRegistryStore.getState().status).toBe('ready');
+    });
+
+    it("of two reloads, the newer one's result stays whichever finishes last", async () => {
+      const fs = new HeldFs('own');
+      await useRegistryStore.getState().initialize(fs);
+      const slowRead = fs.hold('read', TYPE);
+
+      const older = useRegistryStore.getState().reloadProjectLocal(fs);
+      await slowRead.reached;
+      edit(fs);
+      await useRegistryStore.getState().reloadProjectLocal(fs);
+      slowRead.release();
+      await older;
+
+      expect(described()).toBe('Edited on disk');
+    });
+
+    it('a reload of a project other than the open one is ignored', async () => {
+      const a = new HeldFs('from-a');
+      const b = new HeldFs('from-b');
+      await useRegistryStore.getState().initialize(b);
+
+      await useRegistryStore.getState().reloadProjectLocal(a);
+
+      expect(useRegistryStore.getState().resolve('custom/from-a')).toBeUndefined();
+      expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
+    });
   });
 });

@@ -10,8 +10,11 @@ import type { Box, FrameModel, Point } from './types';
  * as it emptied, is where it belongs.
  */
 export interface FrameMemory {
-  /** The last time it was drawn round members: its frame's top-left, and its stored position then. */
-  framed?: { corner: Point; stored?: Point };
+  /**
+   * The last time it was drawn round members: its frame's top-left, and its stored position then.
+   * `fill` is the corner it was first drawn at since it was last empty, so a later frame move shows.
+   */
+  framed?: { corner: Point; stored?: Point; fill: Point };
   /** Stored positions (`x,y`) it was drawn at as an empty frame this session. */
   seen?: ReadonlySet<string>;
   /** It lost its last member while stored at `stored`, and is drawn at `at` instead. */
@@ -28,8 +31,9 @@ function spotOf(m: FrameMemory | undefined, stored: Point | undefined): Point | 
   // Its emptying is settled: the spot holds while it is stored where it was then (an Undo of the pin).
   if (m?.emptied) return samePoint(stored, m.emptied.stored) ? m.emptied.at : undefined;
   if (!m?.framed) return undefined;
-  // It has just emptied. The canvas already showed it at this stored position: it goes back there.
-  if (stored && m.seen?.has(keyOf(stored))) return undefined;
+  // It has just emptied. The canvas already showed it at this stored position: it goes back there,
+  // unless its frame has moved since it was filled (a frame drag, Auto Layout): the corner is the newer spot.
+  if (stored && m.seen?.has(keyOf(stored)) && samePoint(m.framed.corner, m.framed.fill)) return undefined;
   // The position changed as it emptied (an edit on disk, or a Move that saved the corner): it wins.
   // Unchanged, it is the stale one from before it had members, or missing: the corner wins.
   return samePoint(stored, m.framed.stored) ? m.framed.corner : undefined;
@@ -79,7 +83,10 @@ export function rememberFrames(
     if (zone.members.length > 0) {
       // Members not drawn yet: it keeps what it had until its frame has a rectangle.
       const rect = rects.get(n.id);
-      if (rect) next.set(n.id, { framed: { corner: { x: rect.x, y: rect.y }, ...(stored && { stored }) }, ...seen });
+      if (rect) {
+        const corner = { x: rect.x, y: rect.y };
+        next.set(n.id, { framed: { corner, fill: m?.framed?.fill ?? corner, ...(stored && { stored }) }, ...seen });
+      }
       continue;
     }
     const spot = spotOf(m, stored);

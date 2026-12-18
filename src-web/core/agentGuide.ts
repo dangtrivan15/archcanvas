@@ -97,7 +97,7 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - Use the catalog entry's arg names, enum options and port names exactly.
 - A type that is not in the catalog gives \`unknown-node-type\`; a bad arg gives \`invalid-arg\`; a bad port gives \`unknown-port\` (all warnings).
 - The \`source\` field says where the type came from. From highest priority to lowest: \`project\`, \`community\`, \`official\`, \`base\`, \`builtin\`.
-- A project that extends another inherits the base's types (\`source: base\`), stacked from the outermost base inward. Its own \`nodedefs/\` definition of the same type wins. An \`official\` copy is used only when it is at least as new as the \`base\` or built-in type of the same name; otherwise the \`base\` or built-in type is used.
+- A project that extends another inherits the base's types (\`source: base\`), stacked from the outermost base inward. Its own \`nodedefs/\` definition of the same type wins. A definition of a built-in type that the lockfile does not record as the project's own is used only when its version is higher than the built-in's. An \`official\` copy is used only when it is at least as new as the \`base\` or built-in type of the same name; otherwise the \`base\` or built-in type is used.
 - \`catalog\` resolves the \`extends\` chain like \`validate\` does, so \`main.yaml\` and every base must load.
 - A base whose type definitions have problems gives one \`file-invalid\` finding at info in the extending project, with \`project\` set, because types it defines may be missing, so \`unknown-node-type\` may follow. Run \`validate\` in that base to see the problems themselves.
 - Prefer a project-specific type over a generic one when it matches the domain.
@@ -280,7 +280,7 @@ nodes:
 |---|---|
 | Id is in the base; no \`type\` (or the same one), no \`remove\` | **Enrich.** The entry's fields are merged into the base node. |
 | Id is in the base; a different \`type\` | **Replace.** The type is swapped and the other fields are merged. The new type must be no worse for the node's edges on that canvas: for each edge with a \`protocol\`, if the old type had a port in that direction accepting it, the new type must have one too (\`replace-incompatible\`, error). |
-| Id is in the base; \`remove: true\` | **Remove** the node, every edge touching it, and its id from every \`contains\` list (no finding). |
+| Id is in the base; \`remove: true\` | **Remove** the node, every edge touching it, and its id from every \`contains\` and \`acceptsFrom\` list and the \`default\` on that canvas (no finding). A reference from another canvas still gives \`zone-unknown\`. |
 | Id is in the base; \`add: true\` | \`patch-target-exists\` (error), and the entry is not applied. The base has gained the node since the patch was written. |
 | Id is not in the base; \`add: true\` and a \`type\` or \`ref\` | **Add** a node or subsystem that exists only in this project. With \`ref\` and no \`type\` it adds a subsystem. Without either, \`file-invalid\` (error) and the entry is ignored. |
 | Id is not in the base; no \`add: true\` (an enrichment, a replacement or \`remove: true\`) | \`patch-target-missing\` (error); an entry that is not a removal also says \`; to add it, set add: true\`. The base probably renamed or deleted the node, so the patch has drifted. |
@@ -310,7 +310,7 @@ nodes:
   - entities: \`codeRefs\`;
   - the canvas itself (\`main.yaml\` and subsystem patches): \`codeRefs\`, \`notes\`.
 - \`trustLevels\` is ordered, lowest trust first, so appending has no clear meaning there: replace it with the full list.
-- On an entry with \`add: true\` there is no base list, so \`{ append: [...] }\` is just the list. A node removal still drops the id from every \`contains\`, appended ones included.
+- On an entry with \`add: true\` there is no base list, so \`{ append: [...] }\` is just the list. A node removal still drops the id from every \`contains\` and \`acceptsFrom\` on that canvas, appended ones included.
 - The shape is exactly \`{ append: [items] }\`. Another shape on a field named above, or \`{ append }\` on \`trustLevels\`, is a schema error.
 - In a file that is not a patch (any file of a project without \`extends\`, a base's own files, a subsystem this project adds), \`{ append }\` on a field named above is a schema error too. It gives \`file-invalid\` (error) on that file, except in a \`main.yaml\`, which then cannot load: exit \`2\` with \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
 - \`{ append }\` on a field the format does not define (for example \`tags\`) is no append: unknown fields are kept as written, so the field holds the object \`{ append: [...] }\` itself, and a base list of that name is replaced.
@@ -463,6 +463,7 @@ nodes:
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
 - \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files or anything under \`vendor/\`. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
 - \`symlink-ignored\` (warning): a symbolic link below the project root that a check met, with its own path. ArchCanvas does not follow links, so what it leads to counts as missing; the app cannot see links, so only the CLI reports this.
+- \`nodedef-copy-outdated\` (warning): a file in this project's \`.archcanvas/nodedefs/\` is a copy of a built-in type that is not newer than the built-in, and the lockfile does not record it as the project's own, so the built-in is used. Raise the copy's version to use it, or delete the file to use the built-in. A base's are never reported.
 - \`yaml-comment\` (info): one of this project's own canvas files has YAML comments, listed by line. Move what a reader needs into a \`description\`, or delete them. A base's files are never reported.
 - Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` (a \`ref\` that is not a flat \`.yaml\` file name), \`ref-cycle\` (errors).
 

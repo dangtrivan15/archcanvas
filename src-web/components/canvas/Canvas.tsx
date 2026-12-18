@@ -1,10 +1,11 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, applyNodeChanges } from "@xyflow/react";
+import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, useUpdateNodeInternals, applyNodeChanges } from "@xyflow/react";
 import type { Node as RFNode, Edge as RFEdge, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
 import { useCanvasRenderer } from "./hooks/useCanvasRenderer";
 import { useCanvasKeyboard } from "./hooks/useCanvasKeyboard";
 import { useCanvasInteractions } from "./hooks/useCanvasInteractions";
 import { useCanvasNavigation } from "./hooks/useCanvasNavigation";
+import { useLateTypesRefit } from "./hooks/useLateTypesRefit";
 import { NodeRenderer } from "../nodes/NodeRenderer";
 import { GhostNodeRenderer } from "../nodes/GhostNodeRenderer";
 import { ZoneFrameRenderer } from "../nodes/ZoneFrameRenderer";
@@ -48,10 +49,10 @@ import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
-import { FRAME_NODE_TYPE, isMeasuredNode, keepUnchangedNodes } from './mapCanvasData';
+import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState } from './mapCanvasData';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { getFrameModel } from '@/store/frameModel';
-import { commitMoves, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
+import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
 import { frameMemberIds } from '@/core/frames/model';
 import { useZoneDialogStore } from '@/store/zoneDialogStore';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
@@ -106,20 +107,40 @@ export function Canvas() {
   // Where dropped nodes stay while the zone dialog asks about them; nothing is written until it is answered.
   const heldRef = useRef<ReadonlyMap<string, Point> | null>(null);
   const followRef = useRef<Follow | null>(null);
+  // The canvas the last sync's nodes are on: a node of the same id on another canvas is another node.
+  const canvasId = useNavigationStore((s) => s.currentCanvasId);
+  const syncedCanvasRef = useRef(canvasId);
+  // Nodes whose handles ReactFlow is to measure again once it has been given them.
+  const remeasureRef = useRef<string[]>([]);
+  const updateNodeInternals = useUpdateNodeInternals();
 
   useEffect(() => {
-    const prev = prevStoreNodesRef.current;
+    const sameCanvas = syncedCanvasRef.current === canvasId;
+    syncedCanvasRef.current = canvasId;
+    const prev = sameCanvas ? prevStoreNodesRef.current : [];
     prevStoreNodesRef.current = storeNodes;
     frameIdsRef.current = idsWhere(storeNodes, isFrameNode);
     measuredIdsRef.current = idsWhere(storeNodes, isMeasuredNode);
-    // A node object ReactFlow hasn't seen loses `measured` and is hidden and measured again; a size
-    // update re-lays only frames and pushed nodes, so every other node keeps ReactFlow's copy.
+    // Every edit and registry replace maps every node again. ReactFlow keeps each node's measured
+    // size and selection across it (keepReactFlowState), so no node is hidden to be measured again.
+    // The selection is read, not subscribed to: selecting must never map the nodes again.
+    const selectedIds = useCanvasStore.getState().selectedNodeIds;
+    remeasureRef.current.push(...handlesToRemeasure(prev, storeNodes));
     const held = heldRef.current;
     setRfNodes((local) => {
-      const kept = keepUnchangedNodes(prev, storeNodes, local);
+      const kept = keepReactFlowState(prev, storeNodes, local, selectedIds);
       return held ? placeAt(kept, held) : kept;
     });
-  }, [storeNodes]);
+  }, [storeNodes, canvasId]);
+
+  // A node that keeps its measured size also keeps its old handle positions, so one whose ports may
+  // have changed is measured again. Runs once ReactFlow has the nodes; the measuring waits a frame.
+  useEffect(() => {
+    const ids = remeasureRef.current;
+    if (ids.length === 0) return;
+    remeasureRef.current = [];
+    updateNodeInternals(ids);
+  }, [rfNodes, updateNodeInternals]);
 
   // Every node back where the store has it. A dragged node's local copy keeps its dropped spot even
   // though its store object never changed, so positions come from the store, not the keep rule.
@@ -148,9 +169,7 @@ export function Canvas() {
   const finishDrop = useCallback(
     async (canvasId: string, dragged: ReadonlyMap<string, Point>, held: ReadonlyMap<string, Point> = dragged) => {
       const commit = (positions: ReadonlyMap<string, Point>, changes?: readonly MembershipChange[]) => {
-        const before = useFileStore.getState().getCanvas(canvasId)?.data;
-        const result = commitMoves(canvasId, positions, changes);
-        if (!result.ok || useFileStore.getState().getCanvas(canvasId)?.data === before) restore();
+        if (!commitDrop(canvasId, positions, changes)) restore();
       };
       const model = getFrameModel(canvasId);
       // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
@@ -210,6 +229,12 @@ export function Canvas() {
   const prevBaseStatusRef = useRef(baseStatus);
   const hasFittedRef = useRef(false);
   const pendingFitRef = useRef<{ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | null>(null);
+  // The project's own types arrived after this canvas was framed: the fit effect frames it again
+  // once the nodes have been measured with them.
+  const rearmFit = useCallback(() => {
+    hasFittedRef.current = false;
+  }, []);
+  const { onMoveStart: noteMoveStart, touched: viewportTouched } = useLateTypesRefit(rearmFit);
 
   const onNodesChange = useCallback((changes: NodeChange<RFNode<CanvasNodeData>>[]) => {
     // Worked out here, not in the updater: the drag end below clears the ref before React runs it.
@@ -333,6 +358,19 @@ export function Canvas() {
     );
     if (baseStatus !== 'idle' && baseStatus !== 'loading') countedOnlyForBaseRef.current = false;
   }, [baseStatus]);
+
+  // Entering or leaving a subsystem is a new canvas to frame. The navigation's own fit runs before the
+  // frames exist, so this one, which waits for them to be measured, sets the final view.
+  // The empty-canvas guard is recomputed for the canvas entered too: an empty one must not fit
+  // (and so restore an old view) when its first node is added later.
+  useEffect(() => {
+    hasFittedRef.current = false;
+    mountedWithNodesRef.current = mountedWithContent(
+      viewOf(canvasId)?.nodes?.length ?? 0,
+      !!useFileStore.getState().project?.extends,
+      useBaseStore.getState().status,
+    );
+  }, [canvasId]);
 
   useEffect(() => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
@@ -485,6 +523,10 @@ export function Canvas() {
     clearTimeout(moveSettleTimer.current);
     moveSettleTimer.current = setTimeout(() => setCanvasBusy('viewportMoving', false), 200);
   }, [setCanvasBusy]);
+  const onMoveStart = useCallback((event: MouseEvent | TouchEvent | null) => {
+    noteMoveStart(event);
+    onViewportMove();
+  }, [noteMoveStart, onViewportMove]);
   const onDragStart = useCallback(() => setCanvasBusy('nodesDragging', true), [setCanvasBusy]);
   const onDragStop = useCallback(() => setCanvasBusy('nodesDragging', false), [setCanvasBusy]);
 
@@ -697,7 +739,7 @@ export function Canvas() {
         selectionOnDrag={toolMode === 'select'}
         onNodesChange={onNodesChange}
         onSelectionChange={onSelectionChange}
-        onMoveStart={onViewportMove}
+        onMoveStart={onMoveStart}
         onMove={onViewportMove}
         onMoveEnd={onMoveEnd}
         onNodeDragStart={onNodeDragStart}
@@ -716,7 +758,7 @@ export function Canvas() {
         onEdgeContextMenu={onEdgeContextMenu}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
-        <Controls />
+        <Controls onZoomIn={viewportTouched} onZoomOut={viewportTouched} onFitView={viewportTouched} />
       </ReactFlow>
 
       <CanvasKey />

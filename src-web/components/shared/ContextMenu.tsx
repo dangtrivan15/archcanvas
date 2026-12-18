@@ -90,13 +90,17 @@ export function ContextMenu({
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [onClose]);
 
-  // Close on Escape
+  // Close on Escape. Capture phase, and the event is consumed: Escape closes the menu
+  // and nothing else (the canvas Key, the selection), whichever mounted first.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [onClose]);
 
   const { target, x, y } = menu;

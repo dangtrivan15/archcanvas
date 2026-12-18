@@ -3,6 +3,7 @@ import type { NodeDef } from '@/types';
 import { parseNodeDef } from './validator';
 import { builtinNodeDefs } from './builtins';
 import type { LockfileData } from './lockfile';
+import { compareSemVer } from './version';
 
 export { builtinNodeDefs } from './builtins';
 
@@ -11,6 +12,8 @@ export interface LoadProjectLocalResult {
   remoteInstalledNodeDefs: Map<string, NodeDef>; // remote-installed files (source:'remote' in lockfile)
   remoteOfficialNodeDefs: Map<string, NodeDef>;  // official registry files (source:'remote-official' in lockfile)
   errors: Array<{ file: string; message: string }>;
+  /** Files whose type lost to a built-in of the same key; the built-in is used. */
+  warnings: Array<{ file: string; message: string }>;
 }
 
 export function loadBuiltins(): Map<string, NodeDef> {
@@ -32,13 +35,15 @@ export async function loadProjectLocal(
 ): Promise<LoadProjectLocalResult> {
   const allLoaded = new Map<string, NodeDef>();
   const errors: Array<{ file: string; message: string }> = [];
+  const warnings: Array<{ file: string; message: string }> = [];
+  const fileOf = new Map<string, string>();
 
   // Path is relative to the FileSystem root — the platform layer resolves it.
   const dir = NODEDEFS_DIR;
 
   const dirExists = await fs.exists(dir);
   if (!dirExists) {
-    return { nodeDefs: new Map(), remoteInstalledNodeDefs: new Map(), remoteOfficialNodeDefs: new Map(), errors };
+    return { nodeDefs: new Map(), remoteInstalledNodeDefs: new Map(), remoteOfficialNodeDefs: new Map(), errors, warnings };
   }
 
   // Sorted, because listing order differs across platforms and a later file wins a key collision.
@@ -57,6 +62,7 @@ export async function loadProjectLocal(
       } else {
         const key = `${result.nodeDef.metadata.namespace}/${result.nodeDef.metadata.name}`;
         allLoaded.set(key, result.nodeDef);
+        fileOf.set(key, file);
       }
     } catch (e) {
       errors.push({
@@ -71,15 +77,34 @@ export async function loadProjectLocal(
   const remoteInstalledNodeDefs = new Map<string, NodeDef>();
   const remoteOfficialNodeDefs = new Map<string, NodeDef>();
 
+  const builtins = loadBuiltins();
+
   for (const [key, def] of allLoaded) {
-    if (lockfile?.entries[key]?.source === 'remote-official') {
+    const source = lockfile?.entries[key]?.source;
+    if (source === 'remote-official') {
       remoteOfficialNodeDefs.set(key, def);
-    } else if (lockfile?.entries[key]?.source === 'remote') {
+    } else if (source === 'remote') {
       remoteInstalledNodeDefs.set(key, def);
     } else {
-      nodeDefs.set(key, def);
+      // A copy of a built-in nobody recorded as the project's own (a stale download in a fresh clone,
+      // say) wins only with a strictly higher version, like a recorded official copy. A version that
+      // does not compare cleanly keeps the file authored.
+      const builtin = source === 'local' ? undefined : builtins.get(key);
+      const cmp = builtin ? compareSemVer(def.metadata.version, builtin.metadata.version) : null;
+      if (builtin && cmp !== null && cmp <= 0) {
+        const mine = def.metadata.version;
+        const theirs = builtin.metadata.version;
+        const what = cmp < 0 ? 'an older copy' : 'a copy at the same version';
+        const file = fileOf.get(key)!;
+        warnings.push({
+          file,
+          message: `${file} is ${what} of the built-in type ${key} (${mine} ${cmp < 0 ? '<' : '='} ${theirs}), so the built-in is used. Raise its version to use your copy.`,
+        });
+      } else {
+        nodeDefs.set(key, def);
+      }
     }
   }
 
-  return { nodeDefs, remoteInstalledNodeDefs, remoteOfficialNodeDefs, errors };
+  return { nodeDefs, remoteInstalledNodeDefs, remoteOfficialNodeDefs, errors, warnings };
 }

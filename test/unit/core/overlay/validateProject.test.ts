@@ -21,6 +21,7 @@ async function validateView(
   fs: FileSystem,
   open: ProjectOpener | null,
   nodeDefIssues?: { file: string; message: string }[],
+  nodeDefWarnings?: { file: string; message: string }[],
 ) {
   const view = await loadResolvedProject(fs, open);
   const model = buildProjectModel(view, registry);
@@ -28,6 +29,7 @@ async function validateView(
     registry,
     links: { openProject: open, chain: view.chain, requireProjects: false },
     nodeDefIssues,
+    nodeDefWarnings,
   });
   return { model, result, view };
 }
@@ -300,6 +302,26 @@ describe('projects without extends', () => {
       severity: 'error',
     });
     expect(result.findings.find((f) => f.file === '.archcanvas/nodedefs/worse.yaml')?.ruleId).toBe('file-unparseable');
+  });
+
+  it('an outdated nodedef copy from the loader -> nodedef-copy-outdated warning on its file', async () => {
+    const { loadProjectLocal } = await import('@/core/registry/loader');
+    const builtin = [...loadBuiltins().values()][0];
+    const copy = stringify({
+      kind: 'NodeDef', apiVersion: 'v1',
+      metadata: { name: builtin.metadata.name, namespace: builtin.metadata.namespace, version: '0.0.1', displayName: 'Old', description: 'old', icon: 'Box', shape: 'rectangle' },
+      spec: { ports: [{ name: 'in', direction: 'inbound', protocol: ['HTTP'] }] },
+    });
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '.archcanvas/nodedefs/old.yaml': copy });
+    const local = await loadProjectLocal(fs, null);
+    const p = mem({ p: main() });
+    const { result } = await validateView(p.fs('p'), null, undefined, local.warnings);
+    expect(result.findings.find((f) => f.ruleId === 'nodedef-copy-outdated')).toMatchObject({
+      severity: 'warning',
+      file: '.archcanvas/nodedefs/old.yaml',
+      message: local.warnings[0].message,
+    });
   });
 
   it('engine warnings get kebab ids', async () => {

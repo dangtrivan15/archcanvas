@@ -700,6 +700,48 @@
 /* Metadata badges (notes, code refs, child count)             */
 /* ---------------------------------------------------------- */
 
+/* A node with badges (NodeRenderer sets --badge-count and .has-badges) gives its
+   header right padding up to the strip's inner edge plus a 6px gap. The strip is
+   18px per badge and 3px between, --badge-right from the node's edge; the node's
+   own padding already covers --pad-right of that. A node without badges gets
+   nothing, so it keeps its size. Each outline sets the two lengths it differs in. */
+.arch-node {
+  --pad-right: 12px;
+  --badge-right: 4px;
+}
+
+.node-shape-stadium,
+.node-shape-trapezoid,
+.node-shape-octagon,
+.node-shape-cloud { --pad-right: 20px; }
+.node-shape-hexagon,
+.node-shape-parallelogram { --pad-right: 24px; }
+.node-shape-container,
+.node-shape-badge,
+.node-shape-rounded-rect { --pad-right: 16px; }
+.node-shape-pentagon { --pad-right: 26px; }
+.node-shape-arrow-right { --pad-right: 28px; }
+.node-shape-pipe {
+  --pad-right: 24px;
+  --badge-right: 24px;
+}
+
+.arch-node.has-badges > .arch-node-header {
+  padding-right: max(0px, calc(
+    var(--badge-right) + 21px * var(--badge-count) - 3px + 6px - var(--pad-right)
+  ));
+}
+
+/* The diamond centres its title, so room on one side would push the title off
+   centre: both sides give the same room, and the badges (centred at the widest
+   point) stay clear of it. Its node padding is 28px a side. */
+.node-shape-diamond { --pad-right: 28px; }
+.node-shape-diamond.has-badges > .arch-node-header {
+  padding-inline: max(0px, calc(
+    var(--badge-right) + 21px * var(--badge-count) - 3px + 6px - var(--pad-right)
+  ));
+}
+
 .arch-node-badges {
   position: absolute;
   top: 4px;

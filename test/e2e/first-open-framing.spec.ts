@@ -1,4 +1,5 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Page, type TestInfo } from '@playwright/test';
+import { test } from './helpers/offlineRegistry';
 
 // Opening a project with explicit positions must frame the whole diagram: every node inside the
 // pane, the diagram centred in it, and filling most of it. The project is opened the way a user
@@ -181,6 +182,19 @@ async function expectFramed(page: Page, testInfo: TestInfo) {
   expect(fill, 'share of the pane the diagram fills').toBeGreaterThanOrEqual(0.75);
 }
 
+/** The settled viewport after Fit View, which measures the nodes as they are now. */
+async function fitViewTransform(page: Page): Promise<string> {
+  await page.evaluate(() => window.dispatchEvent(new Event('archcanvas:fit-view')));
+  await waitForSettledViewport(page);
+  return viewportTransform(page);
+}
+
+function parseTransform(transform: string) {
+  const m = /translate\(([-\d.e]+)px,\s*([-\d.e]+)px\)\s*scale\(([-\d.e]+)\)/.exec(transform);
+  if (!m) throw new Error(`not a viewport transform: ${transform}`);
+  return { x: Number(m[1]), y: Number(m[2]), zoom: Number(m[3]) };
+}
+
 async function openFromGate(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: /open…/i }).click();
@@ -211,5 +225,28 @@ test.describe('first-open framing', () => {
       CANVAS,
     );
     expect(rightGap).toBeLessThan(40);
+  });
+
+  // Type keys are set in the code font, and several here are wider than their node's name, so the
+  // font widens those nodes when it arrives. Held back, it lands after the canvas is first drawn.
+  test('the opening fit waits for the code font that sizes the nodes', async ({ page }, testInfo) => {
+    let held = 0;
+    await page.route('**/fonts/monaspace-argon/**', async (route) => {
+      held++;
+      await new Promise((r) => setTimeout(r, 500));
+      await route.continue();
+    });
+    await servePickedFolder(page, MAIN);
+    await recordTimeline(page);
+    await openFromGate(page);
+    await expectFramed(page, testInfo);
+    // The font really was held back: moved font files would leave this test proving nothing.
+    expect(held, 'requests for the code font that were held back').toBeGreaterThan(0);
+
+    const opened = parseTransform(await viewportTransform(page));
+    const refitted = parseTransform(await fitViewTransform(page));
+    expect(Math.abs(opened.x - refitted.x), `x ${opened.x} vs Fit View ${refitted.x}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(opened.y - refitted.y), `y ${opened.y} vs Fit View ${refitted.y}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(opened.zoom - refitted.zoom)).toBeLessThanOrEqual(0.002);
   });
 });

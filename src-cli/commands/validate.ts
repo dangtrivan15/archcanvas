@@ -36,6 +36,7 @@ export const validateCommand: CommandSpec = {
       registry: project.registry,
       links: project.linkOptions(requireProjects),
       nodeDefIssues: project.nodeDefIssues,
+      nodeDefWarnings: project.nodeDefWarnings,
       baseNodeDefProblems: project.baseNodeDefProblems,
       skippedLinks: project.skippedLinks,
     });
