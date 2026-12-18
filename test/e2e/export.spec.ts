@@ -537,6 +537,81 @@ nodes:
 });
 
 /* ------------------------------------------------------------------ */
+/*  Export Rendering of badges on clip-path outlines                   */
+/*  The outline's polygon clips only the layers that paint it, so a   */
+/*  node's badges are drawn whole on the canvas, and must be in the    */
+/*  export too. A badge's tint is the same over every node fill of     */
+/*  the same colour, so a rectangle's badge is the reference: a badge  */
+/*  cut away would show the canvas behind it instead.                  */
+/* ------------------------------------------------------------------ */
+
+test.describe('Export Rendering (badges on clip-path outlines)', () => {
+  const OUTLINES = ['trapezoid', 'hexagon', 'octagon', 'pentagon', 'arrow-right', 'parallelogram', 'diamond'];
+  const NODES = ['rectangle', ...OUTLINES].map((shape, i) => ({
+    id: `n-${shape}`,
+    shape,
+    x: (i % 4) * 260,
+    y: Math.floor(i / 4) * 160,
+  }));
+  const PROJECT = `apiVersion: v1
+project:
+  name: badges
+nodes:
+${NODES.map(({ id, shape, x, y }) => `  - id: ${id}
+    type: legacy/${shape}
+    displayName: Orders
+    position: { x: ${x}, y: ${y} }
+    notes:
+      - { author: ops, content: Partitioned by customer id. }
+    codeRefs: [src/orders/queue.ts]`).join('\n')}
+`;
+  test.use({ deviceScaleFactor: 2 });
+
+  /**
+   * A point in each node's right-most badge, the one nearest the slope: halfway down, 1.5 CSS px
+   * in from its right side, clear of the icon (12 px, centred in 18).
+   */
+  const badgePoints = (page: Page) =>
+    page.evaluate((ids) => ids.map((id) => {
+      const node = document.querySelector(`.react-flow__node[data-id="${id}"] .arch-node`) as HTMLElement;
+      const badges = node.querySelectorAll('.arch-node-badge');
+      const r = badges[badges.length - 1].getBoundingClientRect();
+      const zoom = node.getBoundingClientRect().width / node.offsetWidth;
+      return { id, count: badges.length, x: r.right - 1.5 * zoom, y: (r.top + r.bottom) / 2 };
+    }), NODES.map((n) => n.id));
+
+  test('SVG export paints the badges on clip-path outlines like the canvas', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: 'light', uiScale: 100 }));
+    });
+    await page.goto('/');
+    await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+    await openMemoryProject(page, { ...legacyShapeFiles('legacy', ['rectangle', ...OUTLINES]), '.archcanvas/main.yaml': PROJECT }, 'badges');
+    const canvas = page.getByTestId('main-canvas');
+    for (const { id, shape } of NODES) {
+      await expect(canvas.locator(`.react-flow__node[data-id="${id}"] .node-shape-${shape} .arch-node-badge`)).toHaveCount(2);
+    }
+    await page.mouse.move(1, 1);
+    await waitForViewportToSettle(page);
+
+    const points = await badgePoints(page);
+    const onCanvas: Rgb[] = [];
+    for (const p of points) onCanvas.push(await colorAt(page, p.x, p.y));
+    const reference = onCanvas[0];
+    // On the canvas, every badge is drawn where it sits: its tint, as on the rectangle.
+    for (const [i, p] of points.entries()) {
+      expect.soft(channelDiff(onCanvas[i], reference), `${p.id} badge on canvas: ${onCanvas[i]} vs the rectangle's ${reference}`).toBeLessThanOrEqual(8);
+    }
+
+    await overlayExport(page, await exportSvgText(page));
+    for (const [i, p] of points.entries()) {
+      const exported = await colorAt(page, p.x, p.y);
+      expect.soft(channelDiff(exported, onCanvas[i]), `${p.id} badge in export: ${exported} vs canvas ${onCanvas[i]}`).toBeLessThanOrEqual(8);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /*  Export Rendering of zone frames                                    */
 /*  A zone is drawn as a frame: `.zone-frame`'s own border is the      */
 /*  line, heavy in the strong frame colour for a zone that sets        */

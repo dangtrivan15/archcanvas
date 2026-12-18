@@ -3,6 +3,7 @@ import { test } from './helpers/offlineRegistry';
 import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
 import { legacyShapeFiles } from './helpers/legacyShapes';
 import { openMemoryProject } from './helpers/memoryProject';
+import { clearanceInside, outlinePolygon } from './helpers/outline';
 import { channelDiff, colorColumn, type Rgb } from './helpers/pixels';
 
 test.describe('UI polish regression tests', () => {
@@ -417,16 +418,16 @@ nodes:
     await open(page, 'rose-pine', 'light');
     await showDiff(page);
     const pentagon = arch(page, 'pen');
+    // The node isn't clipped, only its layers are, so the outline is read from the layer's polygon.
+    const polygon = await outlinePolygon(pentagon);
     for (const part of ['.arch-node-header-icon', '.arch-node-header-name', '.arch-node-diff-badge']) {
-      const corners = await pentagon.locator(part).evaluate((el) => {
+      // Each part's box, less 1px of anti-aliasing a side.
+      const box = await pentagon.locator(part).evaluate((el) => {
         const r = el.getBoundingClientRect();
-        return [[r.left + 1, r.top + 1], [r.right - 1, r.top + 1], [r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1]];
+        return { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.bottom - 1 };
       });
-      for (const [x, y] of corners) {
-        // clip-path also clips hit testing: a point outside the polygon hits the canvas instead.
-        const inside = await pentagon.evaluate((el, [px, py]) => el.contains(document.elementFromPoint(px, py)), [x, y]);
-        expect(inside, `${part} corner (${x.toFixed(1)}, ${y.toFixed(1)}) is inside the pentagon`).toBe(true);
-      }
+      const clearance = clearanceInside(polygon, box, 0);
+      expect(clearance, `${part} clears the pentagon's outline by ${clearance.toFixed(2)} px`).toBeGreaterThanOrEqual(0);
     }
   });
 });
