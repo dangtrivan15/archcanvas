@@ -542,7 +542,8 @@ nodes:
 /*  node's badges are drawn whole on the canvas, and must be in the    */
 /*  export too. A badge's tint is the same over every node fill of     */
 /*  the same colour, so a rectangle's badge is the reference: a badge  */
-/*  cut away would show the canvas behind it instead.                  */
+/*  cut away would show the canvas behind it instead. The icons show  */
+/*  on a selected node, so the test selects every node first.          */
 /* ------------------------------------------------------------------ */
 
 test.describe('Export Rendering (badges on clip-path outlines)', () => {
@@ -591,8 +592,14 @@ ${NODES.map(({ id, shape, x, y }) => `  - id: ${id}
     for (const { id, shape } of NODES) {
       await expect(canvas.locator(`.react-flow__node[data-id="${id}"] .node-shape-${shape} .arch-node-badge`)).toHaveCount(2);
     }
+    // At rest a node shows only a "…"; selected, it shows its icons. Select every node.
+    for (const [i, { id }] of NODES.entries()) {
+      await canvas.locator(`.react-flow__node[data-id="${id}"] .arch-node-header-name`).click({ modifiers: i === 0 ? [] : ['Shift'] });
+    }
+    await expect(canvas.locator('.arch-node.selected')).toHaveCount(NODES.length);
     await page.mouse.move(1, 1);
     await waitForViewportToSettle(page);
+    await page.waitForTimeout(250); // the icons' opening clip
 
     const points = await badgePoints(page);
     const onCanvas: Rgb[] = [];

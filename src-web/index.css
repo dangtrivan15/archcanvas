@@ -234,6 +234,13 @@ body.dragging * {
   user-select: none !important;
 }
 
+/* ReactFlow draws a box over a box selection, above the nodes, to drag the group from
+   anywhere inside it. It would catch the clicks meant for the selected nodes' corner
+   icons, so clicks go through it; dragging any selected node still moves the group. */
+.react-flow__nodesselection-rect {
+  pointer-events: none;
+}
+
 /* ReactFlow controls */
 .react-flow__controls {
   background: transparent;

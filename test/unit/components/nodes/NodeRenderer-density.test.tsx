@@ -169,8 +169,11 @@ describe('NodeRenderer — metadata badges', () => {
     );
 
     expect(container.querySelector('.arch-node-badges')).toBeTruthy();
-    expect(container.querySelector('[title="Has notes"]')).toBeTruthy();
-    expect(container.querySelector('[title="Has code references"]')).toBeNull();
+    const notes = container.querySelector<HTMLButtonElement>('button[data-badge="notes"]');
+    expect(notes?.type).toBe('button');
+    expect(notes?.getAttribute('aria-label')).toBe('Open notes');
+    expect(notes?.title).toBe('Open notes');
+    expect(container.querySelector('[data-badge="codeRefs"]')).toBeNull();
   });
 
   it('renders code refs badge when hasCodeRefs is true', () => {
@@ -188,7 +191,9 @@ describe('NodeRenderer — metadata badges', () => {
       />,
     );
 
-    expect(container.querySelector('[title="Has code references"]')).toBeTruthy();
+    const code = container.querySelector<HTMLButtonElement>('button[data-badge="codeRefs"]');
+    expect(code?.getAttribute('aria-label')).toBe('Open code references');
+    expect(container.querySelector('[data-badge="notes"]')).toBeNull();
   });
 
   it('renders child count badge when childCount > 0', () => {
@@ -206,8 +211,56 @@ describe('NodeRenderer — metadata badges', () => {
       />,
     );
 
-    expect(container.querySelector('[title="5 children"]')).toBeTruthy();
-    expect(container.textContent).toContain('5');
+    const count = container.querySelector<HTMLButtonElement>('button[data-badge="children"]');
+    expect(count?.getAttribute('aria-label')).toBe('Open My Service (5 nodes inside)');
+    expect(count?.textContent).toBe('5');
+  });
+
+  it('names one node inside in the singular', () => {
+    const badges: NodeBadges = { hasNotes: false, hasCodeRefs: false, childCount: 1 };
+
+    const { container } = render(
+      <NodeRenderer
+        {...(makeProps({
+          node: makeInlineNode(),
+          nodeDef: makeNodeDef(),
+          isSelected: false,
+          isRef: false,
+          badges,
+        }) as Parameters<typeof NodeRenderer>[0])}
+      />,
+    );
+
+    expect(container.querySelector('[data-badge="children"]')?.getAttribute('aria-label')).toBe('Open My Service (1 node inside)');
+  });
+
+  it('ends the icons with one "…" mark, hidden from assistive tech, and counts the icons for the stylesheet', () => {
+    const badges: NodeBadges = { hasNotes: true, hasCodeRefs: true, childCount: 0 };
+
+    const { container } = render(
+      <NodeRenderer
+        {...(makeProps({
+          node: makeInlineNode(),
+          nodeDef: makeNodeDef(),
+          isSelected: false,
+          isRef: false,
+          badges,
+        }) as Parameters<typeof NodeRenderer>[0])}
+      />,
+    );
+
+    const strip = container.querySelector('.arch-node-badges')!;
+    expect([...strip.children].map((el) => el.getAttribute('data-badge') ?? el.className)).toEqual([
+      'notes',
+      'codeRefs',
+      'arch-node-badge-more',
+    ]);
+    expect(strip.lastElementChild?.getAttribute('aria-hidden')).toBe('true');
+    // Not selected: the icons stay out of the Tab order.
+    expect([...strip.querySelectorAll('button')].map((b) => b.tabIndex)).toEqual([-1, -1]);
+    const node = container.querySelector<HTMLElement>('.arch-node')!;
+    expect(node.classList.contains('has-badges')).toBe(true);
+    expect(node.style.getPropertyValue('--badge-count')).toBe('2');
   });
 
   it('does not render badges section when all flags are false/zero', () => {
