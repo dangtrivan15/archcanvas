@@ -275,9 +275,10 @@ export function patchUpdateNode(ctx: PatchCtx, nodeId: string, updates: InlineNo
 }
 
 /**
- * A base node's entry becomes exactly `{ id, remove: true }`, and every edge
- * entry with an end on the node is dropped; the combined canvas drops the base's
- * own edges to it.
+ * A base node's entry becomes exactly `{ id, remove: true }`, every edge entry
+ * with an end on the node is dropped, and the patch's own zone lists and `default`
+ * forget it, as a delete without the base does (`removeNode` with `patchFile`). The
+ * combined canvas drops the base's own edges and list entries for it.
  */
 export function patchRemoveNode(ctx: PatchCtx, nodeId: string): EngineResult {
   const checked = engineRemoveNode(ctx.combined.canvas, nodeId);
@@ -292,9 +293,10 @@ export function patchRemoveNode(ctx: PatchCtx, nodeId: string): EngineResult {
       dropEdgesTouching(draft, nodeId);
     }, []);
   }
-  return writeRemoval(ctx, 'nodes', nodeEntryIndex(ctx.patch, nodeId), { id: nodeId, remove: true }, (draft) =>
-    dropEdgesTouching(draft, nodeId),
-  );
+  return writeRemoval(ctx, 'nodes', nodeEntryIndex(ctx.patch, nodeId), { id: nodeId, remove: true }, (draft) => {
+    scrubZoneRefs(draft, draft.nodes as unknown as Obj[], nodeId, ctx.base);
+    dropEdgesTouching(draft, nodeId);
+  });
 }
 
 /** `DUPLICATE_NODE_ID` when the combined canvas already shows a node `id`, else null. */

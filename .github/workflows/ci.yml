@@ -33,7 +33,9 @@ jobs:
 
   # The e2e and visual jobs run in the image the Linux screenshot baselines
   # were generated in. Keep this tag equal to the exact @playwright/test
-  # version in package.json.
+  # version in package.json. `npm run test:visual-linux` runs the visual
+  # suite in the same image locally; `npm run test:visual-linux-update`
+  # re-renders the baselines that differ.
   e2e:
     name: End-to-end tests
     runs-on: ubuntu-latest
