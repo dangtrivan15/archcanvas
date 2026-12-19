@@ -236,6 +236,26 @@ test.describe('Corner icons', () => {
     await expect(tab(page, 'code')).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('diving in from the keyboard keeps focus on the canvas, so Tab carries on inside it', async ({ page }) => {
+    // Reach the subsystem by keyboard: from the next node, one Shift-Tab back.
+    await wrapper(page, 'gw').focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(wrapper(page, 'pay')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(icon(nodeOf(page, 'pay'), 'children')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-testid="breadcrumb"]')).toContainText('Payments');
+    await expect(wrapper(page, 'gateway')).toBeVisible();
+
+    const canvas = page.getByTestId('main-canvas');
+    await expect(canvas).toBeFocused();
+    // Reached by keyboard, so it shows where focus is.
+    expect(await canvas.evaluate((el) => [el.matches(':focus-visible'), getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth])).toEqual([true, 'solid', '2px']);
+    await page.keyboard.press('Tab');
+    expect(await canvas.evaluate((el) => el !== document.activeElement && el.contains(document.activeElement))).toBe(true);
+  });
+
   test('Tab from a node that is shown but not selected skips its icons and reaches the next node', async ({ page }) => {
     await wrapper(page, 'db').focus();
     await page.keyboard.press('Shift+Tab');

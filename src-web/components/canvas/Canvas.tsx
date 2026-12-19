@@ -568,6 +568,23 @@ export function Canvas() {
   // moves or nodes drag (EdgeRenderer.css). Set on the DOM node, not in state, so a pan
   // start does not re-render the canvas.
   const canvasRootRef = useRef<HTMLDivElement>(null);
+
+  // Moving to another canvas replaces its nodes. A focused node or corner icon goes with them,
+  // and focus would fall to the page, so Tab would start again from the top. It lands on the
+  // canvas instead, where Tab reaches the breadcrumb and the new nodes. Two frames: the old
+  // nodes leave in a render after the canvas id changes. Not on the first canvas shown.
+  const shownCanvasRef = useRef(canvasId);
+  useEffect(() => {
+    if (shownCanvasRef.current === canvasId) return;
+    shownCanvasRef.current = canvasId;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) canvasRootRef.current?.focus({ preventScroll: true });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [canvasId]);
   const setCanvasBusy = useCallback((flag: 'viewportMoving' | 'nodesDragging', on: boolean) => {
     const el = canvasRootRef.current;
     if (!el) return;
@@ -802,7 +819,9 @@ export function Canvas() {
     <div
       ref={canvasRootRef}
       data-testid="main-canvas"
-      className={`relative h-full w-full zoom-tier-${zoomTier}`}
+      // Focusable from script only: see the focus kept after moving to another canvas.
+      tabIndex={-1}
+      className={`relative h-full w-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring zoom-tier-${zoomTier}`}
       onClickCapture={stopEmptyControlsFit}
       onMouseDownCapture={onMouseDownCapture}
     >
