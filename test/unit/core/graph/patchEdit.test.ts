@@ -727,6 +727,33 @@ describe('patchRemoveNode scrubs zone contains', () => {
     expect(members(shownCanvas, 'inner')).toEqual(['z']);
   });
 
+  it('removing a base node drops it from the patch\'s own lists, as a delete without the base does', () => {
+    const b0 = c({
+      nodes: [
+        { id: 'web', type: 'compute/service' },
+        { id: 'worker', type: 'compute/service' },
+        { id: 'inner', type: 'zone/group' },
+        { id: 'outer', type: 'zone/group' },
+      ],
+      default: 'inner',
+    });
+    const mk = (patch: Record<string, unknown>): PatchCtx => {
+      const p = c(patch);
+      const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: b0, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+      return { patch: p, base: b0, combined };
+    };
+    const zone = { id: 'z', type: 'zone/group', add: true };
+    // An added zone's bare list and an append on a base zone both lose the id; an emptied list stays [].
+    const lists = data(patchRemoveNode(mk({
+      nodes: [{ ...zone, contains: ['web', 'worker'] }, { id: 'inner', contains: { append: ['web'] } }],
+    }), 'web'));
+    expect(lists.nodes).toEqual([{ ...zone, contains: ['worker'] }, { id: 'inner', contains: [] }, { id: 'web', remove: true }]);
+    // The patch's default naming the removed base zone is cleared (null: it also clears the base's).
+    const named = data(patchRemoveNode(mk({ default: 'outer' }), 'outer'));
+    expect(named.default).toBeNull();
+    expect(named.nodes).toEqual([{ id: 'outer', remove: true }]);
+  });
+
   it('removing a base node needs no contains write', () => {
     const out = data(patchRemoveNode(zctx({ nodes: [{ id: 'edge', contains: { append: ['x'] } }] }), 'api'));
     expect(out.nodes).toEqual([{ id: 'edge', contains: { append: ['x'] } }, { id: 'api', remove: true }]);
