@@ -62,7 +62,8 @@ async function removeNode(page: Page, id: string) {
 const measure = (page: Page, shape: string) =>
   page.locator(`.react-flow__node .node-shape-${shape}`).evaluate((el: HTMLElement) => {
     const name = el.querySelector('.arch-node-header-name')!.getBoundingClientRect();
-    const badges = el.querySelector('.arch-node-badges')?.getBoundingClientRect();
+    // At rest the corner shows only the "…".
+    const badges = el.querySelector('.arch-node-badge-more')?.getBoundingClientRect();
     return {
       width: el.getBoundingClientRect().width,
       nameRight: name.right,

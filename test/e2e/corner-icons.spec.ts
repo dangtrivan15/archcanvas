@@ -90,13 +90,16 @@ const geometry = (node: Locator) =>
     const name = el.querySelector('.arch-node-header-name')!;
     const range = document.createRange();
     range.selectNodeContents(name);
-    const strip = el.querySelector('.arch-node-badges')!.getBoundingClientRect();
+    const mark = el.querySelector('.arch-node-badge-more')!.getBoundingClientRect();
+    const icons = [...el.querySelectorAll('[data-badge]')].map((b) => b.getBoundingClientRect());
     return {
       width: el.offsetWidth,
       nameRight: x(name.getBoundingClientRect().right),
       textRight: x(range.getBoundingClientRect().right),
-      stripLeft: x(strip.left),
-      stripRight: x(strip.right),
+      markLeft: x(mark.left),
+      markRight: x(mark.right),
+      iconsLeft: x(Math.min(...icons.map((r) => r.left))),
+      iconsRight: x(Math.max(...icons.map((r) => r.right))),
       mask: getComputedStyle(name).maskImage,
     };
   });
@@ -131,12 +134,12 @@ test.describe('Corner icons', () => {
     await expect(icon(dlq, 'notes')).toBeVisible();
     await expect(icon(dlq, 'codeRefs')).toBeVisible();
     await expect(more(dlq)).toBeHidden();
-    await page.waitForTimeout(250); // the opening clip
+    await page.waitForTimeout(250); // the icons' slide
     const open = await geometry(dlq);
     expect(open.width).toBe(rest.width);
-    expect(open.stripRight).toBeCloseTo(rest.stripRight, 1);
-    // Two icons and the gap between them: 18 + 3 + 18.
-    expect(open.stripRight - open.stripLeft).toBeCloseTo(39, 1);
+    // The right-most icon takes the "…"'s place; two icons and the gap between them: 18 + 3 + 18.
+    expect(open.iconsRight).toBeCloseTo(rest.markRight, 1);
+    expect(open.iconsRight - open.iconsLeft).toBeCloseTo(39, 1);
 
     await pointAway(page);
     await expect(more(dlq)).toBeVisible();
@@ -156,18 +159,18 @@ test.describe('Corner icons', () => {
     const dlq = nodeOf(page, 'dlq');
     const rest = await geometry(dlq);
     // At rest the name is whole, 6px clear of the "…", and nothing hides any of it.
-    expect(rest.textRight).toBeLessThanOrEqual(rest.stripLeft - 6 + 0.5);
+    expect(rest.textRight).toBeLessThanOrEqual(rest.markLeft - 6 + 0.5);
     expect(rest.mask).toBe('none');
 
     await dlq.hover();
     await page.waitForTimeout(250);
     const open = await geometry(dlq);
     // The name reaches under the open icons, so this case is the one the fade is for.
-    expect(open.textRight).toBeGreaterThan(open.stripLeft - 6);
+    expect(open.textRight).toBeGreaterThan(open.iconsLeft - 6);
     // The fade spans the 21px the second icon adds, less the 6px gap: from the name's right edge,
     // gone for 15px (to where the icons begin), then fading in across the gap to fully drawn.
     expect(open.mask).toBe('linear-gradient(to left, rgba(0, 0, 0, 0) 15px, rgb(0, 0, 0) 21px)');
-    expect(open.nameRight - 15).toBeCloseTo(open.stripLeft, 0);
+    expect(open.nameRight - 15).toBeCloseTo(open.iconsLeft, 0);
   });
 
   test('a click on the notes icon selects the node and opens its Notes tab, whatever the panel showed', async ({ page }) => {
@@ -290,7 +293,7 @@ test.describe('Corner icons', () => {
       await page.waitForTimeout(250);
       const open = await geometry(node);
       expect(open.mask).toBe('none');
-      expect(open.textRight).toBeLessThanOrEqual(open.stripLeft - 6 + 0.5);
+      expect(open.textRight).toBeLessThanOrEqual(open.iconsLeft - 6 + 0.5);
     });
   }
 
@@ -317,13 +320,49 @@ test.describe('Corner icons', () => {
     await expect(wrapper(page, 'gateway')).toBeVisible();
   });
 
-  test('zoomed far out, the corner is hidden, "…" included', async ({ page }) => {
+  test('zoomed far out, the corner is hidden, "…" included, and so are a selected node\'s icons', async ({ page }) => {
+    const db = nodeOf(page, 'db');
+    await db.locator('.arch-node-header-name').click();
+    await pointAway(page);
+    await expect(icon(db, 'notes')).toBeVisible();
     const canvas = page.getByTestId('main-canvas');
     await canvas.evaluate((el) => {
       el.classList.remove('zoom-tier-close', 'zoom-tier-medium', 'zoom-tier-far');
       el.classList.add('zoom-tier-far');
     });
     await expect(more(nodeOf(page, 'dlq'))).toBeHidden();
+    await expect(icon(db, 'notes')).toBeHidden();
+  });
+
+  /** Each icon's `translate`, by kind. */
+  const translates = (node: Locator) =>
+    node.locator('[data-badge]').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.getAttribute('data-badge'), getComputedStyle(el).translate])));
+
+  test('at rest each icon waits under the "…" and slides out to its place, back in when closing', async ({ page }) => {
+    const dlq = nodeOf(page, 'dlq');
+    // The code icon takes the "…"'s place; the notes icon, one place further left, waits 21px right.
+    expect(await translates(dlq)).toEqual({ notes: '21px', codeRefs: '0px' });
+    const transition = await icon(dlq, 'notes').evaluate((el) => getComputedStyle(el).transitionProperty);
+    expect(transition).toContain('translate');
+    await dlq.hover();
+    await page.waitForTimeout(250);
+    expect(await translates(dlq)).toEqual({ notes: '0px', codeRefs: '0px' });
+    await pointAway(page);
+    await page.waitForTimeout(250);
+    expect(await translates(dlq)).toEqual({ notes: '21px', codeRefs: '0px' });
+    await expect(icon(dlq, 'notes')).toBeHidden();
+  });
+
+  test('with reduced motion the icons only fade, in place', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForTimeout(250); // the icons settle from where they waited
+    const dlq = nodeOf(page, 'dlq');
+    expect(await translates(dlq)).toEqual({ notes: 'none', codeRefs: 'none' });
+    await dlq.hover();
+    await expect(icon(dlq, 'notes')).toBeVisible();
+    expect(await translates(dlq)).toEqual({ notes: 'none', codeRefs: 'none' });
+    const nameTransition = await dlq.locator('.arch-node-header-name').evaluate((el) => getComputedStyle(el).transitionDuration);
+    expect(nameTransition).toBe('0s');
   });
 });
 
@@ -340,7 +379,9 @@ test.describe('Corner icons on a touch screen', () => {
   test('the first tap on the "…" selects the node and shows its icons; a tap on an icon opens it', async ({ page }) => {
     expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false);
     const dlq = nodeOf(page, 'dlq');
-    await more(dlq).tap();
+    // The "…" takes no events itself: a tap there lands on the node.
+    const mark = (await more(dlq).boundingBox())!;
+    await page.touchscreen.tap(mark.x + mark.width / 2, mark.y + mark.height / 2);
     await expect(dlq).toHaveClass(/\bselected\b/);
     await expect(icon(dlq, 'notes')).toBeVisible();
     // The tap selected the node and opened nothing.

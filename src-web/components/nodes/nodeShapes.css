@@ -757,19 +757,39 @@
   top: 22px;
 }
 
-/* At rest: one faint mark, no box; the icons are not drawn. */
+/* At rest: one faint mark over the right-most icon's place, no box. The icons wait
+   under it, unseen: each one 21px (an icon and a gap) to the right of its own place
+   for every icon between it and the "…". The strip takes no pointer events itself,
+   so the end of a long name under the waiting icons keeps its tooltip. */
+.arch-node-badges {
+  pointer-events: none;
+}
+
 .arch-node-badge-more {
+  position: absolute;
+  top: 0;
+  right: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 18px;
   height: 18px;
   color: var(--color-muted-foreground);
+  transition: opacity 120ms var(--ease-out), visibility 0s;
 }
 
 .arch-node-badges > .arch-node-badge {
-  display: none;
+  --_slot: 0;
+  pointer-events: auto;
+  opacity: 0;
+  visibility: hidden;
+  translate: calc(var(--_slot) * 21px) 0;
+  transition: opacity 120ms var(--ease-out), translate 120ms var(--ease-out), visibility 0s linear 120ms;
 }
+
+/* The "…" is the strip's last child; the icon in its place is the one before it. */
+.arch-node-badges > .arch-node-badge:nth-last-child(3) { --_slot: 1; }
+.arch-node-badges > .arch-node-badge:nth-last-child(4) { --_slot: 2; }
 
 /* Open: selected, or reached with the keyboard (the node, or one of its icons), and
    pointed at where the pointer can hover. On a touch screen the finger "hovers" as it
@@ -784,12 +804,19 @@
   .arch-node.has-badges:hover { --_open: 1; }
 }
 
-/* Open, the icons replace the "…", growing leftward from it. They cover the end of a
-   long name instead of pushing it, so the node never changes width: the name fills
-   its row and fades out across the 6px gap before the icons, fully drawn up to the
-   gap, gone under them. The icons add 21px to the "…" for each one past the first;
-   with one icon nothing fades. The outlines that centre their title (diamond, badge)
-   keep room for every icon instead, so nothing fades there. */
+/* Open, the icons slide out of the "…" into their places (150ms) as it fades, and slide
+   back in to close (120ms). They cover the end of a long name instead of pushing it, so
+   the node never changes width: the name fills its row and fades out across the 6px
+   gap before the icons, fully drawn up to the gap and gone under them, the fade growing
+   as the icons slide over it. The icons add 21px to the "…" for each one past the
+   first; with one icon nothing fades. The outlines that centre their title (diamond,
+   badge) keep room for every icon instead, so nothing fades there. */
+@property --_name-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 .arch-node.has-badges {
   --_open-extra: calc(21px * (var(--badge-count) - 1));
 }
@@ -803,30 +830,35 @@
 
 @container style(--_open: 1) {
   .arch-node-badges > .arch-node-badge {
-    display: inline-flex;
+    opacity: 1;
+    /* Not `visible`: far zoom hides the strip, and the icons follow it. */
+    visibility: inherit;
+    translate: 0 0;
+    transition: opacity 150ms var(--ease-out), translate 150ms var(--ease-out), visibility 0s;
   }
 
   .arch-node-badge-more {
-    display: none;
-  }
-
-  /* Opening clips the icons out from the "…"; closing is instant. */
-  .arch-node-badges {
-    animation: arch-node-badges-open 180ms var(--ease-out);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 120ms var(--ease-out), visibility 0s linear 120ms;
   }
 
   .arch-node.has-badges:not(.node-shape-diamond, .node-shape-badge) .arch-node-header-name {
-    mask-image: linear-gradient(to left, transparent calc(var(--_open-extra) - 6px), #000 var(--_open-extra));
+    --_name-fade: var(--_open-extra);
+    mask-image: linear-gradient(to left, transparent calc(var(--_name-fade) - 6px), #000 var(--_name-fade));
+    transition: --_name-fade 150ms var(--ease-out);
   }
 }
 
-@keyframes arch-node-badges-open {
-  from { clip-path: inset(0 0 0 calc(100% - 18px)); }
-  to { clip-path: inset(0); }
-}
-
+/* Reduced motion (R6): the icons and the "…" only fade; the name's fade is instant. */
 @media (prefers-reduced-motion: reduce) {
-  .arch-node-badges { animation: none !important; }
+  .arch-node-badges > .arch-node-badge {
+    translate: none;
+  }
+
+  .arch-node.has-badges:not(.node-shape-diamond, .node-shape-badge) .arch-node-header-name {
+    transition: none;
+  }
 }
 
 .arch-node-badge {
