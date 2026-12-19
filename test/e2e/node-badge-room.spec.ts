@@ -5,9 +5,10 @@ import { legacyShapeFiles } from './helpers/legacyShapes';
 import { openMemoryProject } from './helpers/memoryProject';
 
 /**
- * A node's metadata badges sit over the top right of its header. The header leaves room for them
- * only on a node that has some, sized to how many there are; a node without badges is as wide as
- * ever. Boxes are compared, as a screenshot would pass with a title running under a badge.
+ * A node's corner icons sit over the top right of its header, shown as one "…" at rest. The header
+ * leaves room for the "…" only on a node that has icons (the diamond, which centres its title, for
+ * every icon); a node without icons is as wide as ever. Boxes are compared, as a screenshot would
+ * pass with a title running under the "…".
  */
 
 const NO_NODES = `apiVersion: v1
@@ -90,7 +91,7 @@ test.describe('Node headers leave room for badges only when there are badges', (
       await expect(page.locator(`.react-flow__node .node-shape-${shape} .arch-node-badge`)).toHaveCount(2);
       const badged = await measure(page, shape);
 
-      // The name is shown whole, and ends before the first badge begins.
+      // The name is shown whole, and ends before the "…" begins.
       expect(badged.nameWidth).toBeGreaterThanOrEqual(badged.nameFull - 1);
       expect(badged.nameRight).toBeLessThanOrEqual(badged.badgesLeft!);
       // The room costs width, only on the node that has badges.

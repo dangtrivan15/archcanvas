@@ -152,6 +152,11 @@ test.describe("Node hover states — visual regression", () => {
     });
     const node = nodeLocator(page, "pipe");
     await expect(node.locator(".arch-node-badge")).toHaveCount(2);
+    // Selected, the node shows its icons in place of the "…".
+    await node.click();
+    await page.mouse.move(1, 1);
+    await expect(node.locator(".arch-node-badge").first()).toBeVisible();
+    await page.waitForTimeout(250);
 
     // The face (::after) is flush with the node's right edge. It takes no pointer events, so a
     // hit-test would find a hidden badge anyway; compare the boxes instead.

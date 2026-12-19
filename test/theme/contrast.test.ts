@@ -145,7 +145,7 @@ const badgeOn = (fill: Fill) => (t: ThemeTokens) => composite8(hexToRgb(t.mutedF
 const CANVAS_PAIRS: Pair[] = [
   ...NODE_FILLS.flatMap((fill): Pair[] => [
     { name: `foreground (node name) on ${fill.name}`, min: TEXT, fg: token('foreground'), bg: fill.rgb },
-    { name: `muted-foreground (type label, child summary) on ${fill.name}`, min: TEXT, fg: token('mutedForeground'), bg: fill.rgb },
+    { name: `muted-foreground (type label, child summary, "…" mark) on ${fill.name}`, min: TEXT, fg: token('mutedForeground'), bg: fill.rgb },
     { name: `foreground (badge count) on the badge over ${fill.name}`, min: TEXT, fg: token('foreground'), bg: badgeOn(fill) },
     { name: `muted-foreground badge icon on the badge over ${fill.name}`, min: NON_TEXT, fg: token('mutedForeground'), bg: badgeOn(fill) },
   ]),

@@ -121,8 +121,26 @@ const badgeBoxes = (node: Locator) =>
     }),
   );
 
-/** Asserts every badge, drawn with its rounded corners, lies inside the outline's polygon. */
+/** The box (page px) of the "…" a node shows at rest: the glyph as drawn. */
+const restMarkBox = (node: Locator) =>
+  node.locator('.arch-node-badge-more svg').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  });
+
+/**
+ * Asserts the corner lies inside the outline's polygon in both its states: at rest, the "…";
+ * open (here, with the node selected), every icon, drawn with its rounded corners.
+ */
 async function expectBadgesInside(node: Locator, label: string) {
+  const rest = clearanceInside(await outlinePolygon(node), await restMarkBox(node), 0);
+  expect(rest, `${label}: the "…" clears the outline by ${rest.toFixed(2)} px`).toBeGreaterThanOrEqual(0);
+
+  await node.locator('.arch-node-header-name').click();
+  await expect(node).toHaveClass(/\bselected\b/);
+  await node.page().mouse.move(1, 1);
+  await expect(node.locator('.arch-node-badge').first()).toBeVisible();
+  await node.page().waitForTimeout(250); // the opening clip
   const polygon = await outlinePolygon(node);
   for (const [i, { box, radius }] of (await badgeBoxes(node)).entries()) {
     const clearance = clearanceInside(polygon, box, radius);

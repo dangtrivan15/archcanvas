@@ -50,7 +50,9 @@ import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
 import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState, selectionChanges, withSelection } from './mapCanvasData';
-import { MULTI_SELECT_KEYS } from './multiSelect';
+import { MULTI_SELECT_KEYS, isMultiSelectClick } from './multiSelect';
+import { badgeKindAt } from '../nodes/badges';
+import { hasNodeType } from '@/types/schema';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { getFrameModel } from '@/store/frameModel';
 import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
@@ -629,7 +631,39 @@ export function Canvas() {
     onConnect, onConnectStart, onConnectEnd, onPaneClick,
   } = useCanvasInteractions();
 
+  // The canvas a click gesture began on, read as its first press lands (capture phase: a node's
+  // drag handler stops the event from going further). When a subsystem's count icon dives in,
+  // the rest of a double-click on it can land on the canvas it opened (at once under reduced
+  // motion). There its second click opens no icon, and the double-click doesn't dive again.
+  // A second click on the canvas it began on still counts: a tap on the "…" and then on the
+  // icon in its place make one double-tap.
+  const gestureCanvasRef = useRef<string | null>(null);
+  const onMouseDownCapture = useCallback((event: React.MouseEvent) => {
+    if (event.detail <= 1) gestureCanvasRef.current = useNavigationStore.getState().currentCanvasId;
+  }, []);
+
+  // A click on a corner icon opens what it stands for; a multi-select click keeps its meaning.
+  const onNodeClickOrBadge = useCallback((event: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
+    const strayClick = event.detail > 1 && gestureCanvasRef.current !== useNavigationStore.getState().currentCanvasId;
+    const badge = isMultiSelectClick(event) || strayClick ? null : badgeKindAt(event.target);
+    if (!badge) {
+      onNodeClick(event, node);
+      return;
+    }
+    if (badge === 'children') {
+      diveIn(node.id, node.position);
+      return;
+    }
+    useCanvasStore.getState().selectNodes([node.id]);
+    const ui = useUiStore.getState();
+    ui.setRightPanelMode('details');
+    ui.openRightPanel();
+    // Only a typed node's panel has the tabs; a request nothing reads would open the next node on it.
+    if (hasNodeType((node.data as CanvasNodeData).node)) ui.setDetailPanelTab(badge);
+  }, [onNodeClick, diveIn]);
+
   const onNodeDoubleClick = useCallback((_: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
+    if (gestureCanvasRef.current !== useNavigationStore.getState().currentCanvasId) return;
     const nodeData = node.data as CanvasNodeData;
     if (nodeData.isRef) {
       diveIn(node.id, node.position);
@@ -770,6 +804,7 @@ export function Canvas() {
       data-testid="main-canvas"
       className={`relative h-full w-full zoom-tier-${zoomTier}`}
       onClickCapture={stopEmptyControlsFit}
+      onMouseDownCapture={onMouseDownCapture}
     >
       <Breadcrumb />
       <UnavailableCanvas />
@@ -811,7 +846,7 @@ export function Canvas() {
         onNodeDragStop={onNodeDragStop}
         onSelectionDragStart={onDragStart}
         onSelectionDragStop={onDragStop}
-        onNodeClick={onNodeClick}
+        onNodeClick={onNodeClickOrBadge}
         onNodeDoubleClick={onNodeDoubleClick}
         onEdgeClick={onEdgeClick}
         onConnect={onConnect}

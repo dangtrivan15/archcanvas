@@ -681,11 +681,11 @@
 /* Metadata badges (notes, code refs, child count)             */
 /* ---------------------------------------------------------- */
 
-/* A node with badges (NodeRenderer sets --badge-count and .has-badges) gives its
-   header right padding up to the strip's inner edge plus a 6px gap. The strip is
-   18px per badge and 3px between, --badge-right from the node's edge; the node's
-   own padding already covers --pad-right of that. A node without badges gets
-   nothing, so it keeps its size. Each outline sets the two lengths it differs in. */
+/* A node with corner icons (NodeRenderer sets --badge-count and .has-badges) shows
+   one "…" at rest, 18px wide at --badge-right from the node's edge. Its header gets
+   right padding up to the "…" plus a 6px gap; the node's own padding already covers
+   --pad-right of that. A node without icons gets nothing, so it keeps its size.
+   Each outline sets the two lengths it differs in. */
 .arch-node {
   --pad-right: 12px;
   --badge-right: 4px;
@@ -722,17 +722,24 @@
 .node-shape-arrow-right { --badge-right: 38px; }
 
 .arch-node.has-badges > .arch-node-header {
-  padding-right: max(0px, calc(
+  padding-right: max(0px, calc(var(--badge-right) + 18px + 6px - var(--pad-right)));
+}
+
+/* The diamond centres its title, so room on one side would push the title off
+   centre: both sides give the same room, and that room fits every icon (18px each,
+   3px between), so the open icons never meet the title. Its node padding is 28px
+   a side. */
+.node-shape-diamond { --pad-right: 28px; }
+.node-shape-diamond.has-badges > .arch-node-header {
+  padding-inline: max(0px, calc(
     var(--badge-right) + 21px * var(--badge-count) - 3px + 6px - var(--pad-right)
   ));
 }
 
-/* The diamond centres its title, so room on one side would push the title off
-   centre: both sides give the same room, and the badges (centred at the widest
-   point) stay clear of it. Its node padding is 28px a side. */
-.node-shape-diamond { --pad-right: 28px; }
-.node-shape-diamond.has-badges > .arch-node-header {
-  padding-inline: max(0px, calc(
+/* The badge outline centres its title in the node too: room for every icon, on the
+   right as before. */
+.node-shape-badge.has-badges > .arch-node-header {
+  padding-right: max(0px, calc(
     var(--badge-right) + 21px * var(--badge-count) - 3px + 6px - var(--pad-right)
   ));
 }
@@ -750,6 +757,78 @@
   top: 22px;
 }
 
+/* At rest: one faint mark, no box; the icons are not drawn. */
+.arch-node-badge-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--color-muted-foreground);
+}
+
+.arch-node-badges > .arch-node-badge {
+  display: none;
+}
+
+/* Open: selected, or reached with the keyboard (the node, or one of its icons), and
+   pointed at where the pointer can hover. On a touch screen the finger "hovers" as it
+   lands, so the icons would open under it and the tap would land on one; there the
+   first tap selects the node instead. --_open is the switch the rules below read. */
+.arch-node.has-badges:is(.selected, :has(:focus-visible)),
+.react-flow__node:focus-visible > .arch-node.has-badges {
+  --_open: 1;
+}
+
+@media (hover: hover) {
+  .arch-node.has-badges:hover { --_open: 1; }
+}
+
+/* Open, the icons replace the "…", growing leftward from it. They cover the end of a
+   long name instead of pushing it, so the node never changes width: the name fills
+   its row and fades out across the 6px gap before the icons, fully drawn up to the
+   gap, gone under them. The icons add 21px to the "…" for each one past the first;
+   with one icon nothing fades. The outlines that centre their title (diamond, badge)
+   keep room for every icon instead, so nothing fades there. */
+.arch-node.has-badges {
+  --_open-extra: calc(21px * (var(--badge-count) - 1));
+}
+
+.arch-node.has-badges:not(.node-shape-diamond, .node-shape-badge) .arch-node-header-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* The stadium centres its text, which would centre a short name in the wider box. */
+  text-align: start;
+}
+
+@container style(--_open: 1) {
+  .arch-node-badges > .arch-node-badge {
+    display: inline-flex;
+  }
+
+  .arch-node-badge-more {
+    display: none;
+  }
+
+  /* Opening clips the icons out from the "…"; closing is instant. */
+  .arch-node-badges {
+    animation: arch-node-badges-open 180ms var(--ease-out);
+  }
+
+  .arch-node.has-badges:not(.node-shape-diamond, .node-shape-badge) .arch-node-header-name {
+    mask-image: linear-gradient(to left, transparent calc(var(--_open-extra) - 6px), #000 var(--_open-extra));
+  }
+}
+
+@keyframes arch-node-badges-open {
+  from { clip-path: inset(0 0 0 calc(100% - 18px)); }
+  to { clip-path: inset(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arch-node-badges { animation: none !important; }
+}
+
 .arch-node-badge {
   display: inline-flex;
   align-items: center;
@@ -759,6 +838,33 @@
   border-radius: 4px;
   background-color: color-mix(in srgb, var(--color-muted-foreground) 15%, transparent);
   color: var(--color-muted-foreground);
+  /* A button: it opens what it stands for (Canvas.tsx reads its data-badge). */
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.arch-node-badge:hover {
+  background-color: color-mix(in srgb, var(--color-muted-foreground) 30%, transparent);
+  color: var(--color-foreground);
+}
+
+.arch-node-badge:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 1px;
+}
+
+/* A finger needs more than 18px: on touch screens each icon takes taps 6px above and
+   below it, and into half of each 3px gap, without changing the layout. */
+@media (pointer: coarse) {
+  .arch-node-badge::after {
+    content: '';
+    position: absolute;
+    inset: -6px -1.5px;
+  }
 }
 
 /* The count is text: full foreground, since muted text on the muted tint
