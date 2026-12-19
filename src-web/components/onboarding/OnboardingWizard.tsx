@@ -6,6 +6,7 @@ import { AgentSetupStep } from './AgentSetupStep';
 import { TemplatePickerStep } from './TemplatePickerStep';
 import type { ArchTemplate } from '@/core/templates/schema';
 import { duration, ease } from '@/lib/motion';
+import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
 
 type WizardStep = 'init-method' | 'agent-setup' | 'template-picker';
 
@@ -38,6 +39,7 @@ export function OnboardingWizard() {
 
   return (
     <div className="relative flex h-screen flex-col items-center justify-center bg-background text-foreground">
+      <FileErrorBanner className="absolute top-4 w-96 rounded-md border px-4 py-3 text-sm" />
       {/* popLayout takes the leaving step out of layout: the two steps never stack. */}
       <AnimatePresence custom={direction} mode="popLayout">
         <motion.div

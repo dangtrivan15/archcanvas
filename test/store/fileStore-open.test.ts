@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore';
+import { useUiStore } from '@/store/uiStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
@@ -162,34 +163,117 @@ describe('fileStore.open()', () => {
     expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
   });
 
-  it('open() calls window.open when fs is already set (web path)', async () => {
-    const seededFs = createSeededFs('Existing');
-    useFileStore.setState({ fs: seededFs, status: 'loaded' });
+  describe('with a project already open', () => {
+    let mockWindowOpen: ReturnType<typeof vi.fn>;
+    let restore: () => void;
+    const storeHandle = vi.fn().mockResolvedValue(undefined);
+    const removeHandle = vi.fn().mockResolvedValue(undefined);
 
-    const mockWindowOpen = vi.fn();
-    const origOpen = globalThis.window?.open;
-    const origLocationDescriptor = Object.getOwnPropertyDescriptor(globalThis.window, 'location');
-    Object.defineProperty(globalThis.window, 'open', { value: mockWindowOpen, writable: true });
-    Object.defineProperty(globalThis.window, 'location', {
-      value: { origin: 'http://localhost:5173', pathname: '/' },
-      writable: true,
-      configurable: true,
+    beforeEach(async () => {
+      await useFileStore.getState().openProject(createSeededFs('Existing'));
+      mockWindowOpen = vi.fn().mockReturnValue({});
+      const origOpen = globalThis.window?.open;
+      const origLocation = Object.getOwnPropertyDescriptor(globalThis.window, 'location');
+      Object.defineProperty(globalThis.window, 'open', { value: mockWindowOpen, writable: true });
+      Object.defineProperty(globalThis.window, 'location', {
+        value: { origin: 'http://localhost:5173', pathname: '/' },
+        writable: true,
+        configurable: true,
+      });
+      storeHandle.mockClear();
+      removeHandle.mockClear();
+      vi.doMock('@/platform/handleStore', () => ({ storeHandle, removeHandle }));
+      restore = () => {
+        if (origOpen) Object.defineProperty(globalThis.window, 'open', { value: origOpen, writable: true });
+        if (origLocation) Object.defineProperty(globalThis.window, 'location', origLocation);
+        vi.doUnmock('@/platform/handleStore');
+      };
     });
+
+    afterEach(() => restore());
+
+    it('asks for the folder in this tab, where the click is, and hands it to a new tab', async () => {
+      const handle = { name: 'next-project' };
+      setFilePicker({ pickDirectory: vi.fn().mockResolvedValue({ getRootHandle: () => handle }) });
+
+      await useFileStore.getState().open();
+
+      expect(storeHandle).toHaveBeenCalledTimes(1);
+      const [key, stored] = storeHandle.mock.calls[0];
+      expect(key).toMatch(/^open:/);
+      expect(stored).toBe(handle);
+      expect(mockWindowOpen).toHaveBeenCalledWith(`http://localhost:5173/?open=${encodeURIComponent(key)}`, '_blank');
+      // This tab keeps its project.
+      expect(useFileStore.getState().project?.root.data.project?.name).toBe('Existing');
+      expect(useFileStore.getState().status).toBe('loaded');
+    });
+
+    it('forgets the folder and says so when the browser blocks the new tab', async () => {
+      mockWindowOpen.mockReturnValue(null);
+      setFilePicker({ pickDirectory: vi.fn().mockResolvedValue({ getRootHandle: () => ({ name: 'next' }) }) });
+
+      await useFileStore.getState().open();
+
+      expect(removeHandle).toHaveBeenCalledWith(storeHandle.mock.calls[0][0]);
+      expect(useFileStore.getState().error).toBe('The browser blocked the new tab. Allow pop-ups for this site, then use Open… again.');
+      expect(useFileStore.getState().status).toBe('loaded');
+    });
+
+    it('clears the last failure when Open… is used again', async () => {
+      useFileStore.setState({ error: "Couldn't open the folder: earlier" });
+      setFilePicker(createMockPicker(null));
+      await useFileStore.getState().open();
+      expect(useFileStore.getState().error).toBeNull();
+    });
+
+    it('keeps its project and reports a failure in a banner, not the start screen', async () => {
+      setFilePicker({ pickDirectory: vi.fn().mockRejectedValue(new Error('Storage is full.')) });
+      await useFileStore.getState().open();
+      expect(useFileStore.getState().status).toBe('loaded');
+      expect(useFileStore.getState().error).toBe("Couldn't open the folder: Storage is full.");
+      expect(mockWindowOpen).not.toHaveBeenCalled();
+    });
+
+    it('opens no tab when the user cancels', async () => {
+      setFilePicker(createMockPicker(null));
+      await useFileStore.getState().open();
+      expect(storeHandle).not.toHaveBeenCalled();
+      expect(mockWindowOpen).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a save that succeeds clears the last failure', async () => {
+    const fs = createSeededFs('Saved');
+    await useFileStore.getState().openProject(fs);
+    useFileStore.setState({ error: 'Failed to save: __root__: disk full' });
+    await useFileStore.getState().saveAll(fs);
+    expect(useFileStore.getState().error).toBeNull();
+  });
+
+  it('opening a project clears an earlier failure', async () => {
+    useFileStore.setState({ error: 'Failed to save: __root__: disk full' });
+    await useFileStore.getState().openProject(createSeededFs('Next'));
+    expect(useFileStore.getState().error).toBeNull();
+  });
+
+  it('reports a picker failure instead of taking it for a cancel', async () => {
+    setFilePicker({ pickDirectory: vi.fn().mockRejectedValue(new Error('The folder is not allowed.')) });
 
     await useFileStore.getState().open();
 
-    expect(mockWindowOpen).toHaveBeenCalledWith(
-      'http://localhost:5173/?action=open',
-      '_blank',
-    );
+    expect(useFileStore.getState().status).toBe('error');
+    expect(useFileStore.getState().error).toBe("Couldn't open the folder: The folder is not allowed.");
+  });
 
-    // Restore
-    if (origOpen) {
-      Object.defineProperty(globalThis.window, 'open', { value: origOpen, writable: true });
-    }
-    if (origLocationDescriptor) {
-      Object.defineProperty(globalThis.window, 'location', origLocationDescriptor);
-    }
+  it('leaves a failure after an app update to the update notice', async () => {
+    useUiStore.setState({ appUpdated: true });
+    setFilePicker({ pickDirectory: vi.fn().mockRejectedValue(new TypeError('Failed to fetch dynamically imported module')) });
+
+    await useFileStore.getState().open();
+
+    expect(useFileStore.getState().status).toBe('idle');
+    expect(useFileStore.getState().error).toBeNull();
+    useUiStore.setState({ appUpdated: false });
   });
 });
 

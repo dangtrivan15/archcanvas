@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
+import { useUiStore } from './uiStore';
 import { PatchCanvas, type Canvas } from '../types';
 import {
   loadProject as loadProjectFile,
@@ -159,8 +160,9 @@ interface FileStoreState {
 
   // New persistence methods (UI-only — CLI never calls these)
   open: () => Promise<void>;
+  /** What a successful Open does once the folder is chosen: load it, list it in recents, keep its handle. */
+  openPickedFolder: (fs: FileSystem) => Promise<void>;
   openRecent: (path: string) => Promise<void>;
-  openNewWithTemplate: (templateId: string) => Promise<void>;
   save: () => Promise<void>;
   isDirty: () => boolean;
   completeOnboarding: (type: 'blank' | 'agent' | 'template', template?: import('../core/templates/schema').ArchTemplate) => Promise<void>;
@@ -398,6 +400,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   },
 
   saveAll: async (fs) => {
+    set({ error: null }); // a save that succeeds clears the last one's failure
     const { dirtyCanvases, project } = get();
     const errors: Array<{ canvasId: string; error: string }> = [];
 
@@ -544,25 +547,47 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
 
   open: async () => {
     // ProjectGate already hides the "Open…" affordance when the browser has no
-    // directory picker (non-Chromium web). Without this guard, other entry
-    // points into open() — the Cmd/Ctrl+O shortcut, the ?action=open deep
-    // link — would still reach the picker, throw, and silently no-op. Make
-    // that a deliberate no-op instead of an exception-swallow.
+    // directory picker (non-Chromium web). Without this guard, the Cmd/Ctrl+O
+    // shortcut would still reach the picker and throw. Make that a deliberate
+    // no-op.
     if (!isDirectoryPickerSupported()) return;
 
-    // One project per tab/window: if a project is already loaded, open a new tab/window
-    if (get().fs !== null && typeof window !== 'undefined') {
-      if (typeof window.open === 'function') {
-        // Web: open a new browser tab
-        window.open(`${window.location.origin}${window.location.pathname}?action=open`, '_blank');
+    if (get().error) set({ error: null });
+    let fs: FileSystem | null;
+    try {
+      fs = await getFilePicker().pickDirectory();
+      if (!fs) return; // user cancelled
+
+      // One project per tab: with one already loaded, the folder opens in a new tab. The picker
+      // shows here, where the click was (a new tab can't show one on load); the folder goes over
+      // through IndexedDB, as Open Recent's handles do.
+      if (get().fs !== null && typeof window !== 'undefined' && typeof window.open === 'function') {
+        if (!('getRootHandle' in fs)) return;
+        const handle = (fs as { getRootHandle(): FileSystemDirectoryHandle }).getRootHandle();
+        const key = `open:${crypto.randomUUID()}`;
+        const { storeHandle } = await import('../platform/handleStore');
+        await storeHandle(key, handle);
+        const tab = window.open(`${window.location.origin}${window.location.pathname}?open=${encodeURIComponent(key)}`, '_blank');
+        if (!tab) {
+          const { removeHandle } = await import('../platform/handleStore');
+          await removeHandle(key).catch(() => {});
+          set({ error: 'The browser blocked the new tab. Allow pop-ups for this site, then use Open… again.' });
+        }
+        return;
       }
+    } catch (err) {
+      // After an update the banner explains it (AppUpdatedBanner).
+      if (useUiStore.getState().appUpdated) return;
+      const error = `Couldn't open the folder: ${err instanceof Error ? err.message : String(err)}`;
+      // A tab with a project keeps it, and shows the failure in a banner (FileErrorBanner).
+      set(get().fs !== null ? { error } : { status: 'error', error });
       return;
     }
 
-    const picker = getFilePicker();
-    const fs = await picker.pickDirectory();
-    if (!fs) return; // user cancelled
+    await get().openPickedFolder(fs);
+  },
 
+  openPickedFolder: async (fs: FileSystem) => {
     await get().openProject(fs);
 
     // Update recents only on successful load (not needs_onboarding)
@@ -634,26 +659,6 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     }
   },
 
-  openNewWithTemplate: async (templateId: string) => {
-    const picker = getFilePicker();
-    const fs = await picker.pickDirectory();
-    if (!fs) return; // user cancelled
-
-    // Set fs in store so completeOnboarding can use it
-    set({ fs, status: 'needs_onboarding' });
-
-    const { getTemplateById } = await import('../core/templates/loader');
-    const template = getTemplateById(templateId);
-    if (template) {
-      await get().completeOnboarding('template', template);
-    } else {
-      set({
-        status: 'error',
-        error: `Template "${templateId}" not found.`,
-      });
-    }
-  },
-
   isDirty: () => {
     return get().dirtyCanvases.size > 0;
   },
@@ -680,7 +685,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // Every file already under `.archcanvas`, loaded or not: a new file must not take one.
       for (const name of await filesOnDisk(fs)) noteSessionFile(name);
       if (!typesLoaded) await Promise.all([loadOwnTypes(fs), nodeFonts]);
-      set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends });
+      set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null });
 
       // The base loads in the background: the project opens even when the base is slow or unreachable.
       // A reload of the same project keeps a ready base unless `extends` or the base's pin changed

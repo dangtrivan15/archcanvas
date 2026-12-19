@@ -94,6 +94,8 @@ interface UiState {
   cycleSidebarWidth: (direction?: 'forward' | 'backward') => void;
   detailPanelTab: 'properties' | 'notes' | 'codeRefs' | null;
   setDetailPanelTab: (tab: 'properties' | 'notes' | 'codeRefs' | null) => void;
+  /** A file the app loads on demand failed to load: it was updated since this page opened (appUpdate.ts). */
+  appUpdated: boolean;
   showStatusBar: boolean;
   toggleStatusBar: () => void;
   focusMode: boolean;
@@ -198,6 +200,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   detailPanelTab: null,
   setDetailPanelTab: (tab) => set({ detailPanelTab: tab }),
+  appUpdated: false,
 
   // --- Status bar visibility ---
   showStatusBar: initialPanelLayout.showStatusBar,

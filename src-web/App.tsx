@@ -15,6 +15,8 @@ import { StatusBar } from "@/components/layout/StatusBar";
 import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
 import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
 import { ProjectGate } from "@/components/layout/ProjectGate";
+import { AppUpdatedBanner } from "@/components/layout/AppUpdatedBanner";
+import { FileErrorBanner } from "@/components/layout/FileErrorBanner";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
@@ -174,6 +176,8 @@ export function App() {
       <ReactFlowProvider>
         <div className="flex h-screen flex-col">
           <TopMenubar />
+          <AppUpdatedBanner />
+          <FileErrorBanner />
           <ExtendsBanner />
           <DiskChangeBanner />
           <ResizablePanelGroup orientation="horizontal" className="flex-1">

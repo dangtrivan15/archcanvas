@@ -3,6 +3,8 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFileStore } from '@/store/fileStore';
 import { Shine } from '@/components/ui/shine';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
+import { AppUpdatedBanner } from './AppUpdatedBanner';
+import { FileErrorBanner } from './FileErrorBanner';
 import { isDirectoryPickerSupported } from '@/platform/filePicker';
 import { duration, ease } from '@/lib/motion';
 
@@ -15,7 +17,8 @@ import { duration, ease } from '@/lib/motion';
  * Shows error state if the last open attempt failed.
  *
  * Handles URL params for multi-tab/window flow:
- * - ?action=open — auto-fires open() on mount (shows directory picker)
+ * - ?open=<key> — opens the folder another tab picked and saved under <key> (Open… with a
+ *   project already open: the picker can only show in the tab that was clicked)
  * - ?recent=<key> — loads project from IndexedDB handle (web Open Recent)
  */
 export function ProjectGate() {
@@ -33,25 +36,44 @@ export function ProjectGate() {
       const params = new URLSearchParams(window.location.search);
 
       // URL params
-      const action = params.get('action');
+      const openKey = params.get('open');
       const recentKey = params.get('recent');
-      const templateId = params.get('template');
-      if (!action && !recentKey && !templateId) return;
+      if (!openKey && !recentKey) return;
 
       actionFired.current = true;
 
       // Clear the params from the URL so they don't re-trigger on navigation
-      params.delete('action');
+      params.delete('open');
       params.delete('recent');
-      params.delete('template');
       const nextSearch = params.toString();
       const nextUrl = window.location.pathname + (nextSearch ? `?${nextSearch}` : '');
       window.history.replaceState({}, '', nextUrl);
 
-      if (action === 'open') {
-        useFileStore.getState().open();
-      } else if (templateId) {
-        useFileStore.getState().openNewWithTemplate(templateId);
+      if (openKey) {
+        try {
+          const { getHandle, removeHandle, requestHandlePermission } = await import('../../platform/handleStore');
+          const handle = await getHandle(openKey).finally(() => removeHandle(openKey).catch(() => {})); // one use
+          if (!handle) {
+            useFileStore.setState({
+              status: 'error',
+              error: 'The folder to open did not reach this tab. Choose it again with Open….',
+            });
+            return;
+          }
+          // Granted in the tab where it was picked; the grant holds for the whole site.
+          const perm = await requestHandlePermission(handle);
+          if (perm !== 'granted') {
+            useFileStore.setState({ status: 'error', error: 'Permission denied for this project folder.' });
+            return;
+          }
+          const { WebFileSystem } = await import('../../platform/webFileSystem');
+          await useFileStore.getState().openPickedFolder(new WebFileSystem(handle));
+        } catch (err) {
+          useFileStore.setState({
+            status: 'error',
+            error: `Couldn't open the folder: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
       } else if (recentKey) {
         try {
           const { getHandle, requestHandlePermission } = await import('../../platform/handleStore');
@@ -121,6 +143,9 @@ export function ProjectGate() {
             Open a project folder to get started.
           </motion.p>
         </div>
+
+        <AppUpdatedBanner className="w-80 rounded-md border px-4 py-3 text-sm" />
+        <FileErrorBanner className="w-80 rounded-md border px-4 py-3 text-sm" />
 
         {/* Error banner */}
         <AnimatedBanner
