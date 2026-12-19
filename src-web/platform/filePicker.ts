@@ -2,7 +2,8 @@ import type { FileSystem } from './fileSystem';
 
 /**
  * Abstraction for directory picker dialogs.
- * Returns a FileSystem bound to the chosen directory, or null if the user cancelled.
+ * Returns a FileSystem bound to the chosen directory, or null if the user cancelled;
+ * any other failure is thrown.
  */
 export interface FilePicker {
   pickDirectory(): Promise<FileSystem | null>;
@@ -13,15 +14,18 @@ export interface FilePicker {
  */
 class WebFilePicker implements FilePicker {
   async pickDirectory(): Promise<FileSystem | null> {
+    let handle: FileSystemDirectoryHandle;
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const handle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
-      const { WebFileSystem } = await import('./webFileSystem');
-      return new WebFileSystem(handle);
-    } catch {
-      // User cancelled (AbortError) or API not supported
-      return null;
+      handle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
+    } catch (err) {
+      // Only a cancel is a cancel. A refusal (no click in this tab) or a failure is the caller's to report.
+      if (err instanceof DOMException && err.name === 'AbortError') return null;
+      throw err;
     }
+    // Loaded on demand: after a release a page opened earlier can't load it (see appUpdate.ts).
+    const { WebFileSystem } = await import('./webFileSystem');
+    return new WebFileSystem(handle);
   }
 }
 

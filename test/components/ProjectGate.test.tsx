@@ -2,11 +2,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { useFileStore, setFilePicker } from '@/store/fileStore';
 import { ProjectGate } from '@/components/layout/ProjectGate';
-import { getHandle, requestHandlePermission } from '@/platform/handleStore';
+import { getHandle, removeHandle, requestHandlePermission } from '@/platform/handleStore';
+import { useUiStore } from '@/store/uiStore';
 
 // Mock the stored-folder-handle store (web Open Recent)
 vi.mock('@/platform/handleStore', () => ({
   getHandle: vi.fn(),
+  removeHandle: vi.fn().mockResolvedValue(undefined),
   requestHandlePermission: vi.fn(),
 }));
 
@@ -147,15 +149,64 @@ describe('ProjectGate', () => {
     expect(mockGetHandle).not.toHaveBeenCalled();
   });
 
-  it('opens ?action=open through the directory picker and clears the param', async () => {
+  it('opens the folder another tab handed over in ?open=<key>, then forgets the key', async () => {
+    const handle = { name: 'proj' };
+    mockGetHandle.mockResolvedValue(handle as any);
+    mockRequestPermission.mockResolvedValue('granted');
+    const openPickedFolder = vi.fn().mockResolvedValue(undefined);
+    useFileStore.setState({ openPickedFolder } as any);
+    window.history.replaceState({}, '', '/?open=open%3Aabc');
+
+    render(<ProjectGate />);
+
+    await waitFor(() => expect(openPickedFolder).toHaveBeenCalledTimes(1));
+    expect(mockGetHandle).toHaveBeenCalledWith('open:abc');
+    expect(vi.mocked(removeHandle)).toHaveBeenCalledWith('open:abc');
+    expect(mockRequestPermission).toHaveBeenCalledWith(handle);
+    expect(openPickedFolder.mock.calls[0][0].handle).toBe(handle);
+    expect(window.location.search).toBe('');
+  });
+
+  it('reports a folder that was not handed over for ?open=<key>', async () => {
+    mockGetHandle.mockResolvedValue(null);
+    const openPickedFolder = vi.fn();
+    useFileStore.setState({ openPickedFolder } as any);
+    window.history.replaceState({}, '', '/?open=open%3Agone');
+
+    render(<ProjectGate />);
+
+    await waitFor(() =>
+      expect(useFileStore.getState().error).toBe('The folder to open did not reach this tab. Choose it again with Open….'),
+    );
+    expect(openPickedFolder).not.toHaveBeenCalled();
+  });
+
+  it('no longer opens a picker on load for ?action=open (a tab can only show one after a click)', async () => {
     const openMock = vi.fn();
     useFileStore.setState({ open: openMock } as any);
     window.history.replaceState({}, '', '/?action=open');
 
     render(<ProjectGate />);
+    await Promise.resolve();
 
-    await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
-    expect(window.location.search).toBe('');
+    expect(openMock).not.toHaveBeenCalled();
+  });
+
+  it('says when part of the app could not load since the page opened, with a reload', async () => {
+    useUiStore.setState({ appUpdated: true });
+    render(<ProjectGate />);
+    expect(screen.getByText(/Part of ArchCanvas couldn't load: it was updated since this page opened/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    useUiStore.setState({ appUpdated: false });
+  });
+
+  it('shows an error that left the start screen as it was (an Open Recent failure), until dismissed', async () => {
+    useFileStore.setState({ status: 'idle', error: 'Permission denied. Please try again.' });
+    render(<ProjectGate />);
+    expect(screen.getByText('Permission denied. Please try again.')).toBeTruthy();
+    expect(screen.queryByText('Failed to load project')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(useFileStore.getState().error).toBeNull();
   });
 
   it('reopens the stored folder handle for ?recent=<key> after permission is granted', async () => {
