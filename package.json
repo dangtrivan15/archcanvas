@@ -19,6 +19,8 @@
     "lint": "eslint src-web/ src-cli/",
     "test:visual": "playwright test --config playwright.config.visual.ts",
     "test:visual-update": "playwright test --config playwright.config.visual.ts --update-snapshots",
+    "test:visual-linux": "bash scripts/visual-linux.sh",
+    "test:visual-linux-update": "bash scripts/visual-linux.sh --update",
     "typecheck": "tsc --noEmit -p tsconfig.test.json"
   },
   "dependencies": {
