@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, useUpdateNodeInternals, applyNodeChanges } from "@xyflow/react";
-import type { Node as RFNode, Edge as RFEdge, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
+import type { Node as RFNode, Edge as RFEdge, FitViewOptions, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
 import { useCanvasRenderer } from "./hooks/useCanvasRenderer";
 import { useCanvasKeyboard } from "./hooks/useCanvasKeyboard";
 import { useCanvasInteractions } from "./hooks/useCanvasInteractions";
@@ -49,7 +49,8 @@ import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
-import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState } from './mapCanvasData';
+import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState, selectionChanges, withSelection } from './mapCanvasData';
+import { MULTI_SELECT_KEYS } from './multiSelect';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { getFrameModel } from '@/store/frameModel';
 import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
@@ -122,13 +123,15 @@ export function Canvas() {
     frameIdsRef.current = idsWhere(storeNodes, isFrameNode);
     measuredIdsRef.current = idsWhere(storeNodes, isMeasuredNode);
     // Every edit and registry replace maps every node again. ReactFlow keeps each node's measured
-    // size and selection across it (keepReactFlowState), so no node is hidden to be measured again.
+    // size across it (keepReactFlowState), so no node is hidden to be measured again. Every node
+    // then has the store's selection (withSelection), one ReactFlow is given for the first time
+    // too: a paste selects its copies before they are drawn.
     // The selection is read, not subscribed to: selecting must never map the nodes again.
     const selectedIds = useCanvasStore.getState().selectedNodeIds;
     remeasureRef.current.push(...handlesToRemeasure(prev, storeNodes));
     const held = heldRef.current;
     setRfNodes((local) => {
-      const kept = keepReactFlowState(prev, storeNodes, local, selectedIds);
+      const kept = withSelection(keepReactFlowState(prev, storeNodes, local, selectedIds), selectedIds);
       return held ? placeAt(kept, held) : kept;
     });
   }, [storeNodes, canvasId]);
@@ -198,6 +201,7 @@ export function Canvas() {
   // ReactFlow instance — needed by onNodesChange, auto-fit, auto-layout, etc.
   // -------------------------------------------------------------------------
   const reactFlow = useReactFlow();
+  const rfStore = useStoreApi();
 
   useEffect(() => {
     setReactFlowInstance(reactFlow);
@@ -298,7 +302,7 @@ export function Canvas() {
   }, [reactFlow, finishDrop]);
 
   // ---------------------------------------------------------------------------
-  // Rubber-band selection sync: ReactFlow → Zustand (one-directional).
+  // Selection sync: ReactFlow → Zustand.
   // When the user drag-selects nodes on the canvas, ReactFlow fires
   // onSelectionChange with the currently selected nodes. We sync these IDs
   // back to the Zustand store, filtering out ghost nodes which are render-only.
@@ -312,6 +316,43 @@ export function Canvas() {
       useCanvasStore.getState().selectNodes(ids);
     }
   }, []);
+
+  // A box resets ReactFlow's selection when it starts to be drawn (resetSelectedElements in Pane's
+  // pointer-move, before this fires), whatever key is held, and it reports that empty selection,
+  // which onSelectionChange ignores. Clearing the store here keeps the two the same when the box
+  // then holds nothing; a box that holds nodes selects them as it grows.
+  const onSelectionStart = useCallback(() => {
+    useCanvasStore.getState().clearSelection();
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Selection sync: Zustand → ReactFlow.
+  // Escape, Select All, the palette, the context menu, reveal and navigation select through the
+  // store alone, while ReactFlow's own selection is what a drag and the arrow keys move. Each
+  // store change reaches ReactFlow as its own select changes, on the nodes whose flag differs
+  // (withSelection), so no other node becomes a new object. Subscribed outside React so that
+  // selecting never maps the nodes again (that once hid nodes on WebKit, ReactFlow #015); setRfNodes
+  // does render the canvas when a flag differs.
+  // The echo, ReactFlow reporting the same selection back, changes nothing. It also cannot arrive
+  // after a newer store selection: ReactFlow's reports come from sync-lane commits, and React 19 runs
+  // a sync-lane commit's effects inside that commit. A React or ReactFlow upgrade that defers those
+  // effects would reopen that race.
+  // ---------------------------------------------------------------------------
+  useEffect(
+    () =>
+      useCanvasStore.subscribe((state, prev) => {
+        const selected = state.selectedNodeIds;
+        if (selected === prev.selectedNodeIds) return;
+        // ReactFlow draws a box round a selection it made by dragging one, and gives it focus so the
+        // arrow keys move what it holds. A selection the store made has no box.
+        const rf = rfStore.getState();
+        if (rf.nodesSelectionActive && selectionChanges(rf.nodeLookup.values(), selected).length > 0) {
+          rfStore.setState({ nodesSelectionActive: false });
+        }
+        setRfNodes((nds) => withSelection(nds, selected));
+      }),
+    [rfStore],
+  );
 
   // -------------------------------------------------------------------------
   // Delete confirmation state
@@ -345,9 +386,10 @@ export function Canvas() {
     prevBaseStatusRef.current = baseStatus;
     const saved = useNavigationStore.getState().getSavedViewport(useNavigationStore.getState().currentCanvasId);
     if (shouldRefitForCombined(prev, baseStatus, saved)) {
-      // The combined canvas has arrived over the fallback view the first fit framed.
+      // The combined canvas has arrived over the fallback view the first fit framed. One the base
+      // left empty counts as mounted empty: its first node added must not fit.
       hasFittedRef.current = false;
-      mountedWithNodesRef.current = true;
+      mountedWithNodesRef.current = (viewOf(useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) > 0;
       countedOnlyForBaseRef.current = false;
       return;
     }
@@ -362,14 +404,17 @@ export function Canvas() {
   // Entering or leaving a subsystem is a new canvas to frame. The navigation's own fit runs before the
   // frames exist, so this one, which waits for them to be measured, sets the final view.
   // The empty-canvas guard is recomputed for the canvas entered too: an empty one must not fit
-  // (and so restore an old view) when its first node is added later.
+  // (and so restore an old view) when its first node is added later. So is whether it counts as
+  // content only because the base is pending, which decides the guard once the base settles.
   useEffect(() => {
     hasFittedRef.current = false;
+    const count = viewOf(canvasId)?.nodes?.length ?? 0;
     mountedWithNodesRef.current = mountedWithContent(
-      viewOf(canvasId)?.nodes?.length ?? 0,
+      count,
       !!useFileStore.getState().project?.extends,
       useBaseStore.getState().status,
     );
+    countedOnlyForBaseRef.current = mountedWithNodesRef.current && count === 0;
   }, [canvasId]);
 
   useEffect(() => {
@@ -417,6 +462,20 @@ export function Canvas() {
 
     return () => clearTimeout(safetyTimer);
   }, [storeNodes, reactFlow, placementPending, baseWaiting, autoPlacedCount]);
+
+  // ReactFlow holds a fit until a node has been measured: one asked for on an empty canvas would
+  // run on the first node added and frame it at 2x. With nothing to frame, a fit does nothing.
+  const fitNodes = useCallback((options: FitViewOptions) => {
+    if (reactFlow.getNodes().length > 0) void reactFlow.fitView(options);
+  }, [reactFlow]);
+
+  // The controls' Fit View button fits through ReactFlow itself: on an empty canvas its click stops
+  // here, before the button sees it, for the same reason.
+  const stopEmptyControlsFit = useCallback((e: React.MouseEvent) => {
+    if (reactFlow.getNodes().length === 0 && (e.target as Element).closest('.react-flow__controls-fitview')) {
+      e.stopPropagation();
+    }
+  }, [reactFlow]);
 
   const handleAutoLayout = useCallback(async () => {
     const navState = useNavigationStore.getState();
@@ -471,8 +530,8 @@ export function Canvas() {
     applyLayout(canvasId, positions);
 
     // Fit view after layout settles
-    requestAnimationFrame(() => reactFlow.fitView({ duration: viewportDuration(400), padding: 0.15 }));
-  }, [reactFlow]);
+    requestAnimationFrame(() => fitNodes({ duration: viewportDuration(400), padding: 0.15 }));
+  }, [fitNodes]);
 
   useCanvasKeyboard({ onOpenPalette: openPalette, onAutoLayout: handleAutoLayout, onGoUp: goUp });
 
@@ -481,7 +540,7 @@ export function Canvas() {
   // LeftToolbar buttons
   // -------------------------------------------------------------------------
   useEffect(() => {
-    const handleFitView = () => reactFlow.fitView({ duration: viewportDuration(300) });
+    const handleFitView = () => fitNodes({ duration: viewportDuration(300) });
     const handleLayout = () => void handleAutoLayout();
     const handleOpenPalette = (e: Event) => {
       const detail = (e as CustomEvent<{ prefix?: string; mode?: string }>).detail;
@@ -496,7 +555,7 @@ export function Canvas() {
       window.removeEventListener('archcanvas:auto-layout', handleLayout);
       window.removeEventListener('archcanvas:open-palette', handleOpenPalette);
     };
-  }, [reactFlow, handleAutoLayout, openPalette]);
+  }, [fitNodes, handleAutoLayout, openPalette]);
 
   // ---------------------------------------------------------------------------
   // Zoom tier tracking — updates CSS class on the wrapper for density control
@@ -580,7 +639,6 @@ export function Canvas() {
   // Stands in for ReactFlow's double-click zoom (switched off below), whose
   // fixed 250 ms d3 tween ignores reduced motion (R6). Same gesture: x2 around
   // the cursor, x0.5 with Shift, on this canvas's empty pane only.
-  const rfStore = useStoreApi();
   const onPaneDoubleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as Element;
     // Not a node, edge or control, nor the pane of a subsystem preview inside a node.
@@ -656,8 +714,8 @@ export function Canvas() {
   // -------------------------------------------------------------------------
 
   const handleCanvasFitView = useCallback(() => {
-    reactFlow.fitView({ duration: viewportDuration(300) });
-  }, [reactFlow]);
+    fitNodes({ duration: viewportDuration(300) });
+  }, [fitNodes]);
 
   const handleNodeEditProperties = useCallback((nodeId: string) => {
     useCanvasStore.getState().selectNodes([nodeId]);
@@ -711,6 +769,7 @@ export function Canvas() {
       ref={canvasRootRef}
       data-testid="main-canvas"
       className={`relative h-full w-full zoom-tier-${zoomTier}`}
+      onClickCapture={stopEmptyControlsFit}
     >
       <Breadcrumb />
       <UnavailableCanvas />
@@ -718,6 +777,7 @@ export function Canvas() {
       <ReactFlow
         nodes={rfNodes}
         edges={edges}
+        onSelectionStart={onSelectionStart}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         proOptions={{ hideAttribution: true }}
@@ -728,6 +788,11 @@ export function Canvas() {
         // engine — exactly the symptom of the disappearing-node bug if a stray
         // Backspace fires (e.g., WKWebView synthesizing it from gestures).
         deleteKeyCode={null}
+        // Shift-click adds a node to the selection, as Cmd-click (Ctrl-click off a Mac) does. A box is
+        // a plain drag on the empty canvas in Select mode, and no key draws one: with Shift as the box
+        // key, a Shift-press on a node that moves a pixel would start a box and lose the click.
+        multiSelectionKeyCode={MULTI_SELECT_KEYS}
+        selectionKeyCode={null}
         panOnDrag={toolMode === 'pan' ? true : [1, 2]}
         panOnScroll
         zoomOnScroll={false}

@@ -5,6 +5,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
+import { useCanvasStore } from '@/store/canvasStore';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -426,6 +427,34 @@ describe('navigationStore', () => {
       expect(useNavigationStore.getState().getSavedViewport('canvas-a')).toEqual({ x: 1, y: 2, zoom: 1 });
       expect(useNavigationStore.getState().getSavedViewport('canvas-b')).toEqual({ x: 3, y: 4, zoom: 2 });
     });
+  });
+
+  // A node of the same id on the canvas entered is another node: the selection stays behind.
+  describe('every route to another canvas leaves the selection behind', () => {
+    const nav = () => useNavigationStore.getState();
+    const routes: [string, 'root' | 'subsystem', () => void][] = [
+      ['diveIn', 'root', () => nav().diveIn('svc-api')],
+      ['goUp', 'subsystem', () => nav().goUp()],
+      ['goToRoot', 'subsystem', () => nav().goToRoot()],
+      ['goToBreadcrumb', 'subsystem', () => nav().goToBreadcrumb(0)],
+      ['navigateTo a subsystem', 'root', () => nav().navigateTo('svc-api')],
+      ['navigateTo the root', 'subsystem', () => nav().navigateTo(ROOT_CANVAS_KEY)],
+    ];
+
+    for (const [name, from, go] of routes) {
+      it(name, async () => {
+        await seedMultiCanvas();
+        if (from === 'subsystem') nav().diveIn('svc-api');
+        const before = nav().currentCanvasId;
+        useCanvasStore.setState({ selectedNodeIds: new Set(['db']), selectedEdgeKeys: new Set(['db→svc-api']) });
+
+        go();
+
+        expect(nav().currentCanvasId).not.toBe(before);
+        expect(useCanvasStore.getState().selectedNodeIds.size).toBe(0);
+        expect(useCanvasStore.getState().selectedEdgeKeys.size).toBe(0);
+      });
+    }
   });
 
   describe('an extending project', () => {

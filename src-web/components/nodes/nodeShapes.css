@@ -148,25 +148,27 @@
   z-index: 1;
 }
 
-/* The metadata badges sit top right, where the face would     */
-/* hide them. They end where the text does (the padding-right  */
-/* above), clear of the face.                                  */
-.node-shape-pipe .arch-node-badges {
-  right: 24px;
-}
-
 /* ---------------------------------------------------------- */
 /* Clip-path shapes: outline drawn inside the polygon          */
 /* clip-path clips borders, box-shadows AND filters (filters   */
 /* apply before clipping), so these shapes stack three         */
 /* polygons instead, each inset by the one before it:          */
-/*   outline — the element's own background                    */
-/*   band    — ::before, an inner band: the fill colour at     */
-/*             rest, the outline colour on hover, the          */
-/*             selection ring colour when selected             */
+/*   outline — ::before                                        */
+/*   band    — the header's ::before, an inner band: the fill  */
+/*             colour at rest, the outline colour on hover,    */
+/*             the selection ring colour when selected         */
 /*   fill    — ::after                                         */
-/* The diamond keeps its text unclipped, so its layers are     */
-/* ::before, the header's ::before and ::after (see below).    */
+/* Each shape sets its polygon as --_clip. Only these layers   */
+/* are clipped, never the node, so its text, badges and        */
+/* handles are drawn whole.                                    */
+/* A slanted corner keeps the size it has on a short node,     */
+/* so the badges and the text, placed in px from the edges,    */
+/* stay inside however wide or tall the node grows: its run    */
+/* across is a fixed length, not a percentage, and so is the   */
+/* octagon's corner height (key-argument lines make a node     */
+/* taller). A slope that spans the node's height, or meets     */
+/* the other at a tip, stays a percentage. The diamond is the  */
+/* exception: its slopes are its shape.                        */
 /* ---------------------------------------------------------- */
 
 :is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
@@ -175,36 +177,55 @@
   --_shape-stroke: 1.5px;
   --_shape-band: 1px;
   --_shape-band-bg: var(--_node-bg);
+  border: none;
+  border-radius: 0;
+  /* The node's own box is a rectangle: the layers paint the shape. The
+     namespace, state and diff rules each set a background, so this must win. */
+  background-color: transparent !important;
   /* A box-shadow is a rectangle: never draw one around a polygon. */
   box-shadow: none !important;
-}
-
-:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
-    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom) {
-  background-color: var(--_node-border) !important;
   isolation: isolate;
-  transition: background-color 150ms ease;
 }
 
 :is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
-    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom)::before,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond)::before,
 :is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
-    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom)::after {
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond) > .arch-node-header::before,
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond)::after {
   content: '';
   position: absolute;
-  clip-path: inherit;
+  clip-path: var(--_clip);
   z-index: -1;
 }
 
+/* Outline layer */
 :is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
-    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom)::before {
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond)::before {
+  inset: 0;
+  background-color: var(--_node-border);
+  transition: background-color 150ms ease;
+}
+
+/* Band layer. A node has only two pseudo-elements of its own, so the header
+   lends one. The header is not positioned, so this layer is placed against the
+   node box, and the header's overflow: hidden doesn't clip it. */
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond) > .arch-node-header::before {
   inset: var(--_shape-stroke);
   background-color: var(--_shape-band-bg);
   transition: background-color 150ms ease;
 }
 
+/* Fill layer */
 :is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
-    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom)::after {
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond)::after {
   inset: calc(var(--_shape-stroke) + var(--_shape-band));
   background-color: var(--_node-bg);
 }
@@ -241,12 +262,9 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-hexagon {
-  clip-path: polygon(14% 0%, 86% 0%, 100% 50%, 86% 100%, 14% 100%, 0% 50%);
-  border-radius: 0;
-  border: none;
+  --_clip: polygon(21px 0%, calc(100% - 21px) 0%, 100% 50%, calc(100% - 21px) 100%, 21px 100%, 0% 50%);
   padding: 12px 24px;
   min-width: var(--node-min-width-md, 140px);
-  background-color: var(--node-instance-bg, var(--color-node-bg));
 }
 
 /* ---------------------------------------------------------- */
@@ -254,9 +272,7 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-parallelogram {
-  clip-path: polygon(12% 0%, 100% 0%, 88% 100%, 0% 100%);
-  border-radius: 0;
-  border: none;
+  --_clip: polygon(21px 0%, 100% 0%, calc(100% - 21px) 100%, 0% 100%);
   padding: 10px 24px;
   min-width: var(--node-min-width-md, 140px);
 }
@@ -328,48 +344,12 @@
 
 /* ---------------------------------------------------------- */
 /* Shape: diamond                                              */
-/* Clip-path lives on the layers so text is never clipped.     */
 /* ---------------------------------------------------------- */
 
 .node-shape-diamond {
-  border-radius: 0;
-  border: none;
+  --_clip: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
   padding: 16px 28px;
   min-width: var(--node-min-width-md, 140px);
-  background-color: transparent !important;
-  position: relative;
-  isolation: isolate;
-}
-
-.node-shape-diamond::before,
-.node-shape-diamond > .arch-node-header::before,
-.node-shape-diamond::after {
-  content: '';
-  position: absolute;
-  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
-  z-index: -1;
-}
-
-/* Outline layer */
-.node-shape-diamond::before {
-  inset: 0;
-  background-color: var(--_node-border);
-  transition: background-color 150ms ease;
-}
-
-/* Band layer. The diamond has only two pseudo-elements of its own, so the
-   header lends one. The header is not positioned, so this layer is placed
-   against the node box, and the header's overflow: hidden doesn't clip it. */
-.node-shape-diamond > .arch-node-header::before {
-  inset: var(--_shape-stroke);
-  background-color: var(--_shape-band-bg);
-  transition: background-color 150ms ease;
-}
-
-/* Fill layer */
-.node-shape-diamond::after {
-  inset: calc(var(--_shape-stroke) + var(--_shape-band));
-  background-color: var(--_node-bg);
 }
 
 /* Diamond — center-align header text for visual harmony */
@@ -388,9 +368,7 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-trapezoid {
-  clip-path: polygon(10% 0%, 90% 0%, 100% 100%, 0% 100%);
-  border-radius: 0;
-  border: none;
+  --_clip: polygon(14px 0%, calc(100% - 14px) 0%, 100% 100%, 0% 100%);
   padding: 10px 20px;
   min-width: var(--node-min-width-md, 140px);
 }
@@ -400,9 +378,8 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-octagon {
-  clip-path: polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%);
-  border-radius: 0;
-  border: none;
+  --_clip: polygon(49px 0%, calc(100% - 49px) 0%, 100% 18px, 100% calc(100% - 18px),
+                   calc(100% - 49px) 100%, 49px 100%, 0% calc(100% - 18px), 0% 18px);
   padding: 12px 20px;
   min-width: var(--node-min-width-md, 140px);
 }
@@ -417,10 +394,8 @@
 .node-shape-pentagon {
   --_pentagon-roof: 20px;
   --_pentagon-foot: 20px;
-  clip-path: polygon(50% 0%, 100% var(--_pentagon-roof), calc(100% - var(--_pentagon-foot)) 100%,
-                     var(--_pentagon-foot) 100%, 0% var(--_pentagon-roof));
-  border-radius: 0;
-  border: none;
+  --_clip: polygon(50% 0%, 100% var(--_pentagon-roof), calc(100% - var(--_pentagon-foot)) 100%,
+                   var(--_pentagon-foot) 100%, 0% var(--_pentagon-roof));
   padding: 22px 26px 14px;
   min-width: var(--node-min-width-md, 140px);
 }
@@ -430,11 +405,16 @@
 /* ---------------------------------------------------------- */
 
 .node-shape-arrow-right {
-  clip-path: polygon(0% 0%, 75% 0%, 100% 50%, 75% 100%, 0% 100%);
-  border-radius: 0;
-  border: none;
+  --_clip: polygon(0% 0%, calc(100% - 40px) 0%, 100% 50%, calc(100% - 40px) 100%, 0% 100%);
   padding: 10px 28px 10px 16px;
   min-width: var(--node-min-width-md, 140px);
+}
+
+/* The tip meets at half the node's height, so on a taller node it slopes in further at the
+   title's height: the title keeps 12px more room on that side. A node with badges gives its
+   title more room than this, through the more specific badge rule further down. */
+.node-shape-arrow-right > .arch-node-header {
+  padding-right: 12px;
 }
 
 /* ---------------------------------------------------------- */
@@ -447,12 +427,13 @@
 }
 
 /* ---------------------------------------------------------- */
-/* Shape: custom (arbitrary clip-path via inline style)        */
+/* Shape: custom (the NodeDef's own clip-path)                 */
+/* NodeRenderer passes the NodeDef's polygon in as             */
+/* --node-clip-path.                                           */
 /* ---------------------------------------------------------- */
 
 .node-shape-custom {
-  border-radius: 0;
-  border: none;
+  --_clip: var(--node-clip-path);
 }
 
 /* ---------------------------------------------------------- */
@@ -572,7 +553,7 @@
   .arch-node,
   .arch-node::before,
   .node-shape-container,
-  .node-shape-diamond > .arch-node-header::before {
+  .arch-node > .arch-node-header::before {
     transition: none;
   }
 }
@@ -721,10 +702,24 @@
 .node-shape-rounded-rect { --pad-right: 16px; }
 .node-shape-pentagon { --pad-right: 26px; }
 .node-shape-arrow-right { --pad-right: 28px; }
+/* The pipe's end face would hide the badges: they end where its text does, clear of the face. */
 .node-shape-pipe {
   --pad-right: 24px;
   --badge-right: 24px;
 }
+
+/* Where an outline slopes away at the right, the strip moves in along the slope,
+   so every badge is drawn inside the outline. The pentagon's roof leaves no room
+   at the top, so its strip also moves down, level with its header. In px, not %:
+   the header's room below reads --badge-right in a padding, where a % would
+   resolve against the node's content box instead of the node. */
+.node-shape-parallelogram,
+.node-shape-pentagon { --badge-right: 10px; }
+.node-shape-trapezoid { --badge-right: 16px; }
+.node-shape-hexagon { --badge-right: 20px; }
+.node-shape-diamond { --badge-right: 24px; }
+.node-shape-octagon,
+.node-shape-arrow-right { --badge-right: 38px; }
 
 .arch-node.has-badges > .arch-node-header {
   padding-right: max(0px, calc(
@@ -745,10 +740,14 @@
 .arch-node-badges {
   position: absolute;
   top: 4px;
-  right: 4px;
+  right: var(--badge-right);
   display: flex;
   align-items: center;
   gap: 3px;
+}
+
+.node-shape-pentagon .arch-node-badges {
+  top: 22px;
 }
 
 .arch-node-badge {

@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { openMemoryProject } from './helpers/memoryProject';
 import { drag } from './helpers/zoneProject';
+import { selectedBy } from './helpers/selection';
 import { diveIntoSubsystem, waitForViewportToSettle } from './e2e-helpers';
 
 // Every node is mapped again when the node registry is replaced (the NodeDef watcher, an install,
@@ -60,7 +61,8 @@ async function replaceType(page: Page, content: string) {
   );
 }
 
-type Change = 'registry' | 'rename';
+/** `escape`: the Escape key pressed where focus is, as a user clears a selection. */
+type Change = 'registry' | 'rename' | 'escape';
 
 /**
  * Runs `change` while recording the nodes drawn with `visibility: hidden`: on every frame, at
@@ -108,17 +110,24 @@ async function hiddenWhile(page: Page, change: Change): Promise<{ applied: boole
       await nextFrame();
       await new Promise((r) => setTimeout(r, 6));
 
-      let applied: boolean;
+      // Nodes render the store's selection, so what Escape did is read once they have been drawn again.
+      const selected = () => document.querySelectorAll(`${canvas} .arch-node.selected`).length;
+      let applied: boolean | undefined;
+      let selectedBefore = 0;
       if (kind === 'registry') {
         const registry = w.__archcanvas_registryStore__.getState();
         const before = registry.registry;
         await registry.reloadProjectLocal(w.__archcanvas_fileStore__.getState().fs);
         applied = w.__archcanvas_registryStore__.getState().registry !== before;
-      } else {
+      } else if (kind === 'rename') {
         const result = w.__archcanvas_graphStore__.getState().updateNode('__root__', 'b', { displayName: 'Billing API' });
         applied = result.ok === true;
+      } else {
+        selectedBefore = selected();
+        (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       }
       for (let i = 0; i < 20; i++) await nextFrame();
+      applied ??= selectedBefore > 0 && selected() === 0;
       on = false;
       late.disconnect();
       styles.disconnect();
@@ -183,21 +192,36 @@ test.describe('a node mapped again', () => {
     const c = await boxOf(page, 'c');
     // A box drawn round both from the empty pane.
     await drag(page, { x: c.x + c.width + 12, y: c.y + c.height + 12 }, { x: b.x - 12, y: b.y - 12 });
-    const selectedBy = async () => ({
-      // ReactFlow's own selection: what a drag moves, and the box drawn round a selection.
-      reactFlow: await page.locator(`${CANVAS} .react-flow__node.selected`).evaluateAll((els) => els.map((e) => e.getAttribute('data-id')).sort()),
-      // The app's selection store, which every node renders from.
-      store: await page.locator(`${CANVAS} .react-flow__node:has(> .arch-node.selected)`).evaluateAll((els) => els.map((e) => e.getAttribute('data-id')).sort()),
-    });
-    await expect.poll(selectedBy).toEqual({ reactFlow: ['b', 'c'], store: ['b', 'c'] });
+    await expect.poll(() => selectedBy(page)).toEqual({ reactFlow: ['b', 'c'], store: ['b', 'c'] });
 
     const { applied } = await hiddenWhile(page, 'registry');
     expect(applied).toBe(true);
 
-    expect(await selectedBy()).toEqual({ reactFlow: ['b', 'c'], store: ['b', 'c'] });
+    expect(await selectedBy(page)).toEqual({ reactFlow: ['b', 'c'], store: ['b', 'c'] });
     const rect = await page.locator(`${CANVAS} .react-flow__nodesselection-rect`).boundingBox();
     expect(rect).not.toBeNull();
     expect(rect!.height).toBeGreaterThan(c.y + c.height - b.y - 2);
+  });
+
+  // Escape tells ReactFlow too, with its own select changes: only the nodes whose flag changes get
+  // new objects, and they keep their measured size, so none is hidden then or at the next redraw.
+  test('a box selection cleared by Escape hides no node, then or at the next redraw', async ({ page }) => {
+    const b = await boxOf(page, 'b');
+    const c = await boxOf(page, 'c');
+    await drag(page, { x: c.x + c.width + 12, y: c.y + c.height + 12 }, { x: b.x - 12, y: b.y - 12 });
+    await expect.poll(() => selectedBy(page)).toEqual({ reactFlow: ['b', 'c'], store: ['b', 'c'] });
+
+    const escape = await hiddenWhile(page, 'escape');
+    expect(escape.applied).toBe(true);
+    expect(escape.hidden).toEqual([]);
+    expect(await selectedBy(page)).toEqual({ reactFlow: [], store: [] });
+    await expect(page.locator(`${CANVAS} .react-flow__nodesselection-rect`)).toHaveCount(0);
+
+    const redraw = await hiddenWhile(page, 'rename');
+    expect(redraw.applied).toBe(true);
+    expect(redraw.hidden).toEqual([]);
+    expect(await selectedBy(page)).toEqual({ reactFlow: [], store: [] });
+    await expect(page.locator(`${CANVAS} .react-flow__nodesselection-rect`)).toHaveCount(0);
   });
 
   test("a zone's frame grows round a node its type makes wider", async ({ page }) => {

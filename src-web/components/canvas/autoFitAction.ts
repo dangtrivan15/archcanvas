@@ -56,6 +56,24 @@ export function resolveAutoFitAction(
   return { type: 'fitView' };
 }
 
+/** The view of a canvas with nothing on it: where a new, empty project opens. */
+export const DEFAULT_VIEWPORT: Viewport = { x: 0, y: 0, zoom: 1 };
+
+export type ArrivalAction =
+  | { type: 'restoreViewport'; viewport: Viewport }
+  | { type: 'fitView' }
+  | { type: 'defaultView' };
+
+/**
+ * What navigation shows on arriving in a canvas: the view saved when it was left, else the canvas
+ * framed. A canvas with nothing to frame shows the default view instead: ReactFlow holds a fit
+ * until a node has been measured, so a fit there would run on the first node added, at 2x.
+ */
+export function resolveArrivalAction(savedViewport: Viewport | undefined, hasNodes: boolean): ArrivalAction {
+  if (savedViewport) return { type: 'restoreViewport', viewport: savedViewport };
+  return hasNodes ? { type: 'fitView' } : { type: 'defaultView' };
+}
+
 /**
  * An extending project's combined canvas does not exist until its base has loaded,
  * so the canvas it will show is not the one on screen yet: the fit waits for it.

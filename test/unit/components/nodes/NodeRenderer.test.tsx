@@ -436,7 +436,7 @@ describe('NodeRenderer', () => {
     expect(node.className).toContain('node-shape-diamond');
   });
 
-  it('applies node-shape-custom class and inline clipPath for custom shape objects', () => {
+  it('applies node-shape-custom class and passes a custom shape polygon to its layers, not the node', () => {
     const customShape = { clipPath: 'polygon(50% 0%, 100% 100%, 0% 100%)' };
     const { container } = render(
       <NodeRenderer
@@ -449,7 +449,9 @@ describe('NodeRenderer', () => {
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('node-shape-custom');
-    expect(node.style.clipPath).toBe('polygon(50% 0%, 100% 100%, 0% 100%)');
+    // The layers that draw the outline read the polygon; clipping the node would cut its badges and handles.
+    expect(node.style.getPropertyValue('--node-clip-path')).toBe('polygon(50% 0%, 100% 100%, 0% 100%)');
+    expect(node.style.clipPath).toBe('');
   });
 
   it('renders named port handles when nodeDef defines ports', () => {

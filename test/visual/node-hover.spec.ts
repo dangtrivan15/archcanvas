@@ -238,3 +238,72 @@ test.describe("Node hover states — visual regression (custom-type outlines)", 
 
   shapeStateTests(LEGACY_SHAPE_NODES);
 });
+
+// -------------------------------------------------------------------------
+// Clip-path outlines with metadata badges
+// -------------------------------------------------------------------------
+
+/** The outlines drawn with a clip-path. Their polygon clips only the layers that paint them. */
+const CLIP_SHAPES = ["trapezoid", "hexagon", "octagon", "pentagon", "arrow-right", "parallelogram", "diamond"];
+
+/** A custom outline: the NodeDef gives its own polygon. */
+const PENNANT_NODEDEF = `kind: NodeDef
+apiVersion: v1
+metadata:
+  name: pennant
+  namespace: legacy
+  version: 1.0.0
+  displayName: pennant
+  description: A custom type drawn with its own polygon.
+  icon: Boxes
+  shape:
+    clipPath: "polygon(0 0, 100% 0, 100% 70%, 50% 100%, 0 70%)"
+spec: {}
+`;
+
+test.describe("Clip-path outlines with metadata badges — visual regression", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/");
+    await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+    await openMemoryProject(
+      page,
+      {
+        ...legacyShapeFiles("legacy", CLIP_SHAPES),
+        ".archcanvas/nodedefs/legacy-pennant.yaml": PENNANT_NODEDEF,
+        ".archcanvas/main.yaml": NO_NODES,
+      },
+      "legacy",
+    );
+  });
+
+  const BADGES = {
+    notes: [{ author: "ops", content: "Partitioned by customer id." }],
+    codeRefs: ["src/orders/queue.ts"],
+  };
+
+  // Both badges sit inside the outline, and the handles show whole. A badge cut or moved differs
+  // from these baselines in hundreds of pixels; the suite's 1% allowance would hide a small one,
+  // so these allow 10.
+  for (const shape of [...CLIP_SHAPES, "custom"]) {
+    const type = shape === "custom" ? "legacy/pennant" : `legacy/${shape}`;
+
+    test(`${shape} with badges: default state`, async ({ page }) => {
+      await addNodeViaStore(page, `test-${shape}`, type, "Orders", undefined, BADGES);
+      const node = nodeLocator(page, shape);
+      await expect(node.locator(".arch-node-badge")).toHaveCount(2);
+      await page.mouse.move(1, 1);
+      await expect(node).toHaveScreenshot(`${shape}-badges-default.png`, { maxDiffPixels: 10 });
+    });
+
+    test(`${shape} with badges: selected state`, async ({ page }) => {
+      await addNodeViaStore(page, `test-${shape}`, type, "Orders", undefined, BADGES);
+      const node = nodeLocator(page, shape);
+      await expect(node.locator(".arch-node-badge")).toHaveCount(2);
+      await node.click();
+      await page.waitForTimeout(100);
+      await node.hover({ force: true });
+      await page.waitForTimeout(250);
+      await expect(node).toHaveScreenshot(`${shape}-badges-selected.png`, { maxDiffPixels: 10 });
+    });
+  }
+});

@@ -324,7 +324,64 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
     expect(useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'api', { description: undefined }).ok).toBe(true);
     expect(patchData().nodes).toEqual([{ id: 'api', description: undefined }]);
     expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'api').ok).toBe(true);
-    expect(patchData().nodes).toEqual([]);
+    expect(patchData().nodes).toEqual([{ id: 'api', remove: true }]);
+  });
+
+  describe.each(['failed', 'loading'] as const)('a delete or contains edit while the base is %s', (status) => {
+    const notReady = () => useBaseStore.setState({ status, canvases: new Map() });
+    const remove = (id: string) => useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, id);
+
+    it("deleting a base node's entry writes remove: true and the node stays gone when the base loads", () => {
+      open(c({ nodes: [{ id: 'api', description: 'mine' }] }));
+      notReady();
+      expect(remove('api').ok).toBe(true);
+      expect(patchData().nodes).toEqual([{ id: 'api', remove: true }]);
+
+      useBaseStore.setState({ status: 'ready', canvases: new Map([[ROOT_CANVAS_KEY, baseRoot]]) });
+      const shown = getCombined(ROOT_CANVAS_KEY)!.canvas;
+      expect((shown.nodes ?? []).map((n) => n.id)).toEqual(['db']);
+      expect(shown.edges ?? []).toEqual([]);
+    });
+
+    it('the fallback delete writes the same patch file as the base-ready delete', () => {
+      const patch = {
+        nodes: [
+          { id: 'api', description: 'mine' },
+          { id: 'mine', add: true, type: 'compute/service' },
+        ],
+        edges: [
+          { from: { node: 'api' }, to: { node: 'mine' }, add: true },
+          { from: { node: 'db' }, to: { node: 'api' }, remove: true },
+          { from: { node: 'db' }, to: { node: 'mine' }, add: true },
+        ],
+      };
+      open(c(JSON.parse(JSON.stringify(patch))));
+      expect(remove('api').ok).toBe(true);
+      const ready = patchData();
+
+      open(c(JSON.parse(JSON.stringify(patch))));
+      notReady();
+      expect(remove('api').ok).toBe(true);
+      expect(patchData()).toEqual(ready);
+    });
+
+    it('an add: true entry still just disappears', () => {
+      open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'mine', add: true, type: 'compute/service' }] }));
+      notReady();
+      expect(remove('mine').ok).toBe(true);
+      expect(patchData().nodes).toEqual([{ id: 'api', description: 'mine' }]);
+    });
+
+    it('a bare contains list on a base node\'s entry is refused while the base is not ready', () => {
+      open(c({ nodes: [{ id: 'api', description: 'mine' }] }));
+      notReady();
+      const before = patchData();
+      expect(useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'api', { contains: ['db'] })).toEqual({
+        ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId: 'api' },
+      });
+      expect(patchData()).toBe(before);
+      expect(useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'api', { contains: { append: ['db'] } }).ok).toBe(true);
+    });
   });
 
   it('addNode, createSubsystem and addEntity refuse a name the combined canvas already shows', () => {

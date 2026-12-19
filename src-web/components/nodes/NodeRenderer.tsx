@@ -77,8 +77,9 @@ export function NodeRenderer({ data }: NodeRendererProps) {
       style['--node-instance-bg'] = instanceColor;
       style['--node-instance-border'] = instanceColor;
     }
+    // The outline's layers clip to this (nodeShapes.css); the node itself stays unclipped.
     if (customClipPath) {
-      style['clipPath'] = customClipPath;
+      style['--node-clip-path'] = customClipPath;
     }
     if (badgeCount > 0) {
       style['--badge-count'] = String(badgeCount);

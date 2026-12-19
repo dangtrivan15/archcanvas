@@ -1,6 +1,8 @@
 import { useReactFlow } from '@xyflow/react';
 import { useNavigationStore } from '@/store/navigationStore';
+import { viewOf } from '@/store/combinedCanvas';
 import { prefersReducedMotion, viewportDuration } from '@/lib/motion';
+import { DEFAULT_VIEWPORT, resolveArrivalAction } from '../autoFitAction';
 
 /** Length of each viewport tween: the zoom away from the canvas being left, and the restore on arrival. */
 const NAV_TWEEN_MS = 300;
@@ -28,11 +30,14 @@ export function useCanvasNavigation() {
   const restoreOrFitView = () => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
     const saved = useNavigationStore.getState().getSavedViewport(canvasId);
-    if (saved) {
-      reactFlow.setViewport(saved, { duration: navTweenMs() });
-    } else {
-      reactFlow.fitView({ duration: navTweenMs() });
-    }
+    // Read from the store: ReactFlow still holds the nodes of the canvas just left. Nodes a pending
+    // base will bring do not count: the canvas's own fit frames them when they arrive.
+    const hasNodes = (viewOf(canvasId)?.nodes?.length ?? 0) > 0;
+    const action = resolveArrivalAction(saved, hasNodes);
+    const duration = navTweenMs();
+    if (action.type === 'restoreViewport') reactFlow.setViewport(action.viewport, { duration });
+    else if (action.type === 'defaultView') reactFlow.setViewport(DEFAULT_VIEWPORT, { duration });
+    else reactFlow.fitView({ duration });
   };
 
   /** Saves the view, runs `leave` for `leaveMs`, switches canvas, then restores; ignored while another runs. */

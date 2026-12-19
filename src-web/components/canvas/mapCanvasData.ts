@@ -1,4 +1,5 @@
-import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
+import { applyNodeChanges } from '@xyflow/react';
+import type { Node as RFNode, Edge as RFEdge, NodeSelectionChange } from '@xyflow/react';
 import { hasNodeType, listEntries, isAppend, type Canvas, type InlineNode } from '@/types';
 import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types';
 import { PROTOCOL_STYLES } from './types';
@@ -349,6 +350,32 @@ export function keepReactFlowState(
     return measured || selected ? { ...n, ...(measured && { measured }), ...(selected && { selected }) } : n;
   });
   return out.length === local.length && out.every((n, i) => n === local[i]) ? local : out;
+}
+
+/**
+ * ReactFlow's own select changes that give `nodes` the store's selection: one for each node whose
+ * flag differs, and none for a node ReactFlow doesn't let be selected (a ghost).
+ */
+export function selectionChanges(
+  nodes: Iterable<Pick<RFNode, 'id' | 'selected' | 'selectable'>>,
+  selectedIds: ReadonlySet<string>,
+): NodeSelectionChange[] {
+  const changes: NodeSelectionChange[] = [];
+  for (const n of nodes) {
+    const selected = selectedIds.has(n.id);
+    if (n.selectable !== false && !!n.selected !== selected) changes.push({ type: 'select', id: n.id, selected });
+  }
+  return changes;
+}
+
+/**
+ * `nodes` with the store's selection, applied as ReactFlow applies a click: only the nodes whose
+ * flag changes become new objects, and each keeps its measured size, so ReactFlow hides none of them
+ * to measure it again. Returns `nodes` itself when every flag already agrees.
+ */
+export function withSelection<N extends RFNode>(nodes: N[], selectedIds: ReadonlySet<string>): N[] {
+  const changes = selectionChanges(nodes, selectedIds);
+  return changes.length > 0 ? applyNodeChanges(changes, nodes) : nodes;
 }
 
 /**
