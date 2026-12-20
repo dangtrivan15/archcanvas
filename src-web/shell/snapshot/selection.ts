@@ -21,6 +21,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * `bytes` as text when they are UTF-8, else null. The app reads `.archcanvas/` only as text. `keepBom` keeps a
+ * leading byte-order mark, so writing the text back gives the same bytes.
+ */
+export function utf8Text(bytes: Uint8Array, keepBom = false): string | null {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: keepBom }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 /** A main.yaml's top-level mapping, or null when it doesn't parse to one: opening the copy reports that file. */
 export function mainMapping(text: string): Record<string, unknown> | null {
   let doc: unknown;
@@ -103,7 +115,12 @@ export async function selectProjectFiles(files: File[]): Promise<Selection> {
     if (rel.startsWith(prefix)) byPath.set(rel.slice(at.strip.length), file);
   }
 
-  const main = mainMapping(await byPath.get(MAIN)!.text());
+  // A copy leaves out files that aren't text; without main.yaml it would be no project at all.
+  const mainText = utf8Text(new Uint8Array(await byPath.get(MAIN)!.arrayBuffer()));
+  if (mainText === null) {
+    return { ok: false, reason: `${MAIN} isn't UTF-8 text, so ArchCanvas can't read this project.` };
+  }
+  const main = mainMapping(mainText);
   const copies = await referencedCopies(byPath, main);
   const picked: PickedFile[] = [];
   for (const [path, file] of byPath) {

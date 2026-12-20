@@ -4,10 +4,10 @@ import type { FileSystem } from '../../platform/fileSystem';
 import { openDB, STORE_NAME } from '../../platform/handleStore';
 import type { InMemoryFileSystem } from '../../platform/inMemoryFileSystem';
 import { normalizeInsideRoot } from '../../platform/pathGuard';
-import { snapshotSource, type ProjectSource } from '../../platform/projectSource';
+import { NO_PROJECT_TEXT, snapshotSource, type ProjectSource } from '../../platform/projectSource';
 import { WebFileSystem, webPathParts } from '../../platform/webFileSystem';
 import type { EnsureDeps } from '../../storage/pins/ensurePin';
-import type { Selection } from './selection';
+import { utf8Text, type Selection } from './selection';
 import { vendorBases } from './vendorBases';
 
 export interface CopyMeta {
@@ -54,14 +54,6 @@ export interface SnapshotStore {
   remove(id: string): Promise<void>;
 }
 
-/** A picked file that isn't UTF-8 text. Copies hold text only: storing other bytes as text would change them. */
-export class NotTextError extends Error {
-  constructor(readonly path: string) {
-    super(`${path} isn't a text file, and a copy holds only text. Remove it from the .archcanvas folder and pick the folder again.`);
-    this.name = 'NotTextError';
-  }
-}
-
 const SNAPSHOTS = 'snapshots';
 const MAIN = '.archcanvas/main.yaml';
 const dirOf = (id: string) => `${SNAPSHOTS}/${id}`;
@@ -92,20 +84,18 @@ function folderView(fs: FileSystem, dir: string, name: string): FileSystem {
   };
 }
 
-/** Every picked file as text, unchanged byte for byte (a BOM is kept). Throws NotTextError for any other file. */
-async function readAll(sel: Accepted): Promise<{ path: string; text: string }[]> {
-  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+/**
+ * The picked files that are UTF-8 text, unchanged byte for byte (a BOM is kept). Any other file (a `.DS_Store`,
+ * an exported image) is left out: the app reads `.archcanvas/` only as text, so it never sees such a file, and
+ * storing its bytes as text would change them. A selection without a text main.yaml is no project.
+ */
+async function readTexts(sel: Accepted): Promise<{ path: string; text: string }[]> {
   const out: { path: string; text: string }[] = [];
   for (const { path, file } of sel.files) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let text: string;
-    try {
-      text = decoder.decode(bytes);
-    } catch {
-      throw new NotTextError(path);
-    }
-    out.push({ path, text });
+    const text = utf8Text(new Uint8Array(await file.arrayBuffer()), true);
+    if (text !== null) out.push({ path, text });
   }
+  if (!out.some((f) => f.path === MAIN)) throw new Error(NO_PROJECT_TEXT);
   return out;
 }
 
@@ -114,8 +104,8 @@ export function createSnapshotStore(deps: SnapshotStoreDeps): SnapshotStore {
 
   /** Writes `sel` as copy `id`. Replacing drops the old record first, so a record never names a half-written folder. */
   async function write(id: string, sel: Accepted, replacing: boolean): Promise<CopyMeta> {
-    // Read and checked before anything is touched: a refused pick leaves storage, and any old copy, as it was.
-    const texts = await readAll(sel);
+    // Read and checked before anything is touched: a pick that fails here leaves storage, and any old copy, as it was.
+    const texts = await readTexts(sel);
     if (!persistAsked && deps.persist) {
       persistAsked = true;
       // Not awaited: the answer changes nothing here, and a browser may wait for the person to answer a prompt.
@@ -124,6 +114,7 @@ export function createSnapshotStore(deps: SnapshotStoreDeps): SnapshotStore {
     const root = await deps.root();
     const dir = dirOf(id);
     if (replacing) {
+      // Not atomic: a replace that fails below leaves the copy gone. A copy is re-made by picking its folder again.
       await deps.meta.delete(id);
       await root.removeTree(dir);
     }

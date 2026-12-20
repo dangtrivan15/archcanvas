@@ -4,7 +4,6 @@ export {
   browserSnapshotStore,
   createSnapshotStore,
   memorySnapshotRoot,
-  NotTextError,
   type CopyMeta,
   type MetaStore,
   type SnapshotRoot,

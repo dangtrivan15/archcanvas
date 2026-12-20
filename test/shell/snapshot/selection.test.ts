@@ -77,6 +77,24 @@ describe('selectProjectFiles', () => {
     }
   });
 
+  it('refuses a main.yaml that is not UTF-8 text', async () => {
+    const utf16 = new Uint8Array([0xff, 0xfe, 0x6e, 0x00, 0x6f, 0x00, 0x64, 0x00, 0x65, 0x00, 0x73, 0x00, 0x3a, 0x00]);
+    const why = reason(await selectProjectFiles(pick({ 'repo/.archcanvas/main.yaml': utf16 })));
+    expect(why).toContain('.archcanvas/main.yaml');
+    expect(why).toContain('UTF-8');
+  });
+
+  it('selects other files without reading them, text or not', async () => {
+    const reads = { count: 0 };
+    const sel = await selectProjectFiles([
+      fileAt('repo/.archcanvas/main.yaml', MAIN),
+      watchedFile('repo/.archcanvas/.DS_Store', reads),
+      watchedFile('repo/.archcanvas/exports/diagram.png', reads),
+    ]);
+    expect(paths(sel)).toEqual(['.archcanvas/.DS_Store', '.archcanvas/exports/diagram.png', '.archcanvas/main.yaml']);
+    expect(reads.count).toBe(0);
+  });
+
   it('refuses files that carry no folder path', async () => {
     const bare = new File([MAIN], 'main.yaml');
     expect(reason(await selectProjectFiles([bare]))).toBe(NO_PROJECT_TEXT);

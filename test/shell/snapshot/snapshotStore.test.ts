@@ -4,7 +4,6 @@ import { stringify } from 'yaml';
 import {
   createSnapshotStore,
   memorySnapshotRoot,
-  NotTextError,
   selectProjectFiles,
   type CopyMeta,
   type MetaStore,
@@ -14,11 +13,12 @@ import {
 import { idbMetaStore, opfsRoot } from '@/shell/snapshot/snapshotStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { ViewOnlyError } from '@/platform/readOnlyFileSystem';
+import { NO_PROJECT_TEXT } from '@/platform/projectSource';
 import { getHandle, storeHandle } from '@/platform/handleStore';
 import { useFileStore, setLocalStorage } from '@/store/fileStore';
 import { useBaseStore } from '@/store/baseStore';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
-import { pick } from './pickedFiles';
+import { fileAt, pick } from './pickedFiles';
 
 const MAIN = stringify({ apiVersion: 'v1', project: { name: 'Shop' }, nodes: [{ id: 'a', type: 'compute/service' }] });
 const NODEDEF = `kind: NodeDef
@@ -36,6 +36,10 @@ spec:
 `;
 
 type Accepted = Extract<Selection, { ok: true }>;
+
+/** The first bytes of a PNG, and a macOS folder-settings file: neither is UTF-8. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0xff, 0xd8]);
+const DS_STORE = new Uint8Array([0x00, 0x00, 0x00, 0x01, 0x42, 0x75, 0x64, 0x31, 0x00, 0x00, 0x10, 0x00, 0xfe, 0xc0, 0x80]);
 
 async function accepted(files: Record<string, string | Uint8Array>): Promise<Accepted> {
   const sel = await selectProjectFiles(pick(files));
@@ -138,14 +142,52 @@ describe('snapshot store', () => {
     }
   });
 
-  it('refuses a file that is not text before anything is written', async () => {
-    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0xc3]);
-    const sel = await accepted({ 'repo/.archcanvas/main.yaml': MAIN, 'repo/.archcanvas/logo.png': png });
-    const writes = writeSpies(root);
+  it('leaves out files ArchCanvas never reads (a .DS_Store, a PNG) and the canvases still open', async () => {
+    const sel = await accepted({
+      'repo/.archcanvas/main.yaml': MAIN,
+      'repo/.archcanvas/.DS_Store': DS_STORE,
+      'repo/.archcanvas/exports/diagram.png': PNG,
+      'repo/.archcanvas/nodedefs/x.yaml': NODEDEF,
+      'repo/.archcanvas/nodedefs/.DS_Store': DS_STORE,
+    });
+    expect(sel.files).toHaveLength(5);
 
-    const err = await store.create(sel).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(NotTextError);
-    expect((err as Error).message).toContain('.archcanvas/logo.png');
+    const copy = await store.create(sel);
+    expect(copy.files).toBe(2);
+    expect(stored(root)).toEqual({
+      [`snapshots/${copy.id}/.archcanvas/main.yaml`]: MAIN,
+      [`snapshots/${copy.id}/.archcanvas/nodedefs/x.yaml`]: NODEDEF,
+    });
+    expect(meta.all.get(copy.id)).toEqual(copy);
+
+    const opened = await store.open(copy.id);
+    if (!opened.ok) throw new Error('expected the copy to open');
+    setLocalStorage(mockStorage());
+    useFileStore.setState({ project: null, fs: null, source: null, status: 'idle', error: null, dirtyCanvases: new Set() });
+    await useFileStore.getState().openProject(opened.source);
+    expect(useFileStore.getState().status).toBe('loaded');
+    expect(useFileStore.getState().project?.root.data.nodes?.map((n) => n.id)).toEqual(['a']);
+
+    // A replace leaves them out the same way.
+    const again = await store.replace(copy.id, sel);
+    expect(again.files).toBe(2);
+    expect(Object.keys(stored(root)).sort()).toEqual([
+      `snapshots/${copy.id}/.archcanvas/main.yaml`,
+      `snapshots/${copy.id}/.archcanvas/nodedefs/x.yaml`,
+    ]);
+  });
+
+  it('a selection without a text main.yaml is no project, and nothing is written', async () => {
+    const handMade: Accepted = {
+      ok: true,
+      name: 'Shop',
+      files: [
+        { path: '.archcanvas/main.yaml', file: fileAt('repo/.archcanvas/main.yaml', PNG) },
+        { path: '.archcanvas/a.yaml', file: fileAt('repo/.archcanvas/a.yaml', 'a: 1\n') },
+      ],
+    };
+    const writes = writeSpies(root);
+    await expect(store.create(handMade)).rejects.toThrow(NO_PROJECT_TEXT);
     expect(writes()).toBe(0);
     expect(meta.all.size).toBe(0);
     expect(persist).not.toHaveBeenCalled();
@@ -209,11 +251,14 @@ describe('snapshot store', () => {
     expect(await store.list()).toEqual([second]);
   });
 
-  it('a refused replace leaves the copy as it was', async () => {
+  it('a pick that cannot be read leaves the old copy as it was', async () => {
     const first = await store.create(await accepted({ 'repo/.archcanvas/main.yaml': MAIN }));
     const before = stored(root);
-    const binary = await accepted({ 'repo/.archcanvas/main.yaml': MAIN, 'repo/.archcanvas/x.bin': new Uint8Array([0xff]) });
-    await expect(store.replace(first.id, binary)).rejects.toBeInstanceOf(NotTextError);
+    const unreadable = new DOMException('The file could not be read.', 'NotReadableError');
+    const sel = await accepted({ 'repo/.archcanvas/main.yaml': MAIN, 'repo/.archcanvas/a.yaml': 'a: 1\n' });
+    Object.defineProperty(sel.files[1].file, 'arrayBuffer', { value: () => Promise.reject(unreadable) });
+
+    await expect(store.replace(first.id, sel)).rejects.toBe(unreadable);
     expect(stored(root)).toEqual(before);
     expect(await store.list()).toEqual([first]);
   });
