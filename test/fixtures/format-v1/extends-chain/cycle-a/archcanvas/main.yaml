@@ -1,4 +1,4 @@
-apiVersion: v1
+apiVersion: archcanvas/v1
 extends: b
 projects:
   b: { git: https://github.com/fixtures/extends-chain, rev: 0123456789abcdef0123456789abcdef01234567, path: cycle-b }

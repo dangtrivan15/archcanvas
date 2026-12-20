@@ -44,7 +44,7 @@ const HAND_MAIN = [
   '    ref: svc.yaml',
   'project:',
   '  name: App',
-  'apiVersion: v1',
+  'apiVersion: archcanvas/v1',
   '',
 ].join('\n');
 const SVC = serializeCanvas(parseCanvas('apiVersion: v1\nid: svc\ntype: compute/service\n').data);
@@ -91,7 +91,7 @@ describe('archcanvas fmt', () => {
       'nodes:',
       '  - id: db',
       '    description: changed here',
-      'apiVersion: v1',
+      'apiVersion: archcanvas/v1',
       '',
     ].join('\n');
     const root = project({ 'archcanvas/main.yaml': main });
@@ -111,7 +111,7 @@ describe('archcanvas fmt', () => {
   });
 
   it('a main.yaml that does not load is project-unloadable (exit 2)', async () => {
-    const root = project({ 'archcanvas/main.yaml': 'nodes: [unclosed\n' });
+    const root = project({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nnodes: [unclosed\n' });
     const i = cliIo(root);
     expect(await run(['fmt', '--root', root], i)).toBe(2);
     expect(i.err.join('')).toContain('project-unloadable');
@@ -131,7 +131,7 @@ describe('archcanvas fmt', () => {
   it('writes what the app writes when it saves the same files, for a plain and an extending project', async () => {
     const PIN = '  core: { git: https://github.com/acme/core, rev: 0123456789abcdef0123456789abcdef01234567 }';
     const extending = {
-      'archcanvas/main.yaml': ['nodes:', '  - id: svc', '    ref: svc.yaml', '  - id: db', '    description: >-', '      changed', '      here', 'extends: core', 'projects:', PIN, ''].join('\n'),
+      'archcanvas/main.yaml': ['apiVersion: archcanvas/v1', 'nodes:', '  - id: svc', '    ref: svc.yaml', '  - id: db', '    description: >-', '      changed', '      here', 'extends: core', 'projects:', PIN, ''].join('\n'),
       'archcanvas/svc.yaml': 'codeRefs: [src/svc, src/shared]\napiVersion: v1\n',
     };
     for (const files of [{ 'archcanvas/main.yaml': HAND_MAIN, 'archcanvas/svc.yaml': 'type: compute/service\nid: svc\n' }, extending]) {

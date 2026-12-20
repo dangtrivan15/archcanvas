@@ -1,3 +1,4 @@
+apiVersion: archcanvas/v1
 project:
   name: archcanvas
   description: Read README.md for more context.
@@ -10,7 +11,7 @@ nodes:
       y: -415.00111482720183
   - id: yaml-files
     type: data/object-storage
-    displayName: .archcanvas/ YAML Files
+    displayName: archcanvas/ YAML Files
     position:
       x: 1004.4370122630993
       y: -261.8907469342252
@@ -22,7 +23,7 @@ nodes:
       y: -1.878483835005575
 entities:
   - name: CanvasFile
-    description: YAML-serializable canvas with nodes, edges, entities, and project metadata. One file per scope in .archcanvas/ directory.
+    description: YAML-serializable canvas with nodes, edges, entities, and project metadata. One file per scope in archcanvas/ directory.
     codeRefs:
       - src-web/types/schema.ts
   - name: NodeDef

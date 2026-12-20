@@ -1,4 +1,4 @@
-apiVersion: v1
+apiVersion: archcanvas/v1
 extends: core
 projects:
   core: { git: https://github.com/fixtures/extends-append, rev: 0123456789abcdef0123456789abcdef01234567, path: core }

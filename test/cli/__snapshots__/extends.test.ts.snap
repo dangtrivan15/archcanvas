@@ -144,7 +144,7 @@ exports[`resolve > remote-worker: the merged root canvas 1`] = `
   "result": {
     "canvas": "main",
     "content": {
-      "apiVersion": "v1",
+      "apiVersion": "archcanvas/v1",
       "default": "provider",
       "edges": [
         {

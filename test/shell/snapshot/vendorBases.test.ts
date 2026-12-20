@@ -11,18 +11,18 @@ const CCC = 'c'.repeat(40);
 const copyOf = (repo: string, rev: string) => `archcanvas/vendor/github.com/acme/${repo}/${rev}`;
 const pinTo = (repo: string, rev: string) => ({ git: `https://github.com/acme/${repo}`, rev });
 
-const PLATFORM_MAIN = stringify({ apiVersion: 'v1', project: { name: 'Platform' }, nodes: [{ id: 'api', type: 'compute/service' }] });
+const PLATFORM_MAIN = stringify({ apiVersion: 'archcanvas/v1', project: { name: 'Platform' }, nodes: [{ id: 'api', type: 'compute/service' }] });
 const PLATFORM_TYPE = 'kind: NodeDef\nmetadata:\n  name: t\n';
-const CORE_MAIN = stringify({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'db', type: 'data/database' }] });
+const CORE_MAIN = stringify({ apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes: [{ id: 'db', type: 'data/database' }] });
 /** Platform extending core. */
 const PLATFORM_ON_CORE = stringify({
-  apiVersion: 'v1',
+  apiVersion: 'archcanvas/v1',
   extends: 'core',
   projects: { core: pinTo('core', CCC) },
   nodes: [{ id: 'api', add: true, type: 'compute/service' }],
 });
 const extendsPlatform = stringify({
-  apiVersion: 'v1',
+  apiVersion: 'archcanvas/v1',
   extends: 'platform',
   projects: { platform: pinTo('platform', AAA) },
   nodes: [],
@@ -106,7 +106,7 @@ describe('vendorBases', () => {
   });
 
   it('a project without extends makes no request', async () => {
-    const copy = copyWith(stringify({ apiVersion: 'v1', projects: { platform: pinTo('platform', AAA) }, nodes: [] }));
+    const copy = copyWith(stringify({ apiVersion: 'archcanvas/v1', projects: { platform: pinTo('platform', AAA) }, nodes: [] }));
     expect(await vendorBases(copy, ensure)).toEqual({ missing: [] });
     expect(fake.requests).toEqual([]);
     expect(Object.keys(copy.getAll())).toEqual(['archcanvas/main.yaml']);
@@ -142,7 +142,7 @@ describe('vendorBases', () => {
   });
 
   it('a base chain that loops ends', async () => {
-    const coreOnPlatform = stringify({ apiVersion: 'v1', extends: 'platform', projects: { platform: pinTo('platform', AAA) }, nodes: [] });
+    const coreOnPlatform = stringify({ apiVersion: 'archcanvas/v1', extends: 'platform', projects: { platform: pinTo('platform', AAA) }, nodes: [] });
     github([platform(PLATFORM_ON_CORE), { owner: 'acme', repo: 'core', commits: { [CCC]: { 'archcanvas/main.yaml': coreOnPlatform } } }]);
     const copy = copyWith(extendsPlatform);
     expect(await vendorBases(copy, ensure)).toEqual({ missing: [] });

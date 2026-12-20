@@ -1,5 +1,6 @@
+import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../src-cli/run';
@@ -111,8 +112,8 @@ describe('validate', () => {
     const { builtinNodeDefs } = await import('../../src-web/core/registry/builtins');
     const b = builtinNodeDefs[0];
     mkdirSync(join(tmp, 'archcanvas', 'nodedefs'), { recursive: true });
-    writeFileSync(join(tmp, 'archcanvas', 'main.yaml'), 'apiVersion: v1\nnodes: []\n');
-    writeFileSync(
+    writeProjectFile(join(tmp, 'archcanvas', 'main.yaml'), 'apiVersion: v1\nnodes: []\n');
+    writeProjectFile(
       join(tmp, 'archcanvas', 'nodedefs', 'old.yaml'),
       `kind: NodeDef\napiVersion: v1\nmetadata:\n  name: ${b.metadata.name}\n  namespace: ${b.metadata.namespace}\n  version: "0.0.1"\n  displayName: Old\n  description: old\n  icon: Box\n  shape: rectangle\nspec:\n  ports:\n    - name: in\n      direction: inbound\n      protocol: [HTTP]\n`,
     );
@@ -122,9 +123,9 @@ describe('validate', () => {
     expect(f.message).toContain('Raise its version');
   });
 
-  it('main.yaml apiVersion v9: exit 2, project-unloadable, envelope under --json', async () => {
+  it('a main.yaml that cannot be parsed: exit 2, project-unloadable, envelope under --json', async () => {
     mkdirSync(join(tmp, 'archcanvas'));
-    writeFileSync(join(tmp, 'archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');
+    writeProjectFile(join(tmp, 'archcanvas', 'main.yaml'), 'apiVersion: archcanvas/v1\nnodes: [unclosed\n');
     const { code, doc } = await validateJson(['--root', tmp]);
     expect(code).toBe(2);
     expect(doc.error.code).toBe('project-unloadable');
@@ -161,9 +162,9 @@ describe('validate', () => {
 
   it('a base whose main.yaml cannot load: exit 2, base-unloadable', async () => {
     mkdirSync(join(tmp, 'base', 'archcanvas'), { recursive: true });
-    writeFileSync(join(tmp, 'base', 'archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');
+    writeProjectFile(join(tmp, 'base', 'archcanvas', 'main.yaml'), 'apiVersion: archcanvas/v1\nnodes: [unclosed\n');
     mkdirSync(join(tmp, 'ext', 'archcanvas'), { recursive: true });
-    writeFileSync(
+    writeProjectFile(
       join(tmp, 'ext', 'archcanvas', 'main.yaml'),
       `apiVersion: v1\nextends: base\nprojects:\n  base: ${pinYaml('temp', 'base')}\n`,
     );
@@ -174,7 +175,7 @@ describe('validate', () => {
 
   it('a projects: entry whose path is not a string: exit 2, base-unloadable', async () => {
     mkdirSync(join(tmp, 'archcanvas'));
-    writeFileSync(
+    writeProjectFile(
       join(tmp, 'archcanvas', 'main.yaml'),
       `apiVersion: v1\nextends: base\nprojects:\n  base: { git: https://github.com/fixtures/temp, rev: ${FIXTURE_REV}, path: 5 }\n`,
     );
@@ -191,7 +192,7 @@ describe('validate', () => {
 
   it('a v0 project with inline positions and no deployments: exit 0, no version or deployment ids', async () => {
     mkdirSync(join(tmp, 'archcanvas'));
-    writeFileSync(
+    writeProjectFile(
       join(tmp, 'archcanvas', 'main.yaml'),
       'project:\n  name: V0\nnodes:\n  - id: svc\n    type: compute/service\n    position: { x: 10, y: 20 }\n',
     );
@@ -270,7 +271,7 @@ describe('validate', () => {
 
   it('a ref that leaves archcanvas/ is a ref-invalid error and exits 1', async () => {
     mkdirSync(join(tmp, 'archcanvas'));
-    writeFileSync(
+    writeProjectFile(
       join(tmp, 'archcanvas', 'main.yaml'),
       'apiVersion: v1\nproject:\n  name: P\nnodes:\n  - id: sub\n    ref: ../x.yaml\n',
     );
@@ -281,7 +282,7 @@ describe('validate', () => {
 
   it('a backslash in a codeRef or a decision path is a missing-file warning, not a crash', async () => {
     mkdirSync(join(tmp, 'archcanvas'));
-    writeFileSync(
+    writeProjectFile(
       join(tmp, 'archcanvas', 'main.yaml'),
       [
         'apiVersion: v1',

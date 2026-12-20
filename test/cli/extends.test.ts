@@ -1,5 +1,6 @@
+import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run, type CliIo } from '../../src-cli/run';
@@ -138,7 +139,7 @@ describe('crossings: enforcement written by a base', () => {
       })) {
         const p = join(dir, rel);
         mkdirSync(join(p, '..'), { recursive: true });
-        writeFileSync(p, text);
+        writeProjectFile(p, text);
       }
       const { code, doc } = await json(['crossings', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(code).toBe(0);
@@ -258,7 +259,7 @@ function tempProjects(files: Record<string, string>): string {
   for (const [rel, text] of Object.entries(files)) {
     const p = join(dir, rel);
     mkdirSync(join(p, '..'), { recursive: true });
-    writeFileSync(p, text);
+    writeProjectFile(p, text);
   }
   return dir;
 }
@@ -668,7 +669,7 @@ function writeTree(dir: string, files: Record<string, string>) {
   for (const [rel, text] of Object.entries(files)) {
     const p = join(dir, rel);
     mkdirSync(join(p, '..'), { recursive: true });
-    writeFileSync(p, text);
+    writeProjectFile(p, text);
   }
 }
 

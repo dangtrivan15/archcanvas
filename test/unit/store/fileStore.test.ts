@@ -604,13 +604,13 @@ describe('fileStore — base loading', () => {
   const y = (d: Record<string, unknown>) => stringify(d);
   const baseFs = () => {
     const b = new InMemoryFileSystem('core');
-    b.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'api', type: 'compute/service' }] }) });
+    b.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes: [{ id: 'api', type: 'compute/service' }] }) });
     return b;
   };
   const extending = (name: string) => {
     const f = new InMemoryFileSystem(name);
     f.seed({
-      'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'x', add: true, type: 'data/database' }] }),
+      'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'x', add: true, type: 'data/database' }] }),
     });
     return f;
   };
@@ -624,15 +624,15 @@ describe('fileStore — base loading', () => {
         owner: 'acme',
         repo: 'core',
         commits: {
-          [REV_A]: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'api', type: 'compute/service' }] }) },
+          [REV_A]: { 'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', nodes: [{ id: 'api', type: 'compute/service' }] }) },
           [REV_B]: {
-            'archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'api', type: 'compute/service' }, { id: 'web', type: 'compute/service' }] }),
+            'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', nodes: [{ id: 'api', type: 'compute/service' }, { id: 'web', type: 'compute/service' }] }),
           },
         },
       },
     ]);
   const pinned = (rev: string) =>
-    y({ apiVersion: 'v1', extends: 'core', projects: { core: { git: 'https://github.com/acme/core', rev } } });
+    y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: { git: 'https://github.com/acme/core', rev } } });
   const baseNodes = () => useBaseStore.getState().canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id);
 
   beforeEach(() => {
@@ -684,7 +684,7 @@ describe('fileStore — base loading', () => {
     useBaseStore.getState().setOpenerOverride(null);
     vi.stubGlobal('fetch', github().fetch);
     const app = new InMemoryFileSystem('app');
-    app.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: '../core' } } }) });
+    app.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: { path: '../core' } } }) });
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
     expect(useBaseStore.getState().failureKind).toBe('invalid');
@@ -739,7 +739,7 @@ describe('fileStore — base loading', () => {
     await app.writeFile(
       'archcanvas/main.yaml',
       y({
-        apiVersion: 'v1',
+        apiVersion: 'archcanvas/v1',
         extends: 'core',
         projects: { core: { git: 'https://github.com/Acme/Core.git', rev: REV_A.toUpperCase(), path: '.' } },
         nodes: [{ id: 'x', add: true, type: 'data/database' }],
@@ -757,7 +757,7 @@ describe('fileStore — base loading', () => {
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
-    await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'platform', projects: { platform: { path: 'platform' } } }));
+    await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'archcanvas/v1', extends: 'platform', projects: { platform: { path: 'platform' } } }));
     await useFileStore.getState().loadProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().baseName).toBe('platform'));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
@@ -768,7 +768,7 @@ describe('fileStore — base loading', () => {
     const app = extending('app');
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
-    await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'v1', project: { name: 'App' }, nodes: [{ id: 'x', type: 'data/database' }] }));
+    await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'archcanvas/v1', project: { name: 'App' }, nodes: [{ id: 'x', type: 'data/database' }] }));
     await useFileStore.getState().loadProject(app);
     expect(useBaseStore.getState().status).toBe('idle');
   });

@@ -11,7 +11,7 @@ import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { fakeGitHub, type FakeGitHub } from '../../../helpers/fakeGitHub';
 
 const REV = 'a'.repeat(40);
-const MAIN = 'name: svc\n';
+const MAIN = 'apiVersion: archcanvas/v1\nname: svc\n';
 const pin: Pin = {
   name: 'svc',
   git: 'https://github.com/fixtures/proj',
@@ -167,7 +167,7 @@ describe('ensurePin', () => {
   });
 
   it('integrity: a byte that does not match the tree is refused and nothing is marked complete', async () => {
-    fake.edit('fixtures', 'proj', REV, 'archcanvas/main.yaml', 'name: tampered\n');
+    fake.edit('fixtures', 'proj', REV, 'archcanvas/main.yaml', 'apiVersion: archcanvas/v1\nname: tampered\n');
     const err = await rejection(ensurePin(root, pin, deps));
     expect(err.kind).toBe('integrity');
     expect(await root.exists(copy(MARKER))).toBe(false);

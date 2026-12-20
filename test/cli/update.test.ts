@@ -1,5 +1,6 @@
+import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, afterEach } from 'vitest';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../src-cli/run';
@@ -8,7 +9,7 @@ import { fakeGitHub } from '../helpers/fakeGitHub';
 
 const OLD = '3f2a9c1' + 'a'.repeat(33);
 const HEAD = '8b0d2e4' + 'b'.repeat(33);
-const FILES = { 'svc/archcanvas/main.yaml': 'project:\n  name: Svc\n' };
+const FILES = { 'svc/archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Svc\n' };
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -19,7 +20,7 @@ function project(rev?: string): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-update-')));
   dirs.push(root);
   mkdirSync(join(root, 'archcanvas'));
-  writeFileSync(
+  writeProjectFile(
     join(root, 'archcanvas/main.yaml'),
     `project:\n  name: App\nprojects:\n  core:\n    git: https://github.com/acme/proj\n${rev ? `    rev: ${rev}\n` : ''}    path: svc\n`,
   );
@@ -94,7 +95,7 @@ describe('archcanvas update', () => {
 
   it('a download that fails after main.yaml was written says the pin moved, and how to go back', async () => {
     const root = project(OLD);
-    const moved = { 'elsewhere/archcanvas/main.yaml': 'project:\n  name: Svc\n' };
+    const moved = { 'elsewhere/archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Svc\n' };
     const i = cliIo(
       root,
       fakeGitHub([{ owner: 'acme', repo: 'proj', branches: { main: HEAD }, commits: { [OLD]: FILES, [HEAD]: moved } }]),

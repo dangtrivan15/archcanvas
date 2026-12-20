@@ -20,7 +20,7 @@ import { useBaseStore } from '@/store/baseStore';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
 import { fileAt, pick } from './pickedFiles';
 
-const MAIN = stringify({ apiVersion: 'v1', project: { name: 'Shop' }, nodes: [{ id: 'a', type: 'compute/service' }] });
+const MAIN = stringify({ apiVersion: 'archcanvas/v1', project: { name: 'Shop' }, nodes: [{ id: 'a', type: 'compute/service' }] });
 const NODEDEF = `kind: NodeDef
 apiVersion: v1
 metadata:
@@ -237,7 +237,7 @@ describe('snapshot store', () => {
       await accepted({ 'repo/archcanvas/main.yaml': MAIN, 'repo/archcanvas/old.yaml': 'old: 1\n' }),
     );
     now += 60_000;
-    const renamed = stringify({ apiVersion: 'v1', project: { name: 'Shop 2' }, nodes: [] });
+    const renamed = stringify({ apiVersion: 'archcanvas/v1', project: { name: 'Shop 2' }, nodes: [] });
     const second = await store.replace(
       first.id,
       await accepted({ 'repo/archcanvas/main.yaml': renamed, 'repo/archcanvas/new.yaml': 'new: 1\n' }),
@@ -350,7 +350,7 @@ describe('snapshot store', () => {
         commits: {
           [REV]: {
             'archcanvas/main.yaml': stringify({
-              apiVersion: 'v1',
+              apiVersion: 'archcanvas/v1',
               project: { name: 'Platform' },
               nodes: [{ id: 'api', type: 'compute/service' }],
             }),
@@ -364,7 +364,7 @@ describe('snapshot store', () => {
       ensure: { fetch: fake.fetch, tokenFor: async () => undefined },
     });
     const main = stringify({
-      apiVersion: 'v1',
+      apiVersion: 'archcanvas/v1',
       extends: 'platform',
       projects: { platform: { git: 'https://github.com/acme/platform', rev: REV } },
       nodes: [{ id: 'web', add: true, type: 'compute/service' }],

@@ -1,5 +1,5 @@
 import { mergeBaseTiers } from '@/core/registry/inherited';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { NodeDef } from '@/types';
@@ -17,29 +17,50 @@ import { CliError } from './output';
 import type { GlobalOptions } from './args';
 import type { CliIo } from './run';
 import { cliToken, ghAuthTokenFromCli } from './token';
-import { PROJECT_FOLDER } from '@/core/projectFolder';
+import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest } from '@/core/projectFolder';
 
-function hasProjectDir(dir: string): boolean {
-  const p = join(dir, PROJECT_FOLDER);
-  return existsSync(p) && statSync(p).isDirectory();
+/** The state of `<dir>/archcanvas/main.yaml`: absent, present without the identity line, or a project's. */
+function manifestState(dir: string): 'absent' | 'unmarked' | 'project' {
+  const file = join(dir, MAIN_PATH);
+  try {
+    // A link is never followed here; the loader refuses it with a message that names the link.
+    if (lstatSync(join(dir, PROJECT_FOLDER)).isSymbolicLink()) return 'project';
+    const stat = lstatSync(file);
+    if (stat.isSymbolicLink()) return 'project';
+    if (!stat.isFile()) return 'absent';
+    return isProjectManifest(readFileSync(file, 'utf8')) ? 'project' : 'unmarked';
+  } catch {
+    return 'absent';
+  }
 }
 
-/** Nearest folder upward from `cwd` containing `archcanvas/`, or the explicit `--root`. */
+/** Nearest folder upward from `cwd` whose `archcanvas/main.yaml` carries the identity line, or the explicit `--root`. */
 export function findRoot(cwd: string, explicit?: string): string {
   if (explicit !== undefined) {
-    let dir = resolve(cwd, explicit);
-    if (basename(dir) === PROJECT_FOLDER) dir = dirname(dir);
-    if (!hasProjectDir(dir)) {
-      throw new CliError('project-not-found', `No ${PROJECT_FOLDER}/ folder found at ${dir}`);
+    const dir = resolve(cwd, explicit);
+    const state = manifestState(dir);
+    if (state === 'project') return dir;
+    if (
+      basename(dir) === PROJECT_FOLDER &&
+      state === 'absent' &&
+      existsSync(join(dir, 'main.yaml')) &&
+      isProjectManifest(readFileSync(join(dir, 'main.yaml'), 'utf8'))
+    ) {
+      return dirname(dir);
     }
-    return dir;
+    throw new CliError(
+      'project-not-found',
+      state === 'unmarked'
+        ? `${MAIN_PATH} at ${dir} has no "apiVersion: ${PROJECT_API_VERSION}" line`
+        : `No ArchCanvas project found at ${dir}`,
+    );
   }
   let dir = resolve(cwd);
   for (;;) {
-    if (hasProjectDir(dir)) return dir;
+    if (manifestState(dir) === 'project') return dir;
     const parent = dirname(dir);
     if (parent === dir) {
-      throw new CliError('project-not-found', `No ${PROJECT_FOLDER}/ folder found in ${resolve(cwd)} or any parent`);
+      throw new CliError('project-not-found', `No ArchCanvas project found in ${resolve(cwd)} or any parent`);
     }
     dir = parent;
   }

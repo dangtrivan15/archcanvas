@@ -1,5 +1,6 @@
+import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../src-cli/run';
@@ -20,8 +21,8 @@ function project(main: string, extra: Record<string, string> = {}): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-crossings-guide-')));
   dirs.push(root);
   mkdirSync(join(root, 'archcanvas'));
-  writeFileSync(join(root, 'archcanvas', 'main.yaml'), `apiVersion: v1\n${main}`);
-  for (const [name, text] of Object.entries(extra)) writeFileSync(join(root, 'archcanvas', name), `apiVersion: v1\n${text}`);
+  writeProjectFile(join(root, 'archcanvas', 'main.yaml'), `apiVersion: v1\n${main}`);
+  for (const [name, text] of Object.entries(extra)) writeProjectFile(join(root, 'archcanvas', name), `apiVersion: v1\n${text}`);
   return root;
 }
 

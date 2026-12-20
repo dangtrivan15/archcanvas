@@ -194,6 +194,10 @@ describe('canvasVersionOf', () => {
     expect(canvasVersionOf({ apiVersion: 'v1' })).toBe('v1');
     expect(canvasVersionOf({ apiVersion: 'v2' })).toEqual({ unsupported: 'v2' });
   });
+  it('archcanvas/v1 is a spelling of v1', () => {
+    expect(canvasVersionOf({ apiVersion: 'archcanvas/v1' })).toBe('v1');
+    expect(() => parseCanvas('apiVersion: archcanvas/v1\nnodes: []\n')).not.toThrow();
+  });
 });
 
 describe('serializeCanvas with PatchCanvas', () => {

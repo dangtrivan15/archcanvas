@@ -83,7 +83,7 @@ describe('the CLI resolves pins', () => {
     expect(fake.requests).toEqual([]);
     expect(io.err).toEqual([]);
     // The copy and .gitignore are not the project's own files: nothing reports them.
-    expect(JSON.stringify(doc.result.findings)).not.toMatch(/vendor|\.gitignore|\.complete/);
+    expect(JSON.stringify(doc.result.findings)).not.toMatch(/vendor|\.gitignore|complete\.json/);
   });
 
   it('an edited copy is downloaded again with one stderr line', async () => {

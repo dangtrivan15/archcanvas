@@ -9,7 +9,7 @@ import { fakeGitHub } from '../../../helpers/fakeGitHub';
 
 const OLD = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
-const FILES = { 'svc/archcanvas/main.yaml': 'project:\n  name: Svc\n' };
+const FILES = { 'svc/archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Svc\n' };
 const MAIN = 'archcanvas/main.yaml';
 
 function github() {
@@ -175,7 +175,7 @@ describe('updatePin', () => {
           owner: 'acme',
           repo: 'proj',
           branches: { main: HEAD },
-          commits: { [OLD]: FILES, [HEAD]: { 'elsewhere/archcanvas/main.yaml': 'project:\n  name: Svc\n' } },
+          commits: { [OLD]: FILES, [HEAD]: { 'elsewhere/archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Svc\n' } },
         },
       ]);
 

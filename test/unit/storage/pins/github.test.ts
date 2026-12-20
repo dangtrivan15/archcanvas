@@ -12,7 +12,7 @@ import { fakeGitHub, type FakeRepo } from '../../../helpers/fakeGitHub';
 
 const REV = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
-const MAIN = 'name: svc\n';
+const MAIN = 'apiVersion: archcanvas/v1\nname: svc\n';
 
 function target(path: string, repo = 'proj'): PinTarget {
   return { name: 'svc', git: `https://github.com/fixtures/${repo}`, owner: 'fixtures', repo, path };
@@ -309,14 +309,22 @@ describe('downloadFile', () => {
   it('serves edited bytes under the listed sha', async () => {
     const fake = fakeGitHub([repo(SERVICE)]);
     const file = await fileOf({ fetch: fake.fetch }, fake);
-    fake.edit('fixtures', 'proj', REV, 'svc/archcanvas/main.yaml', 'name: evil\n');
+    fake.edit('fixtures', 'proj', REV, 'svc/archcanvas/main.yaml', 'apiVersion: archcanvas/v1\nname: evil\n');
     const again = (await listProjectFiles(pin('svc'), { fetch: fake.fetch })).find(
       (f) => f.path === file.path,
     )!;
     expect(again.sha).toBe(file.sha);
     expect(
       new TextDecoder().decode(await downloadFile(pin('svc'), file, { fetch: fake.fetch })),
-    ).toBe('name: evil\n');
+    ).toBe('apiVersion: archcanvas/v1\nname: evil\n');
+  });
+
+  it('rejects a main.yaml without the identity line, and says so', async () => {
+    const fake = fakeGitHub([repo({ ...SERVICE, 'svc/archcanvas/main.yaml': 'apiVersion: v1\nkind: ConfigMap\n' })]);
+    const file = await fileOf({ fetch: fake.fetch }, fake);
+    const e = await rejection(downloadFile(pin('svc'), file, { fetch: fake.fetch }));
+    expect(e.kind).toBe('path-not-found');
+    expect(e.message).toContain('has no "apiVersion: archcanvas/v1" line');
   });
 
   it('network when the file cannot be fetched', async () => {

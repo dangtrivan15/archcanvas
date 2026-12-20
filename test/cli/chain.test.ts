@@ -1,5 +1,6 @@
+import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, writeFileSync, cpSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, cpSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { run } from '../../src-cli/run';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
@@ -53,8 +54,8 @@ describe('extending projects: inherited type definitions', () => {
   });
 
   it("a base's type-definition problems are one info finding that names the base", async () => {
-    writeFileSync(join(tmp, 'core', 'archcanvas', 'nodedefs', 'bad.yaml'), 'not: a nodedef\n');
-    writeFileSync(join(tmp, 'core', 'archcanvas', 'nodedefs', 'worse.yaml'), ':::{{ not yaml');
+    writeProjectFile(join(tmp, 'core', 'archcanvas', 'nodedefs', 'bad.yaml'), 'not: a nodedef\n');
+    writeProjectFile(join(tmp, 'core', 'archcanvas', 'nodedefs', 'worse.yaml'), ':::{{ not yaml');
     const { code, doc } = await json('validate', ['--root', join(tmp, 'cloud')], tmp, editedChain());
     const about = doc.result.findings.filter((f: any) => f.project === 'core');
     expect(about).toEqual([
@@ -71,7 +72,7 @@ describe('extending projects: inherited type definitions', () => {
   });
 
   it('a base whose nodedefs cannot load is skipped, not fatal', async () => {
-    writeFileSync(join(tmp, 'core', 'archcanvas', 'nodedefs', 'ledger.yaml'), ':::{{ not yaml');
+    writeProjectFile(join(tmp, 'core', 'archcanvas', 'nodedefs', 'ledger.yaml'), ':::{{ not yaml');
     const { code, doc } = await json('catalog', ['--root', join(tmp, 'cloud')], tmp, editedChain());
     expect(code).toBe(0);
     expect(entry(doc, 'acme/ledger')).toBeUndefined();
@@ -110,7 +111,7 @@ describe('opener', () => {
     cpSync(join(tmp, 'cloud'), join(dir, 'cloud'), { recursive: true });
     const main = join(dir, 'cloud', 'archcanvas', 'main.yaml');
     const text = readFileSync(main, 'utf8');
-    writeFileSync(main, text.replace(', path: core }', ', path: proj ä b/core }'));
+    writeProjectFile(main, text.replace(', path: core }', ', path: proj ä b/core }'));
     expect(readFileSync(main, 'utf8')).not.toBe(text);
     const { code, doc } = await json('catalog', ['--root', join(dir, 'cloud')], tmp, editedChain());
     expect(code).toBe(0);
@@ -119,9 +120,9 @@ describe('opener', () => {
 
   it('a pinned folder without archcanvas/main.yaml is unreachable', async () => {
     mkdirSync(join(tmp, 'empty'));
-    writeFileSync(join(tmp, 'empty', 'README.md'), 'Not a project.\n');
+    writeProjectFile(join(tmp, 'empty', 'README.md'), 'Not a project.\n');
     mkdirSync(join(tmp, 'ext', 'archcanvas'), { recursive: true });
-    writeFileSync(
+    writeProjectFile(
       join(tmp, 'ext', 'archcanvas', 'main.yaml'),
       `apiVersion: v1\nextends: b\nprojects:\n  b: ${pinYaml('extends-chain', 'empty')}\n`,
     );
@@ -149,9 +150,9 @@ describe('a patch that removes a base zone', () => {
       'nodes:\n',
       'default: gone\nnodes:\n  - id: gone\n    type: zone/network\n    trust: low\n  - id: keeper\n    type: zone/network\n    trust: high\n    acceptsFrom: [gone]\n',
     );
-    writeFileSync(join(tmp, 'core', 'archcanvas', 'main.yaml'), main);
+    writeProjectFile(join(tmp, 'core', 'archcanvas', 'main.yaml'), main);
     const cloud = readFileSync(join(tmp, 'cloud', 'archcanvas', 'main.yaml'), 'utf8').replace('nodes:\n', `nodes:\n${own}`);
-    writeFileSync(join(tmp, 'cloud', 'archcanvas', 'main.yaml'), cloud);
+    writeProjectFile(join(tmp, 'cloud', 'archcanvas', 'main.yaml'), cloud);
   };
 
   it('validate gives no zone-unknown for an acceptsFrom or a default that named it', async () => {
@@ -170,7 +171,7 @@ describe('a patch that removes a base zone', () => {
 describe('a zone whose acceptsFrom emptied in a patch stays closed', () => {
   const setup = (acceptsLine: string) => {
     const core = join(tmp, 'core', 'archcanvas', 'main.yaml');
-    writeFileSync(
+    writeProjectFile(
       core,
       readFileSync(core, 'utf8').replace(
         'nodes:\n',
@@ -178,7 +179,7 @@ describe('a zone whose acceptsFrom emptied in a patch stays closed', () => {
       ),
     );
     const cloud = join(tmp, 'cloud', 'archcanvas', 'main.yaml');
-    writeFileSync(cloud, readFileSync(cloud, 'utf8').replace('nodes:\n', `nodes:\n  - id: zout\n${acceptsLine}`));
+    writeProjectFile(cloud, readFileSync(cloud, 'utf8').replace('nodes:\n', `nodes:\n  - id: zout\n${acceptsLine}`));
   };
   const ids = async () => {
     const { doc } = await json('validate', ['--root', join(tmp, 'cloud')], tmp, editedChain());

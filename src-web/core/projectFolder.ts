@@ -7,3 +7,14 @@ export const MAIN_PATH = `${PROJECT_FOLDER}/main.yaml`;
 export function projectPath(rel: string): string {
   return `${PROJECT_FOLDER}/${rel}`;
 }
+
+/** The identity line a project's `main.yaml` carries; without it the folder is someone else's. */
+export const PROJECT_API_VERSION = 'archcanvas/v1';
+
+const MANIFEST_LINE = /^apiVersion:[ \t]*(['"]?)archcanvas\/v1\1[ \t]*(#.*)?$/;
+
+/** True when a line at column 0 says `apiVersion: archcanvas/v1`. It does not parse YAML. */
+export function isProjectManifest(text: string): boolean {
+  const body = text.startsWith('\uFEFF') ? text.slice(1) : text;
+  return body.split('\n').some((line) => MANIFEST_LINE.test(line.replace(/\r$/, '')));
+}

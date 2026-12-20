@@ -38,7 +38,7 @@ describe('format v1 extends fixtures', () => {
     for (const name of ['base', 'local', 'cluster', 'remote-worker']) {
       const text = readFileSync(join(root, name, 'archcanvas/main.yaml'), 'utf8');
       const doc = parse(text) as Record<string, unknown>;
-      expect(doc.apiVersion, name).toBe('v1');
+      expect(doc.apiVersion, name).toBe('archcanvas/v1');
       if (name === 'base') expect(doc.extends).toBeUndefined();
       else expect(doc.extends, name).toBe('app');
     }

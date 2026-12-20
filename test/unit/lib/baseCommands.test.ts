@@ -16,7 +16,7 @@ import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStor
 
 const OLD = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
-const FILES = { 'archcanvas/main.yaml': 'project:\n  name: Core\n' };
+const FILES = { 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Core\n' };
 const MAIN = 'archcanvas/main.yaml';
 
 const mainText = (rev: string) =>

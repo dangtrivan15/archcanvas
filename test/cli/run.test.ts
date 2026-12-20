@@ -1,5 +1,6 @@
+import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run, COMMANDS, type CliIo, type CommandSpec } from '../../src-cli/run';
@@ -9,7 +10,7 @@ let tmp: string;
 beforeEach(() => {
   tmp = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-cli-')));
   mkdirSync(join(tmp, 'archcanvas'));
-  writeFileSync(
+  writeProjectFile(
     join(tmp, 'archcanvas', 'main.yaml'),
     'project:\n  name: T\nnodes:\n  - id: svc\n    type: compute/function\n',
   );

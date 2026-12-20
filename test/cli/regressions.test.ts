@@ -1,5 +1,6 @@
+import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { run } from '../../src-cli/run';
@@ -20,7 +21,7 @@ function project(files: Record<string, string>): string {
   for (const [rel, text] of Object.entries(files)) {
     const p = join(root, 'archcanvas', rel);
     mkdirSync(dirname(p), { recursive: true });
-    writeFileSync(p, text);
+    writeProjectFile(p, text);
   }
   return root;
 }
@@ -183,7 +184,7 @@ function projects(files: Record<string, string>): string {
   for (const [rel, text] of Object.entries(files)) {
     const p = join(root, rel);
     mkdirSync(dirname(p), { recursive: true });
-    writeFileSync(p, text);
+    writeProjectFile(p, text);
   }
   return root;
 }
@@ -263,7 +264,7 @@ describe('symbolic links in a project are never followed', () => {
   function outsideFile(): string {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-outside-')));
     dirs.push(dir);
-    writeFileSync(join(dir, 'secret.yaml'), SECRET);
+    writeProjectFile(join(dir, 'secret.yaml'), SECRET);
     return join(dir, 'secret.yaml');
   }
   const ORDERS = 'project: { name: P }\nnodes:\n  - id: orders\n    ref: orders.yaml\n';
