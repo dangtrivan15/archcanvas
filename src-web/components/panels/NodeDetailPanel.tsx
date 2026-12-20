@@ -12,6 +12,7 @@ import { NodeColorPicker } from './NodeColorPicker';
 import { refusalText } from './refusalText';
 import { OriginLine } from './OriginLine';
 import { useDraft } from './useDraft';
+import { useProjectWritable } from '@/store/editGate';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
 
 interface Props {
@@ -34,6 +35,7 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
     useUiStore.getState().setDetailPanelTab(null); // clear after applying
   }, [detailPanelTab]);
 
+  const writable = useProjectWritable();
   const [refusal, setRefusal] = useState<string | undefined>();
   const [editingName, setEditingName] = useState(false);
   const name = useDraft(node.displayName ?? node.id);
@@ -57,7 +59,7 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
       <div className="p-3 border-b">
         <div className="flex items-start gap-2">
           <div className="flex-1 min-w-0">
-            {editingName ? (
+            {writable && editingName ? (
               <input
                 value={name.value}
                 onChange={(e) => name.set(e.target.value)}
@@ -68,8 +70,8 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
               />
             ) : (
               <h3
-                className="font-medium text-sm cursor-pointer hover:text-primary flex items-center gap-1.5"
-                onClick={startEditingName}
+                className={`font-medium text-sm flex items-center gap-1.5${writable ? ' cursor-pointer hover:text-primary' : ''}`}
+                onClick={writable ? startEditingName : undefined}
               >
                 {nodeDef?.metadata.icon && (
                   <span className="text-base" aria-hidden="true">

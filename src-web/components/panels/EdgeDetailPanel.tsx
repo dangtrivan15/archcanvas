@@ -9,6 +9,8 @@ import { isPatchCanvas } from '@/storage/patchCanvases';
 import type { Origin3 } from '@/core/graph/combined';
 import { getCombined } from '@/store/combinedCanvas';
 import { OriginLine } from './OriginLine';
+import { ReadOnlyValue } from './ReadOnlyValue';
+import { useProjectWritable } from '@/store/editGate';
 import { NotesTab } from './NotesTab';
 import { AppendCaption } from './AppendCaption';
 import { useDraft, type Draft } from './useDraft';
@@ -23,6 +25,7 @@ interface Props {
 
 export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   const prefersReduced = useReducedMotion();
+  const writable = useProjectWritable();
   const from = edge.from.node;
   const to = edge.to.node;
   const edgeRef: EdgeRef = { from: edge.from, to: edge.to };
@@ -168,31 +171,40 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
         {/* Label */}
         <div className="text-xs">
           <label className="block font-medium text-foreground mb-0.5">Label</label>
-          <input
-            className={inputClass}
-            value={label.value}
-            placeholder="Optional label"
-            onChange={(e) => label.set(e.target.value)}
-            onBlur={() => saveField('label', label)}
-            onKeyDown={(e) => e.key === 'Enter' && saveField('label', label)}
-          />
+          {writable ? (
+            <input
+              className={inputClass}
+              value={label.value}
+              placeholder="Optional label"
+              onChange={(e) => label.set(e.target.value)}
+              onBlur={() => saveField('label', label)}
+              onKeyDown={(e) => e.key === 'Enter' && saveField('label', label)}
+            />
+          ) : (
+            <ReadOnlyValue value={edge.label} empty="No label" />
+          )}
         </div>
 
         {/* Protocol */}
         <div className="text-xs">
           <label className="block font-medium text-foreground mb-0.5">Protocol</label>
-          <input
-            className={inputClass}
-            value={protocol.value}
-            placeholder="e.g. HTTP, gRPC, Kafka"
-            onChange={(e) => protocol.set(e.target.value)}
-            onBlur={() => saveField('protocol', protocol)}
-            onKeyDown={(e) => e.key === 'Enter' && saveField('protocol', protocol)}
-          />
+          {writable ? (
+            <input
+              className={inputClass}
+              value={protocol.value}
+              placeholder="e.g. HTTP, gRPC, Kafka"
+              onChange={(e) => protocol.set(e.target.value)}
+              onBlur={() => saveField('protocol', protocol)}
+              onKeyDown={(e) => e.key === 'Enter' && saveField('protocol', protocol)}
+            />
+          ) : (
+            <ReadOnlyValue value={edge.protocol} empty="No protocol" />
+          )}
         </div>
 
         {/* Callback */}
         <div className="text-xs">
+          {writable ? (
           <label className="flex items-center gap-1.5 font-medium text-foreground">
             <input
               type="checkbox"
@@ -203,6 +215,11 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
             />
             Callback (reply to a request going the other way)
           </label>
+          ) : (
+            <p className="font-medium text-foreground">
+              Callback (reply to a request going the other way): {edge.callback === true ? 'Yes' : 'No'}
+            </p>
+          )}
         </div>
 
         {/* Entities */}
@@ -225,19 +242,21 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
                   className="inline-flex items-center gap-0.5 bg-accent text-accent-foreground rounded px-1.5 py-0.5 text-[10px]"
                 >
                   {name}
-                  <button
-                    onClick={() => removeEntity(name)}
-                    className="text-muted-foreground hover:text-foreground ml-0.5 leading-none"
-                    title="Remove entity"
-                  >
-                    &times;
-                  </button>
+                  {writable && (
+                    <button
+                      onClick={() => removeEntity(name)}
+                      className="text-muted-foreground hover:text-foreground ml-0.5 leading-none"
+                      title="Remove entity"
+                    >
+                      &times;
+                    </button>
+                  )}
                 </motion.span>
               ))}
             </AnimatePresence>
           </div>
 
-          {showEntityInput ? (
+          {!writable ? null : showEntityInput ? (
             <div ref={comboboxRef} className="relative">
               <input
                 autoFocus

@@ -4,6 +4,7 @@ import { isAppend, listEntries, withEntries, type Appendable, type EdgeEndpoint,
 import { useGraphStore } from '@/store/graphStore';
 import { duration, ease } from '@/lib/motion';
 import { AppendCaption } from './AppendCaption';
+import { useProjectWritable } from '@/store/editGate';
 
 /** `notes` is the field as the file holds it; in a patch file it may be `{ append: [...] }`. */
 interface NodeNotesTabProps {
@@ -42,6 +43,7 @@ const formKey = (f: typeof emptyForm) =>
 
 export function NotesTab(props: Props) {
   const prefersReduced = useReducedMotion();
+  const writable = useProjectWritable();
   const notes = listEntries(props.notes);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -125,7 +127,7 @@ export function NotesTab(props: Props) {
             transition={{ duration: duration.normal, ease: ease.out }}
             className="group rounded border p-2 text-xs space-y-1"
           >
-            {editAt === i ? (
+            {writable && editAt === i ? (
               <NoteForm
                 form={form}
                 onChange={setForm}
@@ -136,7 +138,7 @@ export function NotesTab(props: Props) {
               <>
                 <div className="flex items-center justify-between">
                   <span className="font-medium text-foreground">{note.author}</span>
-                  <span className="hidden group-hover:flex gap-1">
+                  {writable && <span className="hidden group-hover:flex gap-1">
                     <button
                       onClick={() => startEdit(i)}
                       className="text-muted-foreground hover:text-primary px-1"
@@ -149,7 +151,7 @@ export function NotesTab(props: Props) {
                     >
                       Delete
                     </button>
-                  </span>
+                  </span>}
                 </div>
                 <p className="text-foreground whitespace-pre-wrap">{note.content}</p>
                 {(note.tags ?? []).length > 0 && (
@@ -171,7 +173,7 @@ export function NotesTab(props: Props) {
       </AnimatePresence>
 
       <AnimatePresence>
-        {showForm && !isEditing && (
+        {writable && showForm && !isEditing && (
           <motion.div
             key="add-note-form"
             initial={prefersReduced ? false : { opacity: 0, y: -10 }}
@@ -190,7 +192,7 @@ export function NotesTab(props: Props) {
         )}
       </AnimatePresence>
 
-      {!showForm && !isEditing && (
+      {writable && !showForm && !isEditing && (
         <button
           onClick={() => setShowForm(true)}
           className="text-xs text-primary hover:underline mt-1"

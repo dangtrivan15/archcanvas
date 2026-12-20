@@ -3,6 +3,7 @@ import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover
 import { Button } from '@/components/ui/Button';
 import { useGraphStore } from '@/store/graphStore';
 import { useDraft } from './useDraft';
+import { useProjectWritable } from '@/store/editGate';
 
 interface Props {
   canvasId: string;
@@ -25,6 +26,7 @@ const PRESET_SWATCHES = [
 
 export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
   // Follows the node's colour (the base can change it) until the user picks another.
+  const writable = useProjectWritable();
   const customColor = useDraft(currentColor ?? '#3b82f6');
 
   const applyColor = useCallback(
@@ -37,6 +39,8 @@ export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
   const handleReset = useCallback(() => {
     applyColor(undefined);
   }, [applyColor]);
+
+  if (!writable) return null;
 
   return (
     <Popover>
