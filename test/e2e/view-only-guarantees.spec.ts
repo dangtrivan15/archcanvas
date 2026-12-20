@@ -211,6 +211,8 @@ const press = (target: Locator, touch: boolean) => (touch ? target.tap() : targe
 
 /** A double-click, or on a touch screen a double-tap, on the project's own subsystem; and the dive's zoom played out. */
 async function diveIntoBilling(page: Page, touch: boolean) {
+  // A tap lands where the node was when its box was read: a refit after the base or the types settle moves it.
+  await waitForViewportToSettle(page);
   if (touch) {
     const at = centre(await boxOf(page, 'billing'));
     await page.touchscreen.tap(at.x, at.y);
@@ -297,6 +299,7 @@ async function expectOwnPartsOnly(page: Page, touch: boolean) {
   await expect(node(page, 'gateway')).toBeVisible();
   await expect(node(page, 'billing')).toBeVisible();
   await expect(node(page, 'api')).toHaveCount(0);
+  await waitForViewportToSettle(page);
   await diveIntoBilling(page, touch);
   await press(breadcrumbRoot(page), touch);
   await expect(node(page, 'gateway')).toBeVisible();
