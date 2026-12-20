@@ -3,7 +3,7 @@ import { filesOnDisk, noteSessionFile, resetSessionFiles } from '../storage/sess
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { ProjectSource } from '../platform/projectSource';
-import { localFolderSource, VIEW_ONLY_TEXT } from '../platform/projectSource';
+import { localFolderSource, NO_PROJECT_TEXT, VIEW_ONLY_TEXT } from '../platform/projectSource';
 import { projectWritable } from './editGate';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
@@ -324,24 +324,31 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
         set({ projectPath: fsPath });
       }
 
+      // A folder with no project asks the writer to scaffold one; a source that can't be written has none to offer.
+      // Capabilities are read here, at the moment of use.
+      const noProject = () => {
+        if (source.capabilities.write) set({ source, fs, status: 'needs_onboarding', error: null });
+        else set({ status: 'error', error: NO_PROJECT_TEXT });
+      };
+
       // 1. Check if .archcanvas/ exists
       const dirExists = await fs.exists('.archcanvas');
       if (!dirExists) {
-        set({ source, fs, status: 'needs_onboarding', error: null });
+        noProject();
         return;
       }
 
       // 2. Check if main.yaml exists
       const fileExists = await fs.exists('.archcanvas/main.yaml');
       if (!fileExists) {
-        set({ source, fs, status: 'needs_onboarding', error: null });
+        noProject();
         return;
       }
 
       // 3. Check if main.yaml has content
       const content = await fs.readFile('.archcanvas/main.yaml');
       if (content.trim() === '') {
-        set({ source, fs, status: 'needs_onboarding', error: null });
+        noProject();
         return;
       }
 
@@ -358,7 +365,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // A root that extends another project is never empty, even with no entries of its own:
       // it may hold only `extends`, `trustLevels` or `default`, and onboarding would overwrite it.
       if (!data.extends && !data.nodes?.length && !data.edges?.length && !data.entities?.length) {
-        set({ source, fs, status: 'needs_onboarding', error: null });
+        noProject();
         return;
       }
 
@@ -409,6 +416,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   },
 
   saveAll: async (fs) => {
+    // A view-only project has nothing dirty to save; refusing here keeps `saveCanvas`'s refusal from becoming a banner.
+    if (!projectWritable()) return;
     set({ error: null }); // a save that succeeds clears the last one's failure
     const { dirtyCanvases, project } = get();
     const errors: Array<{ canvasId: string; error: string }> = [];
@@ -658,6 +667,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   save: async () => {
     const { fs } = get();
     if (!fs) return; // No FileSystem — project guard ensures this is unreachable
+    if (!projectWritable()) return;
     await get().saveAll(fs);
 
     // Recompute a git diff overlay against the same ref: the saved data may differ from it.
@@ -740,6 +750,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   completeOnboarding: async (type, template) => {
     const { fs } = get();
     if (!fs) return;
+    // Scaffolding writes `.archcanvas/`; a view-only source never gets that far.
+    if (!projectWritable()) return;
 
     const name = fs.getName();
 

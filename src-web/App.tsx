@@ -21,9 +21,8 @@ import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { useRegistryStore } from '@/store/registryStore';
-import { createNodeDefWatcher, type NodeDefWatcher } from '@/core/registry';
 import { useFileStore } from '@/store/fileStore';
-import { watchProjectFiles } from '@/store/diskSyncWatch';
+import { watchProjectFiles, watchProjectTypes } from '@/store/diskSyncWatch';
 import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout } from '@/store/uiStore';
 import { subscribeValidationAutoRun } from '@/store/validationStore';
 import { AppearanceDialog } from '@/components/AppearanceDialog';
@@ -82,23 +81,12 @@ export function App() {
     // Fast startup: builtins only (no fs needed)
     useRegistryStore.getState().initialize();
 
-    let watcher: NodeDefWatcher | null = null;
     const unwatchProjectFiles = watchProjectFiles();
-
     // Opening a project loads its own types (fileStore.loadProject); once it is open, watch them.
-    const unsub = useFileStore.subscribe((state, prev) => {
-      if (state.status === 'loaded' && state.fs && state.status !== prev.status) {
-        const currentFs = state.fs;
-        watcher?.stop();
-        watcher = createNodeDefWatcher(currentFs, () =>
-          useRegistryStore.getState().reloadProjectLocal(currentFs),
-        );
-      }
-    });
+    const unwatchProjectTypes = watchProjectTypes();
 
     return () => {
-      unsub();
-      watcher?.stop();
+      unwatchProjectTypes();
       unwatchProjectFiles();
       useRegistryStore.getState().disposeRemoteStatus();
     };
