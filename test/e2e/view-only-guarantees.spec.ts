@@ -43,7 +43,7 @@ interface NetworkGuard {
   beforeOpen: string[];
   /** Requests to other origins from the moment the app was handed the project: there must be none. */
   afterOpen: string[];
-  /** The app is being handed the project: later requests are the project's. */
+  /** A project is being opened: later requests count as its own. */
   opening(): void;
   /** A new page load: its requests count as before-open again, until the next opening. */
   newPage(): void;
@@ -51,7 +51,8 @@ interface NetworkGuard {
 
 const urlOf = (entry: string) => entry.slice(entry.indexOf(' ') + 1);
 const toRegistry = (entries: string[]) => entries.filter((e) => REGISTRY_HOST.test(urlOf(e)));
-const toGitHub = (entries: string[]) => entries.filter((e) => GITHUB.test(urlOf(e)));
+/** The requests in `entries` other than the website's registry calls. */
+const notRegistry = (entries: string[]) => entries.filter((e) => !REGISTRY_HOST.test(urlOf(e)));
 
 async function guardNetwork(page: Page, appOrigin: string): Promise<NetworkGuard> {
   let opened = false;
@@ -245,8 +246,10 @@ async function trySaving(page: Page) {
 
 /** Exports the canvas as SVG from the File menu, and returns the file's text. */
 async function exportSvg(page: Page, touch: boolean): Promise<string> {
-  // Playwright can't answer Chromium's save picker; without one, the app downloads the file, which it catches.
+  // Playwright can't answer Chromium's save picker, so where there is one it fails, and the app downloads the
+  // file as it does where there is none (WebKit). Playwright catches the download.
   await page.evaluate(() => {
+    if (!('showSaveFilePicker' in window)) return;
     (window as unknown as Record<string, unknown>).showSaveFilePicker = async () => {
       throw new Error('E2E: no save picker');
     };
@@ -272,7 +275,15 @@ async function toggleTheme(page: Page, touch: boolean) {
  * Nothing written and nothing requested, up to now and after the website's 5-minute registry poll would have
  * fired: opening a project must stop the poll the website started before any project was open.
  */
-async function expectNothingWrittenOrRequested(page: Page, guard: NetworkGuard) {
+async function expectNothingWrittenOrRequested(page: Page, guard: NetworkGuard, via: Opening) {
+  if (via.picks) {
+    // The spy is on the file system the app reads the project through: the app was handed it by openProject.
+    const spied = await (await store(page, 'fileStore')).evaluate(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (s) => s.getState().source.fs === (window as any).__spiedFs__,
+    );
+    expect(spied).toBe(true);
+  }
   const registry = await store(page, 'registryStore');
   await registry.evaluate((s) => s.setState({ remoteStatus: 'unknown' }));
   await page.clock.fastForward('05:01');
@@ -317,7 +328,8 @@ for (const via of [throughTheCopyFlow, fromMemory]) {
       await expect(page.getByRole('button', { name: 'View only', exact: true })).toBeVisible();
       await expect(node(page, 'legacy-queue')).toHaveCount(0);
       await expect(banner(page, /wasn't saved|Can't load/)).toHaveCount(0);
-      expect(toGitHub(guard.beforeOpen)).toEqual([]);
+      // Before the open, only the website's start-up call: the saved base was found intact, so nothing was downloaded.
+      expect(notRegistry(guard.beforeOpen)).toEqual([]);
 
       // Dive, select and inspect: the community type is known, so the details name it and show its argument.
       await diveIntoBilling(page, hasTouch);
@@ -333,15 +345,9 @@ for (const via of [throughTheCopyFlow, fromMemory]) {
       await press(breadcrumbRoot(page), hasTouch);
       await expect(node(page, 'api')).toBeVisible();
 
-      await expectNothingWrittenOrRequested(page, guard);
+      await expectNothingWrittenOrRequested(page, guard, via);
       await expect(page.getByText(/Failed to save/)).toHaveCount(0);
       if (via.picks) {
-        // The spy sits on the file system the app reads the project through.
-        const spied = await (await store(page, 'fileStore')).evaluate(
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (s) => s.getState().source.fs === (window as any).__spiedFs__,
-        );
-        expect(spied).toBe(true);
         // The copy holds the project and its saved base, not the older revision, as picked: nothing wrote to it.
         expect(await storedCopy(page)).toEqual(fixtureFiles([OLD_BASE]));
       }
@@ -353,18 +359,25 @@ for (const via of [throughTheCopyFlow, fromMemory]) {
       await via.open(page, guard, testInfo, [BASE]);
 
       await expectOwnPartsOnly(page, hasTouch);
-      await expectNothingWrittenOrRequested(page, guard);
-      if (!via.picks) return;
+      await expectNothingWrittenOrRequested(page, guard, via);
+      const asked = notRegistry(guard.beforeOpen);
+      if (!via.picks) {
+        expect(asked).toEqual([]);
+        return;
+      }
+      // Copying looked for the base on GitHub, the shell's job at pick time, and asked nothing else; the guard refused it.
+      expect(asked).not.toEqual([]);
+      expect(asked.filter((e) => !GITHUB.test(urlOf(e)))).toEqual([]);
 
-      // Copying looked for the base on GitHub, the shell's job at pick time; the guard refused it.
-      expect(toGitHub(guard.beforeOpen)).not.toEqual([]);
-
-      // Reopened from Recent, with no pick: the same.
+      // Reopened from Recent, with no pick: the website's start-up call, and from the click on, no request at all.
+      const seen = guard.beforeOpen.length;
       await reload(page, guard);
       await spyOnOpen(page);
+      guard.opening();
       await page.getByRole('button', { name: /^Storefront\s*view only · copied / }).click();
       await expectOwnPartsOnly(page, hasTouch);
-      await expectNothingWrittenOrRequested(page, guard);
+      await expectNothingWrittenOrRequested(page, guard, via);
+      expect(notRegistry(guard.beforeOpen.slice(seen))).toEqual([]);
     });
 
     test('a copy without a lockfile keeps the one made for it in memory', async ({ page, baseURL }, testInfo) => {
@@ -375,7 +388,8 @@ for (const via of [throughTheCopyFlow, fromMemory]) {
       await expect(node(page, 'api')).toBeVisible();
       const registry = await store(page, 'registryStore');
       await expect.poll(() => registry.evaluate((s) => s.getState().lockfile !== null)).toBe(true);
-      await expectNothingWrittenOrRequested(page, guard);
+      await expectNothingWrittenOrRequested(page, guard, via);
+      expect(notRegistry(guard.beforeOpen)).toEqual([]);
     });
   });
 }
