@@ -81,9 +81,6 @@ async function guardNetwork(page: Page, appOrigin: string): Promise<NetworkGuard
  * start-up registry call: a project opened later must not repeat it.
  */
 async function start(page: Page, guard: NetworkGuard) {
-  // An iPad in landscape. Narrower, the details overlay the canvas, and the overlay that a double-tap's
-  // first tap opens covers the node the second tap is aimed at.
-  if (page.viewportSize()!.width < 1100) await page.setViewportSize({ width: 1194, height: 834 });
   await page.clock.install();
   await page.goto('/');
   await expect.poll(() => toRegistry(guard.beforeOpen).length).toBeGreaterThan(0);
