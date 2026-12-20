@@ -8,6 +8,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
+import { memorySource } from '@/platform/projectSource';
 
 enablePatches();
 
@@ -24,7 +25,7 @@ async function setupStores() {
       edges: [],
     } as any),
   });
-  await useFileStore.getState().openProject(fs);
+  await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();
   useRegistryStore.setState({ loadWarnings: [] });
 }

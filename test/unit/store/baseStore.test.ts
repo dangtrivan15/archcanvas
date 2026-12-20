@@ -16,6 +16,7 @@ import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import { useRegistryStore } from '@/store/registryStore';
 import { PinError, parsePin } from '@/storage/pins/pin';
+import { memorySource } from '@/platform/projectSource';
 
 const y = (d: Record<string, unknown>) => stringify(d);
 
@@ -270,7 +271,7 @@ describe('baseStore — pinned bases', () => {
   /** Opens `app` through fileStore: its main.yaml extends `core` with `entry`, plus `nodes` of its own. */
   async function openApp(entry: unknown, nodes: unknown[] = []) {
     const app = mem('app', { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: entry }, nodes }) });
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(['loading', 'idle']).not.toContain(useBaseStore.getState().status));
     return app;
   }

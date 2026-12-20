@@ -90,7 +90,8 @@ async function open(page: Page, withBase: boolean) {
         const baseFs = makeFs('base', baseFiles);
         w.__archcanvas_baseStore__.getState().setOpenerOverride(async () => baseFs);
       }
-      await w.__archcanvas_fileStore__.getState().openProject(makeFs('local', files));
+      const asSource = (f: { getName(): string }) => ({ kind: 'memory', fs: f, capabilities: { write: true, watch: true }, name: f.getName() });
+      await w.__archcanvas_fileStore__.getState().openProject(asSource(makeFs('local', files)));
     },
     [LOCAL, BASE, withBase] as const,
   );

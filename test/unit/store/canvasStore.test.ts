@@ -10,6 +10,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { edgeKeyOf } from '@/types/edgeKey';
+import { memorySource } from '@/platform/projectSource';
 
 enablePatches();
 
@@ -45,7 +46,7 @@ async function setupStores() {
   const fs = new InMemoryFileSystem();
   fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
 
-  await useFileStore.getState().openProject(fs);
+  await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();
 
   return fs;
@@ -362,7 +363,7 @@ describe('copies of auto-placed nodes', () => {
         ],
       } as any),
     });
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     await useRegistryStore.getState().initialize();
     usePlacementStore.setState({
       results: new Map(),

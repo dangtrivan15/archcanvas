@@ -9,6 +9,7 @@ import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { openDB, STORE_NAME } from '@/platform/handleStore';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
+import { memorySource } from '@/platform/projectSource';
 
 const OLD = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
@@ -121,7 +122,7 @@ describe('base commands', () => {
     const fs = new InMemoryFileSystem('app');
     await fs.writeFile(MAIN, mainText(OLD));
     try {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
       const version = useBaseStore.getState().version;
       const downloading: boolean[] = [];

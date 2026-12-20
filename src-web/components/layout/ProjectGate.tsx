@@ -6,6 +6,7 @@ import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { AppUpdatedBanner } from './AppUpdatedBanner';
 import { FileErrorBanner } from './FileErrorBanner';
 import { isDirectoryPickerSupported } from '@/platform/filePicker';
+import { localFolderSource } from '@/platform/projectSource';
 import { duration, ease } from '@/lib/motion';
 
 /**
@@ -67,7 +68,7 @@ export function ProjectGate() {
             return;
           }
           const { WebFileSystem } = await import('../../platform/webFileSystem');
-          await useFileStore.getState().openPickedFolder(new WebFileSystem(handle));
+          await useFileStore.getState().openPickedFolder(localFolderSource(new WebFileSystem(handle)));
         } catch (err) {
           useFileStore.setState({
             status: 'error',
@@ -94,8 +95,7 @@ export function ProjectGate() {
             return;
           }
           const { WebFileSystem } = await import('../../platform/webFileSystem');
-          const fs = new WebFileSystem(handle);
-          await useFileStore.getState().openProject(fs);
+          await useFileStore.getState().openProject(localFolderSource(new WebFileSystem(handle)));
         } catch (err) {
           useFileStore.setState({
             status: 'error',

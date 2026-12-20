@@ -12,6 +12,7 @@ export function readOnlyView(fs: FileSystem, dir: string, name: string): FileSys
   };
   const reject = () => Promise.reject(new Error(READ_ONLY));
   return {
+    readOnly: true,
     getName: () => name,
     getPath: () => {
       const root = fs.getPath();

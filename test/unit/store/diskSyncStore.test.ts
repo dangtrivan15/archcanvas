@@ -16,6 +16,7 @@ import type { DiskChange } from '@/storage/diskWatcher';
 import { useBaseStore } from '@/store/baseStore';
 import { getCombined } from '@/store/combinedCanvas';
 import { copyFixtureGroup, fixtureGitHub } from '../../helpers/fixturePins';
+import { memorySource } from '@/platform/projectSource';
 
 const M = '.archcanvas/main.yaml';
 const S = '.archcanvas/svc-api.yaml';
@@ -47,7 +48,7 @@ describe('diskSyncStore', () => {
     sync().reset();
     fs = new InMemoryFileSystem('Test');
     fs.seed({ [M]: mainWith(), [S]: svcYaml() });
-    await file().openProject(fs);
+    await file().openProject(memorySource(fs));
   });
 
   afterEach(() => {
@@ -438,7 +439,7 @@ describe('diskSyncStore', () => {
 
   it('deleting the file behind an invalid ref leaves the issue as ref-invalid', async () => {
     fs.seed({ [M]: mainWith({ id: 'old', ref: 'legacy.yml' }), '.archcanvas/legacy.yml': svcYaml() });
-    await file().openProject(fs);
+    await file().openProject(memorySource(fs));
     expect(file().project!.errors).toContainEqual(expect.objectContaining({ code: 'ref-invalid', target: 'legacy.yml' }));
     await sync().applyBatch([gone('.archcanvas/legacy.yml')]);
     const codes = file().project!.errors.map((e) => e.code);
@@ -544,7 +545,7 @@ describe('diskSyncStore', () => {
     vi.stubGlobal('fetch', fixtureGitHub().fetch);
     try {
       const dir = path.join(group, 'cluster');
-      await file().openProject(new NodeFileSystem(dir));
+      await file().openProject(memorySource(new NodeFileSystem(dir)));
       expect(file().project?.extends).toBe('app');
       await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
       const text = await new NodeFileSystem(dir).readFile(M);
@@ -816,7 +817,7 @@ describe('diskSyncStore', () => {
 
     it('removing a ref node in the app is not reported when another file changes', async () => {
       fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml() });
-      await file().openProject(fs);
+      await file().openProject(memorySource(fs));
       graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
       graph().removeNode(ROOT_CANVAS_KEY, 'svc-api');
       const undo = useHistoryStore.getState().undoStack.length;
@@ -840,7 +841,7 @@ describe('diskSyncStore', () => {
         [B]: yamlOf({ id: 'b', type: 'compute/service', nodes: [{ id: 'sb', ref: 'shared.yaml' }] }),
         [SH]: yamlOf({ id: 'shared', type: 'compute/service' }),
       });
-      await file().openProject(base);
+      await file().openProject(memorySource(base));
       graph().addNode('sa', { id: 'inner', type: 'data/cache' });
       base.seed({ [A]: yamlOf({ id: 'a', type: 'compute/service' }) });
       await sync().applyBatch([{ path: A, content: await base.readFile(A) }]);
@@ -874,7 +875,7 @@ describe('diskSyncStore', () => {
           [A]: yamlOf({ id: 'a', type: 'compute/service', nodes: [{ id: 'b', ref: 'b.yaml' }] }),
           [B]: yamlOf({ id: 'b', type: 'compute/service', nodes: [{ id: 'back', ref: 'a.yaml' }] }),
         });
-        await file().openProject(fs);
+        await file().openProject(memorySource(fs));
         const atOpen = cycles();
         expect(atOpen).toEqual([expect.objectContaining({ file: B, message: 'Circular reference detected: a.yaml' })]);
         fs.seed({ [S]: svcYaml('Renamed') });
@@ -909,7 +910,7 @@ describe('diskSyncStore', () => {
 
       it("a dropped subsystem's own missing ref", async () => {
         fs.seed({ [M]: mainWith(cacheRef), [C]: cacheYaml({ id: 'cache-inner', ref: 'cache-inner.yaml' }) });
-        await file().openProject(fs);
+        await file().openProject(memorySource(fs));
         expect(errors()).toContainEqual(expect.objectContaining({ code: 'ref-load-failed', target: I }));
         fs.seed({ [M]: mainWith() });
         await sync().applyBatch([await change(M)]);
@@ -919,7 +920,7 @@ describe('diskSyncStore', () => {
 
       it('a file broken at open that is then deleted is reported as missing', async () => {
         fs.seed({ [S]: 'nodes: [' });
-        await file().openProject(fs);
+        await file().openProject(memorySource(fs));
         expect(errors()).toContainEqual(expect.objectContaining({ code: 'file-unparseable', file: S }));
         await fs.deleteFile(S);
         await sync().applyBatch([gone(S)]);
@@ -974,7 +975,7 @@ describe('diskSyncStore', () => {
       beforeEach(async () => {
         ext = new InMemoryFileSystem('Ext');
         ext.seed({ [M]: extending });
-        await file().openProject(ext);
+        await file().openProject(memorySource(ext));
         expect(file().project?.extends).toBe('app');
       });
 
@@ -1012,7 +1013,7 @@ describe('diskSyncStore', () => {
 
     it('a subsystem file broken at open loads once fixed on disk', async () => {
       fs.seed({ [S]: 'nodes: [' });
-      await file().openProject(fs);
+      await file().openProject(memorySource(fs));
       expect(errors()).toContainEqual(expect.objectContaining({ code: 'file-unparseable', file: S }));
       expect(sync().watchedPaths().has(S)).toBe(true);
       fs.seed({ [S]: svcYaml() });
@@ -1024,7 +1025,7 @@ describe('diskSyncStore', () => {
     it('a subsystem file missing at open loads once it appears', async () => {
       const bare = new InMemoryFileSystem('Test');
       bare.seed({ [M]: mainWith() });
-      await file().openProject(bare);
+      await file().openProject(memorySource(bare));
       expect(errors()).toContainEqual(expect.objectContaining({ code: 'ref-load-failed', target: S }));
       bare.seed({ [S]: svcYaml() });
       await sync().applyBatch([{ path: S, content: await bare.readFile(S) }]);
@@ -1036,7 +1037,7 @@ describe('diskSyncStore', () => {
       const old = fs;
       const current = new InMemoryFileSystem('Test');
       current.seed({ [M]: mainWith(), [S]: svcYaml() });
-      await file().openProject(current);
+      await file().openProject(memorySource(current));
       old.seed({ [M]: mainWith({ id: 'stale', type: 'data/cache' }) });
       await sync().applyBatch([await change(M)], old);
       expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('stale');

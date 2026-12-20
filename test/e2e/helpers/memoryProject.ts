@@ -49,7 +49,8 @@ export async function openMemoryProject(page: Page, files: Record<string, string
         // A web project: its folder is the only place copies of pinned projects can be written.
         getRootHandle: () => ({ name: folder }),
       };
-      await w.__archcanvas_fileStore__.getState().openProject(fs);
+      const asSource = (f: { getName(): string }) => ({ kind: 'memory', fs: f, capabilities: { write: true, watch: true }, name: f.getName() });
+      await w.__archcanvas_fileStore__.getState().openProject(asSource(fs));
     },
     [files, name] as const,
   );

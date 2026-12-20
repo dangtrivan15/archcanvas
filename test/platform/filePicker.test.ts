@@ -4,6 +4,9 @@ import { createFilePicker } from '@/platform/filePicker';
 vi.mock('@/platform/webFileSystem', () => ({
   WebFileSystem: class MockWebFileSystem {
     constructor(public handle: unknown) {}
+    getName() {
+      return 'proj';
+    }
   },
 }));
 
@@ -22,8 +25,10 @@ describe('the web folder picker', () => {
   it('returns the chosen folder', async () => {
     const handle = { name: 'proj' };
     pickerThat(() => Promise.resolve(handle));
-    const fs = await createFilePicker().pickDirectory();
-    expect((fs as unknown as { handle: unknown }).handle).toBe(handle);
+    const source = await createFilePicker().pickDirectory();
+    expect(source?.kind).toBe('local-folder');
+    expect(source?.capabilities).toEqual({ write: true, watch: true });
+    expect((source?.fs as unknown as { handle: unknown }).handle).toBe(handle);
   });
 
   it('returns null when the user cancels', async () => {

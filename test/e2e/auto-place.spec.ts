@@ -34,7 +34,8 @@ async function openFiles(page: Page, seed: Record<string, string>, firstId: stri
       deleteFile: async (p: string) => { files.delete(p); },
     };
     w.__files__ = files;
-    await w.__archcanvas_fileStore__.getState().openProject(fs);
+    const asSource = (f: { getName(): string }) => ({ kind: 'memory', fs: f, capabilities: { write: true, watch: true }, name: f.getName() });
+    await w.__archcanvas_fileStore__.getState().openProject(asSource(fs));
   }, Object.entries(seed));
   if (firstId) await expect(page.locator(`.react-flow__node[data-id="${firstId}"]`)).toBeVisible();
   return errors;

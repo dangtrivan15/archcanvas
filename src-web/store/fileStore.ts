@@ -2,6 +2,8 @@ import { isReferenced } from '../storage/patchCanvases';
 import { filesOnDisk, noteSessionFile, resetSessionFiles } from '../storage/sessionFiles';
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
+import type { ProjectSource } from '../platform/projectSource';
+import { localFolderSource } from '../platform/projectSource';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
 import { useUiStore } from './uiStore';
@@ -123,6 +125,8 @@ interface FileStoreState {
   dirtyCanvases: Set<string>;
   status: 'idle' | 'loading' | 'loaded' | 'needs_onboarding' | 'error';
   error: string | null;
+  /** Where the open project comes from. `fs` is always `source?.fs`. Read `source.capabilities` at the moment of use. */
+  source: ProjectSource | null;
   fs: FileSystem | null;
   recentProjects: RecentProject[];
   /** Absolute filesystem path to the project root. Null until set (Web users must set manually). */
@@ -131,7 +135,7 @@ interface FileStoreState {
   extendsBase?: string;
 
   // Existing methods
-  openProject: (fs: FileSystem) => Promise<void>;
+  openProject: (source: ProjectSource) => Promise<void>;
   initializeEmptyProject: (name?: string) => void;
   saveCanvas: (fs: FileSystem, canvasId: string) => Promise<void>;
   saveAll: (fs: FileSystem) => Promise<void>;
@@ -161,7 +165,7 @@ interface FileStoreState {
   // New persistence methods (UI-only — CLI never calls these)
   open: () => Promise<void>;
   /** What a successful Open does once the folder is chosen: load it, list it in recents, keep its handle. */
-  openPickedFolder: (fs: FileSystem) => Promise<void>;
+  openPickedFolder: (source: ProjectSource) => Promise<void>;
   openRecent: (path: string) => Promise<void>;
   save: () => Promise<void>;
   isDirty: () => boolean;
@@ -284,6 +288,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   dirtyCanvases: new Set(),
   status: 'idle',
   error: null,
+  source: null,
   fs: null,
   recentProjects: loadRecentProjects(),
   projectPath: null,
@@ -303,7 +308,9 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     set({ project: { root, canvases, byFile, errors: [] }, status: 'loaded', dirtyCanvases: new Set(), error: null, extendsBase: undefined });
   },
 
-  openProject: async (fs) => {
+  openProject: async (source) => {
+    const { fs } = source;
+    const previous = get().source;
     usePlacementStore.getState().reset();
     useBaseStore.getState().reset();
     set({ status: 'loading', error: null });
@@ -319,21 +326,21 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // 1. Check if .archcanvas/ exists
       const dirExists = await fs.exists('.archcanvas');
       if (!dirExists) {
-        set({ fs, status: 'needs_onboarding', error: null });
+        set({ source, fs, status: 'needs_onboarding', error: null });
         return;
       }
 
       // 2. Check if main.yaml exists
       const fileExists = await fs.exists('.archcanvas/main.yaml');
       if (!fileExists) {
-        set({ fs, status: 'needs_onboarding', error: null });
+        set({ source, fs, status: 'needs_onboarding', error: null });
         return;
       }
 
       // 3. Check if main.yaml has content
       const content = await fs.readFile('.archcanvas/main.yaml');
       if (content.trim() === '') {
-        set({ fs, status: 'needs_onboarding', error: null });
+        set({ source, fs, status: 'needs_onboarding', error: null });
         return;
       }
 
@@ -350,13 +357,15 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // A root that extends another project is never empty, even with no entries of its own:
       // it may hold only `extends`, `trustLevels` or `default`, and onboarding would overwrite it.
       if (!data.extends && !data.nodes?.length && !data.edges?.length && !data.entities?.length) {
-        set({ fs, status: 'needs_onboarding', error: null });
+        set({ source, fs, status: 'needs_onboarding', error: null });
         return;
       }
 
       // 5. Load and display
+      set({ source });
       await get().loadProject(fs);
     } catch (err) {
+      if (get().fs !== fs) set({ source: previous });
       set({
         status: 'error',
         error: err instanceof Error ? err.message : String(err),
@@ -553,10 +562,11 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     if (!isDirectoryPickerSupported()) return;
 
     if (get().error) set({ error: null });
-    let fs: FileSystem | null;
+    let picked: ProjectSource | null;
     try {
-      fs = await getFilePicker().pickDirectory();
-      if (!fs) return; // user cancelled
+      picked = await getFilePicker().pickDirectory();
+      if (!picked) return; // user cancelled
+      const fs = picked.fs;
 
       // One project per tab: with one already loaded, the folder opens in a new tab. The picker
       // shows here, where the click was (a new tab can't show one on load); the folder goes over
@@ -584,11 +594,12 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       return;
     }
 
-    await get().openPickedFolder(fs);
+    await get().openPickedFolder(picked);
   },
 
-  openPickedFolder: async (fs: FileSystem) => {
-    await get().openProject(fs);
+  openPickedFolder: async (source: ProjectSource) => {
+    const fs = source.fs;
+    await get().openProject(source);
 
     // Update recents only on successful load (not needs_onboarding)
     if (get().status === 'loaded') {
@@ -637,8 +648,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       } else {
         // No project — load in-place
         const { WebFileSystem } = await import('../platform/webFileSystem');
-        const fs = new WebFileSystem(handle);
-        await get().openProject(fs);
+        await get().openProject(localFolderSource(new WebFileSystem(handle)));
       }
     } catch {
       set({ error: 'Failed to open recent project.' });
@@ -716,6 +726,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // history. No disk cleanup: the misclicked folder was only bound in
     // memory — .archcanvas is created lazily in completeOnboarding().
     set({
+      source: null,
       fs: null,
       status: 'idle',
       projectPath: null,

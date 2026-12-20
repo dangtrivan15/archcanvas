@@ -4,6 +4,7 @@ import { useUiStore } from '@/store/uiStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { localFolderSource, memorySource } from '@/platform/projectSource';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -38,7 +39,7 @@ function createMockStorage(): Storage {
 /** Create a mock FilePicker that returns a given FileSystem */
 function createMockPicker(fs: InMemoryFileSystem | null): FilePicker {
   return {
-    pickDirectory: vi.fn().mockResolvedValue(fs),
+    pickDirectory: vi.fn().mockResolvedValue(fs ? localFolderSource(fs) : null),
   };
 }
 
@@ -170,7 +171,7 @@ describe('fileStore.open()', () => {
     const removeHandle = vi.fn().mockResolvedValue(undefined);
 
     beforeEach(async () => {
-      await useFileStore.getState().openProject(createSeededFs('Existing'));
+      await useFileStore.getState().openProject(memorySource(createSeededFs('Existing')));
       mockWindowOpen = vi.fn().mockReturnValue({});
       const origOpen = globalThis.window?.open;
       const origLocation = Object.getOwnPropertyDescriptor(globalThis.window, 'location');
@@ -194,7 +195,7 @@ describe('fileStore.open()', () => {
 
     it('asks for the folder in this tab, where the click is, and hands it to a new tab', async () => {
       const handle = { name: 'next-project' };
-      setFilePicker({ pickDirectory: vi.fn().mockResolvedValue({ getRootHandle: () => handle }) });
+      setFilePicker({ pickDirectory: vi.fn().mockResolvedValue(memorySource({ getRootHandle: () => handle } as never, 'proj')) });
 
       await useFileStore.getState().open();
 
@@ -210,7 +211,7 @@ describe('fileStore.open()', () => {
 
     it('forgets the folder and says so when the browser blocks the new tab', async () => {
       mockWindowOpen.mockReturnValue(null);
-      setFilePicker({ pickDirectory: vi.fn().mockResolvedValue({ getRootHandle: () => ({ name: 'next' }) }) });
+      setFilePicker({ pickDirectory: vi.fn().mockResolvedValue(memorySource({ getRootHandle: () => ({ name: 'next' }) } as never, 'next')) });
 
       await useFileStore.getState().open();
 
@@ -244,7 +245,7 @@ describe('fileStore.open()', () => {
 
   it('a save that succeeds clears the last failure', async () => {
     const fs = createSeededFs('Saved');
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     useFileStore.setState({ error: 'Failed to save: __root__: disk full' });
     await useFileStore.getState().saveAll(fs);
     expect(useFileStore.getState().error).toBeNull();
@@ -252,7 +253,7 @@ describe('fileStore.open()', () => {
 
   it('opening a project clears an earlier failure', async () => {
     useFileStore.setState({ error: 'Failed to save: __root__: disk full' });
-    await useFileStore.getState().openProject(createSeededFs('Next'));
+    await useFileStore.getState().openProject(memorySource(createSeededFs('Next')));
     expect(useFileStore.getState().error).toBeNull();
   });
 
@@ -310,7 +311,7 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
   it('is a safe no-op when showDirectoryPicker is unsupported', async () => {
     delete (window as any).showDirectoryPicker;
 
-    const pickDirectory = vi.fn().mockResolvedValue(createSeededFs('Should Not Load'));
+    const pickDirectory = vi.fn().mockResolvedValue(localFolderSource(createSeededFs('Should Not Load')));
     setFilePicker({ pickDirectory });
 
     await expect(useFileStore.getState().open()).resolves.not.toThrow();
@@ -324,7 +325,7 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
   it('still calls the picker when showDirectoryPicker is supported', async () => {
     (window as any).showDirectoryPicker = () => Promise.resolve();
 
-    const pickDirectory = vi.fn().mockResolvedValue(createSeededFs('Loaded'));
+    const pickDirectory = vi.fn().mockResolvedValue(localFolderSource(createSeededFs('Loaded')));
     setFilePicker({ pickDirectory });
 
     await useFileStore.getState().open();
@@ -368,7 +369,7 @@ describe('fileStore.openRecent()', () => {
   it('opens new tab when a project is already loaded (web path)', async () => {
     // Load an initial project
     const initialFs = createSeededFs('Current Project');
-    await useFileStore.getState().openProject(initialFs);
+    await useFileStore.getState().openProject(memorySource(initialFs));
     expect(useFileStore.getState().status).toBe('loaded');
 
     const mockWindowOpen = vi.fn();

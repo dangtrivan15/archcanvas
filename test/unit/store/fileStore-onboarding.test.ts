@@ -3,6 +3,7 @@ import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore'
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { localFolderSource, memorySource } from '@/platform/projectSource';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -50,7 +51,7 @@ function createMockStorage(): Storage {
 /** Create a mock FilePicker that returns a given FileSystem */
 function createMockPicker(fs: InMemoryFileSystem | null): FilePicker {
   return {
-    pickDirectory: vi.fn().mockResolvedValue(fs),
+    pickDirectory: vi.fn().mockResolvedValue(fs ? localFolderSource(fs) : null),
   };
 }
 
@@ -88,7 +89,7 @@ describe('fileStore — onboarding', () => {
       const fs = new InMemoryFileSystem('bare-project');
       // No files at all — bare directory
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
       expect(useFileStore.getState().fs).toBe(fs);
@@ -101,7 +102,7 @@ describe('fileStore — onboarding', () => {
         '.archcanvas/other.yaml': 'id: other',
       });
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
       expect(useFileStore.getState().fs).toBe(fs);
@@ -113,7 +114,7 @@ describe('fileStore — onboarding', () => {
         '.archcanvas/main.yaml': '',
       });
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
       expect(useFileStore.getState().fs).toBe(fs);
@@ -125,7 +126,7 @@ describe('fileStore — onboarding', () => {
         '.archcanvas/main.yaml': '   \n  \n  ',
       });
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
       expect(useFileStore.getState().fs).toBe(fs);
@@ -142,7 +143,7 @@ describe('fileStore — onboarding', () => {
         }),
       });
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
       expect(useFileStore.getState().fs).toBe(fs);
@@ -155,7 +156,7 @@ describe('fileStore — onboarding', () => {
       const fs = new InMemoryFileSystem('root-only-extension');
       fs.seed({ '.archcanvas/main.yaml': content });
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('loaded');
       expect(useFileStore.getState().extendsBase).toBe('app');
@@ -165,7 +166,7 @@ describe('fileStore — onboarding', () => {
     it('loads normally with valid main.yaml (existing behavior preserved)', async () => {
       const fs = createSeededFs('Valid Project');
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('loaded');
       expect(useFileStore.getState().fs).toBe(fs);
@@ -179,7 +180,7 @@ describe('fileStore — onboarding', () => {
         '.archcanvas/main.yaml': '{{ invalid yaml: [',
       });
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('error');
       expect(useFileStore.getState().error).toBeTruthy();
@@ -188,7 +189,7 @@ describe('fileStore — onboarding', () => {
     it('sets fs in the same set() call as status for loaded path', async () => {
       const fs = createSeededFs('Loaded');
 
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       // fs should be set after loaded
       expect(useFileStore.getState().fs).toBe(fs);
@@ -387,7 +388,7 @@ describe('fileStore — onboarding', () => {
       setLocalStorage(mockStorage);
 
       const bareFs = new InMemoryFileSystem('NoRecent');
-      await useFileStore.getState().openProject(bareFs);
+      await useFileStore.getState().openProject(memorySource(bareFs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
       expect(useFileStore.getState().recentProjects.length).toBe(0);
@@ -423,7 +424,7 @@ describe('fileStore — onboarding', () => {
       useFileStore.setState({ projectPath: '/manually/set/path' });
 
       const fs = createSeededFs('Test');
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       // InMemoryFileSystem.getPath() returns null, so projectPath should be preserved
       expect(useFileStore.getState().projectPath).toBe('/manually/set/path');

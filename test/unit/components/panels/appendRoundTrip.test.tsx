@@ -12,6 +12,7 @@ import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import { validateArchitecture } from '@/core/validation';
 import { isZoneNode, type InlineNode } from '@/types';
+import { memorySource } from '@/platform/projectSource';
 
 enablePatches();
 
@@ -34,7 +35,7 @@ describe('a patch file keeps { append } through an edit in the app and a save', 
     const fs = new InMemoryFileSystem('ext');
     fs.seed({ '.archcanvas/main.yaml': PATCH });
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().status).toBe('loaded');
 
     const node = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === 'ledger') as InlineNode;
@@ -90,7 +91,7 @@ describe('a patch file that deletes fields with null', () => {
     const fs = new InMemoryFileSystem('ext');
     fs.seed({ '.archcanvas/main.yaml': NULLS, '.archcanvas/sub.yaml': 'apiVersion: v1\n' });
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().status).toBe('loaded');
 
     const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data;

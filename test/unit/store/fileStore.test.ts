@@ -9,6 +9,7 @@ import { usePlacementStore } from '@/store/placementStore';
 import { useBaseStore } from '@/store/baseStore';
 import { stringify } from 'yaml';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
+import { localFolderSource, memorySource } from '@/platform/projectSource';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -51,7 +52,7 @@ function createMockStorage(): Storage {
 /** Create a mock FilePicker that returns a given FileSystem */
 function createMockPicker(fs: InMemoryFileSystem | null): FilePicker {
   return {
-    pickDirectory: vi.fn().mockResolvedValue(fs),
+    pickDirectory: vi.fn().mockResolvedValue(fs ? localFolderSource(fs) : null),
   };
 }
 
@@ -87,7 +88,7 @@ describe('fileStore', () => {
 
   describe('openProject', () => {
     it('transitions to loading then loaded', async () => {
-      const promise = useFileStore.getState().openProject(fs);
+      const promise = useFileStore.getState().openProject(memorySource(fs));
       expect(useFileStore.getState().status).toBe('loading');
 
       await promise;
@@ -97,7 +98,7 @@ describe('fileStore', () => {
     });
 
     it('sets project data correctly', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       const { project } = useFileStore.getState();
       expect(project?.root.data.project?.name).toBe('Test');
       expect(project?.canvases.has('svc-api')).toBe(true);
@@ -108,20 +109,20 @@ describe('fileStore', () => {
         results: new Map([[ROOT_CANVAS_KEY, { key: 'k', positions: new Map([['a', { x: 1, y: 1 }]]) }]]),
         displayed: new Map([[ROOT_CANVAS_KEY, new Map([['a', { x: 1, y: 1 }]])]]),
       });
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       expect(usePlacementStore.getState().results.size).toBe(0);
       expect(usePlacementStore.getState().displayed.size).toBe(0);
     });
 
     it('clears dirty canvases on load', async () => {
       useFileStore.setState({ dirtyCanvases: new Set(['old']) });
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
     });
 
     it('sets needs_onboarding for empty directory (no .archcanvas/)', async () => {
       const emptyFs = new InMemoryFileSystem();
-      await useFileStore.getState().openProject(emptyFs);
+      await useFileStore.getState().openProject(memorySource(emptyFs));
       expect(useFileStore.getState().status).toBe('needs_onboarding');
       expect(useFileStore.getState().fs).toBe(emptyFs);
       expect(useFileStore.getState().error).toBeNull();
@@ -130,7 +131,7 @@ describe('fileStore', () => {
     it('sets error status on corrupt YAML', async () => {
       const corruptFs = new InMemoryFileSystem();
       corruptFs.seed({ '.archcanvas/main.yaml': '{{ invalid yaml: [' });
-      await useFileStore.getState().openProject(corruptFs);
+      await useFileStore.getState().openProject(memorySource(corruptFs));
       expect(useFileStore.getState().status).toBe('error');
       expect(useFileStore.getState().error).toBeTruthy();
     });
@@ -151,7 +152,7 @@ describe('fileStore', () => {
 
   describe('saveCanvas', () => {
     it('writes to file system and clears dirty flag', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty('svc-api');
 
       await useFileStore.getState().saveCanvas(fs, 'svc-api');
@@ -164,7 +165,7 @@ describe('fileStore', () => {
 
   describe('saveAll', () => {
     it('saves all dirty canvases', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       useFileStore.getState().markDirty('svc-api');
 
@@ -176,7 +177,7 @@ describe('fileStore', () => {
 
   describe('saveAll partial-failure handling', () => {
     it('continues saving after one canvas fails', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       useFileStore.getState().markDirty('svc-api');
 
@@ -195,7 +196,7 @@ describe('fileStore', () => {
     });
 
     it('saves remaining canvases when second canvas fails', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       useFileStore.getState().markDirty('svc-api');
 
@@ -213,7 +214,7 @@ describe('fileStore', () => {
     });
 
     it('reports all failures when all saves fail', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       useFileStore.getState().markDirty('svc-api');
 
@@ -230,7 +231,7 @@ describe('fileStore', () => {
     });
 
     it('does not set error when all saves succeed', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       useFileStore.getState().markDirty('svc-api');
 
@@ -241,7 +242,7 @@ describe('fileStore', () => {
     });
 
     it('error message includes failing canvas IDs', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty('svc-api');
 
       fs.failOnWrite('.archcanvas/svc-api.yaml');
@@ -254,18 +255,18 @@ describe('fileStore', () => {
 
   describe('getCanvas / getRootCanvas', () => {
     it('getCanvas returns canvas by ID', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       const canvas = useFileStore.getState().getCanvas('svc-api');
       expect(canvas?.data.displayName).toBe('API Service');
     });
 
     it('getCanvas returns undefined for unknown ID', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       expect(useFileStore.getState().getCanvas('nonexistent')).toBeUndefined();
     });
 
     it('getRootCanvas returns the root', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       const root = useFileStore.getState().getRootCanvas();
       expect(root?.data.project?.name).toBe('Test');
     });
@@ -273,7 +274,7 @@ describe('fileStore', () => {
 
   describe('updateCanvasData', () => {
     it('replaces canvas data and marks dirty', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       const canvas = useFileStore.getState().getCanvas('svc-api')!;
       const mutatedData = { ...canvas.data, displayName: 'Modified Service' };
 
@@ -285,7 +286,7 @@ describe('fileStore', () => {
     });
 
     it('saves the edited data after updateCanvasData', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       const canvas = useFileStore.getState().getCanvas('svc-api')!;
 
       const mutatedData = { ...canvas.data, displayName: 'Modified Service' };
@@ -300,7 +301,7 @@ describe('fileStore', () => {
     });
 
     it('triggers Zustand re-render by creating a new project reference', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       const projectBefore = useFileStore.getState().project;
 
       const canvas = useFileStore.getState().getCanvas('svc-api')!;
@@ -312,7 +313,7 @@ describe('fileStore', () => {
     });
 
     it('updates root canvas via ROOT_CANVAS_KEY', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       const root = useFileStore.getState().getRootCanvas()!;
       const mutatedData = { ...root.data, displayName: 'Modified Root' };
 
@@ -328,7 +329,7 @@ describe('fileStore', () => {
     });
 
     it('is a no-op for unknown canvasId', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       const projectBefore = useFileStore.getState().project;
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -434,7 +435,7 @@ describe('fileStore', () => {
     it('is a no-op when fs is null (project guard ensures this is unreachable)', async () => {
       // Manually set project without fs to simulate unreachable state
       // (openProject now always sets fs, so we must set state directly)
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
 
       // Reset fs to null to simulate the "no fs" guard path
@@ -544,7 +545,7 @@ describe('fileStore', () => {
     });
 
     it('returns false after all dirty canvases are saved', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       expect(useFileStore.getState().isDirty()).toBe(true);
 
@@ -557,7 +558,7 @@ describe('fileStore', () => {
     const nodeIds = (id: string) => useFileStore.getState().getCanvas(id)!.data.nodes!.map((n) => n.id);
 
     it('replaceFromDisk sets data and diskHash, keeps root and byFile in sync, and leaves the canvas clean', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       const text = yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'only', type: 'data/cache' }] });
       const { data } = parseCanvas(text);
@@ -573,7 +574,7 @@ describe('fileStore', () => {
     });
 
     it('unloadCanvas removes the canvas everywhere and records the issue', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty('svc-api');
       const issue = { code: 'ref-load-failed' as const, severity: 'error' as const, file: '.archcanvas/main.yaml', message: 'gone' };
       useFileStore.getState().unloadCanvas('svc-api', issue);
@@ -585,7 +586,7 @@ describe('fileStore', () => {
     });
 
     it('addLoadedCanvas registers a clean canvas that keeps its disk hash', async () => {
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().addLoadedCanvas('cache', {
         filePath: '.archcanvas/cache.yaml',
         data: { id: 'cache', type: 'compute/service' } as never,
@@ -646,7 +647,7 @@ describe('fileStore — base loading', () => {
   });
 
   it('opening a project with extends starts the base load', async () => {
-    await useFileStore.getState().openProject(extending('app'));
+    await useFileStore.getState().openProject(memorySource(extending('app')));
     expect(useFileStore.getState().status).toBe('loaded');
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
   });
@@ -654,7 +655,7 @@ describe('fileStore — base loading', () => {
   it('opens the project without waiting for a slow base', async () => {
     let release!: () => void;
     useBaseStore.getState().setOpenerOverride(() => new Promise((r) => { release = () => r(baseFs()); }));
-    await useFileStore.getState().openProject(extending('app'));
+    await useFileStore.getState().openProject(memorySource(extending('app')));
     expect(useFileStore.getState().status).toBe('loaded');
     expect(useBaseStore.getState().status).toBe('loading');
     release();
@@ -662,16 +663,16 @@ describe('fileStore — base loading', () => {
   });
 
   it('opening another project resets baseStore', async () => {
-    await useFileStore.getState().openProject(extending('app'));
+    await useFileStore.getState().openProject(memorySource(extending('app')));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
-    await useFileStore.getState().openProject(createSeededFs('other'));
+    await useFileStore.getState().openProject(memorySource(createSeededFs('other')));
     expect(useBaseStore.getState().status).toBe('idle');
     expect(useBaseStore.getState().canvases.size).toBe(0);
   });
 
   it('a same-project reload (diskSync) keeps baseStore', async () => {
     const app = extending('app');
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
     await useFileStore.getState().loadProject(app);
@@ -684,7 +685,7 @@ describe('fileStore — base loading', () => {
     vi.stubGlobal('fetch', github().fetch);
     const app = new InMemoryFileSystem('app');
     app.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: '../core' } } }) });
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
     expect(useBaseStore.getState().failureKind).toBe('invalid');
     // The user (or an agent) fixes the entry; the disk reload calls loadProject with the same filesystem.
@@ -701,7 +702,7 @@ describe('fileStore — base loading', () => {
       return baseFs();
     });
     const app = extending('app');
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
     reachable = true;
     await useFileStore.getState().loadProject(app);
@@ -713,7 +714,7 @@ describe('fileStore — base loading', () => {
     vi.stubGlobal('fetch', github().fetch);
     const app = new InMemoryFileSystem('app');
     app.seed({ '.archcanvas/main.yaml': pinned(REV_A) });
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     expect(baseNodes()).toEqual(['api']);
     const version = useBaseStore.getState().version;
@@ -730,7 +731,7 @@ describe('fileStore — base loading', () => {
     vi.stubGlobal('fetch', fake.fetch);
     const app = new InMemoryFileSystem('app');
     app.seed({ '.archcanvas/main.yaml': pinned(REV_A) });
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
     const requests = fake.requests.length;
@@ -753,7 +754,7 @@ describe('fileStore — base loading', () => {
 
   it('a same-project reload that names another base loads that one', async () => {
     const app = extending('app');
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
     await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'platform', projects: { platform: { path: 'platform' } } }));
@@ -765,7 +766,7 @@ describe('fileStore — base loading', () => {
 
   it('a same-project reload that changes extends loads again, and dropping extends resets', async () => {
     const app = extending('app');
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', project: { name: 'App' }, nodes: [{ id: 'x', type: 'data/database' }] }));
     await useFileStore.getState().loadProject(app);

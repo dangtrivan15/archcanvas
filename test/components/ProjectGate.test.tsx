@@ -17,6 +17,7 @@ vi.mock('@/platform/webFileSystem', () => ({
   WebFileSystem: class MockWebFileSystem {
     handle: unknown;
     constructor(handle: unknown) { this.handle = handle; }
+    getName() { return 'proj'; }
   },
 }));
 
@@ -163,7 +164,7 @@ describe('ProjectGate', () => {
     expect(mockGetHandle).toHaveBeenCalledWith('open:abc');
     expect(vi.mocked(removeHandle)).toHaveBeenCalledWith('open:abc');
     expect(mockRequestPermission).toHaveBeenCalledWith(handle);
-    expect(openPickedFolder.mock.calls[0][0].handle).toBe(handle);
+    expect(openPickedFolder.mock.calls[0][0].fs.handle).toBe(handle);
     expect(window.location.search).toBe('');
   });
 
@@ -222,7 +223,7 @@ describe('ProjectGate', () => {
     await waitFor(() => expect(openProjectMock).toHaveBeenCalledTimes(1));
     expect(mockGetHandle).toHaveBeenCalledWith('my-key');
     expect(mockRequestPermission).toHaveBeenCalledWith(handle);
-    expect(openProjectMock.mock.calls[0][0].handle).toBe(handle);
+    expect(openProjectMock.mock.calls[0][0].fs.handle).toBe(handle);
   });
 
   it('reports a missing handle for ?recent=<key>', async () => {

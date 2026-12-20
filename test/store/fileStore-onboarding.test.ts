@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useFileStore, setLocalStorage } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { memorySource } from '@/platform/projectSource';
 
 /** Simple in-memory localStorage mock (recents persistence writes here). */
 function createMockStorage(): Storage {
@@ -36,7 +37,7 @@ describe('onboarding: .archcanvas is created only after a choice (invariant)', (
   it('opening an empty folder shows the wizard WITHOUT creating .archcanvas', async () => {
     const fs = new InMemoryFileSystem('EmptyProject');
 
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
 
     // The wizard route is driven by this status.
     expect(useFileStore.getState().status).toBe('needs_onboarding');
@@ -46,7 +47,7 @@ describe('onboarding: .archcanvas is created only after a choice (invariant)', (
 
   it('cancelling onboarding returns to the gate and leaves no .archcanvas', async () => {
     const fs = new InMemoryFileSystem('EmptyProject');
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().status).toBe('needs_onboarding');
 
     useFileStore.getState().cancelOnboarding();
@@ -72,7 +73,7 @@ describe('onboarding: .archcanvas is created only after a choice (invariant)', (
 
   it('positive control: choosing Blank Canvas DOES create .archcanvas', async () => {
     const fs = new InMemoryFileSystem('EmptyProject');
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     expect(await fs.exists('.archcanvas')).toBe(false);
 
     await useFileStore.getState().completeOnboarding('blank');
