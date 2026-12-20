@@ -170,7 +170,8 @@ interface FileStoreState {
   save: () => Promise<void>;
   isDirty: () => boolean;
   completeOnboarding: (type: 'blank' | 'agent' | 'template', template?: import('../core/templates/schema').ArchTemplate) => Promise<void>;
-  loadProject: (fs: FileSystem) => Promise<void>;
+  /** Reload path keeps its signature; `openProject` passes `source` so it lands in the same `set` as `fs`. */
+  loadProject: (fs: FileSystem, source?: ProjectSource) => Promise<void>;
   /**
    * Abandon onboarding and return to the ProjectGate. Used when the user
    * opened the wrong folder and wants to pick a different project. Because
@@ -310,7 +311,6 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
 
   openProject: async (source) => {
     const { fs } = source;
-    const previous = get().source;
     usePlacementStore.getState().reset();
     useBaseStore.getState().reset();
     set({ status: 'loading', error: null });
@@ -362,10 +362,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       }
 
       // 5. Load and display
-      set({ source });
-      await get().loadProject(fs);
+      await get().loadProject(fs, source);
     } catch (err) {
-      if (get().fs !== fs) set({ source: previous });
       set({
         status: 'error',
         error: err instanceof Error ? err.message : String(err),
@@ -673,7 +671,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     return get().dirtyCanvases.size > 0;
   },
 
-  loadProject: async (fs) => {
+  loadProject: async (fs, source) => {
     // A reload of the project already open (disk sync) keeps its placements; any other project starts clean.
     const sameProject = get().fs === fs;
     // A reload also keeps its types, so an outside edit never brings back the loading screen.
@@ -695,7 +693,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // Every file already under `.archcanvas`, loaded or not: a new file must not take one.
       for (const name of await filesOnDisk(fs)) noteSessionFile(name);
       if (!typesLoaded) await Promise.all([loadOwnTypes(fs), nodeFonts]);
-      set({ project, fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null });
+      set({ project, ...(source ? { source } : {}), fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null });
 
       // The base loads in the background: the project opens even when the base is slow or unreachable.
       // A reload of the same project keeps a ready base unless `extends` or the base's pin changed

@@ -5,6 +5,18 @@ import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { readOnlyView } from '@/storage/pins/readOnlyView';
 import { localFolderSource, memorySource, snapshotSource } from '@/platform/projectSource';
 import { useFileStore } from '@/store/fileStore';
+import { serializeCanvas } from '@/storage/yamlCodec';
+
+function seeded(name: string): InMemoryFileSystem {
+  const fs = new InMemoryFileSystem(name);
+  fs.seed({
+    '.archcanvas/main.yaml': serializeCanvas({
+      project: { name },
+      nodes: [{ id: 'svc-api', type: 'compute/service' }],
+    } as never),
+  });
+  return fs;
+}
 
 describe('project sources', () => {
   it('snapshotSource is never writable', () => {
@@ -38,5 +50,28 @@ describe('project sources', () => {
     await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().source?.kind).toBe('memory');
     expect(useFileStore.getState().fs).toBe(fs);
+  });
+
+  it('a failed load keeps source and fs together', async () => {
+    const a = seeded('a');
+    await useFileStore.getState().openProject(memorySource(a));
+    const sourceA = useFileStore.getState().source;
+    expect(useFileStore.getState().status).toBe('loaded');
+
+    // Passes openProject's checks, then fails inside the load.
+    const b = seeded('b');
+    const read = b.readFile.bind(b);
+    let reads = 0;
+    b.readFile = async (path: string) => {
+      if (path === '.archcanvas/main.yaml' && ++reads > 1) throw new Error('boom');
+      return read(path);
+    };
+    await useFileStore.getState().openProject(memorySource(b));
+
+    const state = useFileStore.getState();
+    expect(state.status).toBe('error');
+    expect(state.fs).toBe(a);
+    expect(state.source).toBe(sourceA);
+    expect(state.source?.fs).toBe(state.fs);
   });
 });
