@@ -77,6 +77,75 @@ describe('registerServiceWorker', () => {
     expect(sw.getServiceWorkerSignals()).toEqual({ startedFromCache: null, updateWaiting: false });
   });
 
+  // Chromium throws a SecurityError from this read in a sandboxed frame without allow-same-origin,
+  // and so can a browser with storage blocked: the app must still start.
+  it('does nothing where reading navigator.serviceWorker throws', async () => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      get() {
+        throw new DOMException('The document is sandboxed', 'SecurityError');
+      },
+    });
+    const sw = await load();
+    expect(() => sw.registerServiceWorker()).not.toThrow();
+    await flush();
+    expect(sw.getServiceWorkerSignals()).toEqual({ startedFromCache: null, updateWaiting: false });
+  });
+
+  it('does nothing where reading the controller throws', async () => {
+    const container = fakeContainer();
+    Object.defineProperty(container, 'controller', {
+      get() {
+        throw new DOMException('The document is sandboxed', 'SecurityError');
+      },
+    });
+    installContainer(container);
+    const sw = await load();
+    expect(() => sw.registerServiceWorker()).not.toThrow();
+    expect(container.register).not.toHaveBeenCalled();
+  });
+
+  it('starts without the worker when register throws instead of rejecting', async () => {
+    const container = fakeContainer();
+    container.register.mockImplementation(() => {
+      throw new DOMException('The document is sandboxed', 'SecurityError');
+    });
+    installContainer(container);
+    const sw = await load();
+    expect(() => sw.registerServiceWorker()).not.toThrow();
+  });
+
+  it('learns nothing, and throws nothing, from a worker that refuses a message', async () => {
+    const controller = new FakeWorker('activated', {});
+    controller.postMessage = () => {
+      throw new DOMException('Could not post', 'InvalidStateError');
+    };
+    installContainer(fakeContainer({ controller }));
+    const sw = await load();
+    expect(() => sw.registerServiceWorker()).not.toThrow();
+    await flush();
+    expect(sw.getServiceWorkerSignals()).toEqual({ startedFromCache: null, updateWaiting: false });
+  });
+
+  it('a deploy check that throws leaves the page alone', async () => {
+    const registration = new FakeRegistration();
+    registration.update.mockImplementation(() => {
+      throw new DOMException('The registration is gone', 'InvalidStateError');
+    });
+    installContainer(fakeContainer({ registration }));
+    const sw = await load();
+    sw.registerServiceWorker();
+    await flush();
+    const errors: unknown[] = [];
+    const onError = (event: ErrorEvent) => errors.push(event.error);
+    window.addEventListener('error', onError);
+    expect(() => document.dispatchEvent(new Event('visibilitychange'))).not.toThrow();
+    await flush();
+    window.removeEventListener('error', onError);
+    expect(registration.update).toHaveBeenCalled();
+    expect(errors).toEqual([]);
+  });
+
   it('does nothing on the dev server', async () => {
     vi.stubEnv('DEV', true);
     const container = fakeContainer();
