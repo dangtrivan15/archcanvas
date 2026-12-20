@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { useFileStore, setFilePicker, type RecentProject } from '@/store/fileStore';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { useFileStore, setFilePicker, setSnapshotStore, type RecentProject } from '@/store/fileStore';
+import { createSnapshotStore, memorySnapshotRoot, selectProjectFiles, type CopyMeta } from '@/shell/snapshot';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { clockTime } from '@/lib/relativeTime';
+import { pick } from '../shell/snapshot/pickedFiles';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { getHandle, removeHandle, requestHandlePermission } from '@/platform/handleStore';
 import { useUiStore } from '@/store/uiStore';
@@ -264,15 +268,19 @@ describe('ProjectGate', () => {
   // -------------------------------------------------------------------------
 
   describe('without folder access (Safari, Firefox, every iPad browser)', () => {
-    const NOW = Date.parse('2026-12-20T10:00:00Z');
-    const copyEntry = (copyId: string, copiedAt: number): RecentProject => ({
-      name: 'Shop',
+    // A local time, so "today" is the viewer's day.
+    const NOW = new Date(2026, 11, 20, 14, 5, 50).getTime();
+    const copyEntry = (copyId: string, copiedAt: number, name = 'Shop'): RecentProject => ({
+      name,
       path: `copy:${copyId}`,
       kind: 'copy',
       copyId,
       copiedAt,
       lastOpened: new Date(copiedAt).toISOString(),
     });
+
+    /** A copy entry's "view only · copied …" line, whose time is kept on one line in its own span. */
+    const label = (text: string) => screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === text);
 
     beforeEach(() => {
       // A browser with no folder picker (Safari, Firefox, iPad).
@@ -328,25 +336,47 @@ describe('ProjectGate', () => {
         openCopy,
         removeCopy,
         openRecent,
-        recentProjects: [copyEntry('c2', NOW - 2 * 3_600_000), copyEntry('c1', NOW - 3 * 86_400_000)],
+        recentProjects: [copyEntry('c2', NOW - 2 * 3_600_000), copyEntry('c1', NOW - 3 * 86_400_000, 'Docs')],
       } as any);
 
       render(<ProjectGate />);
 
-      expect(screen.getByText('view only · copied 2 h ago')).toBeInTheDocument();
-      expect(screen.getByText('view only · copied 3 d ago')).toBeInTheDocument();
-      // Two copies made the same minute both read "just now"; the exact time is on the entry.
-      expect(screen.getByText('view only · copied 2 h ago').closest('button')).toHaveAttribute(
+      expect(label('view only · copied 2 h ago')).toBeInTheDocument();
+      expect(label('view only · copied 3 d ago')).toBeInTheDocument();
+      // The exact time is on the entry too.
+      expect(label('view only · copied 2 h ago').closest('button')).toHaveAttribute(
         'title',
         `Copied ${new Date(NOW - 2 * 3_600_000).toLocaleString()}`,
       );
-      fireEvent.click(screen.getByText('view only · copied 2 h ago'));
+      fireEvent.click(label('view only · copied 2 h ago'));
       expect(openCopy).toHaveBeenCalledWith('c2');
       expect(openRecent).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Remove Shop, copied 3 d ago' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Docs, copied 3 d ago' }));
       expect(removeCopy).toHaveBeenCalledWith('c1');
       expect(openCopy).toHaveBeenCalledTimes(1);
+    });
+
+    it('two copies of one project made within the same minute show their copy times; a copy with its own name keeps "ago"', () => {
+      const first = NOW - 30_000;
+      const second = NOW - 5_000;
+      useFileStore.setState({
+        recentProjects: [copyEntry('c2', second), copyEntry('c1', first), copyEntry('c0', NOW - 2 * 3_600_000, 'Docs')],
+      } as any);
+
+      render(<ProjectGate />);
+
+      const labels = screen.getAllByText((_, el) => el?.tagName === 'SPAN' && /^view only · copied /.test(el.textContent ?? '') && el.children.length === 1).map((el) => el.textContent);
+      expect(labels).toEqual([
+        `view only · copied ${clockTime(second, NOW)}`,
+        `view only · copied ${clockTime(first, NOW)}`,
+        'view only · copied 2 h ago',
+      ]);
+      expect(labels[0]).toMatch(/^view only · copied today \d/);
+      expect(labels[0]).not.toBe(labels[1]);
+      // The remove controls tell them apart the same way.
+      expect(screen.getByRole('button', { name: `Remove Shop, copied ${clockTime(first, NOW)}` })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Remove Shop, copied ${clockTime(second, NOW)}` })).toBeInTheDocument();
     });
 
     it('a recent with no kind is a folder, opened as today', () => {
@@ -380,6 +410,71 @@ describe('ProjectGate', () => {
       expect(dialog).toHaveTextContent('Replace updates the copy made 2 h ago to the folder you picked.');
       fireEvent.click(screen.getByRole('button', { name: 'Keep both' }));
       expect(resolveReplace).toHaveBeenCalledWith('keep-both');
+      expect(resolveReplace).toHaveBeenCalledTimes(1);
+    });
+
+    it('the prompt has a Cancel a tap can reach, focused first', () => {
+      const resolveReplace = vi.fn().mockResolvedValue(undefined);
+      const existing = { id: 'c1', name: 'Shop', copiedAt: NOW, files: 1 };
+      useFileStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
+
+      render(<ProjectGate />);
+      const cancel = screen.getByRole('button', { name: 'Cancel' });
+      expect(cancel).toHaveFocus();
+      fireEvent.click(cancel);
+
+      expect(resolveReplace).toHaveBeenCalledWith('cancel');
+      expect(resolveReplace).toHaveBeenCalledTimes(1);
+    });
+
+    it('tapping Cancel in the prompt changes nothing', async () => {
+      const records = new Map<string, CopyMeta>();
+      const root = new InMemoryFileSystem('origin');
+      const store = createSnapshotStore({
+        root: async () => memorySnapshotRoot(root),
+        meta: {
+          get: async (id) => records.get(id),
+          put: async (m) => void records.set(m.id, { ...m }),
+          delete: async (id) => void records.delete(id),
+          list: async () => [...records.values()],
+        },
+        ensure: { fetch: (() => Promise.reject(new Error('offline'))) as typeof fetch, tokenFor: async () => undefined },
+      });
+      setSnapshotStore(store);
+      const main = 'project: { name: Shop }\nnodes:\n  - { id: api, type: compute/service }\n';
+      const sel = await selectProjectFiles(pick({ 'shop/.archcanvas/main.yaml': main }));
+      if (!sel.ok) throw new Error(sel.reason);
+      const first = await store.create(sel);
+
+      try {
+        render(<ProjectGate />);
+        await act(() =>
+          useFileStore.getState().pickCopy(pick({ 'shop/.archcanvas/main.yaml': `${main}  - { id: db, type: data/database }\n` })),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+        expect(useFileStore.getState().pendingReplace).toBeNull();
+        expect(await store.list()).toEqual([first]);
+        expect(await root.readFile(`snapshots/${first.id}/.archcanvas/main.yaml`)).toBe(main);
+        expect(useFileStore.getState().recentProjects).toEqual([]);
+        expect(useFileStore.getState().project).toBeNull();
+        expect(useFileStore.getState().status).toBe('idle');
+      } finally {
+        setSnapshotStore(null);
+      }
+    });
+
+    it('with several copies, the prompt gives the clock time of the newest, the one Replace refreshes', () => {
+      const newest = { id: 'c2', name: 'Shop', copiedAt: NOW - 5_000, files: 1 };
+      const older = { id: 'c1', name: 'Shop', copiedAt: NOW - 30_000, files: 1 };
+      useFileStore.setState({ pendingReplace: { name: 'Shop', existing: [newest, older] } } as any);
+
+      render(<ProjectGate />);
+
+      expect(screen.getByRole('alertdialog')).toHaveTextContent(
+        `There are 2 copies. Replace updates the newest, made ${clockTime(newest.copiedAt, NOW)}, to the folder you picked.`,
+      );
     });
 
     it('Replace in the prompt replaces', () => {

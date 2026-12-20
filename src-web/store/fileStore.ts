@@ -99,6 +99,7 @@ function persistRecentProjects(projects: RecentProject[]): void {
 
 function addToRecent(current: RecentProject[], entry: Omit<RecentProject, 'lastOpened'>): RecentProject[] {
   // Remove existing entry with the same path (dedup), add to the front, keep at most MAX_RECENT_PROJECTS folders.
+  // Copies don't count: dropping one would orphan its stored files, so a copy stays until the person removes it.
   let folders = 0;
   const next = [{ ...entry, lastOpened: new Date().toISOString() }, ...current.filter((p) => p.path !== entry.path)]
     .filter((p) => p.kind === 'copy' || ++folders <= MAX_RECENT_PROJECTS);

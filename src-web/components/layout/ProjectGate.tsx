@@ -8,7 +8,7 @@ import { AppUpdatedBanner } from './AppUpdatedBanner';
 import { FileErrorBanner } from './FileErrorBanner';
 import { CopyFolderInput } from './CopyFolderInput';
 import { ReplaceCopyDialog } from './ReplaceCopyDialog';
-import { relativeTime } from '@/lib/relativeTime';
+import { copiedWhen, sharedCopyNames } from '@/lib/relativeTime';
 import { isDirectoryPickerSupported } from '@/platform/filePicker';
 import { localFolderSource } from '@/platform/projectSource';
 import { duration, ease } from '@/lib/motion';
@@ -32,6 +32,7 @@ export function ProjectGate() {
   const status = useFileStore((s) => s.status);
   const error = useFileStore((s) => s.error);
   const recentProjects = useFileStore((s) => s.recentProjects);
+  const sharedNames = sharedCopyNames(recentProjects);
   const actionFired = useRef(false);
   const prefersReduced = useReducedMotion();
 
@@ -217,7 +218,14 @@ export function ProjectGate() {
             <p className="text-xs text-muted-foreground mb-1">Recent</p>
             {recentProjects.map((rp) =>
               rp.kind === 'copy' && rp.copyId ? (
-                <RecentCopy key={rp.path} name={rp.name} copyId={rp.copyId} copiedAt={rp.copiedAt} disabled={status === 'loading'} />
+                <RecentCopy
+                  key={rp.path}
+                  name={rp.name}
+                  copyId={rp.copyId}
+                  copiedAt={rp.copiedAt}
+                  nameShared={sharedNames.has(rp.name)}
+                  disabled={status === 'loading'}
+                />
               ) : (
                 <button
                   key={rp.path}
@@ -241,23 +249,40 @@ export function ProjectGate() {
   );
 }
 
-/** A copy's Recent entry: opens with no pick, says when it was copied, and can be removed (which deletes the copy). */
-function RecentCopy({ name, copyId, copiedAt, disabled }: { name: string; copyId: string; copiedAt?: number; disabled: boolean }) {
-  const copied = copiedAt === undefined ? 'view only' : `view only · copied ${relativeTime(copiedAt)}`;
+/**
+ * A copy's Recent entry: opens with no pick, says when it was copied, and can be removed (which deletes the
+ * copy). Copies of one project are told apart by their copy time (`nameShared`).
+ */
+function RecentCopy({
+  name,
+  copyId,
+  copiedAt,
+  nameShared,
+  disabled,
+}: {
+  name: string;
+  copyId: string;
+  copiedAt?: number;
+  nameShared: boolean;
+  disabled: boolean;
+}) {
+  const when = copiedAt === undefined ? undefined : copiedWhen(copiedAt, nameShared);
   return (
     <div className="flex items-stretch rounded-md transition-colors hover:bg-accent/40">
       <button
         className="min-w-0 flex-1 px-3 py-2 text-left text-sm text-foreground disabled:opacity-50"
-        // Copies made within a minute of each other both read "just now"; the exact time tells them apart.
         title={copiedAt === undefined ? undefined : `Copied ${new Date(copiedAt).toLocaleString()}`}
         onClick={() => useFileStore.getState().openCopy(copyId)}
         disabled={disabled}
       >
         <span className="block truncate">{name}</span>
-        <span className="block truncate text-xs text-muted-foreground">{copied}</span>
+        {/* Wraps rather than truncates, and never inside the time: a cut-off copy time tells copies apart no longer. */}
+        <span className="block text-xs text-muted-foreground">
+          {when === undefined ? 'view only' : <>view only · copied <span className="whitespace-nowrap">{when}</span></>}
+        </span>
       </button>
       <button
-        aria-label={copiedAt === undefined ? `Remove ${name}` : `Remove ${name}, copied ${relativeTime(copiedAt)}`}
+        aria-label={when === undefined ? `Remove ${name}` : `Remove ${name}, copied ${when}`}
         title="Remove this copy"
         className="flex shrink-0 items-center justify-center rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50 pointer-coarse:min-w-11"
         onClick={() => useFileStore.getState().removeCopy(copyId)}

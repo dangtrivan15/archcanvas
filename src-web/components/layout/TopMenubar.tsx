@@ -18,11 +18,12 @@ import { useUiStore } from "@/store/uiStore";
 import { useProjectWritable } from "@/store/editGate";
 import { checkForUpdatesFromMenu } from "./checkForUpdatesFromMenu";
 import { ViewOnlyChip } from "./ViewOnlyChip";
-import { relativeTime } from "@/lib/relativeTime";
+import { copiedWhen, sharedCopyNames } from "@/lib/relativeTime";
 
 export function TopMenubar() {
   const projectName = useFileStore((s) => s.project?.root.data.project?.name ?? null);
   const recentProjects = useFileStore((s) => s.recentProjects);
+  const sharedNames = sharedCopyNames(recentProjects);
   // A view-only project hides what would change it; a command that can't work here isn't shown at all.
   const writable = useProjectWritable();
 
@@ -65,7 +66,7 @@ export function TopMenubar() {
                     >
                       {rp.name}
                       {rp.copiedAt !== undefined && (
-                        <MenubarShortcut>view only · copied {relativeTime(rp.copiedAt)}</MenubarShortcut>
+                        <MenubarShortcut>view only · copied {copiedWhen(rp.copiedAt, sharedNames.has(rp.name))}</MenubarShortcut>
                       )}
                     </MenubarItem>
                   ) : (

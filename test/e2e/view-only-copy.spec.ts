@@ -57,7 +57,8 @@ const fileOpen = (page: Page) => async () => {
   await page.getByRole('menuitem', { name: /^Open…/ }).click();
 };
 
-const viewOnlyChip = (page: Page) => page.getByRole('button', { name: 'View only' });
+// Exact: a string name is otherwise a substring, and Recent entries say "view only · copied …".
+const viewOnlyChip = (page: Page) => page.getByRole('button', { name: 'View only', exact: true });
 
 /** The start screen's Recent entries for copies of the fixture project. */
 const recentCopies = (page: Page) => page.getByRole('button', { name: /^Copy Project\s*view only · copied / });
@@ -118,8 +119,17 @@ test.describe('view-only copies @view', () => {
     await expect(node(page, 'api')).toBeVisible();
     const [firstId] = Object.keys(await storedCopies(page));
 
+    // Cancel, which a tap reaches (an iPad has no Escape), changes nothing.
     await pickFolder(page, changed, fileOpen(page));
     const prompt = page.getByRole('alertdialog');
+    await expect(prompt).toContainText('Replace the copy of Copy Project?');
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(node(page, 'api')).toBeVisible();
+    await expect(node(page, 'cache')).toHaveCount(0);
+    expect(Object.keys(await storedCopies(page))).toEqual([firstId]);
+
+    await pickFolder(page, changed, fileOpen(page));
     await expect(prompt).toContainText('Replace the copy of Copy Project?');
     await prompt.getByRole('button', { name: 'Replace' }).click();
 
@@ -135,6 +145,11 @@ test.describe('view-only copies @view', () => {
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();
+    // Copy times are shown to the second, and a person takes longer than that to pick again; this test doesn't.
+    const firstAt = await page.evaluate(
+      () => (JSON.parse(localStorage.getItem('archcanvas:recentProjects') ?? '[]') as { copiedAt: number }[])[0].copiedAt,
+    );
+    await page.waitForFunction((at) => Date.now() >= at + 1000, firstAt);
 
     await pickFolder(page, changed, () => page.keyboard.press('ControlOrMeta+o'));
     await page.getByRole('alertdialog').getByRole('button', { name: 'Keep both' }).click();
@@ -146,13 +161,21 @@ test.describe('view-only copies @view', () => {
     await page.getByRole('menuitem', { name: 'Open Recent' }).click();
     const entries = page.getByRole('menuitem', { name: /^Copy Project/ });
     await expect(entries).toHaveCount(2);
+    // Made seconds apart, so both would read "just now": each shows its copy time instead.
+    const menuLabels = await entries.allTextContents();
+    for (const label of menuLabels) expect(label).toMatch(/view only · copied today \d{1,2}:\d{2}:\d{2}/);
+    expect(new Set(menuLabels).size).toBe(2);
     await entries.nth(1).click();
-    await expect(node(page, 'api')).toBeVisible();
+    // The newer copy has `api` too: wait for `cache` to go, then for the older copy to show.
     await expect(node(page, 'cache')).toHaveCount(0);
+    await expect(node(page, 'api')).toBeVisible();
     await expect(viewOnlyChip(page)).toBeVisible();
 
     await page.reload();
     await expect(recentCopies(page)).toHaveCount(2);
+    const labels = await recentCopies(page).allTextContents();
+    for (const label of labels) expect(label).toMatch(/view only · copied today \d{1,2}:\d{2}:\d{2}/);
+    expect(new Set(labels).size).toBe(2);
   });
 
   test('Remove deletes the copy', async ({ page }) => {
