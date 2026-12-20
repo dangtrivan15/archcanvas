@@ -4,6 +4,7 @@ import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
 import { openMemoryProject } from './helpers/memoryProject';
 import { legacyShapeFiles } from './helpers/legacyShapes';
 import { drag } from './helpers/zoneProject';
+import { NEEDS_APPLE_WEBKIT, webkitOffMac } from './helpers/folderPick';
 
 /**
  * A node with notes, code references or nodes inside shows one "…" in its corner at rest. Pointed
@@ -128,7 +129,8 @@ test.describe('Corner icons', { tag: '@view' }, () => {
     await expect(nodeOf(page, 'plain').locator('.arch-node-badges')).toHaveCount(0);
   });
 
-  test('pointing at a node shows its icons in place of the "…", at the same width, and pointing away hides them', async ({ page }) => {
+  test('pointing at a node shows its icons in place of the "…", at the same width, and pointing away hides them', async ({ page, browserName }) => {
+    test.skip(webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
     const dlq = nodeOf(page, 'dlq');
     const rest = await geometry(dlq);
 

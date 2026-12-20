@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DOT_FOLDERS_LEFT_OUT, pickFolder } from './helpers/folderPick';
+import { DOT_FOLDERS_LEFT_OUT, NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
 import { test as base } from './helpers/offlineRegistry';
 import { node } from './helpers/zoneProject';
 
@@ -245,6 +245,8 @@ test.describe('view-only copies @view', () => {
 });
 
 test.describe('view-only copies in every browser @view', () => {
+  test.skip(({ browserName }) => webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
+
   // What every copy is stored in: on WebKit this proves the persistent context provides it.
   test("a file written to the site's private storage reads back", async ({ page }) => {
     await page.goto('/');

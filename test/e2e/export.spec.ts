@@ -5,6 +5,7 @@ import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
 import { waitUntilDialogTakesEscape } from './helpers/dialog';
 import { legacyShapeFiles } from './helpers/legacyShapes';
 import { openMemoryProject } from './helpers/memoryProject';
+import { NEEDS_APPLE_WEBKIT, webkitOffMac } from './helpers/folderPick';
 import { channelDiff, colorAt, type Rgb } from './helpers/pixels';
 
 /** Platform-aware modifier key: Meta on Mac, Control on Linux/Windows */
@@ -498,7 +499,8 @@ nodes:
   }
 
   for (const mode of ['light', 'dark'] as const) {
-    test(`SVG export paints hexagon, diamond, parallelogram and pipe like the canvas (${mode})`, async ({ page }) => {
+    test(`SVG export paints hexagon, diamond, parallelogram and pipe like the canvas (${mode})`, async ({ page, browserName }) => {
+      test.skip(mode === 'light' && webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
       await page.addInitScript((m) => {
         localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: m, uiScale: 100 }));
       }, mode);
