@@ -5,6 +5,24 @@ import { memorySource, snapshotSource, NO_PROJECT_TEXT, VIEW_ONLY_TEXT } from '@
 import { watchProjectFiles, watchProjectTypes } from '@/store/diskSyncWatch';
 import type { FileSystem } from '@/platform/fileSystem';
 
+const NODEDEF = `
+kind: NodeDef
+apiVersion: v1
+metadata:
+  name: x
+  namespace: mine
+  version: "1.0.0"
+  displayName: X
+  description: A local type
+  icon: Box
+  shape: rectangle
+spec:
+  ports:
+    - name: in
+      direction: inbound
+      protocol: [HTTP]
+`;
+
 const MAIN = 'project:\n  name: P\nnodes:\n  - id: a\n    type: compute/service\n';
 
 function mockStorage(): Storage {
@@ -110,12 +128,12 @@ describe('watchers follow the source', () => {
   });
 
   it('starts no watcher for an unwatched source', async () => {
-    const { source } = await snapshot({ '.archcanvas/main.yaml': MAIN });
-    const reads = [vi.spyOn(source.fs, 'readFile'), vi.spyOn(source.fs, 'stat'), vi.spyOn(source.fs, 'listFiles')];
+    const { source } = await snapshot({ '.archcanvas/main.yaml': MAIN, '.archcanvas/nodedefs/x.yaml': NODEDEF });
+    const reads = (['readFile', 'stat', 'listFiles', 'exists'] as const).map((m) => vi.spyOn(source.fs, m));
+    const timers = vi.getTimerCount();
     await useFileStore.getState().openProject(source);
     expect(useFileStore.getState().status).toBe('loaded');
     const before = reads.map((r) => r.mock.calls.length);
-    const timers = vi.getTimerCount();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(reads.map((r) => r.mock.calls.length)).toEqual(before);
     expect(vi.getTimerCount()).toBe(timers);
@@ -127,33 +145,49 @@ describe('watchers follow the source', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     const idle = vi.getTimerCount();
 
-    const mem = new InMemoryFileSystem('live');
-    await mem.writeFile('.archcanvas/main.yaml', MAIN);
-    const stat = vi.spyOn(mem, 'stat');
-    const exists = vi.spyOn(mem, 'exists');
-    await useFileStore.getState().openProject(memorySource(mem));
-    expect(useFileStore.getState().status).toBe('loaded');
+    const live = async (name: string) => {
+      const mem = new InMemoryFileSystem(name);
+      await mem.writeFile('.archcanvas/main.yaml', MAIN);
+      await mem.writeFile('.archcanvas/nodedefs/x.yaml', NODEDEF);
+      const diskPolls = vi.spyOn(mem, 'exists');
+      const typePolls = vi.spyOn(mem, 'listFiles');
+      return {
+        mem,
+        // The disk watcher checks main.yaml; the type watcher lists nodedefs/.
+        disk: () => diskPolls.mock.calls.filter(([p]) => p === '.archcanvas/main.yaml').length,
+        types: () => typePolls.mock.calls.filter(([p]) => p === '.archcanvas/nodedefs').length,
+      };
+    };
 
-    const calls0 = stat.mock.calls.length + exists.mock.calls.length;
+    const a = await live('live');
+    await useFileStore.getState().openProject(memorySource(a.mem));
+    expect(useFileStore.getState().status).toBe('loaded');
+    const [disk0, types0] = [a.disk(), a.types()];
     await vi.advanceTimersByTimeAsync(4_000);
-    expect(stat.mock.calls.length + exists.mock.calls.length).toBeGreaterThan(calls0);
+    expect(a.disk()).toBeGreaterThan(disk0);
+    expect(a.types()).toBeGreaterThan(types0);
     expect(vi.getTimerCount()).toBeGreaterThan(idle);
 
-    // A second writable open replaces the watchers: the timer count doesn't grow.
+    // A second writable open replaces the watchers: the first stops, the second runs, one of each.
     const running = vi.getTimerCount();
-    const other = new InMemoryFileSystem('live2');
-    await other.writeFile('.archcanvas/main.yaml', MAIN);
-    await useFileStore.getState().openProject(memorySource(other));
+    const b = await live('live2');
+    await useFileStore.getState().openProject(memorySource(b.mem));
+    const [aDisk, aTypes, bDisk0, bTypes0] = [a.disk(), a.types(), b.disk(), b.types()];
     await vi.advanceTimersByTimeAsync(4_000);
+    expect(a.disk()).toBe(aDisk);
+    expect(a.types()).toBe(aTypes);
+    expect(b.disk()).toBeGreaterThan(bDisk0);
+    expect(b.types()).toBeGreaterThan(bTypes0);
     expect(vi.getTimerCount()).toBeLessThanOrEqual(running);
 
     // Back to a copy: both stop, nothing is left running.
     const { source: copy } = await snapshot({ '.archcanvas/main.yaml': MAIN });
     await useFileStore.getState().openProject(copy);
     await vi.advanceTimersByTimeAsync(1_000);
-    const afterCopy = stat.mock.calls.length + exists.mock.calls.length;
+    const [bDisk, bTypes] = [b.disk(), b.types()];
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(stat.mock.calls.length + exists.mock.calls.length).toBe(afterCopy);
+    expect(b.disk()).toBe(bDisk);
+    expect(b.types()).toBe(bTypes);
     expect(vi.getTimerCount()).toBe(idle);
   });
 });
