@@ -92,6 +92,15 @@ describe('registryStore on a read-only file system', () => {
     expect(useRegistryStore.getState().resolve('community/not-vendored')).toBeUndefined();
   });
 
+  it('checkForUpdates makes no request for a view-only project, even with remote types known', async () => {
+    const { fs } = await spyingReadOnlyFs();
+    await useRegistryStore.getState().initialize(fs);
+    useRegistryStore.setState({ remoteInstalledVersions: new Map([['a/b', '1.0.0']]) });
+    await useRegistryStore.getState().checkForUpdates();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(useRegistryStore.getState().updatesCheckStatus).toBe('idle');
+  });
+
   it('opening a view-only copy stops the start-up poll', async () => {
     fetchMock.mockImplementation(() => Promise.reject(new Error('network')));
     await useRegistryStore.getState().initialize();

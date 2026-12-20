@@ -430,6 +430,8 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   },
 
   checkForUpdates: async (signal?: AbortSignal) => {
+    // A view-only project makes no requests, whoever asks (the menu included).
+    if (registryFs && !isWritable(registryFs)) return;
     const { remoteInstalledVersions } = get();
     if (remoteInstalledVersions.size === 0) return;
     set({ updatesCheckStatus: 'checking' });
