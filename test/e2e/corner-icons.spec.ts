@@ -159,7 +159,8 @@ test.describe('Corner icons', { tag: '@view' }, () => {
     await expect(more(db)).toBeHidden();
   });
 
-  test('a long name runs up to the "…" at rest, and fades out where the open icons cover it', async ({ page }) => {
+  test('a long name runs up to the "…" at rest, and fades out where the open icons cover it', async ({ page, browserName }) => {
+    test.skip(webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
     const dlq = nodeOf(page, 'dlq');
     const rest = await geometry(dlq);
     // At rest the name is whole, 6px clear of the "…", and nothing hides any of it.

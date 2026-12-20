@@ -500,7 +500,7 @@ nodes:
 
   for (const mode of ['light', 'dark'] as const) {
     test(`SVG export paints hexagon, diamond, parallelogram and pipe like the canvas (${mode})`, async ({ page, browserName }) => {
-      test.skip(mode === 'light' && webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
+      test.skip(webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
       await page.addInitScript((m) => {
         localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: m, uiScale: 100 }));
       }, mode);
