@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useRegistryStore } from '@/store/registryStore';
 import { useUiStore } from '@/store/uiStore';
+import { useFileStore } from '@/store/fileStore';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { snapshotSource, VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { checkForUpdatesFromMenu } from '@/components/layout/checkForUpdatesFromMenu';
 
 const installed = (n: number) =>
@@ -105,5 +108,22 @@ describe('Registry › Check for Updates', () => {
     await check;
 
     expect(useUiStore.getState().notification).toBeNull();
+  });
+
+  it('on a view-only project says so, makes no request and never claims no updates', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const source = snapshotSource(new InMemoryFileSystem('p'), 'p', 'd');
+    useFileStore.setState({ source } as never);
+    try {
+      useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
+      await checkForUpdatesFromMenu();
+      const n = useUiStore.getState().notification;
+      expect(n).toEqual({ type: 'error', message: VIEW_ONLY_TEXT });
+      expect(n?.message).not.toMatch(/No updates found/);
+      expect(fetchMock).toHaveBeenCalledTimes(0);
+    } finally {
+      useFileStore.setState({ source: null } as never);
+    }
   });
 });
