@@ -418,7 +418,6 @@ test.describe('offline notes and "Needs a connection" @view', () => {
         const [a, b] = [lum(parse(getComputedStyle(el).color)), lum(parse(back))];
         return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       });
-      console.log(`offline note contrast (${mode}): ${ratio.toFixed(2)}`);
       expect(ratio).toBeGreaterThanOrEqual(4.5);
       expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe(mode);
     });
