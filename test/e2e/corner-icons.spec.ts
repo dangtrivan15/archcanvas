@@ -107,7 +107,9 @@ const geometry = (node: Locator) =>
 /** Moves the pointer onto the empty canvas, off every node. */
 const pointAway = (page: Page) => page.mouse.move(5, 5);
 
-test.describe('Corner icons', () => {
+test.describe('Corner icons', { tag: '@view' }, () => {
+  test.skip(({ hasTouch }) => hasTouch, 'Pointing shows the icons only where the pointer can hover; the touch block below covers touch screens');
+
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
     await openMemoryProject(page, FILES, 'icons');
@@ -386,7 +388,7 @@ test.describe('Corner icons', () => {
   });
 });
 
-test.describe('Corner icons on a touch screen', () => {
+test.describe('Corner icons on a touch screen', { tag: '@view' }, () => {
   test.use({ hasTouch: true, isMobile: true });
 
   test.beforeEach(async ({ page }) => {

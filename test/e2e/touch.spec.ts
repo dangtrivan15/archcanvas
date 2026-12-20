@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { openViewOnlyMemoryProject } from './helpers/memoryProject';
 import { waitForViewportToSettle } from './e2e-helpers';
+import { screenMatrix } from './helpers/svgScreen';
 import { boxOf, centre, node, type Point } from './helpers/zoneProject';
 
 /**
@@ -56,10 +57,9 @@ const menuItem = (page: Page, name: string | RegExp) => menu(page).getByRole('bu
 /** The viewport as the canvas draws it. */
 const viewport = (page: Page) =>
   page.evaluate(() => {
-    const t = document.querySelector<HTMLElement>('[data-testid="main-canvas"] .react-flow__viewport')!.style.transform;
-    const m = t.match(/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)\s*scale\((-?[\d.]+)\)/)!;
+    const m = new DOMMatrix(getComputedStyle(document.querySelector('[data-testid="main-canvas"] .react-flow__viewport')!).transform);
     const pane = document.querySelector('[data-testid="main-canvas"] .react-flow__pane')!.getBoundingClientRect();
-    return { x: parseFloat(m[1]), y: parseFloat(m[2]), zoom: parseFloat(m[3]), left: pane.left, top: pane.top };
+    return { x: m.e, y: m.f, zoom: m.a, left: pane.left, top: pane.top };
   });
 
 /**
@@ -171,12 +171,15 @@ test.describe('touch @view', () => {
   });
 
   test('a long-press on an edge, and on the empty canvas, opens their menus', async ({ page }) => {
-    const onEdge = await page.locator('[data-testid="main-canvas"] .react-flow__edge path').last().evaluate((path) => {
-      const p = path as SVGPathElement;
-      const mid = p.getPointAtLength(p.getTotalLength() / 2);
-      const m = p.getScreenCTM()!;
-      return { x: m.a * mid.x + m.c * mid.y + m.e, y: m.b * mid.x + m.d * mid.y + m.f };
-    });
+    const onEdge = await page
+      .locator('[data-testid="main-canvas"] .react-flow__edge path')
+      .last()
+      .evaluate((path, screenMatrixOf) => {
+        const p = path as SVGPathElement;
+        const mid = p.getPointAtLength(p.getTotalLength() / 2);
+        const m = screenMatrixOf(p);
+        return { x: m.a * mid.x + m.c * mid.y + m.e, y: m.b * mid.x + m.d * mid.y + m.f };
+      }, await screenMatrix(page));
     expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.react-flow__edge'), onEdge)).toBe(true);
     await longPress(page, onEdge, menuItem(page, 'View'));
     await expect(menu(page).getByRole('button')).toHaveText(['View']);

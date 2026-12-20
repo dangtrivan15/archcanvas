@@ -42,7 +42,7 @@ test.beforeEach(async ({ page }) => {
   await openMemoryProject(page, { [TYPE_FILE]: queueType('pipe', 'Queue'), '.archcanvas/main.yaml': MAIN }, 'local-types');
 });
 
-test("a node of the project's own type is drawn with it on the first open", async ({ page }) => {
+test("a node of the project's own type is drawn with it on the first open", { tag: '@view' }, async ({ page }) => {
   await expect(node(page)).toHaveClass(/\bnode-shape-pipe\b/);
   await expect(node(page)).not.toHaveClass(/\bunknown-type\b/);
   await expect(canvas(page).getByText('Unknown type')).toHaveCount(0);

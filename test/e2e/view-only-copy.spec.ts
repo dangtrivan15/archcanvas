@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { test } from './helpers/offlineRegistry';
+import { test as base } from './helpers/offlineRegistry';
 import { node } from './helpers/zoneProject';
 
 /**
@@ -12,6 +13,43 @@ import { node } from './helpers/zoneProject';
  * The picker is the browser's own file chooser for `<input type="file" webkitdirectory>`; Playwright
  * answers it with a folder on disk.
  */
+
+/**
+ * Playwright's WebKit gives a page no private storage in its default contexts, which keep nothing on
+ * disk: `navigator.storage.getDirectory()` rejects with UnknownError. A persistent context has it, as
+ * Safari outside Private Browsing does, so on WebKit each test runs in a new one with the project's
+ * device settings.
+ */
+const test = base.extend({
+  context: async (
+    { context, browserName, playwright, launchOptions, headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL, serviceWorkers },
+    use,
+  ) => {
+    if (browserName !== 'webkit') {
+      await use(context);
+      return;
+    }
+    const profile = await mkdtemp(path.join(os.tmpdir(), 'archcanvas-webkit-'));
+    const persistent = await playwright.webkit.launchPersistentContext(profile, {
+      ...launchOptions,
+      headless,
+      viewport,
+      userAgent,
+      deviceScaleFactor,
+      isMobile,
+      hasTouch,
+      baseURL,
+      serviceWorkers,
+    });
+    await use(persistent);
+    await persistent.close();
+    await rm(profile, { recursive: true, force: true });
+  },
+});
+
+// WebKit leaves every name that starts with a dot out of a folder pick (an iPad does the same), so a
+// project's `.archcanvas/` never reaches the page there.
+const DOT_FOLDERS_LEFT_OUT = "WebKit leaves dot-folders out of a folder pick, so the project's .archcanvas/ never arrives";
 
 const FIXTURE = 'test/fixtures/copy-project';
 const NO_PROJECT_TEXT = 'This folder has no ArchCanvas project.';
@@ -91,7 +129,8 @@ const storedCopies = (page: Page) =>
   });
 
 test.describe('view-only copies @view', () => {
-  test('a picked folder opens view only, and after a reload Recent reopens it with no pick', async ({ page }) => {
+  test('a picked folder opens view only, and after a reload Recent reopens it with no pick', async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', DOT_FOLDERS_LEFT_OUT);
     await page.goto('/');
     await expect(page.getByText("ArchCanvas copies the project's .archcanvas files and opens them view only.")).toBeVisible();
     await expect(page.getByText('Adding ArchCanvas to the Home Screen keeps copies longer.')).toBeVisible();
@@ -112,7 +151,8 @@ test.describe('view-only copies @view', () => {
     expect(chooserShown).toBe(false);
   });
 
-  test('File → Open… picks again; the same project asks first, and Replace refreshes the copy', async ({ page }, testInfo) => {
+  test('File → Open… picks again; the same project asks first, and Replace refreshes the copy', async ({ page, browserName }, testInfo) => {
+    test.skip(browserName === 'webkit', DOT_FOLDERS_LEFT_OUT);
     const changed = await folderOnDisk(testInfo.outputPath('changed'), { '.archcanvas/main.yaml': CHANGED });
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
@@ -140,7 +180,8 @@ test.describe('view-only copies @view', () => {
     await expect(recentCopies(page)).toHaveCount(1);
   });
 
-  test('⌘O picks again; Keep both keeps the first copy beside the new one, and Recent lists both', async ({ page }, testInfo) => {
+  test('⌘O picks again; Keep both keeps the first copy beside the new one, and Recent lists both', async ({ page, browserName }, testInfo) => {
+    test.skip(browserName === 'webkit', DOT_FOLDERS_LEFT_OUT);
     const changed = await folderOnDisk(testInfo.outputPath('changed'), { '.archcanvas/main.yaml': CHANGED });
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
@@ -178,7 +219,8 @@ test.describe('view-only copies @view', () => {
     expect(new Set(labels).size).toBe(2);
   });
 
-  test('Remove deletes the copy', async ({ page }) => {
+  test('Remove deletes the copy', async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', DOT_FOLDERS_LEFT_OUT);
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();
@@ -193,7 +235,8 @@ test.describe('view-only copies @view', () => {
     await expect(recentCopies(page)).toHaveCount(0);
   });
 
-  test("a copy deleted behind the app's back says it is gone, and leaves Recent", async ({ page }) => {
+  test("a copy deleted behind the app's back says it is gone, and leaves Recent", async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', DOT_FOLDERS_LEFT_OUT);
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();

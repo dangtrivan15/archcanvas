@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { openMemoryProject, memoryFiles } from './helpers/memoryProject';
+import { screenMatrix } from './helpers/svgScreen';
 
 const MAIN = '.archcanvas/main.yaml';
 
@@ -116,8 +117,8 @@ const topAt = (page: Page, p: { x: number; y: number }) =>
  * Points along an edge's drawn path, every 6px, that lie at least 4px inside a frame's screen box
  * and at least 4px from every node that is not a frame.
  */
-const edgePointsIn = (page: Page, edgeId: string, frameId: string) =>
-  page.evaluate(([eid, fid]) => {
+const edgePointsIn = async (page: Page, edgeId: string, frameId: string) =>
+  page.evaluate(([eid, fid, screenMatrixOf]) => {
     const canvas = document.querySelector('[data-testid="main-canvas"]')!;
     const group = [...canvas.querySelectorAll('.react-flow__edge')].find((g) => g.getAttribute('data-id') === eid);
     const path = group?.querySelector('path.edge-interaction-zone') as SVGPathElement | null;
@@ -126,7 +127,7 @@ const edgePointsIn = (page: Page, edgeId: string, frameId: string) =>
     const others = [...canvas.querySelectorAll('.react-flow__node:not(.react-flow__node-archZoneFrame)')].map((n) =>
       n.getBoundingClientRect(),
     );
-    const m = path.getScreenCTM()!;
+    const m = screenMatrixOf(path);
     const out: { x: number; y: number }[] = [];
     const total = path.getTotalLength();
     for (let at = 0; at <= total; at += 6) {
@@ -138,12 +139,12 @@ const edgePointsIn = (page: Page, edgeId: string, frameId: string) =>
       if (inFrame && !nearNode) out.push({ x, y });
     }
     return out;
-  }, [edgeId, frameId] as const);
+  }, [edgeId, frameId, await screenMatrix(page)] as const);
 
 const centre = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
 
 test.describe('zones drawn as frames', () => {
-  test('opens with frames around their members, a heavy line only on trust zones, in view and clean', async ({ page }) => {
+  test('opens with frames around their members, a heavy line only on trust zones, in view and clean', { tag: '@view' }, async ({ page }) => {
     await openFrames(page);
     const MEMBERS: Record<string, string[]> = {
       dmz: ['gateway'],
@@ -211,7 +212,10 @@ test.describe('zones drawn as frames', () => {
     await expect(page.getByRole('button', { name: 'Add Node...' })).toBeVisible();
   });
 
-  test('a selected frame stays beneath its edges and members', async ({ page }) => {
+  test('a selected frame stays beneath its edges and members', { tag: '@view' }, async ({ page }) => {
+    // Below 1100px wide the selection's details cover the canvas's right side, where this reads the
+    // canvas; an iPad held in landscape puts them beside it.
+    if (page.viewportSize()!.width < 1100) await page.setViewportSize({ width: 1194, height: 834 });
     await openFrames(page);
     await rf(page, 'cluster').locator('.zone-frame-label').click();
     await expect(rf(page, 'cluster')).toHaveClass(/\bselected\b/);
@@ -298,7 +302,7 @@ test.describe('zones drawn as frames', () => {
     expect(await stored(page, 'neighbor')).toEqual({ x: 1400, y: 60 });
   });
 
-  test('frame and node sizes are the same in the close, medium and far zoom tiers', async ({ page }) => {
+  test('frame and node sizes are the same in the close, medium and far zoom tiers', { tag: '@view' }, async ({ page }) => {
     await openFrames(page);
     const canvas = page.getByTestId('main-canvas');
     // The tier class is set directly: the tier is `zoomToTier(zoom)` (canvasStore), and the far
@@ -329,7 +333,7 @@ test.describe('zones drawn as frames', () => {
     await expect(rf(page, 'api').locator('.arch-node-type')).toBeHidden();
   });
 
-  test('zones whose members are all positionless appear with their members, never empty or resizing', async ({ page }) => {
+  test('zones whose members are all positionless appear with their members, never empty or resizing', { tag: '@view' }, async ({ page }) => {
     const main = `apiVersion: v1
 project: { name: Placed }
 trustLevels: [internal]

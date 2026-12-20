@@ -3,6 +3,7 @@ import { test } from './helpers/offlineRegistry';
 import { openMemoryProject } from './helpers/memoryProject';
 import { boxOf, centre, drag, node } from './helpers/zoneProject';
 import { selectedBy } from './helpers/selection';
+import { screenMatrix } from './helpers/svgScreen';
 import { diveIntoSubsystem, waitForViewportToSettle } from './e2e-helpers';
 
 // The app keeps its own selection (what nodes render from) and ReactFlow keeps another (what a
@@ -60,12 +61,15 @@ const stored = (page: Page) =>
  * node selection.
  */
 async function clickEdge(page: Page, key: 'Shift' | 'Meta') {
-  const at = await page.evaluate((canvas) => {
-    const path = document.querySelector<SVGPathElement>(`${canvas} .react-flow__edge path.react-flow__edge-path`)!;
-    const p = path.getPointAtLength(path.getTotalLength() / 3);
-    const m = path.getScreenCTM()!;
-    return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
-  }, CANVAS);
+  const at = await page.evaluate(
+    ([canvas, screenMatrixOf]) => {
+      const path = document.querySelector<SVGPathElement>(`${canvas} .react-flow__edge path.react-flow__edge-path`)!;
+      const p = path.getPointAtLength(path.getTotalLength() / 3);
+      const m = screenMatrixOf(path);
+      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+    },
+    [CANVAS, await screenMatrix(page)] as const,
+  );
   await page.keyboard.down(key);
   await page.mouse.click(at.x, at.y);
   await page.keyboard.up(key);
@@ -95,7 +99,7 @@ test.describe('a selection the app changes reaches ReactFlow', () => {
     expect(await stored(page)).toEqual(before);
   });
 
-  test("Escape clears ReactFlow's selection with the store's", async ({ page }) => {
+  test("Escape clears ReactFlow's selection with the store's", { tag: '@view' }, async ({ page }) => {
     await open(page);
     await boxRoundBAndC(page);
 
@@ -110,7 +114,7 @@ test.describe('a selection the app changes reaches ReactFlow', () => {
     expect((await stored(page)).c).toEqual({ x: 400, y: 0 });
   });
 
-  test('Arrow keys after Escape move nothing', async ({ page }) => {
+  test('Arrow keys after Escape move nothing', { tag: '@view' }, async ({ page }) => {
     await open(page);
     const before = await stored(page);
     await boxRoundBAndC(page);
@@ -122,7 +126,7 @@ test.describe('a selection the app changes reaches ReactFlow', () => {
     expect(await stored(page)).toEqual(before);
   });
 
-  test('Select All (⌘A) reaches ReactFlow', async ({ page }) => {
+  test('Select All (⌘A) reaches ReactFlow', { tag: '@view' }, async ({ page }) => {
     await open(page);
     await node(page, 'b').click();
     await expect.poll(() => selectedBy(page)).toEqual(both('b'));
@@ -133,7 +137,7 @@ test.describe('a selection the app changes reaches ReactFlow', () => {
     await expect.poll(() => selectedBy(page)).toEqual(both('b', 'c', 'd'));
   });
 
-  test("a right-click's selection reaches ReactFlow", async ({ page }) => {
+  test("a right-click's selection reaches ReactFlow", { tag: '@view' }, async ({ page }) => {
     await open(page);
     await boxRoundBAndC(page);
 
@@ -156,7 +160,7 @@ test.describe('a selection the app changes reaches ReactFlow', () => {
     await expect.poll(() => selectedBy(page)).toEqual(both(copy[0]));
   });
 
-  test("leaving a canvas leaves its selection: the parent's node of the same id is not selected", async ({ page }) => {
+  test("leaving a canvas leaves its selection: the parent's node of the same id is not selected", { tag: '@view' }, async ({ page }) => {
     // The subsystem's only node has the id of a node above it.
     const ROOT = `apiVersion: v1
 project: { name: nested }
@@ -184,7 +188,7 @@ nodes:
   });
 
   // Reveal opens the canvas and selects the node at once, before ReactFlow has been given it.
-  test('a node revealed on another canvas is selected on both sides', async ({ page }) => {
+  test('a node revealed on another canvas is selected on both sides', { tag: '@view' }, async ({ page }) => {
     const ROOT = `apiVersion: v1
 project: { name: nested }
 nodes:

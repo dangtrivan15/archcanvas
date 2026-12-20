@@ -5,6 +5,7 @@ import { legacyShapeFiles } from './helpers/legacyShapes';
 import { openMemoryProject } from './helpers/memoryProject';
 import { clearanceInside, outlinePolygon } from './helpers/outline';
 import { channelDiff, colorAt, type Rgb } from './helpers/pixels';
+import { screenMatrix } from './helpers/svgScreen';
 
 /**
  * The outlines drawn with a clip-path clip only the layers that paint them, never the node, so a
@@ -235,7 +236,7 @@ async function expectHandlesVisible(page: Page, node: Locator, label: string) {
   expect.soft(await node.evaluate((el) => getComputedStyle(el).clipPath), `${label}: the node itself is not clipped`).toBe('none');
 }
 
-test.describe('Clip-path outlines: badges and handles are drawn whole', () => {
+test.describe('Clip-path outlines: badges and handles are drawn whole', { tag: '@view' }, () => {
   // Handles are 6 CSS px: read them at 4 device px per CSS px.
   test.use({ deviceScaleFactor: 4 });
 
@@ -337,12 +338,12 @@ test.describe('Clip-path outlines: badges and handles are drawn whole', () => {
     for (let i = 1; i < ids.length; i++) {
       const [from, to] = [ids[i - 1], ids[i]];
       const ends = await page.evaluate(
-        ([source, target]) => {
+        ([source, target, screenMatrixOf]) => {
           const edge = [...document.querySelectorAll('.react-flow__edge')].find(
             (e) => e.getAttribute('data-id')?.includes(source) && e.getAttribute('data-id')?.includes(target),
           );
           const path = edge!.querySelector('path.react-flow__edge-path') as SVGPathElement;
-          const m = path.getScreenCTM()!;
+          const m = screenMatrixOf(path);
           const at = (len: number) => new DOMPoint(path.getPointAtLength(len).x, path.getPointAtLength(len).y).matrixTransform(m);
           const handle = (id: string, kind: string) =>
             document.querySelector(`.react-flow__node[data-id="${id}"] .react-flow__handle.${kind}`)!.getBoundingClientRect();
@@ -358,7 +359,7 @@ test.describe('Clip-path outlines: badges and handles are drawn whole', () => {
             targetSide: [into.left, into.top + into.height / 2],
           };
         },
-        [from.id, to.id],
+        [from.id, to.id, await screenMatrix(page)] as const,
       );
       for (const k of [0, 1]) {
         expect(Math.abs(ends.start[k] - ends.sourceSide[k]), `${from.shape} → ${to.shape}: start`).toBeLessThanOrEqual(0.5);

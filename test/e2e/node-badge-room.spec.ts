@@ -74,7 +74,7 @@ const measure = (page: Page, shape: string) =>
     };
   });
 
-test.describe('Node headers leave room for badges only when there are badges', () => {
+test.describe('Node headers leave room for badges only when there are badges', { tag: '@view' }, () => {
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
     await openMemoryProject(page, { ...legacyShapeFiles('legacy', ['diamond']), '.archcanvas/main.yaml': NO_NODES }, 'badge-room');

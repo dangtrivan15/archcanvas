@@ -3,6 +3,7 @@ import { test } from './helpers/offlineRegistry';
 import { openMemoryProject } from './helpers/memoryProject';
 import { drag } from './helpers/zoneProject';
 import { selectedBy } from './helpers/selection';
+import { screenMatrix } from './helpers/svgScreen';
 import { diveIntoSubsystem, waitForViewportToSettle } from './e2e-helpers';
 
 // Every node is mapped again when the node registry is replaced (the NodeDef watcher, an install,
@@ -163,20 +164,23 @@ test.describe('a node mapped again', () => {
     expect(hidden).toEqual([]);
   });
 
-  test('an edge attaches to the port its type gains', async ({ page }) => {
+  test('an edge attaches to the port its type gains', { tag: '@view' }, async ({ page }) => {
     await replaceType(page, boxType('rectangle', ['out-a', 'out-b']));
     const handle = node(page, 'a').locator('.react-flow__handle[data-handleid="out-b"]');
     await expect(handle).toHaveCount(1);
 
     // Where the edge starts on screen, and where ReactFlow draws a right-hand port's attachment point.
-    const start = () =>
-      page.evaluate((canvas) => {
-        const path = document.querySelector<SVGPathElement>(`${canvas} .react-flow__edge path.react-flow__edge-path`);
-        if (!path) return null;
-        const p = path.getPointAtLength(0);
-        const m = path.getScreenCTM()!;
-        return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
-      }, CANVAS);
+    const start = async () =>
+      page.evaluate(
+        ([canvas, screenMatrixOf]) => {
+          const path = document.querySelector<SVGPathElement>(`${canvas} .react-flow__edge path.react-flow__edge-path`);
+          if (!path) return null;
+          const p = path.getPointAtLength(0);
+          const m = screenMatrixOf(path);
+          return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+        },
+        [CANVAS, await screenMatrix(page)] as const,
+      );
     await expect
       .poll(async () => {
         const at = await start();
@@ -240,7 +244,7 @@ test.describe('a node mapped again', () => {
   });
 });
 
-test.describe('entering a subsystem', () => {
+test.describe('entering a subsystem', { tag: '@view' }, () => {
   // The subsystem's only node has the id of a node above it, which is drawn much wider.
   const ROOT = `apiVersion: v1
 project: { name: nested }
@@ -257,10 +261,8 @@ nodes:
 
   const transform = (page: Page) =>
     page.evaluate((canvas) => {
-      const t = document.querySelector<HTMLElement>(`${canvas} .react-flow__viewport`)!.style.transform;
-      const m = t.match(/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)\s*scale\((-?[\d.]+)\)/);
-      if (!m) throw new Error(`no viewport transform: ${t}`);
-      return { x: parseFloat(m[1]), y: parseFloat(m[2]), zoom: parseFloat(m[3]) };
+      const m = new DOMMatrix(getComputedStyle(document.querySelector(`${canvas} .react-flow__viewport`)!).transform);
+      return { x: m.e, y: m.f, zoom: m.a };
     }, CANVAS);
 
   test('frames its nodes at their own sizes, though one shares an id with a node above', async ({ page }) => {

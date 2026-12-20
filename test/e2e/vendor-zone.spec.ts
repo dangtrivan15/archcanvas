@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { openMemoryProject } from './helpers/memoryProject';
 
-test('a vendor zone shows the cloud mark on its label', async ({ page }) => {
+test('a vendor zone shows the cloud mark on its label', { tag: '@view' }, async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
   const main = [

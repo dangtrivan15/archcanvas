@@ -67,9 +67,8 @@ const rectOf = (l: Locator) =>
 /** The viewport as the canvas draws it. */
 const viewport = (page: Page) =>
   page.evaluate(() => {
-    const t = document.querySelector<HTMLElement>('[data-testid="main-canvas"] .react-flow__viewport')!.style.transform;
-    const m = t.match(/translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)\s*scale\((-?[\d.]+)\)/)!;
-    return { x: parseFloat(m[1]), y: parseFloat(m[2]), zoom: parseFloat(m[3]) };
+    const m = new DOMMatrix(getComputedStyle(document.querySelector('[data-testid="main-canvas"] .react-flow__viewport')!).transform);
+    return { x: m.e, y: m.f, zoom: m.a };
   });
 
 /** Two frames on: the panel group lays itself out again when the window's size changes. */

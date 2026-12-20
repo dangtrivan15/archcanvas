@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import fs from 'node:fs';
 import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
+import { waitUntilDialogTakesEscape } from './helpers/dialog';
 import { legacyShapeFiles } from './helpers/legacyShapes';
 import { openMemoryProject } from './helpers/memoryProject';
 import { channelDiff, colorAt, type Rgb } from './helpers/pixels';
@@ -42,7 +43,7 @@ async function overlayExport(page: Page, svg: string): Promise<void> {
   }, Buffer.from(svg).toString('base64'));
 }
 
-test.describe('Export Dialog', () => {
+test.describe('Export Dialog', { tag: '@view' }, () => {
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
   });
@@ -99,11 +100,7 @@ test.describe('Export Dialog', () => {
     const dialog = page.locator('[role="dialog"]');
     await expect(dialog).toBeVisible();
 
-    // Radix ignores Escape until one async re-render after the dialog mounts
-    // (its dismissable layer only learns it is topmost then), so the dialog can
-    // be visible and focused while Escape is still dropped. Wait for the page
-    // to go idle, which happens only after that queued re-render has run.
-    await page.evaluate(() => new Promise((resolve) => requestIdleCallback(() => resolve(null))));
+    await waitUntilDialogTakesEscape(page, dialog);
 
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
@@ -133,7 +130,7 @@ test.describe('Export Dialog', () => {
 /*  downloadable files (SVG, Markdown).                                */
 /* ------------------------------------------------------------------ */
 
-test.describe('Export Rendering', () => {
+test.describe('Export Rendering', { tag: '@view' }, () => {
   /**
    * Helper: create a canvas with at least one node so exports have content.
    * Also overrides showSaveFilePicker so the file saver falls through to
@@ -281,7 +278,7 @@ test.describe('Export Rendering', () => {
 /*  Verifies that multi-node graphs with edges export correctly.       */
 /* ------------------------------------------------------------------ */
 
-test.describe('Export Rendering (with edges)', () => {
+test.describe('Export Rendering (with edges)', { tag: '@view' }, () => {
   /**
    * Helper: create a canvas with 2 nodes + 1 labeled edge, then
    * auto-layout so they're well-spaced. Mirrors the pattern used in
@@ -409,7 +406,7 @@ test.describe('Export Rendering (with edges)', () => {
 /*  use project-local types (`legacy/<shape>`).                        */
 /* ------------------------------------------------------------------ */
 
-test.describe('Export Rendering (clip-path shapes)', () => {
+test.describe('Export Rendering (clip-path shapes)', { tag: '@view' }, () => {
   const SHAPES_PROJECT = `apiVersion: v1
 project:
   name: shapes
@@ -546,7 +543,7 @@ nodes:
 /*  on a selected node, so the test selects every node first.          */
 /* ------------------------------------------------------------------ */
 
-test.describe('Export Rendering (badges on clip-path outlines)', () => {
+test.describe('Export Rendering (badges on clip-path outlines)', { tag: '@view' }, () => {
   const OUTLINES = ['trapezoid', 'hexagon', 'octagon', 'pentagon', 'arrow-right', 'parallelogram', 'diamond'];
   const NODES = ['rectangle', ...OUTLINES].map((shape, i) => ({
     id: `n-${shape}`,
@@ -566,7 +563,10 @@ ${NODES.map(({ id, shape, x, y }) => `  - id: ${id}
       - { author: ops, content: Partitioned by customer id. }
     codeRefs: [src/orders/queue.ts]`).join('\n')}
 `;
-  test.use({ deviceScaleFactor: 2 });
+  // The badge samples are placed for the canvas zoom this window gives; at other zooms one can land
+  // on an outline's slope, in any engine. It also keeps a selection's details beside the canvas: in
+  // an iPad's portrait width they would cover the nodes the test clicks.
+  test.use({ deviceScaleFactor: 2, viewport: { width: 1280, height: 720 } });
 
   /**
    * A point in each node's right-most badge, the one nearest the slope: halfway down, 1.5 CSS px
@@ -627,7 +627,7 @@ ${NODES.map(({ id, shape, x, y }) => `  - id: ${id}
 /*  ("Outside frames: …") beside the breadcrumb.                       */
 /* ------------------------------------------------------------------ */
 
-test.describe('Export Rendering (zone frames)', () => {
+test.describe('Export Rendering (zone frames)', { tag: '@view' }, () => {
   // `payments` is nested, so no trustless zone sits at the top level under `default`.
   // `cli` is listed by no zone, so the "Outside frames" label shows.
   const FRAMES_PROJECT = `apiVersion: v1

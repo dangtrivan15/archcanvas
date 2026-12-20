@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { gotoApp } from './e2e-helpers';
 
-test.describe('Theme System', () => {
+test.describe('Theme System', { tag: '@view' }, () => {
   test.beforeEach(async ({ page }) => {
     // Clear localStorage before each test
     await page.goto('/');

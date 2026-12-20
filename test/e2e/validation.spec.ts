@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { gotoApp } from './e2e-helpers';
 
-test.describe('Architecture Validation', () => {
+test.describe('Architecture Validation', { tag: '@view' }, () => {
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
 
