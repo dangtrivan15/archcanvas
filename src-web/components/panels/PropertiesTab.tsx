@@ -53,7 +53,7 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
                 className={`flex-1 ${controlClass}`}
               />
             ) : (
-              <ReadOnlyValue value={val as PropertyValue} />
+              <ReadOnlyValue value={val} />
             )}
           </div>
         ))}
@@ -80,7 +80,7 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
           {writable ? (
             renderArgInput(arg, args[arg.name], (val) => updateArg(arg.name, val))
           ) : (
-            <ReadOnlyValue value={(args[arg.name] ?? arg.default) as PropertyValue | undefined} />
+            <ReadOnlyValue value={args[arg.name] ?? arg.default} />
           )}
           {arg.description && (
             <p className="text-muted-foreground mt-0.5">{arg.description}</p>

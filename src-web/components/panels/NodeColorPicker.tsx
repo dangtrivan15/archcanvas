@@ -40,7 +40,16 @@ export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
     applyColor(undefined);
   }, [applyColor]);
 
-  if (!writable) return null;
+  if (!writable) {
+    return (
+      <span
+        role="img"
+        className="w-5 h-5 rounded border border-border flex-shrink-0"
+        style={{ backgroundColor: currentColor ?? 'var(--color-node-bg)' }}
+        aria-label={currentColor ? `Node color ${currentColor}` : 'Node color: default'}
+      />
+    );
+  }
 
   return (
     <Popover>

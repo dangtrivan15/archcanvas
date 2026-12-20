@@ -56,7 +56,16 @@ const project = {
   ]),
 } as unknown as ResolvedProject;
 
-const CONTROLS = 'input, textarea, select, [role="checkbox"], [role="combobox"], input[type="color"]';
+// The entity filter only narrows what is shown, so it stays in view-only.
+const CONTROLS = 'input:not([data-role="entity-filter"]), textarea, select, [role="checkbox"], [role="combobox"], input[type="color"]';
+
+/** No button that reads as an edit: delete, remove, add, edit, rename or a "+" add. */
+function expectNoEditButtons(root: HTMLElement) {
+  const names = Array.from(root.querySelectorAll('button')).map(
+    (b) => `${b.textContent ?? ''} ${b.getAttribute('title') ?? ''} ${b.getAttribute('aria-label') ?? ''}`.trim(),
+  );
+  for (const n of names) expect(n).not.toMatch(/delete|remove|add|edit|rename|^\+/i);
+}
 
 function setSource(viewOnly: boolean) {
   const fs = new InMemoryFileSystem();
@@ -88,6 +97,10 @@ describe('view-only panels', () => {
     const { container } = renderNode('properties');
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
     expect(container.querySelector('button[aria-label="Change node color"]')).toBeNull();
+    const swatch = screen.getByRole('img', { name: 'Node color #ef4444' });
+    expect(swatch.tagName).not.toBe('BUTTON');
+    expect(getComputedStyle(swatch).backgroundColor).toMatch(/239,\s*68,\s*68|#ef4444/i);
+    expectNoEditButtons(container);
     for (const t of ['Orders DB', 'postgres', '3', 'replica', 'Yes', '30s', 'Which engine']) {
       expect(screen.getAllByText(t).length).toBeGreaterThan(0);
     }
@@ -99,6 +112,7 @@ describe('view-only panels', () => {
   it('shows the notes tab as text only', () => {
     const { container } = renderNode('notes');
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
+    expectNoEditButtons(container);
     expect(screen.queryByText('+ Add Note')).toBeNull();
     expect(screen.queryByText('Edit')).toBeNull();
     expect(screen.queryByText('Delete')).toBeNull();
@@ -110,6 +124,7 @@ describe('view-only panels', () => {
   it('shows the code tab as text only', () => {
     const { container } = renderNode('codeRefs');
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
+    expectNoEditButtons(container);
     expect(screen.queryByText('+ Add Code Ref')).toBeNull();
     expect(screen.queryByTitle('Remove')).toBeNull();
     expect(screen.getByText('src/db/orders.ts')).toBeTruthy();
@@ -118,6 +133,7 @@ describe('view-only panels', () => {
   it('shows an edge as text only', () => {
     const { container } = render(<EdgeDetailPanel edge={edge} canvasId={ROOT_CANVAS_KEY} />);
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
+    expectNoEditButtons(container);
     expect(screen.queryByText('+ Add Entity')).toBeNull();
     expect(screen.queryByTitle('Remove entity')).toBeNull();
     expect(screen.queryByText('+ Add Note')).toBeNull();
@@ -130,6 +146,14 @@ describe('view-only panels', () => {
     const { container } = render(<EntityPanel />);
     fireEvent.click(screen.getByText('Order'));
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
+    expectNoEditButtons(container);
+    // Filtering is reading, not editing: it stays and narrows the list.
+    const filter = container.querySelector('[data-role="entity-filter"]') as HTMLInputElement;
+    expect(filter).not.toBeNull();
+    fireEvent.change(filter, { target: { value: 'zzz' } });
+    expect(screen.getByText('No entities in this scope')).toBeTruthy();
+    fireEvent.change(filter, { target: { value: 'ord' } });
+    expect(screen.getAllByText('Order').length).toBeGreaterThan(0);
     expect(screen.queryByText('+ New Entity')).toBeNull();
     expect(screen.queryByTitle('Edit entity')).toBeNull();
     expect(screen.queryByTitle('Delete entity')).toBeNull();
@@ -186,7 +210,9 @@ describe('ReadOnlyValue', () => {
     expect(screen.getByText('a, b')).toBeTruthy();
     rerender(<ReadOnlyValue value={undefined} empty="Nothing here" />);
     expect(screen.getByText('Nothing here')).toBeTruthy();
-    rerender(<ReadOnlyValue value="l1\nl2" multiline />);
-    expect(screen.getByText(/l1/).className).toContain('whitespace-pre-wrap');
+    rerender(<ReadOnlyValue value={'l1\nl2'} multiline />);
+    const long = screen.getByText(/l1/);
+    expect(long.textContent).toBe('l1\nl2');
+    expect(getComputedStyle(long).whiteSpace).toBe('pre-wrap');
   });
 });

@@ -375,15 +375,14 @@ export function EntityPanel() {
             </button>
           )}
         </div>
-        {writable && (
-          <input
-            type="text"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter entities..."
-            className="w-full px-2 py-1 text-sm border border-input rounded bg-background"
-          />
-        )}
+        <input
+          type="text"
+          data-role="entity-filter"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filter entities..."
+          className="w-full px-2 py-1 text-sm border border-input rounded bg-background"
+        />
       </div>
       {writable && showCreateForm && (
         <CreateEntityForm

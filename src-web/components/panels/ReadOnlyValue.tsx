@@ -16,5 +16,9 @@ const text = (value: Props['value']): string => {
 export function ReadOnlyValue({ value, multiline, empty = 'Not set' }: Props) {
   const shown = text(value);
   if (shown === '') return <p className="text-xs text-muted-foreground italic">{empty}</p>;
-  return <p className={`text-xs text-foreground break-words${multiline ? ' whitespace-pre-wrap' : ''}`}>{shown}</p>;
+  return (
+    <p className="text-xs text-foreground break-words" style={multiline ? { whiteSpace: 'pre-wrap' } : undefined}>
+      {shown}
+    </p>
+  );
 }
