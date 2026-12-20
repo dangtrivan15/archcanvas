@@ -20,6 +20,8 @@ export type EngineError =
   | { code: 'INVALID_REF_NODE_UPDATE' }
   | { code: 'CANVAS_NOT_FOUND'; canvasId: string }
   | { code: 'CANVAS_READ_ONLY'; canvasId: string }
+  /** The project's source can't be written, so no canvas in it can be edited. */
+  | { code: 'PROJECT_VIEW_ONLY' }
   | { code: 'INVALID_CROSS_SCOPE_REF'; message: string }
   | { code: 'CROSS_SCOPE_REF_NOT_FOUND'; message: string }
   | { code: 'PROTOCOL_MISMATCH'; message: string }

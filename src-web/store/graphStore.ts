@@ -34,7 +34,7 @@ import { isSessionFile } from '@/storage/sessionFiles';
 import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 import { useHistoryStore } from './historyStore';
-import { useDiskSyncStore } from './diskSyncStore';
+import { canEdit } from './editGate';
 import { usePlacementStore } from './placementStore';
 import { useBaseStore } from './baseStore';
 import { getCombined } from './combinedCanvas';
@@ -73,8 +73,12 @@ function resolveCanvas(canvasId: string): ResolveResult {
   if (!canvas) {
     return { error: { ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId } } };
   }
-  if (useDiskSyncStore.getState().readOnly.has(canvasId)) {
-    return { error: { ok: false, error: { code: 'CANVAS_READ_ONLY', canvasId } } };
+  const gate = canEdit(canvasId);
+  if (!gate.ok) {
+    const error: EngineResult = gate.reason === 'project-view-only'
+      ? { ok: false, error: { code: 'PROJECT_VIEW_ONLY' } }
+      : { ok: false, error: { code: 'CANVAS_READ_ONLY', canvasId } };
+    return { error };
   }
   return { data: canvas.data };
 }

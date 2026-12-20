@@ -35,7 +35,7 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
-import { useDiskSyncStore } from "@/store/diskSyncStore";
+import { canEdit } from "@/store/editGate";
 import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
@@ -179,7 +179,7 @@ export function Canvas() {
       const model = getFrameModel(canvasId);
       // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
       // first would only promise a move that can't be made.
-      if (!model || useDiskSyncStore.getState().readOnly.has(canvasId)) return commit(dragged);
+      if (!model || !canEdit(canvasId).ok) return commit(dragged);
       const outcome = dropOutcome(canvasId, model, dragged);
       if (outcome.refused) return restore();
       if (outcome.changes.length === 0) return commit(outcome.positions);

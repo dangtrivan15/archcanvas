@@ -3,7 +3,8 @@ import { filesOnDisk, noteSessionFile, resetSessionFiles } from '../storage/sess
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { ProjectSource } from '../platform/projectSource';
-import { localFolderSource } from '../platform/projectSource';
+import { localFolderSource, VIEW_ONLY_TEXT } from '../platform/projectSource';
+import { projectWritable } from './editGate';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
 import { useUiStore } from './uiStore';
@@ -379,6 +380,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const sync = useDiskSyncStore.getState();
     const unreadable = () =>
       new Error(`Cannot save ${canvas.filePath}: the file on disk can't be read, so it is not overwritten`);
+    if (!projectWritable()) throw new Error(VIEW_ONLY_TEXT);
     if (sync.readOnly.has(canvasId)) throw unreadable();
 
     // An in-memory project with no file (filePath '') has nothing on disk to clash with.
