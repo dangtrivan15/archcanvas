@@ -1,6 +1,6 @@
 import { mergeBaseTiers } from '@/core/registry/inherited';
 import { create } from 'zustand';
-import type { FileSystem } from '../platform/fileSystem';
+import { isWritable, type FileSystem } from '../platform/fileSystem';
 import type { Canvas } from '../types';
 import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '../storage/extendsResolver';
 import { ProjectLoadError, type LoadIssue, type ResolvedProject } from '../storage/fileResolver';
@@ -18,8 +18,9 @@ import { useRegistryStore } from './registryStore';
 /**
  * `needs-cli`: GitHub won't show a repository of the chain without a token (it is private, or missing). The web app
  * never holds GitHub tokens, so the CLI downloads it into this folder and a load uses that copy.
+ * `not-saved`: a view-only copy has no intact vendored copy of a base, and never downloads one.
  */
-export type BaseStatus = 'idle' | 'loading' | 'ready' | 'needs-cli' | 'failed';
+export type BaseStatus = 'idle' | 'loading' | 'ready' | 'needs-cli' | 'failed' | 'not-saved';
 
 interface BaseStoreState {
   status: BaseStatus;
@@ -156,6 +157,8 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
       fetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
       // Page scripts and extensions could read any token the app held, so it never has one.
       tokenFor: async () => undefined,
+      // Read now, never cached: the file system decides whether this load may download.
+      mayDownload: isWritable(fs),
       onDownload() {
         if (current()) set({ downloading: true });
       },
@@ -216,6 +219,17 @@ export const useBaseStore = create<BaseStoreState>((set, get) => {
       if (pinError?.kind === 'needs-token') {
         set({
           status: 'needs-cli',
+          ...EMPTY,
+          ...NO_FAILURE,
+          baseName: extendsName,
+          message: pinError.message,
+          repo: pinFailure!.repo,
+          failureKind: pinError.kind,
+          downloading: false,
+        });
+      } else if (pinError?.kind === 'not-saved') {
+        set({
+          status: 'not-saved',
           ...EMPTY,
           ...NO_FAILURE,
           baseName: extendsName,

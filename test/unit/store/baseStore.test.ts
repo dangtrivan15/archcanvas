@@ -16,6 +16,7 @@ import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import { useRegistryStore } from '@/store/registryStore';
 import { PinError, parsePin } from '@/storage/pins/pin';
+import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { memorySource } from '@/platform/projectSource';
 
 const y = (d: Record<string, unknown>) => stringify(d);
@@ -330,6 +331,30 @@ describe('baseStore — pinned bases', () => {
     await openApp(pin('core'));
     expect(useBaseStore.getState().status).toBe('needs-cli');
     expect(fake.requests.some((r) => r.includes('/git/blobs/'))).toBe(false);
+  });
+
+  it('reaches not-saved for a read-only fs whose base copy is missing, without any request', async () => {
+    const fake = github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
+    const app = await openApp(pin('core'));
+    expect(useBaseStore.getState().status).toBe('ready');
+    await app.deleteFile(`${copyOf('core')}/.archcanvas/.complete`);
+    const before = fake.requests.length;
+    useFileStore.setState({ fs: readOnlyFileSystem(app) });
+    await useBaseStore.getState().load();
+    const s = useBaseStore.getState();
+    expect(s.status).toBe('not-saved');
+    expect(s.baseName).toBe('core');
+    expect(s.failureKind).toBe('not-saved');
+    expect(s.canvases.size).toBe(0);
+    expect(fake.requests.length).toBe(before);
+  });
+
+  it('a read-only fs loads an intact vendored base', async () => {
+    github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
+    const app = await openApp(pin('core'));
+    useFileStore.setState({ fs: readOnlyFileSystem(app) });
+    await useBaseStore.getState().load();
+    expect(useBaseStore.getState().status).toBe('ready');
   });
 
   it('a copy the CLI downloaded loads on Retry without any request to GitHub', async () => {

@@ -6,6 +6,8 @@ import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 import { PinError, gitHubTreeUrl, parsePin } from '@/storage/pins/pin';
 import { updatePin } from '@/storage/pins/updatePin';
 import type { EnsureDeps } from '@/storage/pins/ensurePin';
+import { isWritable } from '@/platform/fileSystem';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { reasonOf } from '@/storage/errorText';
 
 /** The git pins this project declares itself under `projects:` of its own main.yaml. */
@@ -51,6 +53,10 @@ export async function updatePinnedProject(name: string): Promise<void> {
   const { fs } = useFileStore.getState();
   if (!fs) return;
   usePinActionStore.getState().dismiss();
+  if (!isWritable(fs)) {
+    usePinActionStore.getState().setError(VIEW_ONLY_TEXT);
+    return;
+  }
   const unsaved = () => useFileStore.getState().dirtyCanvases.size > 0;
   if (unsaved()) {
     usePinActionStore.getState().setError(UNSAVED);

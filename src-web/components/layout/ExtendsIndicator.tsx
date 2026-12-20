@@ -1,7 +1,7 @@
 import { useFileStore } from '@/store/fileStore';
 import { useUiStore } from '@/store/uiStore';
 import { useCombinedIssues } from '@/store/combinedIssues';
-import { declaredBaseEntry } from '@/store/baseStore';
+import { declaredBaseEntry, useBaseStore } from '@/store/baseStore';
 import { parsePin, parsePinTarget } from '@/storage/pins/pin';
 import { updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -32,7 +32,9 @@ export function ExtendsIndicator() {
   const errors = issues.filter((i) => i.severity === 'error').length;
   const warnings = issues.length - errors;
   const openValidationPanel = useUiStore((s) => s.openValidationPanel);
-  const { label, isPin } = usePinLabel();
+  const { label: pinLabel, isPin } = usePinLabel();
+  const notSaved = useBaseStore((s) => s.status === 'not-saved');
+  const label = notSaved ? `${pinLabel} (not saved with this copy)` : pinLabel;
 
   return (
     <>

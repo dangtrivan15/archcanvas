@@ -9,6 +9,8 @@ import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { openDB, STORE_NAME } from '@/platform/handleStore';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
+import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { memorySource } from '@/platform/projectSource';
 
 const OLD = 'a'.repeat(40);
@@ -70,6 +72,18 @@ describe('base commands', () => {
     expect(text).toBe(mainText(HEAD));
     expect(applyBatch).toHaveBeenCalledWith([{ path: MAIN, content: text }], fs);
     expect(usePinActionStore.getState().error).toBeNull();
+  });
+
+  it('Update refuses on a read-only fs, writes nothing and makes no request', async () => {
+    const fs = await open(OLD);
+    useFileStore.setState({ fs: readOnlyFileSystem(fs) } as never);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    await updatePinnedProject('core');
+    expect(usePinActionStore.getState().error).toBe(VIEW_ONLY_TEXT);
+    expect(await fs.readFile(MAIN)).toBe(mainText(OLD));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(applyBatch).not.toHaveBeenCalled();
   });
 
   it('Update at the head only loads the base again', async () => {

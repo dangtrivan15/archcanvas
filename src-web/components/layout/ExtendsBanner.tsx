@@ -35,7 +35,7 @@ export function ExtendsBanner() {
   const project = useFileStore((s) => s.project);
 
   const visible = !!extending && status !== 'idle' && (status !== 'ready' || !!message || downloading);
-  const variant = !downloading && (status === 'failed' || status === 'needs-cli') ? 'warning' : 'info';
+  const variant = !downloading && (status === 'failed' || status === 'needs-cli' || status === 'not-saved') ? 'warning' : 'info';
   // Theme tokens that stay readable in every palette: accent for information; the warning
   // background with the plain foreground colour (the warning foreground token is too faint in
   // some light palettes) and a heavy edge for problems.
@@ -67,6 +67,14 @@ export function ExtendsBanner() {
             with the CLI: run <code>archcanvas validate</code> in this project&apos;s folder (it uses your gh login or
             GH_TOKEN; the web app never holds GitHub tokens), then Retry.
             {retry}
+          </>
+        );
+        break;
+      case 'not-saved':
+        // Nothing to retry: this copy never downloads.
+        content = (
+          <>
+            The base project {name} wasn&apos;t saved with this copy. Showing this project&apos;s own parts.
           </>
         );
         break;
