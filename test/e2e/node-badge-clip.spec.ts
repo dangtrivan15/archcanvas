@@ -99,6 +99,8 @@ async function addNode(
     { id, type, position, name, extra: { ...(badges ? WITH_BADGES : {}), ...(tall ? { args: KEY_ARGS } : {}) } },
   );
   const node = page.locator(`.react-flow__node[data-id="${id}"] .arch-node`);
+  // ReactFlow keeps a new node hidden until it has measured it; pixels read before then show the canvas.
+  await expect(node).toBeVisible();
   const title = node.locator('.arch-node-header-name');
   await expect(title).toHaveText(name);
   await expect(node.locator('.arch-node-badge')).toHaveCount(badges ? 2 : 0);
