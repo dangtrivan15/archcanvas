@@ -52,6 +52,9 @@ export const COPY_GONE_TEXT = 'This copy is gone — pick the folder again';
 /** Copying a project with the site's storage full. */
 export const COPY_NO_SPACE_TEXT =
   "There isn't enough storage for this copy. Remove a copy from Recent, then pick the folder again.";
+/** Copying a project in a browser that gives the site no private storage, as in a private window. */
+export const COPY_PRIVATE_WINDOW_TEXT =
+  "This browser can't keep a copy in a private window. Open ArchCanvas in a normal window and pick the folder again.";
 
 // ---------------------------------------------------------------------------
 // localStorage helpers (safe for SSR / Node / test environments)
@@ -176,7 +179,10 @@ type PickedCopy = Extract<Selection, { ok: true }>;
 let _pendingPick: PickedCopy | null = null;
 
 function copyFailure(err: unknown): string {
-  if ((err as { name?: unknown } | null)?.name === 'QuotaExceededError') return COPY_NO_SPACE_TEXT;
+  const name = (err as { name?: unknown } | null)?.name;
+  if (name === 'QuotaExceededError') return COPY_NO_SPACE_TEXT;
+  // By name: the class is in the copies' module, which loads on demand (snapshotStore.ts).
+  if (name === 'StorageUnavailableError') return COPY_PRIVATE_WINDOW_TEXT;
   return `Couldn't copy the project: ${err instanceof Error ? err.message : String(err)}`;
 }
 

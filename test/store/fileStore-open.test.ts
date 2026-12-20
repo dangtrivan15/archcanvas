@@ -7,6 +7,7 @@ import {
   registerCopyPicker,
   COPY_GONE_TEXT,
   COPY_NO_SPACE_TEXT,
+  COPY_PRIVATE_WINDOW_TEXT,
   type RecentProject,
 } from '@/store/fileStore';
 import { useUiStore } from '@/store/uiStore';
@@ -17,6 +18,7 @@ import { localFolderSource, memorySource, NO_PROJECT_TEXT } from '@/platform/pro
 import {
   createSnapshotStore,
   memorySnapshotRoot,
+  opfsSnapshotRoot,
   type CopyMeta,
   type MetaStore,
   type SnapshotStore,
@@ -585,6 +587,70 @@ describe('view-only copies', () => {
 
     expect(useFileStore.getState().status).toBe('error');
     expect(useFileStore.getState().error).toBe("Couldn't copy the project: The disk went away.");
+  });
+
+  describe("the browser's private storage", () => {
+    const hadStorage = Object.getOwnPropertyDescriptor(navigator, 'storage');
+    /** Copies go to the browser's private storage, whose root `getDirectory` gives. */
+    const useBrowserStorage = (getDirectory: () => Promise<unknown>) => {
+      Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory } });
+      setSnapshotStore(
+        createSnapshotStore({
+          root: opfsSnapshotRoot,
+          meta: memoryMeta(),
+          ensure: { fetch: offline, tokenFor: async () => undefined },
+        }),
+      );
+    };
+
+    afterEach(() => {
+      if (hadStorage) Object.defineProperty(navigator, 'storage', hadStorage);
+      else delete (navigator as { storage?: unknown }).storage;
+    });
+
+    // Firefox's private windows refuse the root with a SecurityError, WebKit's with an UnknownError.
+    for (const name of ['SecurityError', 'UnknownError']) {
+      it(`refused with ${name}, says a private window can't keep a copy`, async () => {
+        useBrowserStorage(() => Promise.reject(new DOMException('The operation failed.', name)));
+
+        await useFileStore.getState().pickCopy(shopFolder());
+
+        expect(useFileStore.getState().status).toBe('error');
+        expect(useFileStore.getState().error).toBe(COPY_PRIVATE_WINDOW_TEXT);
+        expect(useFileStore.getState().recentProjects).toEqual([]);
+      });
+    }
+
+    it('refused for another reason, shows that reason', async () => {
+      useBrowserStorage(() => Promise.reject(new TypeError('getDirectory is not a function')));
+
+      await useFileStore.getState().pickCopy(shopFolder());
+
+      expect(useFileStore.getState().error).toBe("Couldn't copy the project: getDirectory is not a function");
+    });
+
+    it('full while the copy is written, says there is not enough storage', async () => {
+      const full = () => new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      const dir = {
+        kind: 'directory',
+        getDirectoryHandle: async () => dir,
+        getFileHandle: async () => ({
+          createWritable: async () => ({
+            write: async () => {
+              throw full();
+            },
+            close: async () => {},
+          }),
+        }),
+        removeEntry: async () => {},
+      };
+      useBrowserStorage(async () => dir);
+
+      await useFileStore.getState().pickCopy(shopFolder());
+
+      expect(useFileStore.getState().status).toBe('error');
+      expect(useFileStore.getState().error).toBe(COPY_NO_SPACE_TEXT);
+    });
   });
 
   describe('the same project picked again', () => {

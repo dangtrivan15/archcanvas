@@ -4,6 +4,7 @@ export {
   browserSnapshotStore,
   createSnapshotStore,
   memorySnapshotRoot,
+  opfsSnapshotRoot,
   type CopyMeta,
   type MetaStore,
   type SnapshotRoot,

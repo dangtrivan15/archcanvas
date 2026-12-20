@@ -254,10 +254,33 @@ export function idbMetaStore(): MetaStore {
   };
 }
 
+/** The browser gives the site no private storage, as in a private window. Named for what the copy flow reports. */
+export class StorageUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super("The browser gives this site no private storage", { cause });
+    this.name = 'StorageUnavailableError';
+  }
+}
+
+// How browsers refuse the storage root in a private window: Firefox with a SecurityError, WebKit with an UnknownError.
+const REFUSED_ROOT = new Set(['SecurityError', 'UnknownError']);
+
+/** The site's private storage (OPFS). A browser refusing it, as in a private window, is a StorageUnavailableError. */
+export async function opfsSnapshotRoot(): Promise<SnapshotRoot> {
+  let handle: FileSystemDirectoryHandle;
+  try {
+    handle = await navigator.storage.getDirectory();
+  } catch (err) {
+    if (REFUSED_ROOT.has(String((err as { name?: unknown } | null)?.name))) throw new StorageUnavailableError(err);
+    throw err;
+  }
+  return opfsRoot(handle);
+}
+
 /** The app's store: copies in OPFS, records in IndexedDB, public bases fetched from GitHub with no token. */
 export function browserSnapshotStore(): SnapshotStore {
   return createSnapshotStore({
-    root: async () => opfsRoot(await navigator.storage.getDirectory()),
+    root: opfsSnapshotRoot,
     meta: idbMetaStore(),
     ensure: {
       fetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
