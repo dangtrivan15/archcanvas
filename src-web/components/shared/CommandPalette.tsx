@@ -81,9 +81,6 @@ const PREFIX_NODES = '@';
 const PREFIX_ENTITIES = '#';
 const PREFIX_ADD = '+';
 
-// Action ids that belong to the git-diff surface. Filtered out of rendered
-// results (not just the underlying action list) whenever diffStore.available
-// is false, so the feature is hidden entirely — not merely unreachable.
 /** Commands that change the project, which a view-only project doesn't list. */
 const EDIT_ACTION_IDS = new Set([
   'action:save',
@@ -97,6 +94,9 @@ const EDIT_ACTION_IDS = new Set([
 const isEditResult = (id: string) =>
   EDIT_ACTION_IDS.has(id) || id.startsWith('action:update-pin:') || id.startsWith('nodetype:') || id.startsWith('community:');
 
+// Action ids that belong to the git-diff surface. Filtered out of rendered
+// results (not just the underlying action list) whenever diffStore.available
+// is false, so the feature is hidden entirely — not merely unreachable.
 const GIT_DIFF_ACTION_IDS = new Set(['action:toggle-diff', 'action:clear-diff']);
 
 // ---------------------------------------------------------------------------

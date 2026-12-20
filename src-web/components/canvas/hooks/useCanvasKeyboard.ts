@@ -45,7 +45,8 @@ function isEditKey(e: KeyboardEvent, mod: boolean): boolean {
   const key = e.key.toLowerCase();
   if (e.key === 'Delete' || e.key === 'Backspace') return true;
   if (mod) return key === 'z' || key === 'x' || key === 'v' || key === 'd' || (e.shiftKey && key === 'l');
-  return key === 'n' && !e.shiftKey;
+  // Every bare N or Shift+N, whatever the handler below does with it, so the two can't drift apart.
+  return key === 'n';
 }
 
 export function useCanvasKeyboard(options?: KeyboardOptions) {

@@ -19,6 +19,7 @@ const EDIT_KEYS: [string, KeyboardEventInit][] = [
   ['⌘Z', { key: 'z', metaKey: true }],
   ['⇧⌘Z', { key: 'z', metaKey: true, shiftKey: true }],
   ['N', { key: 'n' }],
+  ['Shift+N', { key: 'N', shiftKey: true }],
   ['⇧⌘L', { key: 'L', metaKey: true, shiftKey: true }],
 ];
 
@@ -57,9 +58,10 @@ describe('edit keys', () => {
   });
 
   it('writable: the same keys still act', () => {
+    // Shift+N is not an Add Node key when writable, so it isn't pressed here.
     useFileStore.setState({ source: memorySource(new InMemoryFileSystem('p')) });
     renderHook(() => useCanvasKeyboard({ onAutoLayout: autoLayout }));
-    for (const [, init] of EDIT_KEYS) press(init);
+    for (const [name, init] of EDIT_KEYS) if (name !== 'Shift+N') press(init);
     for (const s of spies) expect(s).toHaveBeenCalledTimes(s === spies[0] ? 2 : 1);
     expect(palette).toHaveBeenCalledTimes(1);
     expect(autoLayout).toHaveBeenCalledTimes(1);

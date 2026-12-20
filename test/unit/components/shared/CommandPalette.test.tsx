@@ -222,7 +222,10 @@ const allNodeDefs = [
 ];
 
 // The palette asks whether the project is writable; these tests are about a writable one.
-vi.mock('@/store/editGate', () => ({ useProjectWritable: () => true }));
+vi.mock('@/store/editGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/editGate')>()),
+  useProjectWritable: () => true,
+}));
 
 vi.mock('@/store/registryStore', () => ({
   useRegistryStore: {
