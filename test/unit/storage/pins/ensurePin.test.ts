@@ -167,9 +167,17 @@ describe('ensurePin', () => {
   });
 
   it('integrity: a byte that does not match the tree is refused and nothing is marked complete', async () => {
-    fake.edit('fixtures', 'proj', REV, 'archcanvas/main.yaml', 'apiVersion: archcanvas/v1\nname: tampered\n');
+    fake.edit('fixtures', 'proj', REV, 'archcanvas/main.yaml', 'name: tampered\n');
     const err = await rejection(ensurePin(root, pin, deps));
     expect(err.kind).toBe('integrity');
+    expect(await root.exists(copy(MARKER))).toBe(false);
+  });
+
+  it('a main.yaml without the identity line is no project, and says so', async () => {
+    setup({ ...FILES, 'archcanvas/main.yaml': 'apiVersion: v1\nkind: ConfigMap\n' });
+    const err = await rejection(ensurePin(root, pin, deps));
+    expect(err.kind).toBe('path-not-found');
+    expect(err.message).toContain('has no "apiVersion: archcanvas/v1" line');
     expect(await root.exists(copy(MARKER))).toBe(false);
   });
 

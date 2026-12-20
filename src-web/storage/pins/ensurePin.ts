@@ -1,6 +1,7 @@
 import type { FileSystem } from '../../platform/fileSystem';
 import { LinkNotFollowedError } from '../../platform/pathGuard';
 import { asSentence } from '../errorText';
+import { MAIN_PATH, PROJECT_API_VERSION, isProjectManifest } from '../../core/projectFolder';
 import { downloadFile, listProjectFiles } from './github';
 import { gitBlobSha } from './blobHash';
 import { PinError, copyDir, describePin, type Pin } from './pin';
@@ -86,6 +87,12 @@ async function fetchCopy(pin: Pin, deps: EnsureDeps): Promise<Map<string, { text
       text = decoder.decode(bytes);
     } catch {
       throw new PinError('unsupported-entry', `${label}: ${file.path} is not UTF-8 text`);
+    }
+    if (file.path === MAIN_PATH && !isProjectManifest(text)) {
+      throw new PinError(
+        'path-not-found',
+        `${label}: no ArchCanvas project at ${pin.path || '/'} (its ${MAIN_PATH} has no "apiVersion: ${PROJECT_API_VERSION}" line)`,
+      );
     }
     copy.set(file.path, { text, sha: file.sha });
   }

@@ -190,7 +190,7 @@ describe('validate', () => {
     expect(doc.error.code).toBe('usage');
   });
 
-  it('a v0 project with inline positions and no deployments: exit 0, no version or deployment ids', async () => {
+  it('a project with inline positions and no deployments: exit 0, no version or deployment ids', async () => {
     mkdirSync(join(tmp, 'archcanvas'));
     writeProjectFile(
       join(tmp, 'archcanvas', 'main.yaml'),

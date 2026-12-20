@@ -1,5 +1,5 @@
 import { mergeBaseTiers } from '@/core/registry/inherited';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { NodeDef } from '@/types';
@@ -19,14 +19,13 @@ import type { CliIo } from './run';
 import { cliToken, ghAuthTokenFromCli } from './token';
 import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest } from '@/core/projectFolder';
 
-/** The state of `<dir>/archcanvas/main.yaml`: absent, present without the identity line, or a project's. */
-function manifestState(dir: string): 'absent' | 'unmarked' | 'project' {
-  const file = join(dir, MAIN_PATH);
+type FileState = 'absent' | 'link' | 'unmarked' | 'project';
+
+/** A file's state by `lstat`, never following a link: absent (or not a regular file), a link, or with/without the identity line. */
+function fileState(file: string): FileState {
   try {
-    // A link is never followed here; the loader refuses it with a message that names the link.
-    if (lstatSync(join(dir, PROJECT_FOLDER)).isSymbolicLink()) return 'project';
     const stat = lstatSync(file);
-    if (stat.isSymbolicLink()) return 'project';
+    if (stat.isSymbolicLink()) return 'link';
     if (!stat.isFile()) return 'absent';
     return isProjectManifest(readFileSync(file, 'utf8')) ? 'project' : 'unmarked';
   } catch {
@@ -34,33 +33,51 @@ function manifestState(dir: string): 'absent' | 'unmarked' | 'project' {
   }
 }
 
-/** Nearest folder upward from `cwd` whose `archcanvas/main.yaml` carries the identity line, or the explicit `--root`. */
+/** The state of `<dir>/archcanvas/main.yaml`; a linked `archcanvas/` folder is a link too. */
+function manifestState(dir: string): FileState {
+  try {
+    if (lstatSync(join(dir, PROJECT_FOLDER)).isSymbolicLink()) return 'link';
+  } catch {
+    return 'absent';
+  }
+  return fileState(join(dir, MAIN_PATH));
+}
+
+const noMarker = (what: string, dir: string) =>
+  `${what} at ${dir} has no "apiVersion: ${PROJECT_API_VERSION}" line`;
+
+/**
+ * Nearest folder upward from `cwd` whose `archcanvas/main.yaml` carries the identity line, or the explicit `--root`.
+ * A link is never followed. Named by `--root`, it is accepted so the loader can say it is a link; in the walk it is passed over.
+ */
 export function findRoot(cwd: string, explicit?: string): string {
   if (explicit !== undefined) {
     const dir = resolve(cwd, explicit);
     const state = manifestState(dir);
-    if (state === 'project') return dir;
-    if (
-      basename(dir) === PROJECT_FOLDER &&
-      state === 'absent' &&
-      existsSync(join(dir, 'main.yaml')) &&
-      isProjectManifest(readFileSync(join(dir, 'main.yaml'), 'utf8'))
-    ) {
-      return dirname(dir);
+    if (state === 'project' || state === 'link') return dir;
+    if (basename(dir) === PROJECT_FOLDER && state === 'absent') {
+      const inside = fileState(join(dir, 'main.yaml'));
+      if (inside === 'project') return dirname(dir);
+      if (inside === 'unmarked') throw new CliError('project-not-found', noMarker('main.yaml', dir));
+      if (inside === 'link') {
+        throw new CliError('project-not-found', `main.yaml at ${dir} is a symbolic link, which ArchCanvas does not follow`);
+      }
     }
     throw new CliError(
       'project-not-found',
-      state === 'unmarked'
-        ? `${MAIN_PATH} at ${dir} has no "apiVersion: ${PROJECT_API_VERSION}" line`
-        : `No ArchCanvas project found at ${dir}`,
+      state === 'unmarked' ? noMarker(MAIN_PATH, dir) : `No ArchCanvas project found at ${dir}`,
     );
   }
   let dir = resolve(cwd);
+  const passedOver: string[] = [];
   for (;;) {
-    if (manifestState(dir) === 'project') return dir;
+    const state = manifestState(dir);
+    if (state === 'project') return dir;
+    if (state === 'link') passedOver.push(join(dir, PROJECT_FOLDER));
     const parent = dirname(dir);
     if (parent === dir) {
-      throw new CliError('project-not-found', `No ArchCanvas project found in ${resolve(cwd)} or any parent`);
+      const hint = passedOver.map((p) => `; passed over ${p}: a symbolic link`).join('');
+      throw new CliError('project-not-found', `No ArchCanvas project found in ${resolve(cwd)} or any parent${hint}`);
     }
     dir = parent;
   }

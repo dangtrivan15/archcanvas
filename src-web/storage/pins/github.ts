@@ -1,7 +1,7 @@
 // Reads a pinned project folder from GitHub: file listing, file bytes, and the newest commit.
 // Platform-neutral: it only needs an injected `fetch`.
 import { PinError, describePin, type Pin, type PinTarget } from './pin';
-import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest } from '../../core/projectFolder';
+import { PROJECT_FOLDER } from '../../core/projectFolder';
 
 export interface GitHubDeps {
   fetch: typeof fetch;
@@ -293,14 +293,7 @@ export async function downloadFile(
     );
   }
   if (!res.ok) throw failure(res, `${label}: ${file.path}`, pin.owner);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (file.path === MAIN_PATH && !isProjectManifest(new TextDecoder().decode(bytes))) {
-    throw new PinError(
-      'path-not-found',
-      `${label}: no ArchCanvas project at ${pin.path || '/'} (its ${MAIN_PATH} has no "apiVersion: ${PROJECT_API_VERSION}" line)`,
-    );
-  }
-  return bytes;
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 /** The head of the repository's default branch. */

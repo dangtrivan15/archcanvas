@@ -319,14 +319,6 @@ describe('downloadFile', () => {
     ).toBe('apiVersion: archcanvas/v1\nname: evil\n');
   });
 
-  it('rejects a main.yaml without the identity line, and says so', async () => {
-    const fake = fakeGitHub([repo({ ...SERVICE, 'svc/archcanvas/main.yaml': 'apiVersion: v1\nkind: ConfigMap\n' })]);
-    const file = await fileOf({ fetch: fake.fetch }, fake);
-    const e = await rejection(downloadFile(pin('svc'), file, { fetch: fake.fetch }));
-    expect(e.kind).toBe('path-not-found');
-    expect(e.message).toContain('has no "apiVersion: archcanvas/v1" line');
-  });
-
   it('network when the file cannot be fetched', async () => {
     const fake = fakeGitHub([repo(SERVICE)]);
     const file = await fileOf({ fetch: fake.fetch }, fake);

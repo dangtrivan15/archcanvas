@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { findRoot } from '../../src-cli/project';
@@ -66,5 +66,43 @@ describe('findRoot', () => {
     const e = failure(() => findRoot(t, join(t, 'x')));
     expect(e.code).toBe('project-not-found');
     expect(e.message).toContain('has no "apiVersion: archcanvas/v1" line');
+  });
+
+  it('the walk passes over a linked archcanvas/ and reaches the real project above', () => {
+    const t = tree({ 'mono/archcanvas/main.yaml': MARKED, 'clones/archcanvas/main.yaml': MARKED, 'mono/tools/x/a.ts': '' });
+    symlinkSync(join(t, 'clones/archcanvas'), join(t, 'mono/tools/archcanvas'));
+    expect(findRoot(join(t, 'mono/tools/x'))).toBe(join(t, 'mono'));
+  });
+
+  it('the walk passes over a linked main.yaml, and the not-found message names what it skipped', () => {
+    const t = tree({ 'real.yaml': MARKED, 'svc/archcanvas/other.yaml': '' });
+    symlinkSync(join(t, 'real.yaml'), join(t, 'svc/archcanvas/main.yaml'));
+    const e = failure(() => findRoot(join(t, 'svc')));
+    expect(e.code).toBe('project-not-found');
+  });
+
+  it('the walk reports a skipped linked archcanvas/', () => {
+    const t = tree({ 'clones/archcanvas/main.yaml': MARKED, 'svc/a.ts': '' });
+    symlinkSync(join(t, 'clones/archcanvas'), join(t, 'svc/archcanvas'));
+    expect(failure(() => findRoot(join(t, 'svc'))).message).toContain(`passed over ${join(t, 'svc/archcanvas')}: a symbolic link`);
+  });
+
+  it('--root at the project folder: an unmarked main.yaml gets the marker message', () => {
+    const t = tree({ 'repo/archcanvas/main.yaml': 'kind: ConfigMap\n' });
+    const e = failure(() => findRoot(t, join(t, 'repo/archcanvas')));
+    expect(e.message).toContain('has no "apiVersion: archcanvas/v1" line');
+  });
+
+  it('--root at a project folder whose main.yaml is a folder is project-not-found, not a raw error', () => {
+    const t = tree({ 'p/archcanvas/main.yaml/x': '' });
+    expect(failure(() => findRoot(t, join(t, 'p/archcanvas'))).code).toBe('project-not-found');
+  });
+
+  it('--root at a project folder whose main.yaml is a link is not followed', () => {
+    const t = tree({ 'real.yaml': MARKED, 'p/archcanvas/other.yaml': '' });
+    symlinkSync(join(t, 'real.yaml'), join(t, 'p/archcanvas/main.yaml'));
+    const e = failure(() => findRoot(t, join(t, 'p/archcanvas')));
+    expect(e.code).toBe('project-not-found');
+    expect(e.message).toContain('symbolic link');
   });
 });
