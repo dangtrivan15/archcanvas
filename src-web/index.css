@@ -280,6 +280,23 @@ body.dragging * {
   border-left: 1px solid var(--color-border);
   background-color: var(--color-background);
   box-shadow: -8px 0 24px -12px rgb(0 0 0 / 0.25);
+  /* Its time and curve are set where it opens, from overlayTiming.ts. */
+  animation-name: details-overlay-in;
+}
+
+/* Until it has settled, taps and clicks go through it to the canvas (overlayTiming.ts). */
+.details-overlay[data-settling] {
+  pointer-events: none;
+}
+
+@keyframes details-overlay-in {
+  from { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .details-overlay {
+    animation-name: none;
+  }
 }
 
 /* ReactFlow draws a box over a box selection, above the nodes, to drag the group from

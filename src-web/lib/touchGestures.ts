@@ -14,15 +14,20 @@ export const LONG_PRESS_MS = 500,
 export interface TouchGestureHandlers {
   /** A finger held still on the element; the event is the finger's latest position. */
   onLongPress(e: PointerEvent): void;
-  /** The second tap's release; both taps landed on its target. */
+  /** The second tap's release; both taps landed on the same thing (see `tapTarget`). */
   onDoubleTap(e: PointerEvent): void;
+  /**
+   * What a tap is on, for pairing two into a double-tap; compared with `===`. Without it, the
+   * element the finger went down on.
+   */
+  tapTarget?(target: EventTarget | null): unknown;
 }
 
 interface Press {
   pointerId: number;
   x: number;
   y: number;
-  target: EventTarget | null;
+  target: unknown;
   latest: PointerEvent;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -30,7 +35,7 @@ interface Press {
 interface Tap {
   x: number;
   y: number;
-  target: EventTarget | null;
+  target: unknown;
   endedAt: number;
 }
 
@@ -43,8 +48,8 @@ const farApart = (a: { x: number; y: number }, b: { x: number; y: number }) =>
  * - A long-press is one finger held within 10 px for 500 ms. A second finger anywhere, a move
  *   past 10 px, a pointercancel or a release first cancels it. The mouse events and click its
  *   release makes are swallowed, up to the next pointer down or key press: they are not a tap.
- * - A double-tap is two taps within 10 px whose ends are at most 300 ms apart, on the same target.
- *   A tap on a corner icon that took the place of what the first tap hit is a new first tap.
+ * - A double-tap is two taps within 10 px whose ends are at most 300 ms apart, on the same target
+ *   (`tapTarget`, or else the element each finger went down on).
  * - A browser that sends `dblclick` for a double-tap: that dblclick arrives after the second
  *   release, once the fallback has run, and is swallowed (no pointer went down since). From the
  *   first such dblclick on, the browser's own is left to do the work and the fallback stays off.
@@ -88,7 +93,7 @@ export function attachTouchGestures(el: HTMLElement, h: TouchGestureHandlers): (
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      target: e.target,
+      target: h.tapTarget ? h.tapTarget(e.target) : e.target,
       latest: e,
       timer: setTimeout(() => {
         endPress();

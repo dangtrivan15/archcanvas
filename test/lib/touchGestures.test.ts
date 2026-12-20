@@ -236,6 +236,47 @@ describe('double-tap', () => {
   });
 });
 
+describe('double-tap, pairing by what a tap is on', () => {
+  // Two parts of one node (its icon, then its name), and another node.
+  let icon: HTMLElement;
+  let label: HTMLElement;
+  let other: HTMLElement;
+  beforeEach(() => {
+    detach();
+    root.innerHTML =
+      '<div class="node" data-id="n1"><span id="icon"></span><span id="label"></span></div>' +
+      '<div class="node" data-id="n2"><span id="other"></span></div>';
+    [icon, label, other] = ['icon', 'label', 'other'].map((id) => document.getElementById(id)!);
+    detach = attachTouchGestures(root, {
+      onLongPress,
+      onDoubleTap,
+      tapTarget: (target) => (target as Element).closest('.node')?.getAttribute('data-id') ?? target,
+    });
+  });
+
+  it('pairs two taps on different parts of one node', () => {
+    tap(icon, 100, 100);
+    tap(label, 106, 100);
+    expect(onDoubleTap).toHaveBeenCalledTimes(1);
+    expect(onDoubleTap.mock.calls[0][0].target).toBe(label);
+  });
+
+  it('never pairs taps on different nodes', () => {
+    tap(label, 100, 100);
+    tap(other, 104, 100);
+    expect(onDoubleTap).not.toHaveBeenCalled();
+  });
+
+  it('still asks for 300 ms and 10 px', () => {
+    tap(icon, 100, 100);
+    tap(label, 111, 100);
+    tap(icon, 100, 100);
+    vi.advanceTimersByTime(DOUBLE_TAP_MS);
+    tap(label, 100, 100);
+    expect(onDoubleTap).not.toHaveBeenCalled();
+  });
+});
+
 describe('with the browser’s own dblclick', () => {
   /** What the canvas's double-click handlers would see: dblclicks that reach the document. */
   let handled: ReturnType<typeof vi.fn<(e: MouseEvent) => void>>;

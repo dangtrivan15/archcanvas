@@ -50,6 +50,7 @@ import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
 import { attachTouchGestures } from '@/lib/touchGestures';
+import { noteCanvasPointer } from '@/lib/overlayTiming';
 import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState, selectionChanges, withSelection } from './mapCanvasData';
 import { MULTI_SELECT_KEYS, isMultiSelectClick } from './multiSelect';
 import { badgeKindAt } from '../nodes/badges';
@@ -679,6 +680,11 @@ export function Canvas() {
     const badge = isMultiSelectClick(event) || strayClick ? null : badgeKindAt(event.target);
     if (!badge) {
       onNodeClick(event, node);
+      // Below the breakpoint, the node still selected brings back the details its user closed.
+      const ui = useUiStore.getState();
+      if (ui.rightPanelOverlay && !ui.focusMode && useCanvasStore.getState().selectedNodeIds.has(node.id)) {
+        ui.setRightOverlayOpen(true);
+      }
       return;
     }
     if (badge === 'children') {
@@ -799,8 +805,9 @@ export function Canvas() {
     }
   });
 
-  // The detector pairs only two taps on one element, so both were on this canvas: that stands in
-  // for the guard a double-click gets from the canvas its first press began on (gestureCanvasRef).
+  // The detector pairs only two taps on one node of the canvas shown as each went down, or on one
+  // element elsewhere, so both were on this canvas: that stands in for the guard a double-click gets
+  // from the canvas its first press began on (gestureCanvasRef).
   const onDoubleTap = useEffectEvent((e: PointerEvent) => {
     const root = canvasRootRef.current;
     const target = e.target as Element;
@@ -819,6 +826,11 @@ export function Canvas() {
     return attachTouchGestures(root, {
       onLongPress: (e) => onLongPress(e),
       onDoubleTap: (e) => onDoubleTap(e),
+      // Two taps on one node pair wherever on it they land: its icon, then its name.
+      tapTarget: (target) => {
+        const item = target instanceof Element ? canvasItemAt(root, target) : null;
+        return item?.kind === 'node' ? `${useNavigationStore.getState().currentCanvasId}\n${item.id}` : target;
+      },
     });
   }, []);
 
@@ -886,6 +898,8 @@ export function Canvas() {
       className={`relative h-full w-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring zoom-tier-${zoomTier}`}
       onClickCapture={stopEmptyControlsFit}
       onMouseDownCapture={onMouseDownCapture}
+      // What selects a node decides how long the details panel, opening over the canvas, lets input through.
+      onPointerDownCapture={(e) => noteCanvasPointer(e.pointerType)}
     >
       <Breadcrumb />
       <UnavailableCanvas />

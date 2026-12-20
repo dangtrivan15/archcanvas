@@ -75,6 +75,12 @@ const viewport = (page: Page) =>
 const settled = (page: Page) =>
   page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
+/** The panel over the canvas at rest: slid in, and taking taps. */
+async function overlaySettled(page: Page) {
+  await expect(overlay(page)).not.toHaveAttribute('data-settling');
+  await overlay(page).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+}
+
 /** Whether a tap at `at` lands inside `l`. */
 const landsIn = (l: Locator, at: Point) =>
   l.evaluate((e, { x, y }) => {
@@ -157,6 +163,8 @@ test.describe('iPad layout @view', () => {
           const api = centre(await boxOf(page, 'api'));
           await page.touchscreen.tap(api.x, api.y);
           await expect(detailsOf(overlay(page), 'API')).toBeVisible();
+          // It slides in and lets taps through first (details-overlay.spec.ts): measured at rest.
+          await overlaySettled(page);
 
           // Over the canvas, not beside it: the canvas keeps its width, and the panel is on top of its right side.
           expect(await rectOf(canvas(page))).toEqual(before);
