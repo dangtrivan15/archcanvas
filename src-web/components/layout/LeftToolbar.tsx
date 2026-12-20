@@ -255,7 +255,7 @@ export function LeftToolbar() {
                   <button
                     aria-label={shortcut ? `${label} (${shortcut})` : label}
                     data-active={isActive ? "true" : undefined}
-                    className="relative flex items-center justify-center rounded-md text-muted-foreground pressable-icon hover:bg-accent hover:text-accent-foreground"
+                    className="toolbar-button relative flex items-center justify-center rounded-md text-muted-foreground pressable-icon hover:bg-accent hover:text-accent-foreground"
                     style={{ width: 'var(--toolbar-button-size, 36px)', height: 'var(--toolbar-button-size, 36px)' }}
                     onClick={onClick}
                     onMouseEnter={onMouseEnter}

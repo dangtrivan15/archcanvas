@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useProjectWritable } from '@/store/editGate';
 import type { CanvasNodeData, CanvasEdgeData } from '@/components/canvas/types';
 
@@ -63,6 +63,13 @@ function MenuDivider() {
   return <div className="my-1 border-t border-border" />;
 }
 
+/** The gap a menu moved in from the window's right or bottom edge keeps to it. */
+const VIEWPORT_MARGIN_PX = 8;
+
+/** `at`, moved back just far enough that a menu `size` long ends inside a window `room` long. */
+const keepInside = (at: number, size: number, room: number) =>
+  Math.max(0, Math.min(at, room - size - VIEWPORT_MARGIN_PX));
+
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
@@ -107,10 +114,21 @@ export function ContextMenu({
 
   const { target, x, y } = menu;
 
+  // The menu opens at the pointer or the finger. Near the window's right or bottom edge it moves
+  // in until it fits, before it is painted. Its width is its content's, wherever it opens.
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    el.style.left = `${keepInside(x, width, window.innerWidth)}px`;
+    el.style.top = `${keepInside(y, height, window.innerHeight)}px`;
+  }, [x, y]);
+
   return (
     <div
       ref={menuRef}
-      className="fixed z-50 min-w-[160px] rounded-md border border-border bg-popover py-1 shadow-lg"
+      data-testid="context-menu"
+      className="fixed z-50 w-max min-w-[160px] rounded-md border border-border bg-popover py-1 shadow-lg"
       style={{ left: x, top: y }}
       // Prevent ReactFlow from receiving right-click events on the menu itself
       onContextMenu={(e) => e.preventDefault()}
