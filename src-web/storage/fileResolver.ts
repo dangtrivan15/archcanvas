@@ -5,6 +5,7 @@ import { firstLine, reasonOf } from './errorText';
 import { contentHash } from './contentHash';
 import { isFlatYamlName } from '../core/refName';
 import { ParseError, parseCanvas, serializeCanvas, type ParseErrorCode } from './yamlCodec';
+import { MAIN_PATH, projectPath } from '../core/projectFolder';
 
 export interface LoadedCanvas {
   filePath: string;
@@ -88,7 +89,7 @@ const REASON_BY_CODE: Record<ParseErrorCode, ProjectLoadReason> = {
 
 
 export const ROOT_CANVAS_KEY = '__root__';
-export const MAIN_CANVAS_FILE = '.archcanvas/main.yaml';
+export const MAIN_CANVAS_FILE = MAIN_PATH;
 
 /** Reads and parses `.archcanvas/main.yaml`; throws ProjectLoadError when it can't. */
 export async function loadRootCanvas<T>(fs: FileSystem, schema: z.ZodType<T>): Promise<CanvasFile<T>> {
@@ -131,7 +132,7 @@ export async function loadCanvasFile<T>(
       },
     };
   }
-  const filePath = `.archcanvas/${ref}`;
+  const filePath = projectPath(ref);
   let content: string;
   try {
     content = await fs.readFile(filePath);
@@ -208,7 +209,7 @@ async function resolveRefs(
     if (!('ref' in node) || !node.ref) continue;
 
     const ref = node.ref;
-    const filePath = `.archcanvas/${ref}`;
+    const filePath = projectPath(ref);
 
     // True cycle: this file is an ancestor in the current DFS path
     if (ancestors.has(filePath)) {
@@ -297,7 +298,7 @@ export function validateCrossScopeRefs(
         }
 
         // The ref node's own file, not its id: ids repeat across parents.
-        const targetFile = `.archcanvas/${refNode.ref}`;
+        const targetFile = projectPath(refNode.ref);
         // A file that failed to load already has its own issue; don't cascade.
         if (failed.has(targetFile)) continue;
         const targetCanvas = byFile.get(targetFile);

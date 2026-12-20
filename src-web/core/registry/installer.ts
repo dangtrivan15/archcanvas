@@ -9,8 +9,8 @@ import { loadLockfile, saveLockfile } from './lockfile';
 import { NODEDEFS_DIR } from './loader';
 import { fetchNodeDefYaml } from './remoteRegistry';
 import type { RemoteNodeDefRef } from './remoteRegistry';
+import { PROJECT_FOLDER } from '@/core/projectFolder';
 
-const ARCHCANVAS_DIR = '.archcanvas';
 
 /**
  * Download a NodeDef from the registry, validate it, write it to
@@ -43,7 +43,7 @@ export async function downloadAndInstallNodeDef(
 
   // 3. Write to .archcanvas/nodedefs/ — create parent dirs first.
   //    Paths are relative to the FileSystem root (resolved by the platform layer).
-  await fs.mkdir(ARCHCANVAS_DIR);
+  await fs.mkdir(PROJECT_FOLDER);
   await fs.mkdir(NODEDEFS_DIR);
   const filename = `${summary.namespace}-${summary.name}.yaml`;
   await fs.writeFile(`${NODEDEFS_DIR}/${filename}`, yaml);

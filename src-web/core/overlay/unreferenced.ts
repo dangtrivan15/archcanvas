@@ -3,8 +3,9 @@ import type { ProjectHandle, ResolvedView } from '@/storage/extendsResolver';
 import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
+import { PROJECT_FOLDER, projectPath } from '@/core/projectFolder';
 
-const PROJECT_DIR = '.archcanvas/';
+const PROJECT_DIR = projectPath('');
 
 /**
  * Paths under `.archcanvas/` that the app manages and no canvas load reaches:
@@ -73,7 +74,7 @@ export async function unreferencedFileFindings(view: ResolvedView): Promise<Vali
   const fs = view.chain[view.chain.length - 1].fs;
   let files: string[];
   try {
-    files = await fs.listFilesRecursive('.archcanvas');
+    files = await fs.listFilesRecursive(PROJECT_FOLDER);
   } catch {
     return [];
   }

@@ -12,6 +12,7 @@ import type { RemoteNodeDefRef } from '@/core/registry/remoteRegistry';
 import { fetchRegistryStats } from '@/core/registry/remoteRegistry';
 import { checkNodeDefUpdates } from '@/core/registry/updateChecker';
 import { syncOfficialNodeDefs as syncOfficialNodeDefsFn } from '@/core/registry/officialSync';
+import { projectPath } from '@/core/projectFolder';
 
 export type RegistryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -400,7 +401,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
     requireWritable(fs);
     const filename = `${namespace}-${name}.yaml`;
     // Path is relative to the FileSystem root (resolved by the platform layer).
-    const filePath = `.archcanvas/nodedefs/${filename}`;
+    const filePath = projectPath(`nodedefs/${filename}`);
     try {
       await fs.deleteFile(filePath);
     } catch {

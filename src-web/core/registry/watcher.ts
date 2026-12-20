@@ -1,6 +1,7 @@
 import type { FileSystem } from '@/platform/fileSystem';
+import { projectPath } from '@/core/projectFolder';
 
-const NODEDEFS_DIR = '.archcanvas/nodedefs';
+const NODEDEFS_DIR = projectPath('nodedefs');
 const POLL_INTERVAL = 3000;
 const DEBOUNCE_MS = 500;
 

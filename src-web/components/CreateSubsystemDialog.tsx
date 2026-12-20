@@ -8,6 +8,7 @@ import { isFlatYamlName } from '@/core/refName';
 import { useFileStore } from '@/store/fileStore';
 import { useGraphStore } from '@/store/graphStore';
 import { useNavigationStore } from '@/store/navigationStore';
+import { projectPath } from '@/core/projectFolder';
 
 interface CreateSubsystemDialogProps {
   open: boolean;
@@ -68,7 +69,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
     }
 
     // Filename collision check
-    const filePath = `.archcanvas/${effectiveFile}`;
+    const filePath = projectPath(effectiveFile);
     for (const canvas of project.canvases.values()) {
       if (canvas.filePath === filePath) {
         return `File "${effectiveFile}" already exists. Choose a different file name.`;

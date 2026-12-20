@@ -3,6 +3,7 @@ import { parse } from 'yaml';
 import { NO_PROJECT_TEXT } from '../../platform/projectSource';
 import { MAX_BYTES, MAX_FILES } from '../../storage/pins/github';
 import { PinError, copyDir, parsePin, type Pin } from '../../storage/pins/pin';
+import { PROJECT_FOLDER } from '../../core/projectFolder';
 
 /** `path` is relative to the copy's root and starts with `.archcanvas/`. */
 export interface PickedFile {
@@ -12,9 +13,8 @@ export interface PickedFile {
 
 export type Selection = { ok: true; name: string; files: PickedFile[] } | { ok: false; reason: string };
 
-const PROJECT_DIR = '.archcanvas';
-const MAIN = `${PROJECT_DIR}/main.yaml`;
-const VENDOR = `${PROJECT_DIR}/vendor/`;
+const MAIN = `${PROJECT_FOLDER}/main.yaml`;
+const VENDOR = `${PROJECT_FOLDER}/vendor/`;
 const MB = 1024 * 1024;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -68,7 +68,7 @@ function locate(files: File[]): { folder: string; strip: string } | null {
   let repoFolder: string | undefined;
   for (const file of files) {
     const rel = file.webkitRelativePath ?? '';
-    if (rel === MAIN) return { folder: PROJECT_DIR, strip: '' };
+    if (rel === MAIN) return { folder: PROJECT_FOLDER, strip: '' };
     const slash = rel.indexOf('/');
     if (repoFolder === undefined && slash > 0 && rel.slice(slash + 1) === MAIN) repoFolder = rel.slice(0, slash);
   }
@@ -108,7 +108,7 @@ export async function selectProjectFiles(files: File[]): Promise<Selection> {
   const at = locate(files);
   if (!at) return { ok: false, reason: NO_PROJECT_TEXT };
 
-  const prefix = `${at.strip}${PROJECT_DIR}/`;
+  const prefix = `${at.strip}${PROJECT_FOLDER}/`;
   const byPath = new Map<string, File>();
   for (const file of files) {
     const rel = file.webkitRelativePath ?? '';

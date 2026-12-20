@@ -1,3 +1,4 @@
+import { projectPath } from '../../core/projectFolder';
 // A `projects:` entry declares a git pin: a GitHub repository, a folder inside it, and the commit it is read at.
 
 export type PinErrorKind =
@@ -110,7 +111,7 @@ export function parsePin(name: string, entry: unknown): Pin {
 
 /** Where the pin's copy lives, relative to the opened project's root. */
 export function copyDir(pin: Pin): string {
-  const base = `.archcanvas/vendor/github.com/${pin.owner.toLowerCase()}/${pin.repo.toLowerCase()}/${pin.rev.toLowerCase()}`;
+  const base = projectPath(`vendor/github.com/${pin.owner.toLowerCase()}/${pin.repo.toLowerCase()}/${pin.rev.toLowerCase()}`);
   return pin.path ? `${base}/${pin.path}` : base;
 }
 

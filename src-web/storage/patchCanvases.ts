@@ -1,5 +1,6 @@
 import { MAIN_CANVAS_FILE, type ResolvedProject } from './fileResolver';
 import { isBaseNode, type Combined } from '../core/graph/combined';
+import { projectPath } from '../core/projectFolder';
 
 /**
  * Whether the app holds canvas `canvasId` of an extending project as a patch
@@ -20,7 +21,7 @@ function patchFiles(project: ResolvedProject): Set<string> {
     if (out.has(file)) return;
     out.add(file);
     for (const node of project.byFile.get(file)?.data.nodes ?? []) {
-      if ('ref' in node && typeof node.ref === 'string' && node.add !== true) visit(`.archcanvas/${node.ref}`);
+      if ('ref' in node && typeof node.ref === 'string' && node.add !== true) visit(projectPath(node.ref));
     }
   };
   visit(MAIN_CANVAS_FILE);
@@ -50,7 +51,7 @@ export function isBaseOwnedEntry(
 export function isReferenced(project: ResolvedProject, file: string): boolean {
   for (const canvas of project.byFile.values()) {
     for (const node of canvas.data.nodes ?? []) {
-      if ('ref' in node && typeof node.ref === 'string' && `.archcanvas/${node.ref}` === file) return true;
+      if ('ref' in node && typeof node.ref === 'string' && projectPath(node.ref) === file) return true;
     }
   }
   return false;

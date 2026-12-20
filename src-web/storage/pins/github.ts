@@ -1,6 +1,7 @@
 // Reads a pinned project folder from GitHub: file listing, file bytes, and the newest commit.
 // Platform-neutral: it only needs an injected `fetch`.
 import { PinError, describePin, type Pin, type PinTarget } from './pin';
+import { PROJECT_FOLDER } from '../../core/projectFolder';
 
 export interface GitHubDeps {
   fetch: typeof fetch;
@@ -25,7 +26,6 @@ const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
 const SYMLINK = '120000';
 const SUBMODULE = '160000';
-const PROJECT_DIR = '.archcanvas';
 
 interface TreeEntry {
   path: string;
@@ -205,7 +205,7 @@ function isUnsupported(entry: TreeEntry): boolean {
 /** The files of `<path>/.archcanvas/**` except `vendor/`, relative to the copy root. */
 export async function listProjectFiles(pin: Pin, deps: GitHubDeps): Promise<RemoteFile[]> {
   const label = describePin(pin);
-  const segments = [...(pin.path ? pin.path.split('/') : []), PROJECT_DIR];
+  const segments = [...(pin.path ? pin.path.split('/') : []), PROJECT_FOLDER];
   const recursive = await getTree(pin, label, deps, true);
   const entries = recursive.truncated ? await walk(pin, label, deps, segments) : recursive.tree;
   const byPath = new Map(entries.map((e) => [e.path, e]));
@@ -214,7 +214,7 @@ export async function listProjectFiles(pin: Pin, deps: GitHubDeps): Promise<Remo
   for (const segment of segments) {
     on = on ? `${on}/${segment}` : segment;
     const entry = byPath.get(on);
-    const isProjectDir = segment === PROJECT_DIR && on === segments.join('/');
+    const isProjectDir = segment === PROJECT_FOLDER && on === segments.join('/');
     if (entry && isUnsupported(entry)) {
       throw new PinError(
         'unsupported-entry',
@@ -225,7 +225,7 @@ export async function listProjectFiles(pin: Pin, deps: GitHubDeps): Promise<Remo
       throw new PinError(
         'path-not-found',
         isProjectDir
-          ? `${label}: no ArchCanvas project at ${pin.path || '/'} (it has no ${PROJECT_DIR}/main.yaml)`
+          ? `${label}: no ArchCanvas project at ${pin.path || '/'} (it has no ${PROJECT_FOLDER}/main.yaml)`
           : `${label}: ${on} is not a folder in ${pin.git} at ${pin.rev.slice(0, 7)}`,
       );
     }
@@ -261,10 +261,10 @@ export async function listProjectFiles(pin: Pin, deps: GitHubDeps): Promise<Remo
       );
     }
   }
-  if (!files.some((f) => f.path === `${PROJECT_DIR}/main.yaml`)) {
+  if (!files.some((f) => f.path === `${PROJECT_FOLDER}/main.yaml`)) {
     throw new PinError(
       'path-not-found',
-      `${label}: no ArchCanvas project at ${pin.path || '/'} (it has no ${PROJECT_DIR}/main.yaml)`,
+      `${label}: no ArchCanvas project at ${pin.path || '/'} (it has no ${PROJECT_FOLDER}/main.yaml)`,
     );
   }
   return files;

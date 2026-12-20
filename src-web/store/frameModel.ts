@@ -5,6 +5,7 @@ import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY, type LoadedCanvas, type ResolvedProj
 import { useBaseStore } from './baseStore';
 import { getCombined } from './combinedCanvas';
 import { useFileStore } from './fileStore';
+import { projectPath } from '@/core/projectFolder';
 
 /** The overlay functions only understand plain lists; a canvas still holding `{ append }` is not one. */
 const hasPlainLists = (nodes: readonly { contains?: unknown; acceptsFrom?: unknown }[]) =>
@@ -32,7 +33,7 @@ export function shownProject(): ResolvedProject | undefined {
     for (const node of canvas.data.nodes ?? []) {
       // A combined ref node keeps the base's `ref`: a patch's `ref` is never merged.
       if (!('ref' in node) || !node.ref) continue;
-      const filePath = `.archcanvas/${node.ref}`;
+      const filePath = projectPath(node.ref);
       if (byFile.has(filePath)) continue;
       const view = getCombined(node.id)?.canvas;
       if (!view || !hasPlainLists(view.nodes ?? [])) continue;

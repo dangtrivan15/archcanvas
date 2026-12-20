@@ -1,6 +1,7 @@
 import type { FileSystem } from '../../platform/fileSystem';
 import type { ArchTemplate } from './schema';
 import { serializeCanvas } from '../../storage/yamlCodec';
+import { PROJECT_FOLDER, MAIN_PATH } from '../projectFolder';
 
 /**
  * Write a template's canvas data to disk as a new project.
@@ -16,8 +17,8 @@ export async function applyTemplate(
   template: ArchTemplate,
 ): Promise<void> {
   // Ensure .archcanvas/ exists
-  if (!(await fs.exists('.archcanvas'))) {
-    await fs.mkdir('.archcanvas');
+  if (!(await fs.exists(PROJECT_FOLDER))) {
+    await fs.mkdir(PROJECT_FOLDER);
   }
 
   const projectName = fs.getName() || template.name;
@@ -33,5 +34,5 @@ export async function applyTemplate(
     entities: template.canvas.entities ?? [],
   });
 
-  await fs.writeFile('.archcanvas/main.yaml', yaml);
+  await fs.writeFile(MAIN_PATH, yaml);
 }

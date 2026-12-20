@@ -5,6 +5,7 @@ import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY } from '../storage/fileResolver';
 import { isPatchCanvas, isReferenced } from '../storage/patchCanvases';
 import { useFileStore } from './fileStore';
 import { useBaseStore } from './baseStore';
+import { projectPath } from '../core/projectFolder';
 
 interface Entry {
   version: number;
@@ -99,7 +100,7 @@ function revisionShape(
   const refFiles = new Set<string>();
   for (const data of own.values()) {
     for (const node of data.nodes ?? []) {
-      if ('ref' in node && typeof node.ref === 'string') refFiles.add(`.archcanvas/${node.ref}`);
+      if ('ref' in node && typeof node.ref === 'string') refFiles.add(projectPath(node.ref));
     }
   }
   const patchFiles = new Set<string>();
@@ -108,7 +109,7 @@ function revisionShape(
     patchFiles.add(file);
     for (const node of data?.nodes ?? []) {
       if ('ref' in node && typeof node.ref === 'string' && (node as { add?: boolean }).add !== true) {
-        const child = `.archcanvas/${node.ref}`;
+        const child = projectPath(node.ref);
         visit(child, byFile.get(child));
       }
     }
@@ -131,7 +132,7 @@ export function toCombined(own: Map<string, Canvas>): Map<string, Canvas> {
 
   const baseName = base.baseName ?? project.extends;
   const fileOf = (id: string) =>
-    project.canvases.get(id)?.filePath ?? (id === ROOT_CANVAS_KEY ? MAIN_CANVAS_FILE : `.archcanvas/${id}.yaml`);
+    project.canvases.get(id)?.filePath ?? (id === ROOT_CANVAS_KEY ? MAIN_CANVAS_FILE : projectPath(`${id}.yaml`));
   const shape = revisionShape(own, fileOf);
   const out = new Map<string, Canvas>();
   for (const id of new Set([...own.keys(), ...base.canvases.keys()])) {

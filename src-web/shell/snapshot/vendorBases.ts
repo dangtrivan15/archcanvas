@@ -3,8 +3,9 @@ import type { FileSystem } from '../../platform/fileSystem';
 import type { EnsureDeps } from '../../storage/pins/ensurePin';
 import { createPinOpener } from '../../storage/pins/opener';
 import { mainMapping } from './selection';
+import { MAIN_PATH } from '../../core/projectFolder';
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = MAIN_PATH;
 
 /** The base `fs`'s main.yaml extends and its `projects:` entry; null when it extends nothing that is declared. */
 async function declaredBase(fs: FileSystem): Promise<{ name: string; entry: unknown } | null> {

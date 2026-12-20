@@ -22,6 +22,7 @@ import {
   type ResolvedProject,
 } from './fileResolver';
 import { applyPatch, baseProvenance, type CanvasProvenance, type Origin, type PatchResult } from './patch';
+import { projectPath } from '../core/projectFolder';
 
 export interface ProjectHandle {
   /** The `projects:` key the extending project used for it; the opened project is 'self'. */
@@ -63,7 +64,7 @@ export function isDeclarationError(err: unknown): err is PinError {
 }
 
 const SELF = 'self';
-const fileOf = (ref: string) => `.archcanvas/${ref}`;
+const fileOf = (ref: string) => projectPath(ref);
 /** Any mapping: enough to read `extends` before choosing the schema for the rest. */
 const AnyRoot = z.looseObject({});
 const ROOT_LOAD_REASONS: ReadonlySet<ProjectLoadReason> = new Set([

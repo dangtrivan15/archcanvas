@@ -27,6 +27,7 @@ import { useBaseStore, declaredBaseEntry, pinIdentity } from './baseStore';
 import { useRegistryStore } from './registryStore';
 import { settleWithin } from '../lib/settleWithin';
 import { loadNodeFonts } from '../lib/nodeFonts';
+import { PROJECT_FOLDER, MAIN_PATH, projectPath } from '../core/projectFolder';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -326,7 +327,7 @@ export function neverWrittenReachableFrom(project: ResolvedProject | null | unde
     const canvas = queue.shift()!;
     for (const node of canvas.data.nodes ?? []) {
       if (!('ref' in node) || typeof node.ref !== 'string') continue;
-      const id = byFile.get(`.archcanvas/${node.ref}`);
+      const id = byFile.get(projectPath(node.ref));
       if (id === undefined || seen.has(id)) continue;
       seen.add(id);
       const child = project.canvases.get(id)!;
@@ -438,21 +439,21 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       };
 
       // 1. Check if .archcanvas/ exists
-      const dirExists = await fs.exists('.archcanvas');
+      const dirExists = await fs.exists(PROJECT_FOLDER);
       if (!dirExists) {
         noProject();
         return;
       }
 
       // 2. Check if main.yaml exists
-      const fileExists = await fs.exists('.archcanvas/main.yaml');
+      const fileExists = await fs.exists(MAIN_PATH);
       if (!fileExists) {
         noProject();
         return;
       }
 
       // 3. Check if main.yaml has content
-      const content = await fs.readFile('.archcanvas/main.yaml');
+      const content = await fs.readFile(MAIN_PATH);
       if (content.trim() === '') {
         noProject();
         return;
@@ -933,8 +934,8 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     const name = fs.getName();
 
     // 1. Scaffold .archcanvas/
-    if (!(await fs.exists('.archcanvas'))) {
-      await fs.mkdir('.archcanvas');
+    if (!(await fs.exists(PROJECT_FOLDER))) {
+      await fs.mkdir(PROJECT_FOLDER);
     }
 
     // 2. Write main.yaml
@@ -942,7 +943,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // Template path: write the template's canvas data as main.yaml
       const { applyTemplate } = await import('../core/templates/apply');
       await applyTemplate(fs, template);
-    } else if (await isMissingOrEmpty(fs, '.archcanvas/main.yaml')) {
+    } else if (await isMissingOrEmpty(fs, MAIN_PATH)) {
       // 'blank' and 'agent' never overwrite a main.yaml that has content
       // (a coding agent may have written one while the wizard was open). A
       // missing or whitespace-only file is what openProject routes to the wizard.
@@ -952,7 +953,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
         edges: [],
         entities: [],
       });
-      await fs.writeFile('.archcanvas/main.yaml', mainYaml);
+      await fs.writeFile(MAIN_PATH, mainYaml);
     }
 
     // 3. Load the project (bypass onboarding checks — user already chose)

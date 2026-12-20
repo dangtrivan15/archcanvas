@@ -17,11 +17,10 @@ import { CliError } from './output';
 import type { GlobalOptions } from './args';
 import type { CliIo } from './run';
 import { cliToken, ghAuthTokenFromCli } from './token';
-
-const PROJECT_DIR = '.archcanvas';
+import { PROJECT_FOLDER } from '@/core/projectFolder';
 
 function hasProjectDir(dir: string): boolean {
-  const p = join(dir, PROJECT_DIR);
+  const p = join(dir, PROJECT_FOLDER);
   return existsSync(p) && statSync(p).isDirectory();
 }
 
@@ -29,9 +28,9 @@ function hasProjectDir(dir: string): boolean {
 export function findRoot(cwd: string, explicit?: string): string {
   if (explicit !== undefined) {
     let dir = resolve(cwd, explicit);
-    if (basename(dir) === PROJECT_DIR) dir = dirname(dir);
+    if (basename(dir) === PROJECT_FOLDER) dir = dirname(dir);
     if (!hasProjectDir(dir)) {
-      throw new CliError('project-not-found', `No ${PROJECT_DIR}/ folder found at ${dir}`);
+      throw new CliError('project-not-found', `No ${PROJECT_FOLDER}/ folder found at ${dir}`);
     }
     return dir;
   }
@@ -40,7 +39,7 @@ export function findRoot(cwd: string, explicit?: string): string {
     if (hasProjectDir(dir)) return dir;
     const parent = dirname(dir);
     if (parent === dir) {
-      throw new CliError('project-not-found', `No ${PROJECT_DIR}/ folder found in ${resolve(cwd)} or any parent`);
+      throw new CliError('project-not-found', `No ${PROJECT_FOLDER}/ folder found in ${resolve(cwd)} or any parent`);
     }
     dir = parent;
   }

@@ -5,6 +5,7 @@ import { downloadFile, listProjectFiles } from './github';
 import { gitBlobSha } from './blobHash';
 import { PinError, copyDir, describePin, type Pin } from './pin';
 import { readOnlyView } from './readOnlyView';
+import { PROJECT_FOLDER, projectPath } from '../../core/projectFolder';
 
 export interface EnsureDeps {
   fetch: typeof fetch;
@@ -18,10 +19,9 @@ export interface EnsureDeps {
 }
 
 /** Inside the copy: written last, so a copy that has it was fully downloaded. JSON `{ git, rev, path, files }`. */
-export const MARKER = '.archcanvas/.complete';
+export const MARKER = projectPath('.complete');
 
-const PROJECT_DIR = '.archcanvas';
-const GITIGNORE = '.archcanvas/.gitignore';
+const GITIGNORE = projectPath('.gitignore');
 
 interface Marker {
   git: string;
@@ -56,7 +56,7 @@ async function verify(rootFs: FileSystem, pin: Pin, dir: string): Promise<Verdic
     if (!sameRepo || marker.rev !== pin.rev.toLowerCase() || marker.path !== pin.path) {
       return 'damaged';
     }
-    const present = (await rootFs.listFilesRecursive(`${dir}/${PROJECT_DIR}`)).map((f) =>
+    const present = (await rootFs.listFilesRecursive(`${dir}/${PROJECT_FOLDER}`)).map((f) =>
       f.slice(dir.length + 1),
     );
     const expected = new Set([...Object.keys(marker.files), MARKER]);
@@ -136,8 +136,8 @@ export async function ensurePin(rootFs: FileSystem, pin: Pin, deps: EnsureDeps):
     if (ignore !== null) await rootFs.writeFile(GITIGNORE, ignore);
     for (const [path, { text }] of copy) await rootFs.writeFile(`${dir}/${path}`, text);
     // Files of an earlier copy that the commit does not have.
-    if (await rootFs.exists(`${dir}/${PROJECT_DIR}`)) {
-      for (const file of await rootFs.listFilesRecursive(`${dir}/${PROJECT_DIR}`)) {
+    if (await rootFs.exists(`${dir}/${PROJECT_FOLDER}`)) {
+      for (const file of await rootFs.listFilesRecursive(`${dir}/${PROJECT_FOLDER}`)) {
         if (!copy.has(file.slice(dir.length + 1))) await removeIfPresent(rootFs, file);
       }
     }

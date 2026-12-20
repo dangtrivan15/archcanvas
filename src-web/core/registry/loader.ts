@@ -4,6 +4,7 @@ import { parseNodeDef } from './validator';
 import { builtinNodeDefs } from './builtins';
 import type { LockfileData } from './lockfile';
 import { compareSemVer } from './version';
+import { projectPath } from '@/core/projectFolder';
 
 export { builtinNodeDefs } from './builtins';
 
@@ -27,7 +28,7 @@ export function loadBuiltins(): Map<string, NodeDef> {
   return map;
 }
 
-export const NODEDEFS_DIR = '.archcanvas/nodedefs';
+export const NODEDEFS_DIR = projectPath('nodedefs');
 
 export async function loadProjectLocal(
   fs: FileSystem,

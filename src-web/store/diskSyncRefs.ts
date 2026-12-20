@@ -9,6 +9,7 @@ import {
   type ResolvedProject,
 } from '../storage/fileResolver';
 import { useFileStore } from './fileStore';
+import { projectPath } from '../core/projectFolder';
 
 /** Structure sync: which ref nodes point at files the app has not loaded, and loading them. */
 
@@ -36,7 +37,7 @@ export interface Staged {
 
 const PARSE_CODES = new Set(['file-unparseable', 'file-invalid', 'version-unsupported']);
 
-export const refPath = (ref: string) => `.archcanvas/${ref}`;
+export const refPath = (ref: string) => projectPath(ref);
 
 /** The message the open path gives a ref that names one of its own ancestors. */
 const cycleMessage = (ref: string) => `Circular reference detected: ${ref}`;

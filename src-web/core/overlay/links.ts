@@ -12,6 +12,7 @@ import { describePin, parsePin } from '@/storage/pins/pin';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
 import type { ProjectIndex } from './projectIndex';
+import { MAIN_PATH } from '@/core/projectFolder';
 
 export interface LinkCheckOptions {
   /**
@@ -49,7 +50,7 @@ type ProjectState =
   | { kind: 'unreachable'; reason: string }
   | { kind: 'unsupported-version'; reason: string };
 
-const MAIN_FILE = '.archcanvas/main.yaml';
+const MAIN_FILE = MAIN_PATH;
 
 /** The `extends` value of a root, read without choosing a schema; undefined when it has none or won't parse. */
 function extendsOf(text: string): string | undefined {

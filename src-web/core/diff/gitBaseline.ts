@@ -7,6 +7,7 @@ import { Canvas, PatchCanvas } from '@/types';
 import { parseCanvas } from '@/storage/yamlCodec';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { GitProvider } from '@/platform/git';
+import { PROJECT_FOLDER, projectPath } from '@/core/projectFolder';
 
 export interface GitBaselineResult {
   yamls: Map<string, string>;
@@ -17,7 +18,7 @@ export interface GitBaselineResult {
 
 async function listCanvasFiles(fs: FileSystem): Promise<string[]> {
   try {
-    const files = await fs.listFiles('.archcanvas');
+    const files = await fs.listFiles(PROJECT_FOLDER);
     return files.filter((f) => f.endsWith('.yaml') || f.endsWith('.yml'));
   } catch {
     return [];
@@ -47,7 +48,7 @@ export async function readGitBaseline(
 
   const read = new Map<string, string>();
   for (const file of canvasFiles) {
-    const yaml = await git.readFileAtRef(ref, `.archcanvas/${file}`);
+    const yaml = await git.readFileAtRef(ref, projectPath(file));
     if (yaml !== null) read.set(file, yaml); // else: not present in this ref
   }
   // A project that extends another holds patch files, whose entries may have no type.

@@ -41,6 +41,7 @@ import { getCombined } from './combinedCanvas';
 import { isBaseNode } from '@/core/graph/combined';
 import type { Canvas } from '@/types';
 import type { MembershipChange, Point } from '@/core/frames/types';
+import { projectPath } from '@/core/projectFolder';
 
 interface GraphStoreState {
   addNode(canvasId: string, node: Node): EngineResult;
@@ -237,7 +238,7 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
       name = registered.filePath.slice(registered.filePath.lastIndexOf('/') + 1);
     } else {
       name = patchFileName(ref, id, nameTaken());
-      const reg = useFileStore.getState().registerCanvas(id, `.archcanvas/${name}`, {} as unknown as Canvas);
+      const reg = useFileStore.getState().registerCanvas(id, projectPath(name), {} as unknown as Canvas);
       if (!reg.ok) return { ok: false, error: reg.error };
       useFileStore.getState().markClean(id);
     }
@@ -574,7 +575,7 @@ export const useGraphStore = create<GraphStoreState>(() => ({
     };
     const regResult = useFileStore.getState().registerCanvas(
       input.id,
-      `.archcanvas/${fileName}`,
+      projectPath(fileName),
       childData,
     );
     if (!regResult.ok) {

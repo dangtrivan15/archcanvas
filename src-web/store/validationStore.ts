@@ -6,6 +6,7 @@ import { useNavigationStore } from './navigationStore';
 import { useBaseStore } from './baseStore';
 import { viewOf } from './combinedCanvas';
 import { useRegistryStore } from './registryStore';
+import { projectPath } from '@/core/projectFolder';
 
 export type ValidationStatus = 'idle' | 'running' | 'done';
 
@@ -48,7 +49,7 @@ export const useValidationStore = create<ValidationStoreState>((set) => ({
     const outdated = useRegistryStore.getState().loadWarnings.map((w) =>
       integrityFinding('nodedef-copy-outdated', 'warning', w.message, {
         canvasId: resolvedCanvasId,
-        file: `.archcanvas/nodedefs/${w.file}`,
+        file: projectPath(`nodedefs/${w.file}`),
       }),
     );
     const summary = { ...base.summary };

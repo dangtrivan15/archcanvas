@@ -21,6 +21,7 @@ import { checkLinks, type LinkCheckOptions, type LinkResult } from './links';
 import { checkIntegrity } from './integrity';
 import { unreferencedFileFindings } from './unreferenced';
 import { yamlCommentFindings } from './yamlComments';
+import { projectPath } from '@/core/projectFolder';
 
 export interface ProjectModel {
   view: ResolvedView;
@@ -173,10 +174,10 @@ export async function validateProject(
     // The 'Invalid YAML' / 'Schema validation failed' prefix sits on the first line, so it survives.
     const message = firstLine(issue.message);
     const code = message.startsWith('Invalid YAML') ? 'file-unparseable' : 'file-invalid';
-    placed.push(integrityFinding(code, 'error', message, { file: `.archcanvas/nodedefs/${issue.file}` }));
+    placed.push(integrityFinding(code, 'error', message, { file: projectPath(`nodedefs/${issue.file}`) }));
   }
   for (const w of opts.nodeDefWarnings ?? []) {
-    placed.push(integrityFinding('nodedef-copy-outdated', 'warning', w.message, { file: `.archcanvas/nodedefs/${w.file}` }));
+    placed.push(integrityFinding('nodedef-copy-outdated', 'warning', w.message, { file: projectPath(`nodedefs/${w.file}`) }));
   }
   // A base's are its own CI's job, but types it defines may be missing here, so say so once per base.
   for (const { project, count } of opts.baseNodeDefProblems ?? []) {
