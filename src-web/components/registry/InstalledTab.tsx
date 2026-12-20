@@ -17,6 +17,9 @@ import { useUiStore } from '@/store/uiStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useFileStore } from '@/store/fileStore';
 import { useAuthStore } from '@/store/authStore';
+import { useRegistryActionBlock } from '@/store/connectivityStore';
+import { useProjectWritable } from '@/store/editGate';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { isKeycloakConfigured } from '@/core/auth/config';
 import { AuthStatusSection } from '@/components/auth/AuthStatusSection';
 import { RefreshCw, AlertTriangle, ArrowLeftRight, Layers, Trash2 } from 'lucide-react';
@@ -43,6 +46,9 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
   const fs = useFileStore((s) => s.fs);
 
   const { isAuthenticated } = useAuthStore();
+  // Update and Publish need the registry; Uninstall only needs the project to be writable.
+  const blocked = useRegistryActionBlock();
+  const writable = useProjectWritable();
   const [applyingKey, setApplyingKey] = useState<string | null>(null);
   const [uninstallTarget, setUninstallTarget] = useState<{ namespace: string; name: string } | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
@@ -180,9 +186,10 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
                     </ContextMenuTrigger>
                     <ContextMenuContent>
                       <ContextMenuItem
+                        disabled={!!blocked}
                         onSelect={() => useUiStore.getState().openPublishNodeDefDialog(def)}
                       >
-                        Publish to Registry
+                        Publish to Registry{blocked ? ` — ${blocked}` : ''}
                       </ContextMenuItem>
                     </ContextMenuContent>
                   </ContextMenu>
@@ -228,7 +235,8 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
                     {hasUpdate && (
                       <>
                         <button
-                          disabled={isApplying || !fs}
+                          disabled={isApplying || !fs || !!blocked}
+                          title={blocked ?? undefined}
                           onClick={async () => {
                             if (!fs) return;
                             setApplyingKey(key);
@@ -257,8 +265,9 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
                     )}
                     <button
                       onClick={() => setUninstallTarget({ namespace: def.metadata.namespace, name: def.metadata.name })}
-                      className="rounded p-1 text-muted-foreground hover:bg-accent/50 hover:text-destructive transition-colors"
-                      title={`Uninstall ${key}`}
+                      disabled={!writable}
+                      className="rounded p-1 text-muted-foreground hover:bg-accent/50 hover:text-destructive transition-colors disabled:opacity-50 disabled:hover:text-muted-foreground"
+                      title={writable ? `Uninstall ${key}` : VIEW_ONLY_TEXT}
                       data-testid={`uninstall-btn-${key}`}
                     >
                       <Trash2 className="size-3" />

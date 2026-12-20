@@ -3,6 +3,9 @@ import { useCommunityBrowserStore } from '@/store/communityBrowserStore';
 import { useUiStore } from '@/store/uiStore';
 import { useAuthStore } from '@/store/authStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { useRegistryActionBlock } from '@/store/connectivityStore';
+import { useProjectWritable } from '@/store/editGate';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { useFileStore } from '@/store/fileStore';
 import { NodeDef } from '@/types/nodeDefSchema';
 import { parseSemVer, type SemVer } from '@/core/registry/version';
@@ -42,6 +45,8 @@ export function NodeDefDetailView() {
   const uninstallRemoteNodeDef = useRegistryStore((s) => s.uninstallRemoteNodeDef);
   const fs = useFileStore((s) => s.fs);
 
+  const blocked = useRegistryActionBlock();
+  const writable = useProjectWritable();
   const [uninstallOpen, setUninstallOpen] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
 
@@ -148,10 +153,11 @@ export function NodeDefDetailView() {
       <div className="mt-2 flex items-center gap-2">
         <button
           onClick={() => {
-            if (installDisabled) return;
+            if (installDisabled || blocked) return;
             openInstallNodeDefDialog({ ...nodedef, latestVer: viewedVersion });
           }}
-          disabled={installDisabled}
+          disabled={installDisabled || !!blocked}
+          title={blocked ?? undefined}
           className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover transition-colors disabled:opacity-60 disabled:hover:bg-primary disabled:cursor-not-allowed"
           data-testid="detail-install-btn"
         >
@@ -161,12 +167,19 @@ export function NodeDefDetailView() {
           <button
             onClick={() => setUninstallOpen(true)}
             className="inline-flex items-center gap-1 rounded border border-border bg-background px-3 py-1.5 text-xs font-medium text-card-foreground hover:bg-accent/50 transition-colors"
+            disabled={!writable}
+            title={writable ? undefined : VIEW_ONLY_TEXT}
             data-testid="detail-uninstall-btn"
           >
             <Trash2 className="size-3" /> Uninstall
           </button>
         )}
       </div>
+      {blocked && (
+        <p className="text-xs text-muted-foreground" data-testid="detail-install-reason">
+          {blocked}
+        </p>
+      )}
 
       <Dialog open={uninstallOpen} onOpenChange={(v) => !v && !uninstalling && setUninstallOpen(false)}>
         <DialogContent className="max-w-md" data-testid="uninstall-confirm-dialog">
@@ -332,7 +345,9 @@ export function NodeDefDetailView() {
           </p>
           <button
             onClick={() => openInstallNodeDefDialog({ ...nodedef, latestVer: selectedDetail.version.version })}
-            className="rounded bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 transition-colors"
+            disabled={!!blocked}
+            title={blocked ?? undefined}
+            className="rounded bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             data-testid="detail-manage-install-btn"
           >
             Install to Workspace

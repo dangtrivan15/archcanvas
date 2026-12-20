@@ -1,4 +1,4 @@
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { readFile, stat } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from './helpers/offlineRegistry';
+import { node } from './helpers/zoneProject';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DIST = join(REPO_ROOT, 'dist');
@@ -311,4 +312,115 @@ test.describe('the website offline @view', () => {
     await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
     await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([]);
   });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The kit is an offline renderer: offline it says so quietly and marks what needs a connection.
+// ---------------------------------------------------------------------------------------------
+
+const COPY_FIXTURE = 'test/fixtures/copy-project';
+const NEEDS_CONNECTION = 'Needs a connection';
+const offlineNote = (page: Page) => page.getByTestId('offline-note');
+const recentCopy = (page: Page) => page.getByRole('button', { name: /^Copy Project\s*view only · copied / });
+
+/**
+ * Copies the fixture project while online (a browser without folder access: the copy goes to the
+ * site's private storage), leaves it open, and returns once the service worker controls the page.
+ */
+async function copyOnline(page: Page, mode: 'light' | 'dark'): Promise<void> {
+  await page.goto(site.url);
+  await workerReady(page);
+  await page.evaluate((m) => localStorage.setItem('archcanvas:theme', JSON.stringify({ mode: m })), mode);
+  await page.reload();
+  expect(await controlled(page)).toBe(true);
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: 'Open a folder to view' }).click(),
+  ]);
+  await chooser.setFiles(COPY_FIXTURE);
+  await expect(node(page, 'api')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View only', exact: true })).toBeVisible();
+}
+
+/** Takes the connection away, reloads on the saved copy and reopens the copy from Recent. */
+async function reopenOffline(page: Page, context: BrowserContext): Promise<void> {
+  await context.setOffline(true);
+  await page.reload();
+  await recentCopy(page).click();
+  await expect(node(page, 'db')).toBeVisible();
+}
+
+test.describe('offline notes and "Needs a connection" @view', () => {
+  test.beforeEach(async ({ context, browserName }) => {
+    test.skip(browserName === 'webkit', "Playwright's WebKit has no OPFS in its default contexts, and can't go offline under a worker");
+    await context.addInitScript(() => {
+      delete (window as unknown as Record<string, unknown>).showDirectoryPicker;
+    });
+  });
+
+  test('a copy opens offline: the note shows, online-only features say so, and no request leaves the page', async ({ page, context }) => {
+    await copyOnline(page, 'light');
+    // Online: no note, and the community browser works.
+    await expect(offlineNote(page)).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Registry' }).click();
+    await page.getByRole('menuitem', { name: 'Browse Community Registry' }).click();
+    await expect(page.getByTestId('community-search-input')).toBeVisible();
+    await expect(page.getByTestId('community-needs-connection')).toHaveCount(0);
+
+    await context.setOffline(true);
+    await page.reload();
+    await expect(recentCopy(page)).toBeVisible();
+
+    const leaving: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        if (url.origin !== site.url) leaving.push(request.url());
+      }
+    });
+    page.on('requestfailed', (request) => leaving.push(`failed: ${request.url()}`));
+    await recentCopy(page).click();
+    await expect(node(page, 'db')).toBeVisible();
+    await expect(offlineNote(page)).toHaveText(/^Offline — using ArchCanvas as saved on .+\.$/);
+    expect(await offlineNote(page).evaluate((el) => el.querySelector('button, a'))).toBeNull();
+
+    await page.getByRole('menuitem', { name: 'Registry' }).click();
+    await page.getByRole('menuitem', { name: 'Browse Community Registry' }).click();
+    await expect(page.getByTestId('community-needs-connection')).toHaveText(NEEDS_CONNECTION);
+    await expect(page.getByTestId('community-search-input')).toHaveCount(0);
+    expect(leaving).toEqual([]);
+
+    // The connection returns: the browser is usable again, with no reload.
+    await markTab(page);
+    await context.setOffline(false);
+    await expect(page.getByTestId('community-search-input')).toBeVisible();
+    await expect(offlineNote(page)).toHaveCount(0);
+    expect(await tabMarked(page)).toBe(true);
+  });
+
+  for (const mode of ['light', 'dark'] as const) {
+    test(`the offline note has 4.5:1 contrast in ${mode} mode`, async ({ page, context }) => {
+      await copyOnline(page, mode);
+      await reopenOffline(page, context);
+      await expect(offlineNote(page)).toBeVisible();
+      const ratio = await offlineNote(page).evaluate((el) => {
+        const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number);
+        const lin = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        const lum = ([r, g, b]: number[]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        // The note has no background of its own: the first ancestor that paints one is behind it.
+        let behind: Element | null = el;
+        while (behind) {
+          const [, , , alpha = 1] = parse(getComputedStyle(behind).backgroundColor);
+          if (alpha > 0 && getComputedStyle(behind).backgroundColor !== 'rgba(0, 0, 0, 0)') break;
+          behind = behind.parentElement;
+        }
+        const back = behind ? getComputedStyle(behind).backgroundColor : 'rgb(255, 255, 255)';
+        const [a, b] = [lum(parse(getComputedStyle(el).color)), lum(parse(back))];
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      console.log(`offline note contrast (${mode}): ${ratio.toFixed(2)}`);
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+      expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe(mode);
+    });
+  }
 });

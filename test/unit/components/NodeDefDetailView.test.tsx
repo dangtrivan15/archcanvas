@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { NodeDefDetailView } from '@/components/registry/NodeDefDetailView';
+import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { RemoteNodeDefDetail } from '@/core/registry/remoteRegistry';
 import type { RemoteVersionSummary } from '@/core/registry/remoteRegistry';
 
@@ -126,6 +128,7 @@ let registryState = {
 let fileState = {
   fs: {} as object,
   projectPath: 'project' as string | null,
+  source: null as { capabilities: { write: boolean } } | null,
 };
 
 vi.mock('@/store/communityBrowserStore', () => ({
@@ -215,7 +218,8 @@ describe('NodeDefDetailView', () => {
     mockSelectVersion.mockClear();
     mockSetTag.mockClear();
 
-    fileState = { fs: {}, projectPath: 'project' };
+    fileState = { fs: {}, projectPath: 'project', source: null };
+    useConnectivityStore.setState({ online: true });
   });
 
   afterEach(() => {
@@ -513,5 +517,54 @@ describe('NodeDefDetailView', () => {
       const dialog = screen.getByTestId('uninstall-confirm-dialog');
       expect(dialog.textContent).toMatch(/built-in/i);
     });
+  });
+});
+
+describe('NodeDefDetailView — offline and view only', () => {
+  beforeEach(() => {
+    mockOpenInstallNodeDefDialog.mockClear();
+    communityState = { ...communityState, selectedDetail: mockDetail, selectedVersion: null };
+    authState = { username: 'acme' };
+    registryState = { ...registryState, remoteInstalledKeys: new Set(), remoteInstalledVersions: new Map() };
+    fileState = { fs: {}, projectPath: 'project', source: null };
+    useConnectivityStore.setState({ online: true });
+  });
+  afterEach(() => {
+    useConnectivityStore.setState({ online: true });
+  });
+
+  const buttons = () => [screen.getByTestId('detail-install-btn'), screen.getByTestId('detail-manage-install-btn')] as HTMLButtonElement[];
+
+  it('online and writable: Install is enabled and no reason shows', () => {
+    render(<NodeDefDetailView />);
+    for (const b of buttons()) expect(b.disabled).toBe(false);
+    expect(screen.queryByTestId('detail-install-reason')).toBeNull();
+  });
+
+  it('offline: Install is disabled, says "Needs a connection" and opens nothing', () => {
+    useConnectivityStore.setState({ online: false });
+    render(<NodeDefDetailView />);
+    for (const b of buttons()) {
+      expect(b.disabled).toBe(true);
+      fireEvent.click(b);
+    }
+    expect(screen.getByTestId('detail-install-reason').textContent).toBe(NEEDS_CONNECTION);
+    expect(mockOpenInstallNodeDefDialog).not.toHaveBeenCalled();
+  });
+
+  it('back online: Install is enabled again without a reload', () => {
+    useConnectivityStore.setState({ online: false });
+    render(<NodeDefDetailView />);
+    act(() => useConnectivityStore.setState({ online: true }));
+    for (const b of buttons()) expect(b.disabled).toBe(false);
+    expect(screen.queryByTestId('detail-install-reason')).toBeNull();
+  });
+
+  it('view-only: Install is disabled with the view-only text, offline or not', () => {
+    fileState = { ...fileState, source: { capabilities: { write: false } } };
+    useConnectivityStore.setState({ online: false });
+    render(<NodeDefDetailView />);
+    expect(screen.getByTestId('detail-install-reason').textContent).toBe(VIEW_ONLY_TEXT);
+    for (const b of buttons()) expect(b.disabled).toBe(true);
   });
 });

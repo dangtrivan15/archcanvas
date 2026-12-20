@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { AuthStatusSection } from '@/components/auth/AuthStatusSection';
 import { useAuthStore } from '@/store/authStore';
 import { isKeycloakConfigured } from '@/core/auth/config';
+import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 import { UNKNOWN_USERNAME } from '@/core/auth/oauthFlow';
 
 // vi.mock calls (hoisted by vitest)
@@ -132,5 +133,36 @@ describe('AuthStatusSection', () => {
 
     render(<AuthStatusSection />);
     expect(screen.queryByText('View my profile')).not.toBeInTheDocument();
+  });
+});
+
+describe('AuthStatusSection offline', () => {
+  const signedOut = (startSignIn = vi.fn()) =>
+    mockUseAuthStore.mockReturnValue({
+      isAuthenticated: false, isSigningIn: false, username: null, error: null,
+      startSignIn, signOut: vi.fn(), token: null, clearToken: vi.fn(), _hydrate: vi.fn(),
+    } as any);
+  afterEach(() => useConnectivityStore.setState({ online: true }));
+
+  it('disables sign-in with "Needs a connection" and starts nothing', () => {
+    const startSignIn = vi.fn();
+    signedOut(startSignIn);
+    useConnectivityStore.setState({ online: false });
+    render(<AuthStatusSection />);
+    const button = screen.getByRole('button', { name: 'Sign in with GitHub' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe(NEEDS_CONNECTION);
+    expect(screen.getByText(NEEDS_CONNECTION)).toBeTruthy();
+    fireEvent.click(button);
+    expect(startSignIn).not.toHaveBeenCalled();
+  });
+
+  it('is enabled online, and again when the connection returns', () => {
+    signedOut();
+    useConnectivityStore.setState({ online: false });
+    render(<AuthStatusSection />);
+    act(() => useConnectivityStore.setState({ online: true }));
+    expect((screen.getByRole('button', { name: 'Sign in with GitHub' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
   });
 });

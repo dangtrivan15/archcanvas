@@ -12,6 +12,7 @@ import { fakeGitHub } from '../../helpers/fakeGitHub';
 import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { memorySource } from '@/platform/projectSource';
+import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 
 const OLD = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
@@ -84,6 +85,34 @@ describe('base commands', () => {
     expect(await fs.readFile(MAIN)).toBe(mainText(OLD));
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(applyBatch).not.toHaveBeenCalled();
+  });
+
+  it('Update offline says it needs a connection, writes nothing and makes no request', async () => {
+    const fs = await open(OLD);
+    useConnectivityStore.setState({ online: false });
+    try {
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+      await updatePinnedProject('core');
+      expect(usePinActionStore.getState().error).toBe(NEEDS_CONNECTION);
+      expect(await fs.readFile(MAIN)).toBe(mainText(OLD));
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(applyBatch).not.toHaveBeenCalled();
+    } finally {
+      useConnectivityStore.setState({ online: true });
+    }
+  });
+
+  it('Update offline in a view-only project says view only: coming back online would not help', async () => {
+    const fs = await open(OLD);
+    useFileStore.setState({ fs: readOnlyFileSystem(fs) } as never);
+    useConnectivityStore.setState({ online: false });
+    try {
+      await updatePinnedProject('core');
+      expect(usePinActionStore.getState().error).toBe(VIEW_ONLY_TEXT);
+    } finally {
+      useConnectivityStore.setState({ online: true });
+    }
   });
 
   it('Update at the head only loads the base again', async () => {

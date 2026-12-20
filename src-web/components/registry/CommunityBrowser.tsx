@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useCommunityBrowserStore } from '@/store/communityBrowserStore';
+import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 import { CommunitySearchBar } from './CommunitySearchBar';
 import { NamespaceFilter } from './NamespaceFilter';
 import { TagFilter } from './TagFilter';
@@ -16,16 +17,27 @@ export function CommunityBrowser() {
   const loadNamespaces = useCommunityBrowserStore((s) => s.loadNamespaces);
   const loadTags = useCommunityBrowserStore((s) => s.loadTags);
   const initFromUrl = useCommunityBrowserStore((s) => s.initFromUrl);
+  const online = useConnectivityStore((s) => s.online);
 
+  // Each of these asks the registry, so they wait for a connection and run when it returns.
   useEffect(() => {
+    if (!online) return;
     loadNamespaces();
     loadTags();
     initFromUrl();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable Zustand actions, intentionally run once on mount
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable Zustand actions; runs when the connection appears
+  }, [online]);
 
   if (selectedKey) {
     return <NodeDefDetailView />;
+  }
+
+  if (!online) {
+    return (
+      <div data-testid="community-needs-connection" className="p-4 text-center text-xs text-muted-foreground">
+        {NEEDS_CONNECTION}
+      </div>
+    );
   }
 
   return (

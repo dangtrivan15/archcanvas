@@ -14,6 +14,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
+import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 
 // ---------------------------------------------------------------------------
 // Mock cmdk — replace all Command.* with simple plain HTML elements.
@@ -98,16 +99,19 @@ vi.mock('cmdk', () => {
     onSelect,
     value,
     className,
+    disabled,
   }: {
     children?: React.ReactNode;
     onSelect?: () => void;
     value?: string;
     className?: string;
+    disabled?: boolean;
   }) => (
     <div
       data-testid="cmdk-item"
       data-value={value}
-      onClick={onSelect}
+      aria-disabled={disabled || undefined}
+      onClick={disabled ? undefined : onSelect}
       className={className}
     >
       {children}
@@ -719,5 +723,65 @@ describe('CommandPalette', () => {
       fireEvent.change(screen.getByTestId('cmdk-input'), { target: { value: '>' } });
       expect(titles().join('|')).toContain('Update pinned project (core)');
     });
+  });
+});
+
+describe('CommandPalette offline', () => {
+  const project = mockFileState.project as { extends?: string };
+  const items = () => screen.getAllByTestId('cmdk-item');
+  const find = (text: string) => items().find((i) => i.textContent?.includes(text))!;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPins.own = [{ name: 'core', entry: { git: 'https://github.com/acme/core' } }];
+    project.extends = 'core';
+    useConnectivityStore.setState({ online: false });
+  });
+  afterEach(() => {
+    mockPins.own = [];
+    delete project.extends;
+    useConnectivityStore.setState({ online: true });
+    vi.unstubAllGlobals();
+  });
+
+  it('Update pinned project says "Needs a connection" and does nothing when chosen', async () => {
+    renderPalette(true);
+    await act(async () => {});
+    const update = find('Update pinned project (core)');
+    expect(update.textContent).toContain(NEEDS_CONNECTION);
+    expect(update.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(update);
+    expect(mockPins.update).not.toHaveBeenCalled();
+  });
+
+  it('back online: Update is enabled again and runs', async () => {
+    renderPalette(true);
+    await act(async () => {});
+    act(() => useConnectivityStore.setState({ online: true }));
+    const update = find('Update pinned project (core)');
+    expect(update.textContent).not.toContain(NEEDS_CONNECTION);
+    fireEvent.click(update);
+    expect(mockPins.update).toHaveBeenCalledWith('core');
+  });
+
+  it('community search in the node-type list makes no request and says it needs a connection', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    vi.useFakeTimers();
+    try {
+      renderPalette(true);
+      await act(async () => {
+        fireEvent.change(getInput(), { target: { value: '+redis' } });
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      const row = find('Community registry');
+      expect(row.textContent).toContain(NEEDS_CONNECTION);
+      expect(row.getAttribute('aria-disabled')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

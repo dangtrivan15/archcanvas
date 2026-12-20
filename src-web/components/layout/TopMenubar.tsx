@@ -18,6 +18,8 @@ import { useUiStore } from "@/store/uiStore";
 import { useProjectWritable } from "@/store/editGate";
 import { checkForUpdatesFromMenu } from "./checkForUpdatesFromMenu";
 import { ViewOnlyChip } from "./ViewOnlyChip";
+import { OfflineNote } from "./OfflineNote";
+import { NEEDS_CONNECTION, useConnectivityStore } from "@/store/connectivityStore";
 import { copiedWhen, sharedCopyNames } from "@/lib/relativeTime";
 
 export function TopMenubar() {
@@ -26,6 +28,7 @@ export function TopMenubar() {
   const sharedNames = sharedCopyNames(recentProjects);
   // A view-only project hides what would change it; a command that can't work here isn't shown at all.
   const writable = useProjectWritable();
+  const online = useConnectivityStore((s) => s.online);
 
   return (
     <Menubar className="rounded-none border-b border-border bg-background px-2">
@@ -40,6 +43,7 @@ export function TopMenubar() {
         </span>
       )}
       <ViewOnlyChip />
+      <OfflineNote />
 
       {/* ------------------------------------------------------------------ */}
       {/* File                                                                */}
@@ -171,8 +175,8 @@ export function TopMenubar() {
             Browse Community Registry
           </MenubarItem>
           {writable && (
-            <MenubarItem onClick={() => void checkForUpdatesFromMenu()}>
-              Check for Updates
+            <MenubarItem disabled={!online} onClick={() => void checkForUpdatesFromMenu()}>
+              Check for Updates{online ? "" : ` — ${NEEDS_CONNECTION}`}
             </MenubarItem>
           )}
         </MenubarContent>

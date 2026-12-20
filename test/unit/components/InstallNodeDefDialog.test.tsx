@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { InstallNodeDefDialog } from '@/components/InstallNodeDefDialog';
+import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 
 // ---------------------------------------------------------------------------
@@ -30,6 +32,7 @@ let uiState = {
 let fileState = {
   fs: mockFs as object | null,
   projectPath: '/test/project',
+  source: null as { capabilities: { write: boolean } } | null,
 };
 
 vi.mock('@/store/uiStore', () => ({
@@ -125,7 +128,9 @@ describe('InstallNodeDefDialog', () => {
     fileState = {
       fs: mockFs,
       projectPath: '/test/project',
+      source: null,
     };
+    useConnectivityStore.setState({ online: true });
     registryState = { builtinKeys: new Set<string>() };
   });
 
@@ -295,5 +300,44 @@ describe('InstallNodeDefDialog', () => {
     setRegistryState({ builtinKeys: new Set(['acme/widget']) });
     render(<InstallNodeDefDialog />);
     expect(screen.getByTestId('install-nodedef-confirm').textContent).toBe('Override and Install');
+  });
+});
+
+describe('InstallNodeDefDialog — offline and view only', () => {
+  beforeEach(() => {
+    mockInstallRemoteNodeDef.mockReset();
+    uiState = { showInstallNodeDefDialog: true, pendingInstall: aSummary, closeInstallNodeDefDialog: mockClose };
+    fileState = { fs: mockFs, projectPath: '/test/project', source: null };
+    registryState = { builtinKeys: new Set<string>() };
+    useConnectivityStore.setState({ online: true });
+  });
+  afterEach(() => {
+    useConnectivityStore.setState({ online: true });
+  });
+
+  it('offline: confirm is disabled with "Needs a connection" and installs nothing', () => {
+    useConnectivityStore.setState({ online: false });
+    render(<InstallNodeDefDialog />);
+    const confirm = screen.getByTestId('install-nodedef-confirm') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    expect(screen.getByTestId('install-blocked-reason').textContent).toBe(NEEDS_CONNECTION);
+    fireEvent.click(confirm);
+    expect(mockInstallRemoteNodeDef).not.toHaveBeenCalled();
+  });
+
+  it('back online: confirm is enabled again, with no reason', () => {
+    useConnectivityStore.setState({ online: false });
+    render(<InstallNodeDefDialog />);
+    act(() => useConnectivityStore.setState({ online: true }));
+    expect((screen.getByTestId('install-nodedef-confirm') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId('install-blocked-reason')).toBeNull();
+  });
+
+  it('view-only: confirm is disabled with the view-only text, which wins over offline', () => {
+    fileState = { ...fileState, source: { capabilities: { write: false } } };
+    useConnectivityStore.setState({ online: false });
+    render(<InstallNodeDefDialog />);
+    expect((screen.getByTestId('install-nodedef-confirm') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('install-blocked-reason').textContent).toBe(VIEW_ONLY_TEXT);
   });
 });
