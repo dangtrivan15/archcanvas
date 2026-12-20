@@ -21,7 +21,7 @@ import { checkLinks, type LinkCheckOptions, type LinkResult } from './links';
 import { checkIntegrity } from './integrity';
 import { unreferencedFileFindings } from './unreferenced';
 import { yamlCommentFindings } from './yamlComments';
-import { projectPath } from '@/core/projectFolder';
+import { PROJECT_FOLDER, projectPath } from '@/core/projectFolder';
 
 export interface ProjectModel {
   view: ResolvedView;
@@ -91,7 +91,11 @@ function nodeIdOf(w: EngineWarning): string | undefined {
   return 'nodeId' in w ? w.nodeId : undefined;
 }
 
-const CANVAS_FILE = /^\.archcanvas\/([^/]+)\.ya?ml$/;
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const CANVAS_FILE = new RegExp(`^${escapeRegExp(PROJECT_FOLDER)}/([^/]+)\\.ya?ml$`);
 
 function dedupeAndSort(findings: ValidationFinding[]): ValidationFinding[] {
   const seen = new Set<string>();
