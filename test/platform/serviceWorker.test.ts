@@ -146,6 +146,26 @@ describe('registerServiceWorker', () => {
     expect(errors).toEqual([]);
   });
 
+  // Playwright's `serviceWorkers: 'block'` resolves register() with undefined instead of a registration.
+  it('starts without watching for updates when register resolves with no registration', async () => {
+    const container = fakeContainer();
+    container.register.mockResolvedValue(undefined as never);
+    installContainer(container);
+    const rejected = vi.fn();
+    process.on('unhandledRejection', rejected);
+    try {
+      const sw = await load();
+      expect(() => sw.registerServiceWorker()).not.toThrow();
+      await flush();
+      expect(() => document.dispatchEvent(new Event('visibilitychange'))).not.toThrow();
+      await flush();
+      expect(rejected).not.toHaveBeenCalled();
+      expect(sw.getServiceWorkerSignals()).toEqual({ startedFromCache: null, updateWaiting: false });
+    } finally {
+      process.off('unhandledRejection', rejected);
+    }
+  });
+
   it('does nothing on the dev server', async () => {
     vi.stubEnv('DEV', true);
     const container = fakeContainer();

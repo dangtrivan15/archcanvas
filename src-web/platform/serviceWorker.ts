@@ -53,7 +53,9 @@ function pageBuild(): string | null {
   return document.querySelector<HTMLMetaElement>('meta[name="archcanvas-build"]')?.content || null;
 }
 
-function watchForUpdates(registration: ServiceWorkerRegistration): void {
+function watchForUpdates(registration: ServiceWorkerRegistration | null | undefined): void {
+  // A browser that blocks workers can resolve with no registration: there is nothing to watch.
+  if (!registration) return;
   // Page loads go to the network first, so a page loaded after a deploy already runs the new
   // build while the new worker waits: only a waiting worker of another build is news.
   const checkWaiting = () => {
