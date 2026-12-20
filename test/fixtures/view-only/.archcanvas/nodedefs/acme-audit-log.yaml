@@ -1,0 +1,15 @@
+kind: NodeDef
+apiVersion: v1
+metadata:
+  name: audit-log
+  namespace: acme
+  version: 1.2.0
+  displayName: Audit Log
+  description: An append-only record of who changed what
+  icon: FileText
+  shape: cylinder
+spec:
+  args:
+    - name: retention
+      type: string
+      description: How long entries are kept

@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { DOT_FOLDERS_LEFT_OUT, pickFolder } from './helpers/folderPick';
 import { test as base } from './helpers/offlineRegistry';
 import { node } from './helpers/zoneProject';
 
@@ -47,11 +48,6 @@ const test = base.extend({
   },
 });
 
-// The engine leaves every name that starts with a dot out of a folder pick, so a project's
-// `.archcanvas/` never reaches the page.
-const DOT_FOLDERS_LEFT_OUT =
-  'WebKit drops dot-folders from folder picks (seen on a real iPad, 2026-12-20); runs once the project folder has no leading dot';
-
 const FIXTURE = 'test/fixtures/copy-project';
 const NO_PROJECT_TEXT = 'This folder has no ArchCanvas project.';
 const GONE_TEXT = 'This copy is gone — pick the folder again';
@@ -80,13 +76,6 @@ async function folderOnDisk(dir: string, files: Record<string, string>): Promise
     await writeFile(file, text);
   }
   return dir;
-}
-
-/** Picks `folder` as a person does: `click` opens the browser's chooser, which gets the folder. */
-async function pickFolder(page: Page, folder: string, click: () => Promise<void>) {
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), click()]);
-  expect(chooser.isMultiple()).toBe(true);
-  await chooser.setFiles(folder);
 }
 
 const openFolderToView = (page: Page) => () => page.getByRole('button', { name: 'Open a folder to view' }).click();

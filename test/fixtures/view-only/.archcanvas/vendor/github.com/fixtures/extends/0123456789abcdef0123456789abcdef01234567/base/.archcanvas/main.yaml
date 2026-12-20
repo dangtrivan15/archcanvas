@@ -1,0 +1,22 @@
+apiVersion: v1
+project:
+  name: Base
+nodes:
+  - id: api
+    type: compute/service
+    args: { language: TypeScript }
+  - id: agent-runtime
+    type: compute/worker
+    args: { language: Go }
+  - id: object-store
+    type: data/object-storage
+    args: { provider: S3 }
+edges:
+  - from: { node: api }
+    to: { node: agent-runtime }
+    protocol: gRPC
+    label: dispatch
+  - from: { node: agent-runtime }
+    to: { node: object-store }
+    protocol: HTTPS
+    label: artifacts

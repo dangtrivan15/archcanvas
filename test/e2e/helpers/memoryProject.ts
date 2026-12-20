@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { filesFromFolder } from '../../helpers/fakeGitHub';
 
 /**
  * Opens a project on an in-memory filesystem holding `files` (project-relative paths). The files
@@ -87,6 +88,10 @@ async function openWith(page: Page, files: Record<string, string>, name: string,
     [files, name, copyDetail] as const,
   );
 }
+
+/** The project files (its `.archcanvas/` tree) of folder `dir` on disk, by project-relative path. */
+export const projectFilesIn = (dir: string): Record<string, string> =>
+  Object.fromEntries(Object.entries(filesFromFolder(dir)).filter(([path]) => path.startsWith('.archcanvas/')));
 
 /** The in-memory project's files as of now. */
 export const memoryFiles = (page: Page): Promise<Record<string, string>> =>

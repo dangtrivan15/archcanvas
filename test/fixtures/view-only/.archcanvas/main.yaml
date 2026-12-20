@@ -1,0 +1,18 @@
+apiVersion: v1
+extends: app
+projects: { app: { git: https://github.com/fixtures/extends, rev: 0123456789abcdef0123456789abcdef01234567, path: base } }
+project:
+  name: Storefront
+nodes:
+  - id: gateway
+    type: network/api-gateway
+    displayName: Gateway
+    add: true
+  - id: billing
+    ref: billing.yaml
+    add: true
+edges:
+  - from: { node: gateway }
+    to: { node: billing }
+    add: true
+    protocol: HTTPS
