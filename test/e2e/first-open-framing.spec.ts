@@ -10,7 +10,7 @@ import { test } from './helpers/offlineRegistry';
 // its own resize observer reports the real width in the same frame as the node sizes, but after
 // them. A fit run straight from the node sizes framed the diagram into the left third.
 
-const MAIN = `apiVersion: v1
+const MAIN = `apiVersion: archcanvas/v1
 project:
   name: Shopfront
 nodes:

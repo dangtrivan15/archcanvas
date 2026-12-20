@@ -27,7 +27,7 @@ spec:
     - { name: out, direction: outbound, protocol: [HTTP] }
 `;
 
-const mainYaml = (withZone: boolean) => `apiVersion: v1
+const mainYaml = (withZone: boolean) => `apiVersion: archcanvas/v1
 project:
   name: own-types
 nodes:

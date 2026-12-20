@@ -28,9 +28,9 @@ describe('the git overlay on an extending project', () => {
 
   async function open(ownNodes: unknown[], opener?: () => Promise<InMemoryFileSystem>) {
     core = new InMemoryFileSystem('core');
-    core.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [api, db] }) });
+    core.seed({ [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes: [api, db] }) });
     app = new InMemoryFileSystem('app');
-    app.seed({ [M]: y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: ownNodes }) });
+    app.seed({ [M]: y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: ownNodes }) });
     useBaseStore.getState().setOpenerOverride(opener ?? (async () => core));
     await useFileStore.getState().openProject(memorySource(app));
   }
@@ -107,7 +107,7 @@ describe('the git overlay on an extending project', () => {
 describe('the diff views when another project opens', () => {
   const plain = (name: string) => {
     const fs = new InMemoryFileSystem(name);
-    fs.seed({ [M]: y({ apiVersion: 'v1', project: { name }, nodes: [api] }) });
+    fs.seed({ [M]: y({ apiVersion: 'archcanvas/v1', project: { name }, nodes: [api] }) });
     return fs;
   };
   const showing = (baseRef: string) =>

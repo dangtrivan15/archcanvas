@@ -441,7 +441,7 @@ describe('ProjectGate', () => {
         ensure: { fetch: (() => Promise.reject(new Error('offline'))) as typeof fetch, tokenFor: async () => undefined },
       });
       setSnapshotStore(store);
-      const main = 'project: { name: Shop }\nnodes:\n  - { id: api, type: compute/service }\n';
+      const main = 'apiVersion: archcanvas/v1\nproject: { name: Shop }\nnodes:\n  - { id: api, type: compute/service }\n';
       const sel = await selectProjectFiles(pick({ 'shop/archcanvas/main.yaml': main }));
       if (!sel.ok) throw new Error(sel.reason);
       const first = await store.create(sel);

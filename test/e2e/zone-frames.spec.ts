@@ -6,7 +6,7 @@ import { screenMatrix } from './helpers/svgScreen';
 const MAIN = 'archcanvas/main.yaml';
 
 // Every zone is positionless: the shape agents write.
-const fixture = (stray = '{ x: 0, y: 520 }') => `apiVersion: v1
+const fixture = (stray = '{ x: 0, y: 520 }') => `apiVersion: archcanvas/v1
 project: { name: Frames }
 trustLevels: [public, internal]
 nodes:
@@ -334,7 +334,7 @@ test.describe('zones drawn as frames', () => {
   });
 
   test('zones whose members are all positionless appear with their members, never empty or resizing', { tag: '@view' }, async ({ page }) => {
-    const main = `apiVersion: v1
+    const main = `apiVersion: archcanvas/v1
 project: { name: Placed }
 trustLevels: [internal]
 nodes:

@@ -14,6 +14,7 @@ enablePatches();
 function makeMainYaml() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return serializeCanvas({
+    apiVersion: 'archcanvas/v1',
     project: { name: 'HistoryTest' },
     nodes: [{ id: 'node-a', type: 'compute/service', displayName: 'Node A' }],
   } as any);

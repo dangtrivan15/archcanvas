@@ -278,13 +278,13 @@ describe('load issues from a base', () => {
 
 describe('projects without extends', () => {
   const main = (extra: Record<string, unknown> = {}) => ({
-    'main.yaml': { project: { name: 'P' }, nodes: [{ id: 'a', type: 'compute/service' }], ...extra },
+    'main.yaml': { apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [{ id: 'a', type: 'compute/service' }], ...extra },
   });
 
   it("a broken subsystem doesn't block the other canvases", async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      'archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'sub', ref: 'sub.yaml' }, { id: 'a', type: 'nope/unknown' }] }),
+      'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [{ id: 'sub', ref: 'sub.yaml' }, { id: 'a', type: 'nope/unknown' }] }),
       'archcanvas/sub.yaml': 'nodes: [unclosed',
     });
     const { result } = await validateView(fs, null);
@@ -326,7 +326,7 @@ describe('projects without extends', () => {
   });
 
   it('engine warnings get kebab ids', async () => {
-    const p = mem({ p: { 'main.yaml': { project: { name: 'P' }, nodes: [{ id: 'a', type: 'nope/unknown' }] } } });
+    const p = mem({ p: { 'main.yaml': { apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [{ id: 'a', type: 'nope/unknown' }] } } });
     const { result } = await validateView(p.fs('p'), null);
     expect(result.findings.find((x) => x.ruleId === 'unknown-node-type')).toMatchObject({
       severity: 'warning',
@@ -339,7 +339,7 @@ describe('projects without extends', () => {
   });
 
   it('findings are deduped and sorted by severity', async () => {
-    const p = mem({ p: { 'main.yaml': { project: { name: 'P' }, nodes: [{ id: 'a', type: 'nope/unknown' }] } } });
+    const p = mem({ p: { 'main.yaml': { apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [{ id: 'a', type: 'nope/unknown' }] } } });
     const { result } = await validateView(p.fs('p'), null, [
       { file: 'bad.yaml', message: 'Schema validation failed: x' },
       { file: 'bad.yaml', message: 'Schema validation failed: x' },
@@ -355,7 +355,7 @@ describe('projects without extends', () => {
     const marked = 'nodes:\n<<<<<<< HEAD\n  - id: x\n    type: compute/service\n=======\n  - id: y\n    type: compute/service\n>>>>>>> other\n';
     const fs = new InMemoryFileSystem();
     fs.seed({
-      'archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
+      'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
       'archcanvas/a.yaml': marked,
       'archcanvas/b.yaml': marked,
     });
@@ -368,6 +368,7 @@ describe('projects without extends', () => {
     const p = mem({
       p: {
         'main.yaml': {
+          apiVersion: 'archcanvas/v1',
           project: { name: 'P' },
           trustLevels: ['low', 'high'],
           nodes: [
@@ -451,6 +452,7 @@ describe('what the extending project wrote (fix round 1)', () => {
     const p = mem({
       p: {
         'main.yaml': {
+          apiVersion: 'archcanvas/v1',
           project: { name: 'P' },
           nodes: [
             { id: 'z', type: 'zone/namespace', contains: ['a'] },
@@ -662,7 +664,7 @@ describe('zone-field-ignored', () => {
 });
 
 describe('file-unreferenced', () => {
-  const main = { apiVersion: 'v1', project: { name: 'P' }, nodes: [{ id: 'svc', ref: 'svc.yaml' }] };
+  const main = { apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [{ id: 'svc', ref: 'svc.yaml' }] };
   const svc = { apiVersion: 'v1', id: 'svc', type: 'compute/service' };
   const stray = { apiVersion: 'v1', id: 'stray', type: 'compute/service' };
   const unref = (r: { result: { findings: { ruleId: string; file?: string; message: string }[] } }) =>

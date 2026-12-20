@@ -16,7 +16,7 @@ import { memorySource } from '@/platform/projectSource';
 
 enablePatches();
 
-const PATCH = `apiVersion: v1
+const PATCH = `apiVersion: archcanvas/v1
 extends: app
 projects:
   app: { path: ../base }
@@ -52,7 +52,7 @@ describe('a patch file keeps { append } through an edit in the app and a save', 
   });
 });
 
-const NULLS = `apiVersion: v1
+const NULLS = `apiVersion: archcanvas/v1
 extends: app
 projects:
   app: { path: ../base }

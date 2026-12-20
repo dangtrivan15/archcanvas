@@ -23,6 +23,7 @@ const seedEdges = [{ from: { node: 'node-a' }, to: { node: 'node-b' } }];
 function makeMainYaml() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return serializeCanvas({
+    apiVersion: 'archcanvas/v1',
     project: { name: 'CanvasStoreTest' },
     nodes: seedNodes,
     edges: seedEdges,
@@ -356,6 +357,7 @@ describe('copies of auto-placed nodes', () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
       'archcanvas/main.yaml': serializeCanvas({
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Copies' },
         nodes: [
           { id: 'a', type: 'compute/service' },

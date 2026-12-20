@@ -4,7 +4,7 @@ import { test } from './helpers/offlineRegistry';
 const MAIN = 'archcanvas/main.yaml';
 
 const yaml = (ids: string[], edges: [string, string][] = []) =>
-  `apiVersion: v1\nproject:\n  name: place\nnodes:\n${ids
+  `apiVersion: archcanvas/v1\nproject:\n  name: place\nnodes:\n${ids
     .map((id) => `  - id: ${id}\n    type: compute/service\n`)
     .join('')}` +
   (edges.length
@@ -179,7 +179,7 @@ const viewportTransform = (page: Page) =>
   page.locator('.react-flow__viewport').evaluate((el) => (el as HTMLElement).style.transform);
 
 test('an empty canvas fills from disk and the nodes are in view', async ({ page }) => {
-  await openFiles(page, { [MAIN]: `apiVersion: v1\nproject:\n  name: place\nnodes: []\n` }, null);
+  await openFiles(page, { [MAIN]: `apiVersion: archcanvas/v1\nproject:\n  name: place\nnodes: []\n` }, null);
   await page.getByRole('button', { name: /Blank Canvas/ }).click();
   await expect(page.locator('.react-flow')).toBeVisible();
   const before = await viewportTransform(page);
@@ -227,7 +227,7 @@ test('an agent edit re-places an unarranged canvas', async ({ page }) => {
 });
 
 // core lists api and db, and cache too when `extra`; only core and cache have no position.
-const ZONED = (extra: boolean) => `apiVersion: v1
+const ZONED = (extra: boolean) => `apiVersion: archcanvas/v1
 project:
   name: place
 nodes:

@@ -5,6 +5,9 @@ export { VIEW_ONLY_TEXT } from './readOnlyFileSystem';
 
 export const NO_PROJECT_TEXT = 'This folder has no ArchCanvas project.';
 
+export const NOT_A_PROJECT_TEXT =
+  'This folder\'s archcanvas/main.yaml isn\'t an ArchCanvas project file: it has no "apiVersion: archcanvas/v1" line.';
+
 export type SourceKind = 'local-folder' | 'snapshot' | 'memory';
 
 export interface Capabilities {

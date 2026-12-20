@@ -13,6 +13,7 @@ function createSeededFs(): InMemoryFileSystem {
   const fs = new InMemoryFileSystem();
   fs.seed({
     'archcanvas/main.yaml': yamlOf({
+      apiVersion: 'archcanvas/v1',
       project: { name: 'Test' },
       nodes: [{ id: 'db', type: 'data/database' }],
     }),

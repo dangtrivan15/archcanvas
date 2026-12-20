@@ -3,7 +3,7 @@ import { filesOnDisk, noteSessionFile, resetSessionFiles } from '../storage/sess
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { ProjectSource } from '../platform/projectSource';
-import { localFolderSource, NO_PROJECT_TEXT, VIEW_ONLY_TEXT } from '../platform/projectSource';
+import { localFolderSource, NO_PROJECT_TEXT, NOT_A_PROJECT_TEXT, VIEW_ONLY_TEXT } from '../platform/projectSource';
 import { projectWritable } from './editGate';
 import type { FilePicker } from '../platform/filePicker';
 import type { CopyMeta, Selection, SnapshotStore } from '../shell/snapshot';
@@ -27,7 +27,7 @@ import { useBaseStore, declaredBaseEntry, pinIdentity } from './baseStore';
 import { useRegistryStore } from './registryStore';
 import { settleWithin } from '../lib/settleWithin';
 import { loadNodeFonts } from '../lib/nodeFonts';
-import { PROJECT_FOLDER, MAIN_PATH, projectPath } from '../core/projectFolder';
+import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest } from '../core/projectFolder';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -456,6 +456,11 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       const content = await fs.readFile(MAIN_PATH);
       if (content.trim() === '') {
         noProject();
+        return;
+      }
+      // Someone else's file: onboarding's template path would overwrite it.
+      if (!isProjectManifest(content)) {
+        set({ status: 'error', error: NOT_A_PROJECT_TEXT });
         return;
       }
 

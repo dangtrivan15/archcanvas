@@ -3,7 +3,7 @@ import { fakeGitHub } from '../helpers/fakeGitHub';
 import { REV, test } from './helpers/githubRoute';
 
 // The base and the extending project mirror test/fixtures/format-v1/extends/{base,local}.
-const BASE = `apiVersion: v1
+const BASE = `apiVersion: archcanvas/v1
 project:
   name: Base
 nodes:
@@ -29,7 +29,7 @@ edges:
     label: artifacts
 `;
 
-const LOCAL = `apiVersion: v1
+const LOCAL = `apiVersion: archcanvas/v1
 extends: app
 projects: { app: { git: https://github.com/fixtures/extends, rev: ${REV}, path: base } }
 nodes:

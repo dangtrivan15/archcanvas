@@ -23,9 +23,9 @@ function mem(name: string, files: Record<string, string>) {
   fs.seed(files);
   return fs;
 }
-const baseYaml = (...nodes: unknown[]) => y({ apiVersion: 'v1', project: { name: 'Core' }, nodes });
+const baseYaml = (...nodes: unknown[]) => y({ apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes });
 const ownYaml = (...nodes: unknown[]) =>
-  y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes });
+  y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: { path: 'core' } }, nodes });
 
 describe('an extending project: disk sync, diff and combined view', () => {
   let core: InstanceType<typeof InMemoryFileSystem>;
@@ -136,11 +136,11 @@ describe('an extending project: disk sync, diff and combined view', () => {
   });
 
   it('Overwrite of the root also writes a referenced canvas that was never written', async () => {
-    app = mem('app', { [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db] }) });
+    app = mem('app', { [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db] }) });
     await file().openProject(memorySource(app));
     file().registerCanvas('fresh', 'archcanvas/fresh.yaml', { nodes: [], edges: [], entities: [] } as never);
     useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'fresh', ref: 'fresh.yaml' } as never);
-    app.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
+    app.seed({ [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
     await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
     expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
     expect(await app.exists('archcanvas/fresh.yaml')).toBe(false);
@@ -151,11 +151,11 @@ describe('an extending project: disk sync, diff and combined view', () => {
   describe('Overwrite writes only the never-written canvases the written canvas reaches', () => {
     const fresh = { nodes: [], edges: [], entities: [] } as never;
     async function conflictOnRoot() {
-      app = mem('app', { [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db] }) });
+      app = mem('app', { [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db] }) });
       await file().openProject(memorySource(app));
       return async () => {
         useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' } as never);
-        app.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db, { id: 'theirs', type: 'data/cache' }] }) });
+        app.seed({ [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db, { id: 'theirs', type: 'data/cache' }] }) });
         await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
         expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
       };

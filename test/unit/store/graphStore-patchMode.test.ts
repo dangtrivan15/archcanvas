@@ -18,7 +18,7 @@ enablePatches();
 // `svc` patches a base subsystem; `extra` is a subsystem this project adds (a full canvas).
 const EXTENDING = {
   'archcanvas/main.yaml': [
-    'apiVersion: v1',
+    'apiVersion: archcanvas/v1',
     'extends: app',
     'projects: { app: { path: ../base } }',
     'nodes:',
@@ -33,7 +33,7 @@ const EXTENDING = {
 };
 
 const PLAIN = {
-  'archcanvas/main.yaml': 'apiVersion: v1\nproject: { name: P }\nnodes:\n  - { id: api, type: compute/service }\n',
+  'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject: { name: P }\nnodes:\n  - { id: api, type: compute/service }\n',
 };
 
 async function open(files: Record<string, string>) {

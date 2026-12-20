@@ -12,14 +12,14 @@ import { openMemoryProject } from './helpers/memoryProject';
  * site's private storage (a real folder handle, which can be saved and handed to another tab).
  */
 
-const HANDED_OVER = `apiVersion: v1
+const HANDED_OVER = `apiVersion: archcanvas/v1
 project: { name: Handed over }
 nodes:
   - { id: api, type: compute/service, position: { x: 0, y: 0 } }
 `;
 
 /** The project the first tab has open (a project with no nodes would open onboarding). */
-const FIRST = `apiVersion: v1
+const FIRST = `apiVersion: archcanvas/v1
 project: { name: First }
 nodes:
   - { id: web, type: client/web-app, position: { x: 0, y: 0 } }

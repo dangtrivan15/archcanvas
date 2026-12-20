@@ -74,6 +74,7 @@ describe('useCanvasRenderer', () => {
   it('returns correct nodes when canvas has nodes', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'api', type: 'compute/service', position: { x: 10, y: 20 } },
@@ -100,6 +101,7 @@ describe('useCanvasRenderer', () => {
   it('resolves NodeDef for InlineNode type', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'api', type: 'compute/service', position: { x: 0, y: 0 } },
@@ -118,6 +120,7 @@ describe('useCanvasRenderer', () => {
   it('returns undefined nodeDef for unknown type', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'mystery', type: 'unknown/thing', position: { x: 0, y: 0 } },
@@ -134,6 +137,7 @@ describe('useCanvasRenderer', () => {
   it("maps nodes again when the registry is rebuilt with the project's own types", async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [{ id: 'q', type: 'local/queue', position: { x: 0, y: 0 } }],
       },
@@ -155,6 +159,7 @@ describe('useCanvasRenderer', () => {
   it('keeps the node array as it was when the selection changes', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [{ id: 'api', type: 'compute/service', position: { x: 0, y: 0 } }],
       },
@@ -170,6 +175,7 @@ describe('useCanvasRenderer', () => {
   it('sets isRef=true for RefNodes, isRef=false for InlineNodes', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'inline-node', type: 'compute/service', position: { x: 0, y: 0 } },
@@ -196,6 +202,7 @@ describe('useCanvasRenderer', () => {
   it('maps edge protocols to correct style categories', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'a', type: 'compute/service', position: { x: 0, y: 0 } },
@@ -226,6 +233,7 @@ describe('useCanvasRenderer', () => {
   it('unmapped protocols get "default" category', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'x', type: 'compute/service', position: { x: 0, y: 0 } },
@@ -246,6 +254,7 @@ describe('useCanvasRenderer', () => {
   it('edges with no protocol get "default" category', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'x', type: 'compute/service', position: { x: 0, y: 0 } },
@@ -275,6 +284,7 @@ describe('useCanvasRenderer placement', () => {
   it('hides positionless nodes until placement resolves, then draws them at placed positions', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'a', type: 'compute/service' },
@@ -305,6 +315,7 @@ describe('useCanvasRenderer placement', () => {
   it('a fully positioned canvas renders every node immediately with no pending state', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'a', type: 'compute/service', position: { x: 1, y: 2 } },
@@ -322,6 +333,7 @@ describe('useCanvasRenderer placement', () => {
   it('a canvas reloaded mid-placement shows the newer result', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [{ id: 'a', type: 'compute/service' }],
       },
@@ -353,6 +365,7 @@ describe('useCanvasRenderer placement', () => {
   it('pinning then undoing draws the earlier positions at once without placing again', async () => {
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [
           { id: 'a', type: 'compute/service' },
@@ -400,6 +413,7 @@ describe('useCanvasRenderer placement', () => {
 
     const child = {
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Test' },
         nodes: [{ id: 'svc', ref: 'svc.yaml', position: { x: 0, y: 0 } }, { id: 'api', type: 'compute/service', position: { x: 9, y: 9 } }],
       },
@@ -432,6 +446,7 @@ describe('useCanvasRenderer placement', () => {
     it('a mixed canvas draws nothing on first entry until placement resolves', async () => {
       await seedAndOpen({
         'archcanvas/main.yaml': {
+          apiVersion: 'archcanvas/v1',
           project: { name: 'Test' },
           nodes: [
             { id: 'p', type: 'compute/service', position: { x: 5, y: 5 } },
@@ -754,6 +769,7 @@ describe('useCanvasRenderer: zone frames', () => {
     await useRegistryStore.getState().initialize();
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Frames' },
         nodes: [
           { id: 'apps', type: 'zone/namespace', contains: ['api'], position: { x: 0, y: 0 } },
@@ -824,7 +840,7 @@ describe('useCanvasRenderer: a zone that loses its last member', () => {
   ];
 
   const open = (nodes: unknown[] = NODES) =>
-    seedAndOpen({ 'archcanvas/main.yaml': { project: { name: 'Emptied' }, nodes } });
+    seedAndOpen({ 'archcanvas/main.yaml': { apiVersion: 'archcanvas/v1', project: { name: 'Emptied' }, nodes } });
   const drawn = () => {
     const hook = renderHook(() => useCanvasRenderer());
     act(() => useNodeSizeStore.getState().record(ROOT_CANVAS_KEY, [['api', S], ['db', S], ['far', S]]));
@@ -985,6 +1001,7 @@ describe('useCanvasRenderer: a zone with members waiting for placement', () => {
     await useRegistryStore.getState().initialize();
     await seedAndOpen({
       'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Waiting' },
         nodes: [
           { id: 'core', type: 'zone/network', contains: ['api', 'cache'] },

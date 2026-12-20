@@ -20,6 +20,7 @@ function createSeededFs(name = 'Test'): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
   fs.seed({
     'archcanvas/main.yaml': yamlOf({
+      apiVersion: 'archcanvas/v1',
       project: { name },
       nodes: [
         { id: 'svc-api', ref: 'svc-api.yaml' },
@@ -136,6 +137,7 @@ describe('fileStore — onboarding', () => {
       const fs = new InMemoryFileSystem('empty-canvas');
       fs.seed({
         'archcanvas/main.yaml': yamlOf({
+          apiVersion: 'archcanvas/v1',
           project: { name: 'EmptyCanvas', description: 'Has metadata but no content' },
           nodes: [],
           edges: [],
@@ -152,7 +154,7 @@ describe('fileStore — onboarding', () => {
     it('loads, not onboarding, when a root with no entries extends another project', async () => {
       // A root that only extends, or only sets trustLevels/default, is not empty:
       // onboarding would overwrite main.yaml and drop `extends`.
-      const content = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\ntrustLevels: [low, high]\n';
+      const content = 'apiVersion: archcanvas/v1\nextends: app\nprojects: { app: { path: ../base } }\ntrustLevels: [low, high]\n';
       const fs = new InMemoryFileSystem('root-only-extension');
       fs.seed({ 'archcanvas/main.yaml': content });
 
@@ -243,6 +245,7 @@ describe('fileStore — onboarding', () => {
     it("'agent' loads an existing main.yaml without rewriting it", async () => {
       const fs = new InMemoryFileSystem('AgentExisting');
       const content = yamlOf({
+        apiVersion: 'archcanvas/v1',
         project: { name: 'AgentExisting' },
         nodes: [{ id: 'agent-made', type: 'compute/service' }],
       });
@@ -278,6 +281,7 @@ describe('fileStore — onboarding', () => {
     it("'blank' never overwrites an existing main.yaml", async () => {
       const fs = new InMemoryFileSystem('BlankExisting');
       const content = yamlOf({
+        apiVersion: 'archcanvas/v1',
         project: { name: 'BlankExisting' },
         nodes: [{ id: 'agent-made', type: 'compute/service' }],
       });

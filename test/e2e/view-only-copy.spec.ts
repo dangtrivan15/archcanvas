@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DOT_FOLDERS_LEFT_OUT, NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
 import { test as base } from './helpers/offlineRegistry';
+import { openUnmarkedMemoryProject } from './helpers/memoryProject';
 import { node } from './helpers/zoneProject';
 
 /**
@@ -50,10 +51,12 @@ const test = base.extend({
 
 const FIXTURE = 'test/fixtures/copy-project';
 const NO_PROJECT_TEXT = 'This folder has no ArchCanvas project.';
+const NOT_A_PROJECT_TEXT =
+  'This folder\'s archcanvas/main.yaml isn\'t an ArchCanvas project file: it has no "apiVersion: archcanvas/v1" line.';
 const GONE_TEXT = 'This copy is gone — pick the folder again';
 
 /** The fixture project with one more node: the same project, changed since the first copy. */
-const CHANGED = `apiVersion: v1
+const CHANGED = `apiVersion: archcanvas/v1
 project:
   name: Copy Project
 nodes:
@@ -271,4 +274,20 @@ test.describe('view-only copies in every browser @view', () => {
     await expect(recentCopies(page)).toHaveCount(0);
     expect(await storedCopies(page)).toEqual({});
   });
+
+  // Someone else's archcanvas/main.yaml is never onboarded over, with folder access or as a copy.
+  for (const viewOnly of [false, true]) {
+    test(`a folder whose archcanvas/main.yaml is another tool's file is refused, never onboarded${viewOnly ? ' (copy)' : ''}`, async ({ page }) => {
+      await page.goto('/');
+      await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+      const configMap = 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n';
+      await openUnmarkedMemoryProject(page, { 'archcanvas/main.yaml': configMap }, viewOnly);
+
+      await expect(page.getByText(NOT_A_PROJECT_TEXT)).toBeVisible();
+      await expect(page.getByText('Failed to load project')).toBeVisible();
+      expect(await page.evaluate(() => [...((window as any).__files__ as Map<string, string>)])).toEqual([
+        ['archcanvas/main.yaml', configMap],
+      ]);
+    });
+  }
 });

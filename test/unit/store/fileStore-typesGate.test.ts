@@ -21,7 +21,7 @@ metadata:
   shape: pipe
 spec: {}
 `;
-const MAIN = `apiVersion: v1
+const MAIN = `apiVersion: archcanvas/v1
 project:
   name: own-types
 nodes:

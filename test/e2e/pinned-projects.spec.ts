@@ -12,7 +12,7 @@ const BASE_FILES = filesFromFolder(resolve(import.meta.dirname, '../fixtures/for
 const NEXT_REV = 'fedcba9876543210fedcba9876543210fedcba98';
 const COPY = `archcanvas/vendor/github.com/${OWNER}/extends/${REV}/base`;
 
-const pinned = (rev: string) => `apiVersion: v1
+const pinned = (rev: string) => `apiVersion: archcanvas/v1
 # kept as written
 extends: app
 projects:

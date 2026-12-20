@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 
 const yaml = (ids: string[]) =>
-  `apiVersion: v1\nproject:\n  name: disk\nnodes:\n${ids
+  `apiVersion: archcanvas/v1\nproject:\n  name: disk\nnodes:\n${ids
     .map((id) => `  - id: ${id}\n    type: compute/service\n`)
     .join('')}`;
 
@@ -67,7 +67,7 @@ const canvasName = (page: Page, id: string) =>
 
 /** A root with one inline node `api` and a subsystem `svc` in `svc.yaml`. */
 const SUB = 'archcanvas/svc.yaml';
-const rootWithSub = `apiVersion: v1\nproject:\n  name: disk\nnodes:\n  - id: api\n    type: compute/service\n  - id: svc\n    ref: svc.yaml\n`;
+const rootWithSub = `apiVersion: archcanvas/v1\nproject:\n  name: disk\nnodes:\n  - id: api\n    type: compute/service\n  - id: svc\n    ref: svc.yaml\n`;
 const subYaml = (name: string) =>
   `id: svc\ntype: compute/service\ndisplayName: ${name}\nnodes:\n  - id: inner\n    type: compute/service\n`;
 const openWithSub = (page: Page) => openFiles(page, { [MAIN]: rootWithSub, [SUB]: subYaml('Original') }, 'api');

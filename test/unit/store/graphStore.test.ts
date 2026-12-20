@@ -30,6 +30,7 @@ const seedEntities = [
 function makeMainYaml() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return serializeCanvas({
+    apiVersion: 'archcanvas/v1',
     project: { name: 'GraphStoreTest' },
     nodes: seedNodes,
     edges: seedEdges,
@@ -473,6 +474,7 @@ describe('graphStore pinning of auto-placed nodes', () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
       'archcanvas/main.yaml': serializeCanvas({
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Pins' },
         nodes: [
           { id: 'a', type: 'compute/service' },

@@ -20,6 +20,7 @@ async function setupStores() {
   const fs = new InMemoryFileSystem();
   fs.seed({
     'archcanvas/main.yaml': serializeCanvas({
+      apiVersion: 'archcanvas/v1',
       project: { name: 'ValidationStoreTest' },
       nodes: [{ id: 'svc-a', type: 'compute/service' }],
       edges: [],

@@ -17,6 +17,7 @@ async function seedMultiCanvas(): Promise<void> {
   const fs = new InMemoryFileSystem();
   fs.seed({
     'archcanvas/main.yaml': yamlOf({
+      apiVersion: 'archcanvas/v1',
       project: { name: 'Test' },
       nodes: [
         { id: 'svc-api', ref: 'svc-api.yaml' },
@@ -107,6 +108,7 @@ describe('navigationStore', () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
         'archcanvas/main.yaml': yamlOf({
+          apiVersion: 'archcanvas/v1',
           project: { name: 'Test' },
           nodes: [
             // ref points to a file that doesn't exist
@@ -127,6 +129,7 @@ describe('navigationStore', () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
         'archcanvas/main.yaml': yamlOf({
+          apiVersion: 'archcanvas/v1',
           project: { name: 'Test' },
           nodes: [{ id: 'worker', ref: 'worker.yaml' }],
         }),
@@ -236,6 +239,7 @@ describe('navigationStore', () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
         'archcanvas/main.yaml': yamlOf({
+          apiVersion: 'archcanvas/v1',
           project: { name: 'Test' },
           nodes: [
             { id: 'svc-api', ref: 'svc-api.yaml' },
@@ -266,6 +270,7 @@ describe('navigationStore', () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
         'archcanvas/main.yaml': yamlOf({
+          apiVersion: 'archcanvas/v1',
           project: { name: 'Test' },
           nodes: [
             { id: 'svc-api', ref: 'svc-api.yaml' },

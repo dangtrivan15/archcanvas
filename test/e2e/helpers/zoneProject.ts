@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { waitForViewportToSettle } from '../e2e-helpers';
 import { REV } from './githubRoute';
-import { openMemoryProject } from './memoryProject';
+import { openMemoryProject, withMarker } from './memoryProject';
 
 export const MAIN = 'archcanvas/main.yaml';
 
@@ -180,7 +180,7 @@ export async function openExtending(page: Page, local = LOCAL_ZONES, base = BASE
       const asSource = (f: { getName(): string }) => ({ kind: 'memory', fs: f, capabilities: { write: true, watch: true }, name: f.getName() });
       await w.__archcanvas_fileStore__.getState().openProject(asSource(makeFs('local', files)));
     },
-    [local, base] as const,
+    [withMarker(local), base] as const,
   );
   await expect(node(page, 'cache')).toBeVisible();
   await settle(page, ['core']);

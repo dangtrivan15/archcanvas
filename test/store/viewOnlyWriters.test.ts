@@ -23,7 +23,7 @@ spec:
       protocol: [HTTP]
 `;
 
-const MAIN = 'project:\n  name: P\nnodes:\n  - id: a\n    type: compute/service\n';
+const MAIN = 'apiVersion: archcanvas/v1\nproject:\n  name: P\nnodes:\n  - id: a\n    type: compute/service\n';
 
 function mockStorage(): Storage {
   const m = new Map<string, string>();
@@ -63,7 +63,7 @@ describe('a view-only folder without a project', () => {
     'no archcanvas': { 'readme.md': 'x' },
     'no main.yaml': { 'archcanvas/other.yaml': 'x: 1\n' },
     'an empty main.yaml': { 'archcanvas/main.yaml': '  \n' },
-    'a main.yaml with no entries': { 'archcanvas/main.yaml': 'project:\n  name: P\nnodes: []\nedges: []\nentities: []\n' },
+    'a main.yaml with no entries': { 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: P\nnodes: []\nedges: []\nentities: []\n' },
   };
   for (const [name, files] of Object.entries(cases)) {
     it(`ends in an error for ${name}, never onboarding`, async () => {

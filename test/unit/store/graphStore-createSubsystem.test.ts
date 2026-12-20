@@ -14,6 +14,7 @@ enablePatches();
 
 function makeMainYaml() {
   return serializeCanvas({
+    apiVersion: 'archcanvas/v1',
     project: { name: 'Test' },
     nodes: [
       { id: 'node-a', type: 'compute/service', displayName: 'Node A' },

@@ -22,6 +22,7 @@ async function open() {
   const fs = new InMemoryFileSystem();
   fs.seed({
     'archcanvas/main.yaml': serializeCanvas({
+      apiVersion: 'archcanvas/v1',
       project: { name: 'Gate' },
       nodes: [{ id: 'a', type: 'compute/service' }],
     } as never),

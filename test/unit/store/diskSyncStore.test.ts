@@ -27,7 +27,7 @@ function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return serializeCanvas(data as any);
 }
-const mainWith = (...extra: unknown[]) => yamlOf({ project: { name: 'Test' }, nodes: [svcRef, db, ...extra] });
+const mainWith = (...extra: unknown[]) => yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [svcRef, db, ...extra] });
 const svcYaml = (displayName = 'API Service') => yamlOf({ id: 'svc-api', type: 'compute/service', displayName });
 
 const file = () => useFileStore.getState();
@@ -228,7 +228,7 @@ describe('diskSyncStore', () => {
 
     it('for a full-reload conflict raised while only a subsystem has edits', async () => {
       graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
-      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, projects: { other: { path: '../other' } }, nodes: [svcRef, db] }) });
+      fs.seed({ [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, projects: { other: { path: '../other' } }, nodes: [svcRef, db] }) });
       await sync().applyBatch([await change(M)]);
       expect(sync().conflicts.get(ROOT_CANVAS_KEY)?.fullReload).toBe(true);
       expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
@@ -330,7 +330,7 @@ describe('diskSyncStore', () => {
       await sync().applyBatch([await change(S)]);
       sync().compare('svc-api');
       expect(diff().enabled).toBe(true);
-      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, projects: { other: { path: '../other' } }, nodes: [svcRef, db] }) });
+      fs.seed({ [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, projects: { other: { path: '../other' } }, nodes: [svcRef, db] }) });
       await sync().applyBatch([await change(M)]);
       expect(sync().conflicts.get(ROOT_CANVAS_KEY)?.fullReload).toBe(true);
       await sync().loadFromDisk(ROOT_CANVAS_KEY);
@@ -768,13 +768,13 @@ describe('diskSyncStore', () => {
     });
 
     it('a dropped clean ref unloads its canvas', async () => {
-      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, nodes: [db] }) });
+      fs.seed({ [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [db] }) });
       await sync().applyBatch([await change(M)]);
       expect(file().project!.canvases.has('svc-api')).toBe(false);
       expect(errors()).toEqual([]);
     });
 
-    const droppedMain = () => yamlOf({ project: { name: 'Test' }, nodes: [db] });
+    const droppedMain = () => yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [db] });
 
     it('a dropped ref with unsaved edits and a file still on disk raises an unlinked conflict', async () => {
       graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
@@ -792,7 +792,7 @@ describe('diskSyncStore', () => {
       await file().saveCanvas(fs, 'svc-api');
       expect(await fs.readFile(S)).toContain('inner');
       expect(sync().conflicts.size).toBe(0);
-      fs.seed({ [M]: yamlOf({ project: { name: 'Test' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
+      fs.seed({ [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
       await sync().applyBatch([await change(M)]);
       expect(sync().conflicts.size).toBe(0);
     });
@@ -836,7 +836,7 @@ describe('diskSyncStore', () => {
       const SH = 'archcanvas/shared.yaml';
       const base = new InMemoryFileSystem('Test');
       base.seed({
-        [M]: yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
+        [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
         [A]: yamlOf({ id: 'a', type: 'compute/service', nodes: [{ id: 'sa', ref: 'shared.yaml' }] }),
         [B]: yamlOf({ id: 'b', type: 'compute/service', nodes: [{ id: 'sb', ref: 'shared.yaml' }] }),
         [SH]: yamlOf({ id: 'shared', type: 'compute/service' }),
@@ -967,9 +967,9 @@ describe('diskSyncStore', () => {
 
     describe('a full reload whose new root fails the schema it implies', () => {
       const extending =
-        'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\nnodes:\n  - id: api\n    displayName: Enriched\n';
+        'apiVersion: archcanvas/v1\nextends: app\nprojects: { app: { path: ../base } }\nnodes:\n  - id: api\n    displayName: Enriched\n';
       // `extends` dropped, but the typeless entry kept: the strict schema rejects it.
-      const dropped = 'apiVersion: v1\nnodes:\n  - id: api\n    displayName: Enriched\n';
+      const dropped = 'apiVersion: archcanvas/v1\nnodes:\n  - id: api\n    displayName: Enriched\n';
       let ext: InMemoryFileSystem;
 
       beforeEach(async () => {

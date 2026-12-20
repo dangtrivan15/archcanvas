@@ -21,6 +21,7 @@ function createSeededFs(name = 'Test'): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
   fs.seed({
     'archcanvas/main.yaml': yamlOf({
+      apiVersion: 'archcanvas/v1',
       project: { name },
       nodes: [
         { id: 'svc-api', ref: 'svc-api.yaml' },
@@ -560,7 +561,7 @@ describe('fileStore', () => {
     it('replaceFromDisk sets data and diskHash, keeps root and byFile in sync, and leaves the canvas clean', async () => {
       await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
-      const text = yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'only', type: 'data/cache' }] });
+      const text = yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'only', type: 'data/cache' }] });
       const { data } = parseCanvas(text);
       useFileStore.getState().replaceFromDisk(ROOT_CANVAS_KEY, data, 'h1');
       const s = useFileStore.getState();

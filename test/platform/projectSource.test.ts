@@ -11,6 +11,7 @@ function seeded(name: string): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
   fs.seed({
     'archcanvas/main.yaml': serializeCanvas({
+      apiVersion: 'archcanvas/v1',
       project: { name },
       nodes: [{ id: 'svc-api', type: 'compute/service' }],
     } as never),

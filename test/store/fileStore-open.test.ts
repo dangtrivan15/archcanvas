@@ -14,7 +14,7 @@ import { useUiStore } from '@/store/uiStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { localFolderSource, memorySource, NO_PROJECT_TEXT } from '@/platform/projectSource';
+import { localFolderSource, memorySource, NO_PROJECT_TEXT, NOT_A_PROJECT_TEXT, snapshotSource } from '@/platform/projectSource';
 import {
   createSnapshotStore,
   memorySnapshotRoot,
@@ -35,6 +35,7 @@ function createSeededFs(name = 'Test'): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
   fs.seed({
     'archcanvas/main.yaml': yamlOf({
+      apiVersion: 'archcanvas/v1',
       project: { name },
       nodes: [{ id: 'svc-api', type: 'compute/service' }],
     }),
@@ -135,6 +136,33 @@ describe('fileStore.open()', () => {
     // File content should be unchanged
     const currentContent = await existingFs.readFile('archcanvas/main.yaml');
     expect(currentContent).toBe(originalContent);
+  });
+
+  describe('the project marker', () => {
+    const FOREIGN = 'apiVersion: v1\nkind: ConfigMap\n';
+
+    it('refuses a folder whose archcanvas/main.yaml is someone else\'s file: no onboarding, file untouched', async () => {
+      const fs = new InMemoryFileSystem('Deploy');
+      fs.seed({ 'archcanvas/main.yaml': FOREIGN });
+      await useFileStore.getState().openProject(localFolderSource(fs));
+      const s = useFileStore.getState();
+      expect(s.status).toBe('error');
+      expect(s.error).toBe(NOT_A_PROJECT_TEXT);
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(FOREIGN);
+    });
+
+    it('gives a read-only source the same message', async () => {
+      const fs = new InMemoryFileSystem('Deploy');
+      fs.seed({ 'archcanvas/main.yaml': FOREIGN });
+      await useFileStore.getState().openProject(snapshotSource(fs, 'Deploy', 'copied'));
+      expect(useFileStore.getState().status).toBe('error');
+      expect(useFileStore.getState().error).toBe(NOT_A_PROJECT_TEXT);
+    });
+
+    it('loads a marked main.yaml with nodes', async () => {
+      await useFileStore.getState().openProject(memorySource(createSeededFs('Marked')));
+      expect(useFileStore.getState().status).toBe('loaded');
+    });
   });
 
   it('does not update recents on needs_onboarding (recents set during completeOnboarding)', async () => {
@@ -463,8 +491,9 @@ describe('fileStore.openRecent()', () => {
 // ---------------------------------------------------------------------------
 
 describe('view-only copies', () => {
-  const SHOP = yamlOf({ project: { name: 'Shop' }, nodes: [{ id: 'api', type: 'compute/service' }] });
+  const SHOP = yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Shop' }, nodes: [{ id: 'api', type: 'compute/service' }] });
   const SHOP_CHANGED = yamlOf({
+    apiVersion: 'archcanvas/v1',
     project: { name: 'Shop' },
     nodes: [
       { id: 'api', type: 'compute/service' },

@@ -328,7 +328,7 @@ describe('snapshot store', () => {
 
   it('lists newest first and finds copies by name', async () => {
     const shop = await accepted({ 'repo/archcanvas/main.yaml': MAIN });
-    const other = await accepted({ 'other/archcanvas/main.yaml': 'nodes: []\n' });
+    const other = await accepted({ 'other/archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nnodes: []\n' });
     const first = await store.create(shop);
     now += 1000;
     const middle = await store.create(other);

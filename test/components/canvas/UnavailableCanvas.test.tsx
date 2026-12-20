@@ -26,7 +26,7 @@ const S = 'archcanvas/svc-api.yaml';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const yamlOf = (d: Record<string, unknown>) => serializeCanvas(d as any);
 const main = (...refs: { id: string; ref: string }[]) =>
-  yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'svc-api', ref: 'svc-api.yaml' }, ...refs] });
+  yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'svc-api', ref: 'svc-api.yaml' }, ...refs] });
 const svc = yamlOf({ id: 'svc-api', type: 'compute/service', displayName: 'API Service' });
 
 describe('UnavailableCanvas', () => {

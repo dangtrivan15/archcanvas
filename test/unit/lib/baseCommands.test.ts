@@ -20,7 +20,7 @@ const FILES = { 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  
 const MAIN = 'archcanvas/main.yaml';
 
 const mainText = (rev: string) =>
-  `apiVersion: v1\nextends: core\nprojects:\n  core:\n    git: https://github.com/fixtures/core\n    rev: ${rev}\n`;
+  `apiVersion: archcanvas/v1\nextends: core\nprojects:\n  core:\n    git: https://github.com/fixtures/core\n    rev: ${rev}\n`;
 
 async function open(rev: string, dirty = false) {
   const fs = new InMemoryFileSystem('app');

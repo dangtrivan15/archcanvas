@@ -3,7 +3,7 @@ import { parse } from 'yaml';
 import { NO_PROJECT_TEXT } from '../../platform/projectSource';
 import { MAX_BYTES, MAX_FILES } from '../../storage/pins/github';
 import { PinError, copyDir, parsePin, type Pin } from '../../storage/pins/pin';
-import { PROJECT_FOLDER } from '../../core/projectFolder';
+import { PROJECT_FOLDER, isProjectManifest } from '../../core/projectFolder';
 
 /** `path` is relative to the copy's root and starts with `archcanvas/`. */
 export interface PickedFile {
@@ -62,17 +62,28 @@ function pinsOf(doc: Record<string, unknown> | null): Pin[] {
 /**
  * Where the project sits in the pick. `<input webkitdirectory>` paths start with the picked folder's name.
  * `strip` is what is cut off so paths start at `archcanvas/`: the folder's name for a repo folder,
- * nothing when the `archcanvas` folder itself was picked.
+ * nothing when the `archcanvas` folder itself was picked. A candidate counts only when its main.yaml
+ * carries the project marker; a repo folder is tried before the `archcanvas` folder itself, so a repo that is
+ * named `archcanvas` resolves to the repo.
  */
-function locate(files: File[]): { folder: string; strip: string } | null {
+async function locate(files: File[]): Promise<{ folder: string; strip: string } | null> {
+  let direct: File | undefined;
   let repoFolder: string | undefined;
+  let repoMain: File | undefined;
   for (const file of files) {
     const rel = file.webkitRelativePath ?? '';
-    if (rel === MAIN) return { folder: PROJECT_FOLDER, strip: '' };
+    if (rel === MAIN) direct = file;
     const slash = rel.indexOf('/');
-    if (repoFolder === undefined && slash > 0 && rel.slice(slash + 1) === MAIN) repoFolder = rel.slice(0, slash);
+    if (repoMain === undefined && slash > 0 && rel.slice(slash + 1) === MAIN) {
+      repoFolder = rel.slice(0, slash);
+      repoMain = file;
+    }
   }
-  return repoFolder === undefined ? null : { folder: repoFolder, strip: `${repoFolder}/` };
+  if (repoMain && repoFolder !== undefined && isProjectManifest(await repoMain.text())) {
+    return { folder: repoFolder, strip: `${repoFolder}/` };
+  }
+  if (direct && isProjectManifest(await direct.text())) return { folder: PROJECT_FOLDER, strip: '' };
+  return null;
 }
 
 /** The vendor folders of every pin main.yaml declares, and of each kept base's own pins, transitively. */
@@ -105,7 +116,7 @@ function nameProblem(path: string): string | null {
  * project's pins reach. Accepts a folder holding `archcanvas/main.yaml`, or the `archcanvas` folder itself.
  */
 export async function selectProjectFiles(files: File[]): Promise<Selection> {
-  const at = locate(files);
+  const at = await locate(files);
   if (!at) return { ok: false, reason: NO_PROJECT_TEXT };
 
   const prefix = `${at.strip}${PROJECT_FOLDER}/`;

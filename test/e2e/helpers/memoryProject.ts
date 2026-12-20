@@ -1,6 +1,18 @@
 import type { Page } from '@playwright/test';
 import { filesFromFolder } from '../../helpers/fakeGitHub';
 
+/** `text` with the project identity line: a column-0 `apiVersion:` line is replaced by it, else it goes first. */
+export function withMarker(text: string): string {
+  const line = 'apiVersion: archcanvas/v1';
+  return /^apiVersion:.*$/m.test(text) ? text.replace(/^apiVersion:.*$/m, line) : `${line}\n${text}`;
+}
+
+/** `files` with the root `archcanvas/main.yaml` marked: these helpers stand for "a valid project". */
+function markRoot(files: Record<string, string>): Record<string, string> {
+  const main = 'archcanvas/main.yaml';
+  return main in files ? { ...files, [main]: withMarker(files[main]) } : files;
+}
+
 /**
  * Opens a project on an in-memory filesystem holding `files` (project-relative paths). The files
  * stay readable and writable as `window.__files__`; directories exist while a file is under them.
@@ -20,7 +32,18 @@ export async function openViewOnlyMemoryProject(page: Page, files: Record<string
   await openWith(page, files, name, VIEW_ONLY_DETAIL);
 }
 
-async function openWith(page: Page, files: Record<string, string>, name: string, copyDetail: string | null): Promise<void> {
+/** Opens `files` exactly as given, root included: for a folder that is not an ArchCanvas project. `viewOnly` opens it as a copy. */
+export async function openUnmarkedMemoryProject(page: Page, files: Record<string, string>, viewOnly = false): Promise<void> {
+  await openWith(page, files, 'project', viewOnly ? VIEW_ONLY_DETAIL : null, false);
+}
+
+async function openWith(
+  page: Page,
+  files: Record<string, string>,
+  name: string,
+  copyDetail: string | null,
+  marked = true,
+): Promise<void> {
   await page.evaluate(
     async ([initial, folder, detail]) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -85,7 +108,7 @@ async function openWith(page: Page, files: Record<string, string>, name: string,
           : { kind: 'memory', fs: f, capabilities: { write: true, watch: true }, name: f.getName() };
       await w.__archcanvas_fileStore__.getState().openProject(asSource(fs));
     },
-    [files, name, copyDetail] as const,
+    [marked ? markRoot(files) : files, name, copyDetail] as const,
   );
 }
 

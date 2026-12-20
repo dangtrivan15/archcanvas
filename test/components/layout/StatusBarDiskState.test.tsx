@@ -52,7 +52,7 @@ describe("StatusBar: files that can't be loaded", () => {
     useNavigationStore.getState().goToRoot();
     fs = new InMemoryFileSystem('Test');
     fs.seed({
-      [M]: yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'svc-api', ref: 'svc-api.yaml' }] }),
+      [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'svc-api', ref: 'svc-api.yaml' }] }),
       [S]: yamlOf({ id: 'svc-api', type: 'compute/service' }),
     });
     await useFileStore.getState().openProject(memorySource(fs));

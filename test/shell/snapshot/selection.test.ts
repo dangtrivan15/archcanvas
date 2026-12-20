@@ -5,7 +5,8 @@ import { NO_PROJECT_TEXT } from '@/platform/projectSource';
 import { MAX_BYTES, MAX_FILES } from '@/storage/pins/github';
 import { fileAt, pick, watchedFile } from './pickedFiles';
 
-const MAIN = stringify({ apiVersion: 'v1', project: { name: 'Shop' }, nodes: [] });
+const MARK = 'apiVersion: archcanvas/v1\n';
+const MAIN = stringify({ apiVersion: 'archcanvas/v1', project: { name: 'Shop' }, nodes: [] });
 const AAA = 'a'.repeat(40);
 const BBB = 'b'.repeat(40);
 const CCC = 'c'.repeat(40);
@@ -43,6 +44,21 @@ describe('selectProjectFiles', () => {
     expect(paths(sel)).toEqual(['archcanvas/main.yaml', 'archcanvas/nodedefs/x.yaml']);
   });
 
+  it('refuses a repo pick whose main.yaml has no project marker', async () => {
+    const foreign = 'apiVersion: v1\nkind: ConfigMap\n';
+    expect(reason(await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': foreign })))).toBe(NO_PROJECT_TEXT);
+    expect(reason(await selectProjectFiles(pick({ 'archcanvas/main.yaml': foreign })))).toBe(NO_PROJECT_TEXT);
+  });
+
+  it('accepts a marked repo pick', async () => {
+    expect((await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': MAIN }))).ok).toBe(true);
+  });
+
+  it('resolves a repo folder that is itself named archcanvas to the repo', async () => {
+    const sel = await selectProjectFiles(pick({ 'archcanvas/archcanvas/main.yaml': MAIN, 'archcanvas/README.md': 'x' }));
+    expect(paths(sel)).toEqual(['archcanvas/main.yaml']);
+  });
+
   it('keeps every archcanvas file of a repo folder, re-rooted, and nothing else', async () => {
     const sel = await selectProjectFiles(
       pick({
@@ -78,7 +94,8 @@ describe('selectProjectFiles', () => {
   });
 
   it('refuses a main.yaml that is not UTF-8 text', async () => {
-    const utf16 = new Uint8Array([0xff, 0xfe, 0x6e, 0x00, 0x6f, 0x00, 0x64, 0x00, 0x65, 0x00, 0x73, 0x00, 0x3a, 0x00]);
+    // The marker line reads fine; a stray 0xff after it is not UTF-8.
+    const utf16 = new Uint8Array([...new TextEncoder().encode(`${MARK}# `), 0xff, 0xfe]);
     const why = reason(await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': utf16 })));
     expect(why).toContain('archcanvas/main.yaml');
     expect(why).toContain('UTF-8');
@@ -102,13 +119,13 @@ describe('selectProjectFiles', () => {
 
   it('keeps only referenced vendor revisions', async () => {
     const main = stringify({
-      apiVersion: 'v1',
+      apiVersion: 'archcanvas/v1',
       extends: 'platform',
       projects: { platform: pinTo('platform', AAA), broken: { git: 'https://example.com/x' } },
     });
     // The kept base pins its own base, inside a folder of that repo.
     const platformMain = stringify({
-      apiVersion: 'v1',
+      apiVersion: 'archcanvas/v1',
       extends: 'core',
       projects: { core: pinTo('Core', CCC, { path: 'libs/core' }) },
     });
@@ -133,7 +150,7 @@ describe('selectProjectFiles', () => {
   });
 
   it('keeps a vendored base whose .complete marker did not arrive', async () => {
-    const main = stringify({ apiVersion: 'v1', extends: 'platform', projects: { platform: pinTo('platform', AAA) } });
+    const main = stringify({ apiVersion: 'archcanvas/v1', extends: 'platform', projects: { platform: pinTo('platform', AAA) } });
     const sel = await selectProjectFiles(
       pick({
         'archcanvas/main.yaml': main,
@@ -144,8 +161,8 @@ describe('selectProjectFiles', () => {
   });
 
   it('a vendor cycle ends', async () => {
-    const a = stringify({ projects: { b: pinTo('b', BBB) } });
-    const b = stringify({ projects: { a: pinTo('a', AAA) } });
+    const a = stringify({ apiVersion: 'archcanvas/v1', projects: { b: pinTo('b', BBB) } });
+    const b = stringify({ apiVersion: 'archcanvas/v1', projects: { a: pinTo('a', AAA) } });
     const sel = await selectProjectFiles(
       pick({
         'archcanvas/main.yaml': a,
@@ -184,16 +201,16 @@ describe('selectProjectFiles', () => {
     const named = await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': MAIN }));
     expect(named.ok && named.name).toBe('Shop');
 
-    const unnamed = await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': 'nodes: []\n' }));
+    const unnamed = await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': `${MARK}nodes: []\n` }));
     expect(unnamed.ok && unnamed.name).toBe('repo');
 
-    const blank = await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': 'project:\n  name: "  "\n' }));
+    const blank = await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': `${MARK}project:\n  name: "  "\n` }));
     expect(blank.ok && blank.name).toBe('repo');
 
-    const unparseable = await selectProjectFiles(pick({ 'my repo/archcanvas/main.yaml': 'nodes: [\n' }));
+    const unparseable = await selectProjectFiles(pick({ 'my repo/archcanvas/main.yaml': `${MARK}nodes: [\n` }));
     expect(unparseable.ok && unparseable.name).toBe('my repo');
 
-    const dir = await selectProjectFiles(pick({ 'archcanvas/main.yaml': 'nodes: []\n' }));
+    const dir = await selectProjectFiles(pick({ 'archcanvas/main.yaml': `${MARK}nodes: []\n` }));
     expect(dir.ok && dir.name).toBe('archcanvas');
   });
 
