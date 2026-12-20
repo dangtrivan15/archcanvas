@@ -408,6 +408,7 @@ test.describe('Export Rendering (with edges)', { tag: '@view' }, () => {
 /* ------------------------------------------------------------------ */
 
 test.describe('Export Rendering (clip-path shapes)', { tag: '@view' }, () => {
+  test.skip(({ browserName }) => webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
   const SHAPES_PROJECT = `apiVersion: v1
 project:
   name: shapes
@@ -499,8 +500,7 @@ nodes:
   }
 
   for (const mode of ['light', 'dark'] as const) {
-    test(`SVG export paints hexagon, diamond, parallelogram and pipe like the canvas (${mode})`, async ({ page, browserName }) => {
-      test.skip(webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
+    test(`SVG export paints hexagon, diamond, parallelogram and pipe like the canvas (${mode})`, async ({ page }) => {
       await page.addInitScript((m) => {
         localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: m, uiScale: 100 }));
       }, mode);
@@ -546,7 +546,8 @@ nodes:
 /* ------------------------------------------------------------------ */
 
 test.describe('Export Rendering (badges on clip-path outlines)', { tag: '@view' }, () => {
-  const OUTLINES = ['trapezoid', 'hexagon', 'octagon', 'pentagon', 'arrow-right', 'parallelogram', 'diamond'];
+  test.skip(({ browserName }) => webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
+  const OUTLINES =['trapezoid', 'hexagon', 'octagon', 'pentagon', 'arrow-right', 'parallelogram', 'diamond'];
   const NODES = ['rectangle', ...OUTLINES].map((shape, i) => ({
     id: `n-${shape}`,
     shape,
@@ -630,6 +631,7 @@ ${NODES.map(({ id, shape, x, y }) => `  - id: ${id}
 /* ------------------------------------------------------------------ */
 
 test.describe('Export Rendering (zone frames)', { tag: '@view' }, () => {
+  test.skip(({ browserName }) => webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
   // `payments` is nested, so no trustless zone sits at the top level under `default`.
   // `cli` is listed by no zone, so the "Outside frames" label shows.
   const FRAMES_PROJECT = `apiVersion: v1
