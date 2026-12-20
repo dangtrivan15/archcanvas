@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/resizable";
 import { TopMenubar } from "@/components/layout/TopMenubar";
 import { LeftToolbar } from "@/components/layout/LeftToolbar";
-import { RightPanel } from "@/components/layout/RightPanel";
+import { RightPanel, RightPanelOverlay } from "@/components/layout/RightPanel";
 import { StatusBar } from "@/components/layout/StatusBar";
 import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
 import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
@@ -25,7 +25,7 @@ import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { useRegistryStore } from '@/store/registryStore';
 import { useFileStore } from '@/store/fileStore';
 import { watchProjectFiles, watchProjectTypes } from '@/store/diskSyncWatch';
-import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout } from '@/store/uiStore';
+import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout, watchWindowWidth } from '@/store/uiStore';
 import { subscribeValidationAutoRun } from '@/store/validationStore';
 import { AppearanceDialog } from '@/components/AppearanceDialog';
 import { TemplatePickerDialogWrapper } from '@/components/templates/TemplatePickerDialogWrapper';
@@ -126,6 +126,9 @@ export function App() {
     };
   }, []);
 
+  // Below OVERLAY_BREAKPOINT_PX the details panel opens over the canvas. Known before the panels mount.
+  useLayoutEffect(() => watchWindowWidth(), []);
+
   // The panels mount only once a project is open, after the gate. Their saved collapse
   // state is applied as they mount, before the first paint, so the canvas never changes
   // width after it has been framed. This runs before the panels' first onResize, which
@@ -144,6 +147,9 @@ export function App() {
 
   // Status bar visibility
   const showStatusBar = useUiStore((s) => s.showStatusBar);
+
+  const leftPanelCollapsed = useUiStore((s) => s.leftPanelCollapsed);
+  const rightPanelOverlay = useUiStore((s) => s.rightPanelOverlay);
 
   // If no filesystem is bound, show the project gate
   if (!fs) {
@@ -170,13 +176,19 @@ export function App() {
           <FileErrorBanner />
           <ExtendsBanner />
           <DiskChangeBanner />
+          {/* Named panels: the group remembers the layout of each set of panels it has had, so the
+              details panel comes back from overlay mode as it was. */}
           <ResizablePanelGroup orientation="horizontal" className="flex-1">
             <ResizablePanel
+              id="workbench-toolbar"
               panelRef={leftPanelRef}
               defaultSize="4%"
               minSize="48px"
               maxSize="12%"
-              collapsible
+              // Foldable only while the user has it folded (uiStore.toggleLeftPanel). When the panels'
+              // pixel minimums don't fit the window, the group takes the room from the panels in
+              // order, toolbar first, and folds a foldable panel shut rather than take it below its minimum.
+              collapsible={leftPanelCollapsed}
               collapsedSize="0px"
               onResize={() => {
                 const collapsed = leftPanelRef.current?.isCollapsed() ?? false;
@@ -190,28 +202,34 @@ export function App() {
               <LeftToolbar />
             </ResizablePanel>
             <ResizableHandle />
-            <ResizablePanel defaultSize="74%">
+            <ResizablePanel id="workbench-canvas" defaultSize="74%" className="relative">
               <Canvas />
+              {rightPanelOverlay && <RightPanelOverlay />}
             </ResizablePanel>
-            <ResizableHandle />
-            <ResizablePanel
-              panelRef={rightPanelRef}
-              defaultSize={sidebarPresetConfig.defaultSize}
-              minSize={sidebarPresetConfig.minSize}
-              maxSize="40%"
-              collapsible
-              collapsedSize="28px"
-              onResize={() => {
-                const collapsed = rightPanelRef.current?.isCollapsed() ?? false;
-                const prev = useUiStore.getState().rightPanelCollapsed;
-                useUiStore.setState({ rightPanelCollapsed: collapsed });
-                if (collapsed !== prev) {
-                  persistPanelLayout({ rightCollapsed: collapsed });
-                }
-              }}
-            >
-              <RightPanel />
-            </ResizablePanel>
+            {!rightPanelOverlay && (
+              <>
+                <ResizableHandle />
+                <ResizablePanel
+                  id="workbench-details"
+                  panelRef={rightPanelRef}
+                  defaultSize={sidebarPresetConfig.defaultSize}
+                  minSize={sidebarPresetConfig.minSize}
+                  maxSize="40%"
+                  collapsible
+                  collapsedSize="28px"
+                  onResize={() => {
+                    const collapsed = rightPanelRef.current?.isCollapsed() ?? false;
+                    const prev = useUiStore.getState().rightPanelCollapsed;
+                    useUiStore.setState({ rightPanelCollapsed: collapsed });
+                    if (collapsed !== prev) {
+                      persistPanelLayout({ rightCollapsed: collapsed });
+                    }
+                  }}
+                >
+                  <RightPanel />
+                </ResizablePanel>
+              </>
+            )}
           </ResizablePanelGroup>
           {showStatusBar && <StatusBar />}
           <AppearanceDialog />

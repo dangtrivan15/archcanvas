@@ -62,11 +62,14 @@ const viewport = (page: Page) =>
     return { x: parseFloat(m[1]), y: parseFloat(m[2]), zoom: parseFloat(m[3]), left: pane.left, top: pane.top };
   });
 
-/** Empty canvas: below DB, right of Payments. */
+/**
+ * Empty canvas: below API, above Payments. On the left, clear of the details panel that a selection
+ * opens over the canvas's right side in portrait.
+ */
 async function emptySpot(page: Page): Promise<Point> {
-  const db = centre(await boxOf(page, 'db'));
-  const pay = centre(await boxOf(page, 'pay'));
-  return { x: db.x, y: pay.y };
+  const api = await boxOf(page, 'api');
+  const pay = await boxOf(page, 'pay');
+  return { x: centre(api).x, y: (api.y + api.height + pay.y) / 2 };
 }
 
 /**

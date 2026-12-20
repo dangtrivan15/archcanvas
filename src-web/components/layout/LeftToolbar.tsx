@@ -243,7 +243,7 @@ export function LeftToolbar() {
   const toolbarRef = useRef<HTMLDivElement>(null);
 
   return (
-    <div ref={toolbarRef} className="relative h-full">
+    <div ref={toolbarRef} data-testid="left-toolbar" className="relative h-full">
       <ScrollArea className="h-full">
         <div className="flex flex-col items-center gap-1 p-2">
           {visibleTools.map(({ icon: Icon, label, shortcut, mode, active, badge, tooltipSide, onClick, onMouseEnter, onMouseLeave }) => {

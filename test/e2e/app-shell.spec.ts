@@ -226,6 +226,41 @@ test.describe("panel sizing", () => {
     expect(width).toBeGreaterThanOrEqual(48);
   });
 
+  test("the desktop panels keep their widths, and the toolbar unfolds to the width it had", async ({ page }) => {
+    await gotoApp(page);
+    const panels = page.locator('[data-slot="resizable-panel"]');
+    const widths = () => panels.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    // The panels share the window less the two 5px handles: 4 : 74 : 26 (the standard details width).
+    const room = page.viewportSize()!.width - 10;
+    const [toolbar, , details] = await widths();
+    expect(toolbar).toBeCloseTo((room * 4) / 104, 1);
+    expect(details).toBeCloseTo(room * 0.25, 1);
+    const before = await widths();
+
+    await page.getByRole("menuitem", { name: "View" }).click();
+    await page.getByRole("menuitem", { name: "Toggle Left Panel" }).click();
+    await expect.poll(async () => (await widths())[0]).toBe(0);
+    await page.getByRole("menuitem", { name: "View" }).click();
+    await page.getByRole("menuitem", { name: "Toggle Left Panel" }).click();
+    await expect.poll(async () => (await widths())[0]).toBeGreaterThan(0);
+    expect(await widths()).toEqual(before);
+  });
+
+  test("the toolbar keeps its 48px rail at any window width, and the details panel leaves the row below 1100px", async ({ page }) => {
+    await gotoApp(page);
+    const toolbar = page.getByTestId("left-toolbar");
+    const handles = page.locator('[data-slot="resizable-handle"]');
+    for (const width of [1280, 1100, 1099, 834, 600]) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const w = await toolbar.evaluate((el) => el.getBoundingClientRect().width);
+      // The panel library turns the 48px minimum into a share of the panels' widths rounded to
+      // whole pixels, so after a resize the rail can come out a twentieth of a pixel short.
+      expect(w, `${width}px`).toBeGreaterThanOrEqual(48 - 0.1);
+      await expect(handles, `${width}px`).toHaveCount(width >= 1100 ? 2 : 1);
+    }
+  });
+
   test("right panel is wide enough to show detail text", async ({ page }) => {
     await gotoApp(page);
 

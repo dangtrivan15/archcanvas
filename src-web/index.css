@@ -266,6 +266,22 @@ body.dragging * {
   }
 }
 
+/* The details panel over the canvas, in windows narrower than OVERLAY_BREAKPOINT_PX (uiStore.ts):
+   along the canvas's right edge, above the canvas's own controls and below menus and dialogs. */
+.details-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100% - 3rem));
+  border-left: 1px solid var(--color-border);
+  background-color: var(--color-background);
+  box-shadow: -8px 0 24px -12px rgb(0 0 0 / 0.25);
+}
+
 /* ReactFlow draws a box over a box selection, above the nodes, to drag the group from
    anywhere inside it. It would catch the clicks meant for the selected nodes' corner
    icons, so clicks go through it; dragging any selected node still moves the group. */
