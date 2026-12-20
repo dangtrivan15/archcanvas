@@ -1,4 +1,5 @@
 import { useFileStore } from '@/store/fileStore';
+import { useProjectWritable } from '@/store/editGate';
 import { useUiStore } from '@/store/uiStore';
 import { useCombinedIssues } from '@/store/combinedIssues';
 import { declaredBaseEntry, useBaseStore } from '@/store/baseStore';
@@ -33,6 +34,7 @@ export function ExtendsIndicator() {
   const warnings = issues.length - errors;
   const openValidationPanel = useUiStore((s) => s.openValidationPanel);
   const { label: pinLabel, isPin } = usePinLabel();
+  const writable = useProjectWritable();
   const notSaved = useBaseStore((s) => s.status === 'not-saved');
   const label = notSaved ? `${pinLabel} (not saved with this copy)` : pinLabel;
 
@@ -50,7 +52,9 @@ export function ExtendsIndicator() {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top">
-            <DropdownMenuItem onSelect={() => void updatePinnedProject(base)}>Update to latest</DropdownMenuItem>
+            {writable && (
+              <DropdownMenuItem onSelect={() => void updatePinnedProject(base)}>Update to latest</DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => viewBaseOnGitHub()}>View on GitHub</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -29,6 +29,7 @@ import { useUiStore } from "@/store/uiStore";
 import { useRegistryStore, computeEffectiveUpdateCount } from '@/store/registryStore';
 import { useThemeStore } from "@/store/themeStore";
 import { useFileStore } from "@/store/fileStore";
+import { useProjectWritable } from "@/store/editGate";
 import { useDiffStore } from "@/store/diffStore";
 import { toggleDiffOverlay, refreshDiffAvailability } from "@/core/diff/orchestrator";
 import { useThemeToggler } from "@/components/ui/theme-toggler";
@@ -43,6 +44,7 @@ export function LeftToolbar() {
   const diffEnabled = useDiffStore((s) => s.enabled);
   const diffAvailable = useDiffStore((s) => s.available);
   const fs = useFileStore((s) => s.fs);
+  const writable = useProjectWritable();
   const canvasKeyVisible = useUiStore((s) => s.showCanvasKey);
   const themeMode = useThemeStore((s) => s.mode);
   const resolvedMode = useThemeStore((s) => s.getResolvedMode());
@@ -139,6 +141,8 @@ export function LeftToolbar() {
     active?: boolean;
     badge?: number;
     tooltipSide?: 'right' | 'top';
+    /** Changes the project, so a view-only project doesn't show it. */
+    edits?: boolean;
     onClick?: () => void;
     onMouseEnter?: () => void;
     onMouseLeave?: () => void;
@@ -160,6 +164,7 @@ export function LeftToolbar() {
     {
       icon: Square,
       label: "Add Node",
+      edits: true,
       shortcut: "N",
       tooltipSide: 'top',
       onClick: handleAddNodeClick,
@@ -183,18 +188,21 @@ export function LeftToolbar() {
     {
       icon: LayoutGrid,
       label: "Auto Layout",
+      edits: true,
       shortcut: "⌘⇧L",
       onClick: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')),
     },
     {
       icon: Undo2,
       label: "Undo",
+      edits: true,
       shortcut: "⌘Z",
       onClick: () => useHistoryStore.getState().undo(),
     },
     {
       icon: Redo2,
       label: "Redo",
+      edits: true,
       shortcut: "⇧⌘Z",
       onClick: () => useHistoryStore.getState().redo(),
     },
@@ -230,13 +238,15 @@ export function LeftToolbar() {
     },
   ];
 
+  const visibleTools = writable ? tools : tools.filter((t) => !t.edits);
+
   const toolbarRef = useRef<HTMLDivElement>(null);
 
   return (
     <div ref={toolbarRef} className="relative h-full">
       <ScrollArea className="h-full">
         <div className="flex flex-col items-center gap-1 p-2">
-          {tools.map(({ icon: Icon, label, shortcut, mode, active, badge, tooltipSide, onClick, onMouseEnter, onMouseLeave }) => {
+          {visibleTools.map(({ icon: Icon, label, shortcut, mode, active, badge, tooltipSide, onClick, onMouseEnter, onMouseLeave }) => {
             const isActive = active || (mode && activeMode === mode);
 
             return (
@@ -277,7 +287,7 @@ export function LeftToolbar() {
         </div>
       </ScrollArea>
       <NodeTypeOverlay
-        visible={overlayVisible}
+        visible={writable && overlayVisible}
         pinned={pinned}
         anchorRef={toolbarRef}
         onPin={handlePin}

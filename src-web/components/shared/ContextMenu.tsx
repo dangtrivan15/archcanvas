@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useProjectWritable } from '@/store/editGate';
 import type { CanvasNodeData, CanvasEdgeData } from '@/components/canvas/types';
 
 // ---------------------------------------------------------------------------
@@ -78,6 +79,7 @@ export function ContextMenu({
   onEdgeDelete,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const writable = useProjectWritable();
 
   // Close on click outside
   useEffect(() => {
@@ -115,30 +117,34 @@ export function ContextMenu({
     >
       {target.kind === 'canvas' && (
         <>
-          <MenuItem
-            label="Add Node..."
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('archcanvas:open-palette'));
-              onClose();
-            }}
-          />
-          <MenuItem
-            label="Create Subsystem..."
-            onClick={() => {
-              window.dispatchEvent(
-                new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
-              );
-              onClose();
-            }}
-          />
-          <MenuItem
-            label="Auto Layout"
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('archcanvas:auto-layout'));
-              onClose();
-            }}
-          />
-          <MenuDivider />
+          {writable && (
+            <>
+              <MenuItem
+                label="Add Node..."
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('archcanvas:open-palette'));
+                  onClose();
+                }}
+              />
+              <MenuItem
+                label="Create Subsystem..."
+                onClick={() => {
+                  window.dispatchEvent(
+                    new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
+                  );
+                  onClose();
+                }}
+              />
+              <MenuItem
+                label="Auto Layout"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('archcanvas:auto-layout'));
+                  onClose();
+                }}
+              />
+              <MenuDivider />
+            </>
+          )}
           <MenuItem
             label="Fit View"
             onClick={() => {
@@ -152,28 +158,32 @@ export function ContextMenu({
       {target.kind === 'inlineNode' && (
         <>
           <MenuItem
-            label="Edit Properties"
+            label={writable ? 'Edit Properties' : 'View Properties'}
             onClick={() => {
               onNodeEditProperties(target.nodeId);
               onClose();
             }}
           />
-          <MenuItem
-            label="Add Note"
-            onClick={() => {
-              onNodeAddNote(target.nodeId);
-              onClose();
-            }}
-          />
-          <MenuDivider />
-          <MenuItem
-            label="Delete"
-            danger
-            onClick={() => {
-              onNodeDelete(target.nodeId);
-              onClose();
-            }}
-          />
+          {writable && (
+            <>
+              <MenuItem
+                label="Add Note"
+                onClick={() => {
+                  onNodeAddNote(target.nodeId);
+                  onClose();
+                }}
+              />
+              <MenuDivider />
+              <MenuItem
+                label="Delete"
+                danger
+                onClick={() => {
+                  onNodeDelete(target.nodeId);
+                  onClose();
+                }}
+              />
+            </>
+          )}
         </>
       )}
 
@@ -186,36 +196,44 @@ export function ContextMenu({
               onClose();
             }}
           />
-          <MenuDivider />
-          <MenuItem
-            label="Delete"
-            danger
-            onClick={() => {
-              onNodeDelete(target.nodeId);
-              onClose();
-            }}
-          />
+          {writable && (
+            <>
+              <MenuDivider />
+              <MenuItem
+                label="Delete"
+                danger
+                onClick={() => {
+                  onNodeDelete(target.nodeId);
+                  onClose();
+                }}
+              />
+            </>
+          )}
         </>
       )}
 
       {target.kind === 'edge' && (
         <>
           <MenuItem
-            label="Edit"
+            label={writable ? 'Edit' : 'View'}
             onClick={() => {
               onEdgeEdit(target.edgeData);
               onClose();
             }}
           />
-          <MenuDivider />
-          <MenuItem
-            label="Delete"
-            danger
-            onClick={() => {
-              onEdgeDelete(target.edgeData);
-              onClose();
-            }}
-          />
+          {writable && (
+            <>
+              <MenuDivider />
+              <MenuItem
+                label="Delete"
+                danger
+                onClick={() => {
+                  onEdgeDelete(target.edgeData);
+                  onClose();
+                }}
+              />
+            </>
+          )}
         </>
       )}
     </div>

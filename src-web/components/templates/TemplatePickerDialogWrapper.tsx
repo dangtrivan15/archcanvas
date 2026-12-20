@@ -1,5 +1,7 @@
 import { useUiStore } from '@/store/uiStore';
 import { useFileStore } from '@/store/fileStore';
+import { projectWritable } from '@/store/editGate';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { TemplatePickerDialog } from './TemplatePickerDialog';
 import type { ArchTemplate } from '@/core/templates/schema';
 
@@ -29,6 +31,12 @@ export function TemplatePickerDialogWrapper() {
  * Applies a template to the current project in-place.
  */
 async function newFromTemplate(template: ArchTemplate) {
+  // Refuse before touching anything: a failed write would replace the loaded project with an error screen.
+  // The refusal shows in the file error banner, which leaves the project on screen.
+  if (!projectWritable()) {
+    useFileStore.setState({ error: VIEW_ONLY_TEXT });
+    return;
+  }
   const fs = useFileStore.getState().fs;
   if (!fs) {
     console.error('[templates] Cannot apply template: no filesystem available');

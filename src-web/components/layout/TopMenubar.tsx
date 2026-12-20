@@ -15,11 +15,15 @@ import { useCanvasStore } from "@/store/canvasStore";
 import { useNavigationStore } from "@/store/navigationStore";
 import { useFileStore } from "@/store/fileStore";
 import { useUiStore } from "@/store/uiStore";
+import { useProjectWritable } from "@/store/editGate";
 import { checkForUpdatesFromMenu } from "./checkForUpdatesFromMenu";
+import { ViewOnlyChip } from "./ViewOnlyChip";
 
 export function TopMenubar() {
   const projectName = useFileStore((s) => s.project?.root.data.project?.name ?? null);
   const recentProjects = useFileStore((s) => s.recentProjects);
+  // A view-only project hides what would change it; a command that can't work here isn't shown at all.
+  const writable = useProjectWritable();
 
   return (
     <Menubar className="rounded-none border-b border-border bg-background px-2">
@@ -33,6 +37,7 @@ export function TopMenubar() {
           {projectName}
         </span>
       )}
+      <ViewOnlyChip />
 
       {/* ------------------------------------------------------------------ */}
       {/* File                                                                */}
@@ -60,10 +65,14 @@ export function TopMenubar() {
               )}
             </MenubarSubContent>
           </MenubarSub>
-          <MenubarSeparator />
-          <MenubarItem onClick={() => useFileStore.getState().save()}>
-            Save <MenubarShortcut>⌘S</MenubarShortcut>
-          </MenubarItem>
+          {writable && (
+            <>
+              <MenubarSeparator />
+              <MenubarItem onClick={() => useFileStore.getState().save()}>
+                Save <MenubarShortcut>⌘S</MenubarShortcut>
+              </MenubarItem>
+            </>
+          )}
           <MenubarSeparator />
           <MenubarItem onClick={() => useUiStore.getState().openExportDialog()}>
             Export… <MenubarShortcut>⇧⌘E</MenubarShortcut>
@@ -74,21 +83,23 @@ export function TopMenubar() {
       {/* ------------------------------------------------------------------ */}
       {/* Edit                                                                */}
       {/* ------------------------------------------------------------------ */}
-      <MenubarMenu>
-        <MenubarTrigger className="text-sm">Edit</MenubarTrigger>
-        <MenubarContent>
-          <MenubarItem onClick={() => useHistoryStore.getState().undo()}>
-            Undo <MenubarShortcut>⌘Z</MenubarShortcut>
-          </MenubarItem>
-          <MenubarItem onClick={() => useHistoryStore.getState().redo()}>
-            Redo <MenubarShortcut>⇧⌘Z</MenubarShortcut>
-          </MenubarItem>
-          <MenubarSeparator />
-          <MenubarItem onClick={() => useCanvasStore.getState().deleteSelection(useNavigationStore.getState().currentCanvasId)}>
-            Delete <MenubarShortcut>⌫</MenubarShortcut>
-          </MenubarItem>
-        </MenubarContent>
-      </MenubarMenu>
+      {writable && (
+        <MenubarMenu>
+          <MenubarTrigger className="text-sm">Edit</MenubarTrigger>
+          <MenubarContent>
+            <MenubarItem onClick={() => useHistoryStore.getState().undo()}>
+              Undo <MenubarShortcut>⌘Z</MenubarShortcut>
+            </MenubarItem>
+            <MenubarItem onClick={() => useHistoryStore.getState().redo()}>
+              Redo <MenubarShortcut>⇧⌘Z</MenubarShortcut>
+            </MenubarItem>
+            <MenubarSeparator />
+            <MenubarItem onClick={() => useCanvasStore.getState().deleteSelection(useNavigationStore.getState().currentCanvasId)}>
+              Delete <MenubarShortcut>⌫</MenubarShortcut>
+            </MenubarItem>
+          </MenubarContent>
+        </MenubarMenu>
+      )}
 
       {/* ------------------------------------------------------------------ */}
       {/* View                                                                */}
@@ -115,11 +126,13 @@ export function TopMenubar() {
           >
             Fit View
           </MenubarItem>
-          <MenubarItem
-            onClick={() => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout'))}
-          >
-            Auto Layout
-          </MenubarItem>
+          {writable && (
+            <MenubarItem
+              onClick={() => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout'))}
+            >
+              Auto Layout
+            </MenubarItem>
+          )}
           <MenubarSeparator />
           <MenubarItem
             onClick={() => window.dispatchEvent(new CustomEvent('archcanvas:open-palette'))}
@@ -141,9 +154,11 @@ export function TopMenubar() {
           <MenubarItem onClick={() => useUiStore.getState().openRegistryPanel('community')}>
             Browse Community Registry
           </MenubarItem>
-          <MenubarItem onClick={() => void checkForUpdatesFromMenu()}>
-            Check for Updates
-          </MenubarItem>
+          {writable && (
+            <MenubarItem onClick={() => void checkForUpdatesFromMenu()}>
+              Check for Updates
+            </MenubarItem>
+          )}
         </MenubarContent>
       </MenubarMenu>
     </Menubar>

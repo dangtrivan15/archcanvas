@@ -35,7 +35,7 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
-import { canEdit } from "@/store/editGate";
+import { canEdit, useProjectWritable } from "@/store/editGate";
 import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
@@ -94,6 +94,7 @@ export function Canvas() {
   const { nodes: storeNodes, edges, placementPending, autoPlacedCount } = useCanvasRenderer();
   const { diveIn, goUp } = useCanvasNavigation();
   const toolMode = useToolStore((s) => s.mode);
+  const writable = useProjectWritable();
 
   // ---------------------------------------------------------------------------
   // Local node state for smooth dragging.
@@ -847,15 +848,16 @@ export function Canvas() {
         // key, a Shift-press on a node that moves a pixel would start a box and lose the click.
         multiSelectionKeyCode={MULTI_SELECT_KEYS}
         selectionKeyCode={null}
-        panOnDrag={toolMode === 'pan' ? true : [1, 2]}
+        // A view-only project can't move, connect or box-select anything, so every drag pans (one finger or the mouse).
+        panOnDrag={!writable || toolMode === 'pan' ? true : [1, 2]}
         panOnScroll
         zoomOnScroll={false}
         zoomOnPinch
         zoomOnDoubleClick={false}
         onDoubleClick={onPaneDoubleClick}
-        nodesDraggable={toolMode === 'select'}
-        nodesConnectable={toolMode === 'select'}
-        selectionOnDrag={toolMode === 'select'}
+        nodesDraggable={writable && toolMode === 'select'}
+        nodesConnectable={writable && toolMode === 'select'}
+        selectionOnDrag={writable && toolMode === 'select'}
         onNodesChange={onNodesChange}
         onSelectionChange={onSelectionChange}
         onMoveStart={onMoveStart}

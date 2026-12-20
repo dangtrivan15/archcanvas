@@ -37,6 +37,7 @@ import type { Node } from '@/types';
 import { listNodes } from '@/core/graph/query';
 import { listAllEntities } from '@/core/entity/resolver';
 import { useFileStore } from '@/store/fileStore';
+import { useProjectWritable } from '@/store/editGate';
 import { useRegistryStore } from '@/store/registryStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useCanvasStore } from '@/store/canvasStore';
@@ -83,6 +84,19 @@ const PREFIX_ADD = '+';
 // Action ids that belong to the git-diff surface. Filtered out of rendered
 // results (not just the underlying action list) whenever diffStore.available
 // is false, so the feature is hidden entirely — not merely unreachable.
+/** Commands that change the project, which a view-only project doesn't list. */
+const EDIT_ACTION_IDS = new Set([
+  'action:save',
+  'action:new-from-template',
+  'action:undo',
+  'action:redo',
+  'action:delete-selection',
+  'action:create-subsystem',
+  'action:auto-layout',
+]);
+const isEditResult = (id: string) =>
+  EDIT_ACTION_IDS.has(id) || id.startsWith('action:update-pin:') || id.startsWith('nodetype:') || id.startsWith('community:');
+
 const GIT_DIFF_ACTION_IDS = new Set(['action:toggle-diff', 'action:clear-diff']);
 
 // ---------------------------------------------------------------------------
@@ -415,6 +429,7 @@ interface CommandPaletteProps {
 export function CommandPalette({ open, onClose, initialInput = '', mode = 'default', onSelectSubsystemType }: CommandPaletteProps) {
   const [inputValue, setInputValue] = useState('');
   const diffAvailable = useDiffStore((s) => s.available);
+  const writable = useProjectWritable();
 
   // Remote search state
   const [remoteResults, setRemoteResults] = useState<PaletteResult[]>([]);
@@ -442,7 +457,8 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, pinProvider);
 
   // In subsystem mode, only show NodeTypeProvider (user picks a type for the subsystem)
-  const providers = mode === 'subsystem' ? [NodeTypeProvider] : resolvedProviders;
+  // Adding a node (a node type, a subsystem) is an edit, so a view-only project has none to offer.
+  const providers = !writable && mode === 'subsystem' ? [] : mode === 'subsystem' ? [NodeTypeProvider] : resolvedProviders;
 
   // Guard: only search community registry in node-type contexts.
   // providers.includes(NodeTypeProvider) is the only reliable guard because
@@ -450,6 +466,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   // checking query.replace(/^[>@#+]/, '') would always be a no-op.
   const shouldSearchRemote =
     open &&
+    writable &&
     providers.includes(NodeTypeProvider) &&
     query.trim().length >= 2;
 
@@ -508,7 +525,9 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   const groups: { provider: PaletteProvider; results: PaletteResult[] }[] = providers.map(
     (p) => ({
       provider: p,
-      results: p.search(query).filter((r) => diffAvailable || !GIT_DIFF_ACTION_IDS.has(r.id)),
+      results: p
+        .search(query)
+        .filter((r) => (diffAvailable || !GIT_DIFF_ACTION_IDS.has(r.id)) && (writable || !isEditResult(r.id))),
     }),
   ).filter((g) => g.results.length > 0);
 

@@ -4,6 +4,7 @@ import { useUiStore } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
 import { useDiffStore } from '@/store/diffStore';
 import { toggleDiffOverlay } from '@/core/diff/orchestrator';
+import { projectWritable } from '@/store/editGate';
 
 /**
  * App-level keyboard shortcuts for persistence operations.
@@ -125,7 +126,8 @@ export function useAppKeyboard() {
       // C10.1: Cmd+S → save()
       if (e.key === 's' && !e.shiftKey) {
         e.preventDefault();
-        useFileStore.getState().save();
+        // A view-only project has nothing to save; ⌘S does nothing rather than showing a refusal.
+        if (projectWritable()) useFileStore.getState().save();
         return;
       }
 
