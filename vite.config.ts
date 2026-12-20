@@ -73,8 +73,51 @@ function serverGuard(): Plugin {
   };
 }
 
+/** The files the service worker saves: everything the app needs to start, nothing else. */
+const PRECACHED = /^(assets|fonts|icons)\/|^(index\.html|manifest\.webmanifest|favicon\.svg)$/;
+
+/**
+ * Writes `precache-manifest.json` (this build's id, when it was built and the files
+ * `public/sw.js` saves) and stamps the id into `sw.js`, so each build's worker differs from the
+ * last and browsers install it. `index.html` carries the id too, for the page to compare.
+ */
+function precacheManifest(): Plugin {
+  const builtAt = new Date();
+  const build = builtAt.getTime().toString(36);
+  let outDir = "";
+  return {
+    name: "archcanvas-precache-manifest",
+    apply: "build",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    transformIndexHtml() {
+      return [{ tag: "meta", attrs: { name: "archcanvas-build", content: build }, injectTo: "head" }];
+    },
+    writeBundle() {
+      const files = fs
+        .readdirSync(outDir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && !entry.name.startsWith("."))
+        .map((entry) => path.relative(outDir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+        .filter((file) => PRECACHED.test(file))
+        .sort()
+        .map((file) => `/${file}`);
+      const manifest = { build, savedAt: builtAt.toISOString(), files };
+      fs.writeFileSync(path.join(outDir, "precache-manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+
+      const worker = path.join(outDir, "sw.js");
+      const source = fs.readFileSync(worker, "utf-8");
+      const placeholder = "'__ARCHCANVAS_BUILD__'";
+      if (source.split(placeholder).length !== 2) {
+        throw new Error(`sw.js must hold ${placeholder} exactly once, for the build to stamp`);
+      }
+      fs.writeFileSync(worker, source.replace(placeholder, JSON.stringify(build)));
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [serverGuard(), themeFlashPlugin(), react(), tailwindcss()],
+  plugins: [serverGuard(), themeFlashPlugin(), react(), tailwindcss(), precacheManifest()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src-web"),
