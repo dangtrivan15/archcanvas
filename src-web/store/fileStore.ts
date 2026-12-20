@@ -6,6 +6,7 @@ import type { ProjectSource } from '../platform/projectSource';
 import { localFolderSource, NO_PROJECT_TEXT, VIEW_ONLY_TEXT } from '../platform/projectSource';
 import { projectWritable } from './editGate';
 import type { FilePicker } from '../platform/filePicker';
+import type { CopyMeta, Selection, SnapshotStore } from '../shell/snapshot';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
 import { useUiStore } from './uiStore';
 import { PatchCanvas, type Canvas } from '../types';
@@ -33,12 +34,24 @@ import { loadNodeFonts } from '../lib/nodeFonts';
 
 export interface RecentProject {
   name: string;
-  path: string;       // fs path (Node) or handle name (Web, informational only)
+  path: string;       // fs path (Node) or handle name (Web, informational only); `copy:<id>` for a copy
   lastOpened: string;  // ISO timestamp
+  /** A folder, or a view-only copy in the site's storage. Entries saved before copies existed have none: folders. */
+  kind?: 'folder' | 'copy';
+  copyId?: string;
+  /** When the copy was made, in ms since the epoch. */
+  copiedAt?: number;
 }
 
 const RECENT_PROJECTS_KEY = 'archcanvas:recentProjects';
+/** Folders kept in Recent. Copies don't count: a copy's entry is the only way back to it, so it stays until removed. */
 const MAX_RECENT_PROJECTS = 5;
+
+/** Opening a copy whose files the browser has cleared. */
+export const COPY_GONE_TEXT = 'This copy is gone — pick the folder again';
+/** Copying a project with the site's storage full. */
+export const COPY_NO_SPACE_TEXT =
+  "There isn't enough storage for this copy. Remove a copy from Recent, then pick the folder again.";
 
 // ---------------------------------------------------------------------------
 // localStorage helpers (safe for SSR / Node / test environments)
@@ -84,22 +97,25 @@ function persistRecentProjects(projects: RecentProject[]): void {
   }
 }
 
-function addToRecent(
-  current: RecentProject[],
-  name: string,
-  path: string,
-): RecentProject[] {
-  const entry: RecentProject = {
-    name,
-    path,
-    lastOpened: new Date().toISOString(),
-  };
-  // Remove existing entry with the same path (dedup)
-  const filtered = current.filter((p) => p.path !== path);
-  // Add to front, enforce max
-  const next = [entry, ...filtered].slice(0, MAX_RECENT_PROJECTS);
+function addToRecent(current: RecentProject[], entry: Omit<RecentProject, 'lastOpened'>): RecentProject[] {
+  // Remove existing entry with the same path (dedup), add to the front, keep at most MAX_RECENT_PROJECTS folders.
+  let folders = 0;
+  const next = [{ ...entry, lastOpened: new Date().toISOString() }, ...current.filter((p) => p.path !== entry.path)]
+    .filter((p) => p.kind === 'copy' || ++folders <= MAX_RECENT_PROJECTS);
   persistRecentProjects(next);
   return next;
+}
+
+function removeFromRecent(current: RecentProject[], path: string): RecentProject[] {
+  const next = current.filter((p) => p.path !== path);
+  persistRecentProjects(next);
+  return next;
+}
+
+const copyPath = (copyId: string) => `copy:${copyId}`;
+
+function copyEntry(meta: CopyMeta): Omit<RecentProject, 'lastOpened'> {
+  return { name: meta.name, path: copyPath(meta.id), kind: 'copy', copyId: meta.id, copiedAt: meta.copiedAt };
 }
 
 // ---------------------------------------------------------------------------
@@ -115,6 +131,52 @@ export function setFilePicker(picker: FilePicker | null): void {
 
 function getFilePicker(): FilePicker {
   return _filePicker ?? createFilePicker();
+}
+
+// ---------------------------------------------------------------------------
+// View-only copies (browsers without folder access)
+// ---------------------------------------------------------------------------
+
+let _snapshotStore: SnapshotStore | null = null;
+
+/** Inject the copies' store (primarily for testing). With null, the browser's store is made on next use. */
+export function setSnapshotStore(store: SnapshotStore | null): void {
+  _snapshotStore = store;
+}
+
+/**
+ * One store for the page: it asks the browser to keep the site's storage on its first copy only, so a
+ * declined prompt doesn't come back with every copy. Loaded on demand, like the folder reader.
+ */
+async function snapshotStore(): Promise<SnapshotStore> {
+  if (!_snapshotStore) {
+    const { browserSnapshotStore } = await import('../shell/snapshot');
+    _snapshotStore ??= browserSnapshotStore();
+  }
+  return _snapshotStore;
+}
+
+let _copyPicker: (() => void) | null = null;
+
+/**
+ * Registers what shows the folder input Open… uses on a browser without folder access (the input on
+ * screen). Returns the unregister, which leaves a newer registration in place.
+ */
+export function registerCopyPicker(show: () => void): () => void {
+  _copyPicker = show;
+  return () => {
+    if (_copyPicker === show) _copyPicker = null;
+  };
+}
+
+type PickedCopy = Extract<Selection, { ok: true }>;
+
+/** The pick waiting on "Replace the copy of …?". */
+let _pendingPick: PickedCopy | null = null;
+
+function copyFailure(err: unknown): string {
+  if ((err as { name?: unknown } | null)?.name === 'QuotaExceededError') return COPY_NO_SPACE_TEXT;
+  return `Couldn't copy the project: ${err instanceof Error ? err.message : String(err)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -168,6 +230,19 @@ interface FileStoreState {
   /** What a successful Open does once the folder is chosen: load it, list it in recents, keep its handle. */
   openPickedFolder: (source: ProjectSource) => Promise<void>;
   openRecent: (path: string) => Promise<void>;
+  /**
+   * What a browser without folder access does with a picked folder: copies its project into the site's
+   * storage and opens the copy view only. The same project name asks first (`pendingReplace`).
+   */
+  pickCopy: (files: File[]) => Promise<void>;
+  /** Opens a copy from Recent, with no pick. A copy whose files are gone says so and leaves Recent. */
+  openCopy: (copyId: string) => Promise<void>;
+  /** Deletes a copy and its Recent entry. */
+  removeCopy: (copyId: string) => Promise<void>;
+  /** A pick whose project already has copies (newest first), waiting on "Replace the copy of …?". */
+  pendingReplace: { name: string; existing: CopyMeta[] } | null;
+  /** Replace refreshes the newest copy; Keep both adds another; cancel changes nothing. */
+  resolveReplace: (choice: 'replace' | 'keep-both' | 'cancel') => Promise<void>;
   save: () => Promise<void>;
   isDirty: () => boolean;
   completeOnboarding: (type: 'blank' | 'agent' | 'template', template?: import('../core/templates/schema').ArchTemplate) => Promise<void>;
@@ -285,6 +360,29 @@ async function endDiffViews(): Promise<void> {
   useDiffStore.getState().clear();
 }
 
+/** A copy that can't be made or opened: an open project stays, with the reason in its banner; the start screen shows it. */
+function reportCopyFailure(error: string): void {
+  useFileStore.setState(useFileStore.getState().status === 'loaded' ? { error } : { status: 'error', error });
+}
+
+/** Makes the copy (over copy `replaceId` when given), lists it in Recent, and opens it. */
+async function copyAndOpen(picked: PickedCopy, replaceId: string | null): Promise<void> {
+  const { getState, setState } = useFileStore;
+  // The start screen says it's working; an open project stays on screen until the copy opens.
+  if (getState().status !== 'loaded') setState({ status: 'loading', error: null });
+  let meta: CopyMeta;
+  try {
+    const store = await snapshotStore();
+    meta = replaceId === null ? await store.create(picked) : await store.replace(replaceId, picked);
+  } catch (err) {
+    reportCopyFailure(copyFailure(err));
+    return;
+  }
+  // Listed as soon as it exists: the entry is the way to reopen, replace or remove it, even if it then fails to open.
+  setState({ recentProjects: addToRecent(getState().recentProjects, copyEntry(meta)) });
+  await getState().openCopy(meta.id);
+}
+
 export const useFileStore = create<FileStoreState>((set, get) => ({
   project: null,
   dirtyCanvases: new Set(),
@@ -293,6 +391,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   source: null,
   fs: null,
   recentProjects: loadRecentProjects(),
+  pendingReplace: null,
   projectPath: null,
   extendsBase: undefined,
 
@@ -564,13 +663,14 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   // -----------------------------------------------------------------------
 
   open: async () => {
-    // ProjectGate already hides the "Open…" affordance when the browser has no
-    // directory picker (non-Chromium web). Without this guard, the Cmd/Ctrl+O
-    // shortcut would still reach the picker and throw. Make that a deliberate
-    // no-op.
-    if (!isDirectoryPickerSupported()) return;
-
     if (get().error) set({ error: null });
+    // Without folder access, Open… copies a folder to view. The input shows in this call, while the click or
+    // key press still allows it; the folder arrives in `pickCopy`.
+    if (!isDirectoryPickerSupported()) {
+      _copyPicker?.();
+      return;
+    }
+
     let picked: ProjectSource | null;
     try {
       picked = await getFilePicker().pickDirectory();
@@ -615,7 +715,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       const projectName = get().project?.root.data.project?.name ?? 'Unknown';
       const path = fs.getPath() ?? fs.getName();
       set({
-        recentProjects: addToRecent(get().recentProjects, projectName, path),
+        recentProjects: addToRecent(get().recentProjects, { name: projectName, path }),
       });
 
       // Persist directory handle in IndexedDB for web Open Recent
@@ -662,6 +762,76 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     } catch {
       set({ error: 'Failed to open recent project.' });
     }
+  },
+
+  pickCopy: async (files) => {
+    let picked: PickedCopy;
+    try {
+      const { selectProjectFiles } = await import('../shell/snapshot');
+      const selection = await selectProjectFiles(files);
+      if (!selection.ok) {
+        reportCopyFailure(selection.reason);
+        return;
+      }
+      picked = selection;
+      const existing = await (await snapshotStore()).findByName(picked.name);
+      if (existing.length > 0) {
+        _pendingPick = picked;
+        set({ pendingReplace: { name: picked.name, existing } });
+        return;
+      }
+    } catch (err) {
+      // After an update the banner explains it (AppUpdatedBanner).
+      if (useUiStore.getState().appUpdated) return;
+      reportCopyFailure(copyFailure(err));
+      return;
+    }
+    await copyAndOpen(picked, null);
+  },
+
+  resolveReplace: async (choice) => {
+    const pending = get().pendingReplace;
+    const picked = _pendingPick;
+    // Cleared before anything else, so the prompt closes once, whatever the choice.
+    _pendingPick = null;
+    set({ pendingReplace: null });
+    if (!pending || !picked || choice === 'cancel') return;
+    // Copies of one name are listed newest first; Replace refreshes the newest, the one the prompt names.
+    await copyAndOpen(picked, choice === 'replace' ? pending.existing[0].id : null);
+  },
+
+  openCopy: async (copyId) => {
+    let store: SnapshotStore;
+    let opened: Awaited<ReturnType<SnapshotStore['open']>>;
+    try {
+      store = await snapshotStore();
+      opened = await store.open(copyId);
+    } catch (err) {
+      if (useUiStore.getState().appUpdated) return;
+      reportCopyFailure(`Couldn't open the copy: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (!opened.ok) {
+      set({ recentProjects: removeFromRecent(get().recentProjects, copyPath(copyId)) });
+      // What is left of it (its record, or files the browser kept) goes too. Failing that changes nothing
+      // the person sees: the copy is gone either way.
+      await store.remove(copyId).catch((err: unknown) => console.error('[fileStore] Removing a gone copy failed:', err));
+      reportCopyFailure(COPY_GONE_TEXT);
+      return;
+    }
+    await get().openProject(opened.source);
+  },
+
+  removeCopy: async (copyId) => {
+    try {
+      await (await snapshotStore()).remove(copyId);
+    } catch (err) {
+      if (useUiStore.getState().appUpdated) return;
+      // The entry stays, so removing can be tried again.
+      set({ error: `Couldn't remove the copy: ${err instanceof Error ? err.message : String(err)}` });
+      return;
+    }
+    set({ recentProjects: removeFromRecent(get().recentProjects, copyPath(copyId)) });
   },
 
   save: async () => {
@@ -784,7 +954,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // 4. Update recents (only if loaded successfully)
     if (get().status === 'loaded') {
       const path = fs.getPath() ?? fs.getName();
-      set({ recentProjects: addToRecent(get().recentProjects, name, path) });
+      set({ recentProjects: addToRecent(get().recentProjects, { name, path }) });
     }
   },
 }));

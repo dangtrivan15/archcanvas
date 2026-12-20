@@ -3,8 +3,12 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFileStore } from '@/store/fileStore';
 import { Shine } from '@/components/ui/shine';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
+import { X } from 'lucide-react';
 import { AppUpdatedBanner } from './AppUpdatedBanner';
 import { FileErrorBanner } from './FileErrorBanner';
+import { CopyFolderInput } from './CopyFolderInput';
+import { ReplaceCopyDialog } from './ReplaceCopyDialog';
+import { relativeTime } from '@/lib/relativeTime';
 import { isDirectoryPickerSupported } from '@/platform/filePicker';
 import { localFolderSource } from '@/platform/projectSource';
 import { duration, ease } from '@/lib/motion';
@@ -14,6 +18,8 @@ import { duration, ease } from '@/lib/motion';
  *
  * Provides a single "Open…" action that picks a directory. The system
  * auto-detects new vs existing projects by checking for .archcanvas/main.yaml.
+ * Without folder access (Safari, Firefox, every iPad browser) it is "Open a folder
+ * to view" instead: the folder's project is copied and opened view only.
  *
  * Shows error state if the last open attempt failed.
  *
@@ -173,53 +179,92 @@ export function ProjectGate() {
         </AnimatePresence>
 
         {pickerUnsupported ? (
-          <motion.div
-            className="w-80 rounded-md border px-4 py-4 text-sm text-foreground"
-            {...fadeUp(0.075)}
-          >
-            <p className="font-medium">This browser isn&apos;t supported</p>
-            <p className="mt-1 text-muted-foreground">
-              ArchCanvas needs a Chromium-based browser (Chrome, Edge, or Brave).
+          <motion.div className="flex w-72 flex-col items-center gap-3 text-center" {...fadeUp(0.075)}>
+            <Shine enableOnHover color="white" opacity={0.15} duration={800}>
+              <button
+                className="w-64 rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:opacity-50"
+                onClick={() => useFileStore.getState().open()}
+                disabled={status === 'loading'}
+              >
+                Open a folder to view
+              </button>
+            </Shine>
+            <p className="text-xs text-muted-foreground">
+              ArchCanvas copies the project&apos;s <code className="font-mono">.archcanvas</code> files and opens them view only.
             </p>
+            <p className="text-xs text-muted-foreground">Adding ArchCanvas to the Home Screen keeps copies longer.</p>
           </motion.div>
         ) : (
-          <>
-            {/* Action buttons */}
-            <motion.div className="flex flex-col gap-3" {...fadeUp(0.075)}>
-              <Shine enableOnHover color="white" opacity={0.15} duration={800}>
+          <motion.div className="flex flex-col gap-3" {...fadeUp(0.075)}>
+            <Shine enableOnHover color="white" opacity={0.15} duration={800}>
+              <button
+                className="w-64 rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:opacity-50"
+                onClick={() => useFileStore.getState().open()}
+                disabled={status === 'loading'}
+              >
+                <span>Open{'\u2026'}</span>
+                <span className="ml-2 text-xs text-muted-foreground">
+                  {'\u2318'}O
+                </span>
+              </button>
+            </Shine>
+          </motion.div>
+        )}
+
+        {/* Recent projects: folders, and view-only copies in the site's storage */}
+        {recentProjects.length > 0 && (
+          <motion.div className="flex flex-col gap-1 w-64" {...fadeUp(0.1)}>
+            <p className="text-xs text-muted-foreground mb-1">Recent</p>
+            {recentProjects.map((rp) =>
+              rp.kind === 'copy' && rp.copyId ? (
+                <RecentCopy key={rp.path} name={rp.name} copyId={rp.copyId} copiedAt={rp.copiedAt} disabled={status === 'loading'} />
+              ) : (
                 <button
-                  className="w-64 rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:opacity-50"
-                  onClick={() => useFileStore.getState().open()}
+                  key={rp.path}
+                  className="w-full rounded-md px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent/40 disabled:opacity-50"
+                  onClick={() => useFileStore.getState().openRecent(rp.path)}
                   disabled={status === 'loading'}
                 >
-                  <span>Open{'\u2026'}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    {'\u2318'}O
-                  </span>
+                  <span className="block truncate">{rp.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{rp.path}</span>
                 </button>
-              </Shine>
-            </motion.div>
-
-            {/* Recent projects */}
-            {recentProjects.length > 0 && (
-              <motion.div className="flex flex-col gap-1 w-64" {...fadeUp(0.1)}>
-                <p className="text-xs text-muted-foreground mb-1">Recent</p>
-                {recentProjects.map((rp) => (
-                  <button
-                    key={rp.path}
-                    className="w-full rounded-md px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent/40 disabled:opacity-50"
-                    onClick={() => useFileStore.getState().openRecent(rp.path)}
-                    disabled={status === 'loading'}
-                  >
-                    <span className="block truncate">{rp.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{rp.path}</span>
-                  </button>
-                ))}
-              </motion.div>
+              ),
             )}
-          </>
+          </motion.div>
         )}
+
+        {/* What Open… shows without folder access, and what it asks when the project already has a copy */}
+        <CopyFolderInput />
+        <ReplaceCopyDialog />
       </div>
+    </div>
+  );
+}
+
+/** A copy's Recent entry: opens with no pick, says when it was copied, and can be removed (which deletes the copy). */
+function RecentCopy({ name, copyId, copiedAt, disabled }: { name: string; copyId: string; copiedAt?: number; disabled: boolean }) {
+  const copied = copiedAt === undefined ? 'view only' : `view only · copied ${relativeTime(copiedAt)}`;
+  return (
+    <div className="flex items-stretch rounded-md transition-colors hover:bg-accent/40">
+      <button
+        className="min-w-0 flex-1 px-3 py-2 text-left text-sm text-foreground disabled:opacity-50"
+        // Copies made within a minute of each other both read "just now"; the exact time tells them apart.
+        title={copiedAt === undefined ? undefined : `Copied ${new Date(copiedAt).toLocaleString()}`}
+        onClick={() => useFileStore.getState().openCopy(copyId)}
+        disabled={disabled}
+      >
+        <span className="block truncate">{name}</span>
+        <span className="block truncate text-xs text-muted-foreground">{copied}</span>
+      </button>
+      <button
+        aria-label={copiedAt === undefined ? `Remove ${name}` : `Remove ${name}, copied ${relativeTime(copiedAt)}`}
+        title="Remove this copy"
+        className="flex shrink-0 items-center justify-center rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50 pointer-coarse:min-w-11"
+        onClick={() => useFileStore.getState().removeCopy(copyId)}
+        disabled={disabled}
+      >
+        <X className="h-4 w-4" aria-hidden />
+      </button>
     </div>
   );
 }

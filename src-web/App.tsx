@@ -17,6 +17,8 @@ import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
 import { ProjectGate } from "@/components/layout/ProjectGate";
 import { AppUpdatedBanner } from "@/components/layout/AppUpdatedBanner";
 import { FileErrorBanner } from "@/components/layout/FileErrorBanner";
+import { CopyFolderInput } from "@/components/layout/CopyFolderInput";
+import { ReplaceCopyDialog } from "@/components/layout/ReplaceCopyDialog";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
@@ -218,6 +220,9 @@ export function App() {
           <RegistryStatusDialog />
           <InstallNodeDefDialog />
           <PublishNodeDefDialog />
+          {/* Open… and ⌘O without folder access, with a project open */}
+          <CopyFolderInput />
+          <ReplaceCopyDialog />
         </div>
       </ReactFlowProvider>
     </TooltipProvider>

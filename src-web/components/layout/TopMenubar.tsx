@@ -18,6 +18,7 @@ import { useUiStore } from "@/store/uiStore";
 import { useProjectWritable } from "@/store/editGate";
 import { checkForUpdatesFromMenu } from "./checkForUpdatesFromMenu";
 import { ViewOnlyChip } from "./ViewOnlyChip";
+import { relativeTime } from "@/lib/relativeTime";
 
 export function TopMenubar() {
   const projectName = useFileStore((s) => s.project?.root.data.project?.name ?? null);
@@ -54,14 +55,28 @@ export function TopMenubar() {
               {recentProjects.length === 0 ? (
                 <MenubarItem disabled>No recent projects</MenubarItem>
               ) : (
-                recentProjects.map((rp) => (
-                  <MenubarItem
-                    key={rp.path}
-                    onClick={() => useFileStore.getState().openRecent(rp.path)}
-                  >
-                    {rp.name}
-                  </MenubarItem>
-                ))
+                recentProjects.map((rp) =>
+                  rp.kind === 'copy' && rp.copyId ? (
+                    // A copy opens here, from the site's storage: a view-only project has nothing unsaved to lose.
+                    <MenubarItem
+                      key={rp.path}
+                      title={rp.copiedAt === undefined ? undefined : `Copied ${new Date(rp.copiedAt).toLocaleString()}`}
+                      onClick={() => useFileStore.getState().openCopy(rp.copyId!)}
+                    >
+                      {rp.name}
+                      {rp.copiedAt !== undefined && (
+                        <MenubarShortcut>view only · copied {relativeTime(rp.copiedAt)}</MenubarShortcut>
+                      )}
+                    </MenubarItem>
+                  ) : (
+                    <MenubarItem
+                      key={rp.path}
+                      onClick={() => useFileStore.getState().openRecent(rp.path)}
+                    >
+                      {rp.name}
+                    </MenubarItem>
+                  ),
+                )
               )}
             </MenubarSubContent>
           </MenubarSub>
