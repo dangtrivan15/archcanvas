@@ -291,7 +291,7 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
                   <DialogTitle>Uninstall {tk}?</DialogTitle>
                   <DialogDescription>
                     The file{' '}
-                    <span className="font-mono text-xs">.archcanvas/nodedefs/{uninstallTarget.namespace}-{uninstallTarget.name}.yaml</span>{' '}
+                    <span className="font-mono text-xs">archcanvas/nodedefs/{uninstallTarget.namespace}-{uninstallTarget.name}.yaml</span>{' '}
                     will be removed and the lockfile entry cleared.
                     {collidesWithBuiltin && (
                       <>
@@ -355,7 +355,7 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
       {/* Actions */}
       <div className="flex items-center justify-between pt-2 border-t border-border">
         <span className="text-xs text-muted-foreground">
-          .archcanvas/nodedefs/
+          archcanvas/nodedefs/
         </span>
         <button
           data-testid="registry-reload-btn"

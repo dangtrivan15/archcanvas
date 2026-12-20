@@ -1,6 +1,6 @@
 export const GUIDE_MARKDOWN = `# ArchCanvas format guide for AI agents
 
-ArchCanvas keeps a software architecture as YAML files under \`.archcanvas/\`. You edit those files directly. The \`archcanvas\` CLI checks your work and describes what exists. It never edits your design files, except that \`update\` moves a pin's \`rev\` in \`main.yaml\` and \`fmt\` rewrites them in the form the app saves; downloaded projects go to \`.archcanvas/vendor/\`.
+ArchCanvas keeps a software architecture as YAML files under \`archcanvas/\`. You edit those files directly. The \`archcanvas\` CLI checks your work and describes what exists. It never edits your design files, except that \`update\` moves a pin's \`rev\` in \`main.yaml\` and \`fmt\` rewrites them in the form the app saves; downloaded projects go to \`archcanvas/vendor/\`.
 
 The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix findings, repeat. Run \`archcanvas catalog\` before choosing node types.
 
@@ -16,7 +16,7 @@ The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix fin
 ## 2. File layout
 
 ~~~
-<repo>/.archcanvas/
+<repo>/archcanvas/
   main.yaml            root canvas (required); may carry project:, projects:, extends:, trustLevels: and default:
   api.yaml             subsystem canvases, flat; the file name is the canvas name
   nodedefs/            project-local node types (optional)
@@ -24,7 +24,7 @@ The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix fin
   layout/              node positions (planned for a later release)
 ~~~
 
-- Subsystem files are flat: \`.archcanvas/<name>.yaml\`, never nested folders. File names are unique across the project. A \`ref\` is that file name, ending in \`.yaml\` (\`ref: orders.yaml\`); a path, a folder or another extension is a \`ref-invalid\` error.
+- Subsystem files are flat: \`archcanvas/<name>.yaml\`, never nested folders. File names are unique across the project. A \`ref\` is that file name, ending in \`.yaml\` (\`ref: orders.yaml\`); a path, a folder or another extension is a \`ref-invalid\` error.
 - In a project that extends another (section 7), every canvas file is a patch over the base, not a full canvas.
 - Do not write node positions, and keep any that are already there. The app places nodes that have no position; once someone arranges a canvas in the app, it saves every node's position.
 - Leave \`nodedefs/\` and \`registry.lock.yaml\` alone unless you are defining a new type.
@@ -49,7 +49,7 @@ nodes:
   - id: object-store
     type: data/object-storage
   - id: agent-runtime             # a subsystem: a ref node, no type
-    ref: agent-runtime.yaml       # file inside .archcanvas/
+    ref: agent-runtime.yaml       # file inside archcanvas/
 edges:
   - from: { node: api }
     to: { node: object-store }     # add port: <name> only to pin a port
@@ -233,7 +233,7 @@ A project may extend one other project, its **base**. It takes the base's whole 
 The **resolved view** is the project's canvases with every patch applied, down the whole chain. \`validate\` and the query commands analyse it, and \`archcanvas resolve\` prints it. The app shows the resolved view too: the base's nodes with what this project adds or changes marked. Edits to base nodes are saved as patch entries in this project's own files, and the base is never written.
 
 ~~~yaml
-# local/.archcanvas/main.yaml
+# local/archcanvas/main.yaml
 apiVersion: v1
 extends: app                       # names an entry in projects:
 projects:
@@ -260,10 +260,10 @@ nodes:
 **Pinned projects.** Every \`projects:\` entry, whether \`extends\` or a link names it, is a git pin:
 - \`git\`: \`https://github.com/<owner>/<repo>\`, a GitHub repository. A \`.git\` suffix or a trailing \`/\` is allowed.
 - \`rev\`: the commit to read, exactly 40 hex characters. A branch or tag name is not accepted.
-- \`path\` (optional): the folder inside the repo that holds the project's \`.archcanvas/\`, counted from the repo root. Leave it out for the repo root. It has no \`..\` segment, no leading \`/\` and no backslash; a leading \`./\` is fine.
+- \`path\` (optional): the folder inside the repo that holds the project's \`archcanvas/\`, counted from the repo root. Leave it out for the repo root. It has no \`..\` segment, no leading \`/\` and no backslash; a leading \`./\` is fine.
 - An entry with \`path:\` and no \`git:\` is a local folder. Local folders are not supported: add \`git\` and \`rev\`, and make \`path\` the folder inside that repo. Such an entry is a \`base-unloadable\` error for \`extends\` and a \`link-project-invalid\` error for a link.
-- ArchCanvas downloads the commit's \`<path>/.archcanvas/\` into \`.archcanvas/vendor/github.com/<owner>/<repo>/<rev>/<path>\` in the project you opened, and adds \`vendor/\` to \`.archcanvas/.gitignore\`. The copy is read-only: **never edit \`.archcanvas/vendor/\`**. A copy that is incomplete or changed is downloaded again.
-- Never commit \`.archcanvas/vendor/\`: a copy present in a checkout is trusted, in CI too.
+- ArchCanvas downloads the commit's \`<path>/archcanvas/\` into \`archcanvas/vendor/github.com/<owner>/<repo>/<rev>/<path>\` in the project you opened, and adds \`vendor/\` to \`archcanvas/.gitignore\`. The copy is read-only: **never edit \`archcanvas/vendor/\`**. A copy that is incomplete or changed is downloaded again.
+- Never commit \`archcanvas/vendor/\`: a copy present in a checkout is trusted, in CI too.
 - A finding that carries \`project: <name>\` is about that project's files. Fix it in that project's repo and move the pin to the new commit, or patch it here.
 - \`archcanvas update <name>\` moves the entry to the latest commit of the repo's default branch. It also adds the \`rev\` to an entry that has none. Edit \`rev\` by hand when you want a specific commit.
 - Downloading needs network access to GitHub. A private repo needs a token: the CLI reads \`GH_TOKEN\`, then \`GITHUB_TOKEN\`, then \`gh auth token\`. A missing or unusable token is reported as such. The web app never holds a token: for a private repo it uses the copy the CLI downloaded, so run \`archcanvas validate\` in the project folder.
@@ -350,7 +350,7 @@ nodes:
 \`base\` holds the design: \`api → agent-runtime\` (gRPC) and \`agent-runtime → object-store\` (HTTPS), with no zones. Three projects extend it: \`local\` (shown in section 7), \`cluster\` and \`remote-worker\`. Each declares \`extends: app\` with a \`projects:\` entry \`app\` that pins the repo holding \`base\`.
 
 ~~~yaml
-# cluster/.archcanvas/main.yaml
+# cluster/archcanvas/main.yaml
 apiVersion: v1
 extends: app
 projects:
@@ -381,7 +381,7 @@ edges:
 ~~~
 
 ~~~yaml
-# remote-worker/.archcanvas/main.yaml, after the extends: and projects: lines
+# remote-worker/archcanvas/main.yaml, after the extends: and projects: lines
 trustLevels: [untrusted, platform]
 default: provider
 nodes:
@@ -449,9 +449,9 @@ nodes:
 ~~~
 
 - A project in your own \`extends\` chain is a valid link target, and so is a top-level ref node (a subsystem's stand-in), but a node inside a subsystem is not. A link into your own chain is redundant when the stand-in *is* that node: it is already in your resolved view, so patch it instead. Use a link when the stand-in is another instance of it, such as a second copy that runs in a different zone: patching would merge the two into one node and hide the crossing between them.
-- The target is a top-level node in the linked project's \`.archcanvas/main.yaml\`. Nothing deeper is addressable. When the linked project extends another, the target is a top-level node of its resolved root.
+- The target is a top-level node in the linked project's \`archcanvas/main.yaml\`. Nothing deeper is addressable. When the linked project extends another, the target is a top-level node of its resolved root.
 - The stand-in is an ordinary node: place it in a zone, draw edges to it. Its type and name belong to this project.
-- Each \`projects:\` entry is a git pin (section 7). The linked project is read from its copy under \`.archcanvas/vendor/\`.
+- Each \`projects:\` entry is a git pin (section 7). The linked project is read from its copy under \`archcanvas/vendor/\`.
 - Findings: \`link-project-undeclared\`, \`link-project-invalid\` (the entry is not a valid pin, for example it has no \`rev\` or a local \`path:\`) and \`link-target-missing\` (errors); \`link-project-unreachable\` (info; error with \`--require-projects\`); \`link-project-unsupported-version\` (warning; error with \`--require-projects\`).
 - In an extending project, link findings cover the whole resolved view, inherited links included (section 7).
 - Link only to projects you depend on.
@@ -461,9 +461,9 @@ nodes:
 - Canvases carry \`apiVersion: v1\` (a canvas without it is v0 and still valid). Layout files carry \`kind\` and \`apiVersion: v1\`.
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
 - An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
-- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`.archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files or anything under \`vendor/\`. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
+- \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files or anything under \`vendor/\`. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
 - \`symlink-ignored\` (warning): a symbolic link below the project root that a check met, with its own path. ArchCanvas does not follow links, so what it leads to counts as missing; the app cannot see links, so only the CLI reports this.
-- \`nodedef-copy-outdated\` (warning): a file in this project's \`.archcanvas/nodedefs/\` is a copy of a built-in type that is not newer than the built-in, and the lockfile does not record it as the project's own, so the built-in is used. Raise the copy's version to use it, or delete the file to use the built-in. A base's are never reported.
+- \`nodedef-copy-outdated\` (warning): a file in this project's \`archcanvas/nodedefs/\` is a copy of a built-in type that is not newer than the built-in, and the lockfile does not record it as the project's own, so the built-in is used. Raise the copy's version to use it, or delete the file to use the built-in. A base's are never reported.
 - \`yaml-comment\` (info): one of this project's own canvas files has YAML comments, listed by line. Move what a reader needs into a \`description\`, or delete them. A base's files are never reported.
 - Other integrity findings: \`file-unparseable\`, \`file-invalid\`, \`ref-load-failed\`, \`ref-invalid\` (a \`ref\` that is not a flat \`.yaml\` file name), \`ref-cycle\` (errors).
 
@@ -497,14 +497,14 @@ Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the re
 
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.
-- \`--root\` defaults to the nearest folder upward containing \`.archcanvas/\`.
+- \`--root\` defaults to the nearest folder upward containing \`archcanvas/\`.
 - Exit codes: \`0\` nothing at or above the threshold (default \`error\`); \`1\` findings at or above it; \`2\` cannot evaluate (usage error, no \`main.yaml\`, an unparseable or unsupported \`main.yaml\`, or a base that cannot be used).
 - With \`--json\`, stdout is one document:
 
 ~~~json
 { "apiVersion": "v1", "command": "validate", "root": "/work/repo",
   "result": { "findings": [
-    { "id": "link-target-missing", "severity": "error", "file": ".archcanvas/main.yaml",
+    { "id": "link-target-missing", "severity": "error", "file": "archcanvas/main.yaml",
       "address": "main:core-worker", "message": "..." } ],
     "summary": { "error": 1, "critical": 0, "warning": 0, "info": 0 } } }
 ~~~
@@ -512,7 +512,7 @@ Exit codes and output:
 - \`root\` is the project root; it is omitted when none was resolved (for example on a usage error). \`--help --json\` returns \`{ "result": { "usage": "..." } }\`.
 - A failure with exit \`2\` prints \`{ "apiVersion": "v1", "command": "...", "root": "...", "error": { "code": "...", "message": "..." } }\` instead of \`result\`. Error codes:
   - \`usage\`: a bad command, flag or argument, or no command;
-  - \`project-not-found\`: no \`.archcanvas/\` folder at \`--root\` or above the working directory;
+  - \`project-not-found\`: no \`archcanvas/\` folder at \`--root\` or above the working directory;
   - \`project-unloadable\`: this project's \`main.yaml\` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read;
   - \`base-unreachable\`, \`base-unloadable\`, \`extends-cycle\`: the base cannot be used (section 7);
   - \`canvas-unknown\`: \`resolve --canvas\` names no canvas in the resolved view;

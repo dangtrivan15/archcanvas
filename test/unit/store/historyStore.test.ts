@@ -29,7 +29,7 @@ async function setupStores() {
   useHistoryStore.getState().clear();
 
   const fs = new InMemoryFileSystem();
-  fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
+  fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
 
   await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();

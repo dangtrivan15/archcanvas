@@ -30,7 +30,7 @@ async function setupStores() {
     error: null,
   });
   const fs = new InMemoryFileSystem();
-  fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
+  fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
   await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();
   return fs;
@@ -60,7 +60,7 @@ describe('graphStore.createSubsystem', () => {
     expect(child).toBeDefined();
     expect(child!.data.type).toBe('compute/service');
     expect(child!.data.displayName).toBe('Order Service');
-    expect(child!.filePath).toBe('.archcanvas/order-svc.yaml');
+    expect(child!.filePath).toBe('archcanvas/order-svc.yaml');
   });
 
   it('marks both parent and child as dirty', () => {
@@ -137,7 +137,7 @@ describe('graphStore.createSubsystem', () => {
 
     it('creates the file the caller named and points the ref at it', () => {
       expect(make('billing.yaml').ok).toBe(true);
-      expect(useFileStore.getState().getCanvas('order-svc')!.filePath).toBe('.archcanvas/billing.yaml');
+      expect(useFileStore.getState().getCanvas('order-svc')!.filePath).toBe('archcanvas/billing.yaml');
       const node = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === 'order-svc');
       expect(node).toMatchObject({ ref: 'billing.yaml' });
     });
@@ -167,7 +167,7 @@ describe('graphStore.createSubsystem in a plain project with files on disk', () 
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
     resetSessionFiles();
     fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/main.yaml': makeMainYaml(), '.archcanvas/stray.yaml': STRAY });
+    fs.seed({ 'archcanvas/main.yaml': makeMainYaml(), 'archcanvas/stray.yaml': STRAY });
     await useFileStore.getState().openProject(memorySource(fs));
     await useRegistryStore.getState().initialize();
   });
@@ -188,32 +188,32 @@ describe('graphStore.createSubsystem in a plain project with files on disk', () 
   it('a derived id that matches a file on disk gets a -2 name; save and reload stay clean', async () => {
     const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'stray', type: 'compute/service' });
     expect(r.ok).toBe(true);
-    expect(useFileStore.getState().getCanvas('stray')!.filePath).toBe('.archcanvas/stray-2.yaml');
+    expect(useFileStore.getState().getCanvas('stray')!.filePath).toBe('archcanvas/stray-2.yaml');
     await useFileStore.getState().saveAll(fs);
     expect(useFileStore.getState().error).toBeNull();
     await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().project!.errors).toEqual([]);
     expect(useFileStore.getState().getCanvas('stray')!.data.type).toBe('compute/service');
-    expect(fs.getAll()['.archcanvas/stray.yaml']).toBe(STRAY);
+    expect(fs.getAll()['archcanvas/stray.yaml']).toBe(STRAY);
   });
 });
 
-describe('a file an agent adds under .archcanvas after the project opened', () => {
+describe('a file an agent adds under archcanvas after the project opened', () => {
   it('is not taken by a new subsystem once the watcher has polled', async () => {
     vi.useFakeTimers();
     useFileStore.setState({ project: null, fs: null, dirtyCanvases: new Set(), status: 'idle', error: null });
     const unwatch = watchProjectFiles();
     try {
       const fs = new InMemoryFileSystem();
-      fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
+      fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
       await useFileStore.getState().openProject(memorySource(fs));
       await useRegistryStore.getState().initialize();
       // Referenced by nothing yet, so only a listing of the folder can know the name is taken.
-      await fs.writeFile('.archcanvas/late.yaml', 'type: compute/service\n');
+      await fs.writeFile('archcanvas/late.yaml', 'type: compute/service\n');
       await vi.advanceTimersByTimeAsync(3000 + 50);
       const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'late', type: 'compute/service' });
       expect(r.ok).toBe(true);
-      expect(useFileStore.getState().getCanvas('late')!.filePath).toBe('.archcanvas/late-2.yaml');
+      expect(useFileStore.getState().getCanvas('late')!.filePath).toBe('archcanvas/late-2.yaml');
     } finally {
       unwatch();
       vi.useRealTimers();

@@ -19,7 +19,7 @@ const registryWith = (def: NodeDef) =>
 
 beforeEach(() => {
   const root = {
-    filePath: '.archcanvas/main.yaml',
+    filePath: 'archcanvas/main.yaml',
     data: { nodes: [{ id: 'q', type: 'local/queue', displayName: 'Orders' }] },
   };
   useFileStore.setState({

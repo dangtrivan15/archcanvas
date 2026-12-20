@@ -24,7 +24,7 @@ function hasProjectDir(dir: string): boolean {
   return existsSync(p) && statSync(p).isDirectory();
 }
 
-/** Nearest folder upward from `cwd` containing `.archcanvas/`, or the explicit `--root`. */
+/** Nearest folder upward from `cwd` containing `archcanvas/`, or the explicit `--root`. */
 export function findRoot(cwd: string, explicit?: string): string {
   if (explicit !== undefined) {
     let dir = resolve(cwd, explicit);
@@ -135,7 +135,7 @@ async function inheritedTypes(base: FileSystem): Promise<{ defs: Map<string, Nod
 
 /**
  * Resolves the project and its `extends` chain once, then builds the registry from that chain (no store).
- * Pinned projects are read from their copies under `.archcanvas/vendor/`, downloaded first when a copy
+ * Pinned projects are read from their copies under `archcanvas/vendor/`, downloaded first when a copy
  * is missing or changed. A `main.yaml` that cannot load becomes `project-unloadable`; a base that cannot
  * be downloaded, is declared wrongly or cannot load, or loops becomes `base-unreachable`,
  * `base-unloadable` or `extends-cycle`.

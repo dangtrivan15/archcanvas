@@ -52,12 +52,12 @@ describe('GitHub client over a real socket', () => {
       {
         owner: 'fixtures',
         repo: 'proj',
-        commits: { [REV]: { 'svc/.archcanvas/main.yaml': 'name: svc\n', 'svc/readme.md': 'x' } },
+        commits: { [REV]: { 'svc/archcanvas/main.yaml': 'name: svc\n', 'svc/readme.md': 'x' } },
       },
     ]);
     const deps = { fetch: await serve(fake) };
     const files = await listProjectFiles(pin, deps);
-    expect(files.map((f) => f.path)).toEqual(['.archcanvas/main.yaml']);
+    expect(files.map((f) => f.path)).toEqual(['archcanvas/main.yaml']);
     const bytes = await downloadFile(pin, files[0], deps);
     expect(new TextDecoder().decode(bytes)).toBe('name: svc\n');
   });

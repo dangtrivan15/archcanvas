@@ -9,8 +9,8 @@ import { fakeGitHub } from '../../../helpers/fakeGitHub';
 
 const OLD = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
-const FILES = { 'svc/.archcanvas/main.yaml': 'project:\n  name: Svc\n' };
-const MAIN = '.archcanvas/main.yaml';
+const FILES = { 'svc/archcanvas/main.yaml': 'project:\n  name: Svc\n' };
+const MAIN = 'archcanvas/main.yaml';
 
 function github() {
   return fakeGitHub([
@@ -29,7 +29,7 @@ const main = (rev?: string) => `# my project\nproject:\n  name: App\nprojects:\n
 
 async function setup(text: string) {
   const fs = new InMemoryFileSystem();
-  await fs.writeFile('.archcanvas/main.yaml', text);
+  await fs.writeFile('archcanvas/main.yaml', text);
   const fake = github();
   const deps: EnsureDeps = { fetch: fake.fetch, tokenFor: async () => undefined };
   return { fs, deps };
@@ -40,14 +40,14 @@ describe('updatePin', () => {
     const { fs, deps } = await setup(main(OLD));
     const result = await updatePin(fs, 'core', deps);
     expect(result).toEqual({ name: 'core', from: OLD, to: HEAD, branch: 'main', changed: true });
-    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(main(HEAD));
+    expect(await fs.readFile('archcanvas/main.yaml')).toBe(main(HEAD));
   });
 
   it('adds rev to a pin that has none', async () => {
     const { fs, deps } = await setup(main());
     const result = await updatePin(fs, 'core', deps);
     expect(result).toEqual({ name: 'core', to: HEAD, branch: 'main', changed: true });
-    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(
+    expect(await fs.readFile('archcanvas/main.yaml')).toBe(
       `# my project\nproject:\n  name: App\nprojects:\n  core:\n    git: https://github.com/acme/proj\n    rev: ${HEAD}\n    path: svc\n`,
     );
   });
@@ -57,7 +57,7 @@ describe('updatePin', () => {
     const { fs, deps } = await setup(text);
     const result = await updatePin(fs, 'core', deps);
     expect(result).toEqual({ name: 'core', from: HEAD, to: HEAD, branch: 'main', changed: false });
-    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(text);
+    expect(await fs.readFile('archcanvas/main.yaml')).toBe(text);
   });
 
   it('says why main.yaml cannot be read', async () => {
@@ -86,7 +86,7 @@ describe('updatePin', () => {
     const { fs, deps } = await setup(main(OLD));
     await updatePin(fs, 'core', deps);
     const pin = parsePin('core', { git: 'https://github.com/acme/proj', rev: HEAD, path: 'svc' });
-    expect(await fs.exists(`${copyDir(pin)}/.archcanvas/main.yaml`)).toBe(true);
+    expect(await fs.exists(`${copyDir(pin)}/archcanvas/main.yaml`)).toBe(true);
   });
 
   it('download: false writes the new rev and downloads nothing', async () => {
@@ -100,7 +100,7 @@ describe('updatePin', () => {
       'GET https://api.github.com/repos/acme/proj',
       'GET https://api.github.com/repos/acme/proj/commits/main',
     ]);
-    expect(await fs.exists('.archcanvas/vendor')).toBe(false);
+    expect(await fs.exists('archcanvas/vendor')).toBe(false);
   });
 
   describe('main.yaml changed by someone else while Update runs', () => {
@@ -124,7 +124,7 @@ describe('updatePin', () => {
       ]);
       expect(await fs.readFile(MAIN)).toBe(SAVED);
       expect(beforeWrite).not.toHaveBeenCalled();
-      expect(await fs.exists('.archcanvas/vendor')).toBe(false);
+      expect(await fs.exists('archcanvas/vendor')).toBe(false);
     });
   });
 
@@ -147,7 +147,7 @@ describe('updatePin', () => {
       }).catch((x) => x);
       expect(e).toBe(stop);
       expect(await fs.readFile(MAIN)).toBe(main(OLD));
-      expect(await fs.exists('.archcanvas/vendor')).toBe(false);
+      expect(await fs.exists('archcanvas/vendor')).toBe(false);
     });
 
     it('is not called when the rev is already the head', async () => {
@@ -175,7 +175,7 @@ describe('updatePin', () => {
           owner: 'acme',
           repo: 'proj',
           branches: { main: HEAD },
-          commits: { [OLD]: FILES, [HEAD]: { 'elsewhere/.archcanvas/main.yaml': 'project:\n  name: Svc\n' } },
+          commits: { [OLD]: FILES, [HEAD]: { 'elsewhere/archcanvas/main.yaml': 'project:\n  name: Svc\n' } },
         },
       ]);
 

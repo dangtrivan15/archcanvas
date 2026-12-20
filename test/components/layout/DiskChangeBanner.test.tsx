@@ -20,7 +20,7 @@ const CURRENT = '__root__';
 function conflict(over: Partial<DiskConflict> = {}): DiskConflict {
   return {
     canvasId: CURRENT,
-    filePath: '.archcanvas/main.yaml',
+    filePath: 'archcanvas/main.yaml',
     kind: 'changed',
     origin: 'watch',
     disk: { content: 'x', hash: 'h' },
@@ -108,18 +108,18 @@ describe('DiskChangeBanner', () => {
     ['Is this a canvas?', 'Is this a canvas?'],
   ])('read-only ends the issue message %j as one sentence', (message, sentence) => {
     useDiskSyncStore.setState({
-      readOnly: new Map([[CURRENT, { code: 'file-unparseable', severity: 'error', file: '.archcanvas/main.yaml', message }]]),
+      readOnly: new Map([[CURRENT, { code: 'file-unparseable', severity: 'error', file: 'archcanvas/main.yaml', message }]]),
     });
     render(<DiskChangeBanner />);
     expect(screen.getByRole('status').textContent).toBe(
-      `.archcanvas/main.yaml cannot be loaded: ${sentence} The canvas is read-only until the file is fixed.`,
+      `archcanvas/main.yaml cannot be loaded: ${sentence} The canvas is read-only until the file is fixed.`,
     );
   });
 
   it('read-only shows the issue message and no buttons', () => {
     useDiskSyncStore.setState({
       readOnly: new Map([
-        [CURRENT, { code: 'file-unparseable', severity: 'error', file: '.archcanvas/main.yaml', message: 'bad flow sequence' }],
+        [CURRENT, { code: 'file-unparseable', severity: 'error', file: 'archcanvas/main.yaml', message: 'bad flow sequence' }],
       ]),
     });
     render(<DiskChangeBanner />);
@@ -148,14 +148,14 @@ describe('DiskChangeBanner', () => {
     useDiskSyncStore.setState({
       readOnly: new Map([
         [CURRENT, {
-          code: 'ref-load-failed', severity: 'error', file: '.archcanvas/main.yaml',
-          target: '.archcanvas/main.yaml', message: '.archcanvas/main.yaml was deleted',
+          code: 'ref-load-failed', severity: 'error', file: 'archcanvas/main.yaml',
+          target: 'archcanvas/main.yaml', message: 'archcanvas/main.yaml was deleted',
         }],
       ]),
     });
     render(<DiskChangeBanner />);
     const text = screen.getByRole('status').textContent;
-    expect(text).toBe('.archcanvas/main.yaml was deleted on disk. The canvas is read-only until the file is restored.');
+    expect(text).toBe('archcanvas/main.yaml was deleted on disk. The canvas is read-only until the file is restored.');
   });
 
   it('a full-reload conflict explains the reload and offers Keep mine and Load from disk only', () => {

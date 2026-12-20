@@ -45,7 +45,7 @@ async function servePickedFolder(page: Page, main: string) {
     (window as any).showDirectoryPicker = async () => {
       const opfs = await navigator.storage.getDirectory();
       const root = await opfs.getDirectoryHandle('shopfront', { create: true });
-      const dir = await root.getDirectoryHandle('.archcanvas', { create: true });
+      const dir = await root.getDirectoryHandle('archcanvas', { create: true });
       const file = await dir.getFileHandle('main.yaml', { create: true });
       const w = await file.createWritable();
       await w.write(yaml);

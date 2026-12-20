@@ -8,7 +8,7 @@ import { node } from './helpers/zoneProject';
 
 /**
  * A browser without folder access (Safari, Firefox, every iPad browser) opens a view-only copy: the
- * picked folder's `.archcanvas/` files are copied into the site's private storage. The copy is listed
+ * picked folder's `archcanvas/` files are copied into the site's private storage. The copy is listed
  * under Recent, reopens with no pick, can be replaced or kept beside a newer one, and removed.
  *
  * The picker is the browser's own file chooser for `<input type="file" webkitdirectory>`; Playwright
@@ -124,14 +124,14 @@ test.describe('view-only copies @view', () => {
 
   test('a picked folder opens view only, and after a reload Recent reopens it with no pick', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByText("ArchCanvas copies the project's .archcanvas files and opens them view only.")).toBeVisible();
+    await expect(page.getByText("ArchCanvas copies the project's archcanvas files and opens them view only.")).toBeVisible();
     await expect(page.getByText('Adding ArchCanvas to the Home Screen keeps copies longer.')).toBeVisible();
 
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();
     await expect(viewOnlyChip(page)).toBeVisible();
-    // Only the project's files were copied; the README beside `.archcanvas/` was not.
-    expect(Object.values(await storedCopies(page))).toEqual([['.archcanvas/main.yaml']]);
+    // Only the project's files were copied; the README beside `archcanvas/` was not.
+    expect(Object.values(await storedCopies(page))).toEqual([['archcanvas/main.yaml']]);
 
     await page.reload();
     let chooserShown = false;
@@ -144,7 +144,7 @@ test.describe('view-only copies @view', () => {
   });
 
   test('File → Open… picks again; the same project asks first, and Replace refreshes the copy', async ({ page }, testInfo) => {
-    const changed = await folderOnDisk(testInfo.outputPath('changed'), { '.archcanvas/main.yaml': CHANGED });
+    const changed = await folderOnDisk(testInfo.outputPath('changed'), { 'archcanvas/main.yaml': CHANGED });
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();
@@ -172,7 +172,7 @@ test.describe('view-only copies @view', () => {
   });
 
   test('⌘O picks again; Keep both keeps the first copy beside the new one, and Recent lists both', async ({ page }, testInfo) => {
-    const changed = await folderOnDisk(testInfo.outputPath('changed'), { '.archcanvas/main.yaml': CHANGED });
+    const changed = await folderOnDisk(testInfo.outputPath('changed'), { 'archcanvas/main.yaml': CHANGED });
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();

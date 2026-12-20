@@ -14,7 +14,7 @@ import { PROJECT_FOLDER } from '@/core/projectFolder';
 
 /**
  * Download a NodeDef from the registry, validate it, write it to
- * `.archcanvas/nodedefs/`, and record it in the lockfile with the given source.
+ * `archcanvas/nodedefs/`, and record it in the lockfile with the given source.
  *
  * Throws if the download fails, the YAML is invalid, or the file cannot be written.
  */
@@ -25,7 +25,7 @@ export async function downloadAndInstallNodeDef(
 ): Promise<void> {
   // 0. Validate namespace and name against path-unsafe characters before any
   //    I/O — prevents directory traversal (e.g. a name containing "/" could
-  //    escape .archcanvas/nodedefs/).
+  //    escape archcanvas/nodedefs/).
   if (/[/\\]/.test(summary.namespace) || /[/\\]/.test(summary.name)) {
     throw new Error(
       `Invalid NodeDef identifier: namespace and name must not contain path separators (got: "${summary.namespace}/${summary.name}")`,
@@ -41,7 +41,7 @@ export async function downloadAndInstallNodeDef(
     throw new Error(`Invalid NodeDef from registry: ${parsed.error}`);
   }
 
-  // 3. Write to .archcanvas/nodedefs/ — create parent dirs first.
+  // 3. Write to archcanvas/nodedefs/ — create parent dirs first.
   //    Paths are relative to the FileSystem root (resolved by the platform layer).
   await fs.mkdir(PROJECT_FOLDER);
   await fs.mkdir(NODEDEFS_DIR);

@@ -45,7 +45,7 @@ function mem(projects: Record<string, Record<string, unknown>>) {
   const byName = new Map<string, InMemoryFileSystem>();
   for (const [name, files] of Object.entries(projects)) {
     const fs = new InMemoryFileSystem(name);
-    fs.seed(Object.fromEntries(Object.entries(files).map(([f, d]) => [`.archcanvas/${f}`, y(d as Record<string, unknown>)])));
+    fs.seed(Object.fromEntries(Object.entries(files).map(([f, d]) => [`archcanvas/${f}`, y(d as Record<string, unknown>)])));
     byName.set(name, fs);
   }
   const open: ProjectOpener = async ({ entry }) => {
@@ -237,7 +237,7 @@ describe('replace-incompatible', () => {
     const p = mem({ core, ext: ext([{ id: 'db', type: 'data/object-storage' }]) });
     const r = await validateView(p.fs('ext'), p.open);
     const hit = r.result.findings.find((f) => f.ruleId === 'replace-incompatible');
-    expect(hit).toMatchObject({ severity: 'error', address: 'main:db', file: '.archcanvas/main.yaml' });
+    expect(hit).toMatchObject({ severity: 'error', address: 'main:db', file: 'archcanvas/main.yaml' });
     expect(r.result.findings.filter((f) => f.ruleId === 'replace-incompatible')).toHaveLength(1);
   });
 
@@ -271,7 +271,7 @@ describe('load issues from a base', () => {
     });
     const r = await validateView(p.fs('ext'), p.open);
     const f = r.result.findings.find((x) => x.ruleId === 'ref-load-failed')!;
-    expect(f.file).toBe('.archcanvas/main.yaml');
+    expect(f.file).toBe('archcanvas/main.yaml');
     expect(f.message).toContain("'core'");
   });
 });
@@ -284,25 +284,25 @@ describe('projects without extends', () => {
   it("a broken subsystem doesn't block the other canvases", async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'sub', ref: 'sub.yaml' }, { id: 'a', type: 'nope/unknown' }] }),
-      '.archcanvas/sub.yaml': 'nodes: [unclosed',
+      'archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'sub', ref: 'sub.yaml' }, { id: 'a', type: 'nope/unknown' }] }),
+      'archcanvas/sub.yaml': 'nodes: [unclosed',
     });
     const { result } = await validateView(fs, null);
     expect(result.findings.some((f) => f.ruleId === 'ref-load-failed' || f.ruleId === 'file-unparseable')).toBe(true);
     expect(result.findings.some((f) => f.ruleId === 'unknown-node-type' && f.address === undefined)).toBe(true);
   });
 
-  it('a broken nodedef -> file-invalid on .archcanvas/nodedefs/<f>', async () => {
+  it('a broken nodedef -> file-invalid on archcanvas/nodedefs/<f>', async () => {
     const p = mem({ p: main() });
     const { result } = await validateView(p.fs('p'), null, [
       { file: 'bad.yaml', message: 'Schema validation failed: x' },
       { file: 'worse.yaml', message: 'Invalid YAML: y' },
     ]);
-    expect(result.findings.find((f) => f.file === '.archcanvas/nodedefs/bad.yaml')).toMatchObject({
+    expect(result.findings.find((f) => f.file === 'archcanvas/nodedefs/bad.yaml')).toMatchObject({
       ruleId: 'file-invalid',
       severity: 'error',
     });
-    expect(result.findings.find((f) => f.file === '.archcanvas/nodedefs/worse.yaml')?.ruleId).toBe('file-unparseable');
+    expect(result.findings.find((f) => f.file === 'archcanvas/nodedefs/worse.yaml')?.ruleId).toBe('file-unparseable');
   });
 
   it('an outdated nodedef copy from the loader -> nodedef-copy-outdated warning on its file', async () => {
@@ -314,13 +314,13 @@ describe('projects without extends', () => {
       spec: { ports: [{ name: 'in', direction: 'inbound', protocol: ['HTTP'] }] },
     });
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/nodedefs/old.yaml': copy });
+    fs.seed({ 'archcanvas/nodedefs/old.yaml': copy });
     const local = await loadProjectLocal(fs, null);
     const p = mem({ p: main() });
     const { result } = await validateView(p.fs('p'), null, undefined, local.warnings);
     expect(result.findings.find((f) => f.ruleId === 'nodedef-copy-outdated')).toMatchObject({
       severity: 'warning',
-      file: '.archcanvas/nodedefs/old.yaml',
+      file: 'archcanvas/nodedefs/old.yaml',
       message: local.warnings[0].message,
     });
   });
@@ -332,7 +332,7 @@ describe('projects without extends', () => {
       severity: 'warning',
       source: 'integrity',
       canvasId: 'main',
-      file: '.archcanvas/main.yaml',
+      file: 'archcanvas/main.yaml',
     });
     expect(engineWarningId('INVALID_PORT_DIRECTION')).toBe('invalid-port-direction');
     expect(engineWarningId('UNKNOWN_NODE_TYPE')).toBe('unknown-node-type');
@@ -344,7 +344,7 @@ describe('projects without extends', () => {
       { file: 'bad.yaml', message: 'Schema validation failed: x' },
       { file: 'bad.yaml', message: 'Schema validation failed: x' },
     ]);
-    expect(result.findings.filter((f) => f.file === '.archcanvas/nodedefs/bad.yaml')).toHaveLength(1);
+    expect(result.findings.filter((f) => f.file === 'archcanvas/nodedefs/bad.yaml')).toHaveLength(1);
     const order = { error: 0, critical: 1, warning: 2, info: 3 } as const;
     const sevs = result.findings.map((f) => order[f.severity]);
     expect(sevs).toEqual([...sevs].sort((a, b) => a - b));
@@ -355,13 +355,13 @@ describe('projects without extends', () => {
     const marked = 'nodes:\n<<<<<<< HEAD\n  - id: x\n    type: compute/service\n=======\n  - id: y\n    type: compute/service\n>>>>>>> other\n';
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
-      '.archcanvas/a.yaml': marked,
-      '.archcanvas/b.yaml': marked,
+      'archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
+      'archcanvas/a.yaml': marked,
+      'archcanvas/b.yaml': marked,
     });
     const { result } = await validateView(fs, null);
     const hits = result.findings.filter((f) => f.ruleId === 'file-unparseable');
-    expect(hits.map((f) => f.file).sort()).toEqual(['.archcanvas/a.yaml', '.archcanvas/b.yaml']);
+    expect(hits.map((f) => f.file).sort()).toEqual(['archcanvas/a.yaml', 'archcanvas/b.yaml']);
   });
 
   it('two edges between the same nodes on different ports give two trust findings', async () => {
@@ -398,7 +398,7 @@ describe('projects without extends', () => {
       { file: 'broken.yaml', message: 'Invalid YAML: Flow sequence must end with a ] at line 6, column 1:\n\n  bad: [\n\n^\n' },
       { file: 'invalid.yaml', message: 'Schema validation failed: metadata.name: required\nmore detail' },
     ]);
-    const byFile = (f: string) => result.findings.find((x) => x.file === `.archcanvas/nodedefs/${f}`);
+    const byFile = (f: string) => result.findings.find((x) => x.file === `archcanvas/nodedefs/${f}`);
     expect(byFile('broken.yaml')).toMatchObject({
       ruleId: 'file-unparseable',
       message: 'Invalid YAML: Flow sequence must end with a ] at line 6, column 1:',
@@ -481,7 +481,7 @@ describe('what the extending project wrote (fix round 1)', () => {
     const r = await validateView(p.fs('ext'), p.open);
     const mine = r.result.findings.filter((f) => f.address?.startsWith('svc:'));
     expect(mine.map((f) => f.ruleId)).toEqual(expect.arrayContaining(['invalid-arg', 'orphan-node', 'coderef-missing']));
-    for (const f of mine) expect(f.file).toBe('.archcanvas/svc-patch.yaml');
+    for (const f of mine) expect(f.file).toBe('archcanvas/svc-patch.yaml');
     expect(mine.find((f) => f.ruleId === 'invalid-arg' && f.address === 'svc:w')).toBeDefined();
   });
 
@@ -574,17 +574,17 @@ describe('each finding points at the file to fix', () => {
     const r = await validateView(p.fs('ext'), p.open);
     for (const id of ['zone-member-unknown', 'trust-level-undeclared']) {
       const f = at(r, id, 'svc:mine');
-      expect(f).toMatchObject({ file: '.archcanvas/svc-patch.yaml' });
+      expect(f).toMatchObject({ file: 'archcanvas/svc-patch.yaml' });
       expect(f).not.toHaveProperty('project');
     }
     // An inherited zone on that canvas is fixed in the same patch file.
-    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: '.archcanvas/svc-patch.yaml' });
+    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: 'archcanvas/svc-patch.yaml' });
   });
 
   it('a finding on a canvas this project has no file for carries the base file and project', async () => {
     const p = mem({ core, ext: { 'main.yaml': extending('core') } });
     const r = await validateView(p.fs('ext'), p.open);
-    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: '.archcanvas/svc.yaml', project: 'core' });
+    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: 'archcanvas/svc.yaml', project: 'core' });
   });
 
   it('through two bases, it is the nearest base that has a file for the canvas', async () => {
@@ -597,7 +597,7 @@ describe('each finding points at the file to fix', () => {
       home: { 'main.yaml': extending('cloud') },
     });
     const r = await validateView(p.fs('home'), p.open);
-    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: '.archcanvas/svc-cloud.yaml', project: 'cloud' });
+    expect(at(r, 'trust-level-undeclared', 'svc:inner')).toMatchObject({ file: 'archcanvas/svc-cloud.yaml', project: 'cloud' });
   });
 
   it('a base load or patch issue keeps the base file and carries project', async () => {
@@ -610,15 +610,15 @@ describe('each finding points at the file to fix', () => {
     });
     const r = await validateView(p.fs('home'), p.open);
     const load = r.result.findings.find((f) => f.ruleId === 'ref-load-failed');
-    expect(load).toMatchObject({ file: '.archcanvas/main.yaml', project: 'core' });
+    expect(load).toMatchObject({ file: 'archcanvas/main.yaml', project: 'core' });
     const patch = r.result.findings.find((f) => f.ruleId === 'patch-target-missing');
-    expect(patch).toMatchObject({ file: '.archcanvas/main.yaml', project: 'cloud' });
+    expect(patch).toMatchObject({ file: 'archcanvas/main.yaml', project: 'cloud' });
   });
 
   it("this project's own findings carry no project", async () => {
     const p = mem({ core, ext: { 'main.yaml': extending('core', { nodes: [{ id: 'lonely', type: 'compute/service', add: true }, { id: 'ghost' }] }) } });
     const r = await validateView(p.fs('ext'), p.open);
-    const own = r.result.findings.filter((f) => f.file === '.archcanvas/main.yaml');
+    const own = r.result.findings.filter((f) => f.file === 'archcanvas/main.yaml');
     expect(own.map((f) => f.ruleId)).toEqual(expect.arrayContaining(['patch-target-missing', 'orphan-node']));
     for (const f of own) expect(f).not.toHaveProperty('project');
     const plain = await validateView(p.fs('core'), null);
@@ -636,7 +636,7 @@ describe('zone-field-ignored', () => {
   it('a plain node with zone fields is reported once, naming the fields', async () => {
     const found = await run([{ id: 'api', type: 'compute/service', acceptsFrom: ['z'], enforcedBy: [{ kind: 'waf' }], decision: 'd.md' }]);
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ severity: 'warning', address: 'main:api', file: '.archcanvas/main.yaml' });
+    expect(found[0]).toMatchObject({ severity: 'warning', address: 'main:api', file: 'archcanvas/main.yaml' });
     expect(found[0].message).toContain('main:api');
     expect(found[0].message).toContain('acceptsFrom, enforcedBy, decision');
     expect(found[0].message).toContain('Add trust or contains');
@@ -673,16 +673,16 @@ describe('file-unreferenced', () => {
       p: { 'main.yaml': main, 'svc.yaml': svc, 'stray.yaml': stray, 'registry.lock.yaml': {}, 'settings.yaml': {}, 'nodedefs/a.yaml': {}, 'layout/l.yaml': {} },
     });
     const found = unref(await validateView(p.fs('p'), null));
-    expect(found.map((f) => f.file)).toEqual(['.archcanvas/stray.yaml']);
+    expect(found.map((f) => f.file)).toEqual(['archcanvas/stray.yaml']);
     expect(found[0].message).not.toContain('overlay');
   });
 
-  it('never reports files under .archcanvas/vendor/ as unreferenced', async () => {
+  it('never reports files under archcanvas/vendor/ as unreferenced', async () => {
     const fs = new InMemoryFileSystem('p');
     fs.seed({
-      '.archcanvas/main.yaml': y(main),
-      '.archcanvas/svc.yaml': y(svc),
-      '.archcanvas/vendor/github.com/acme/base/0123456789abcdef0123456789abcdef01234567/.archcanvas/a.yaml': y(stray),
+      'archcanvas/main.yaml': y(main),
+      'archcanvas/svc.yaml': y(svc),
+      'archcanvas/vendor/github.com/acme/base/0123456789abcdef0123456789abcdef01234567/archcanvas/a.yaml': y(stray),
     });
     expect(unref(await validateView(fs, null))).toEqual([]);
   });
@@ -691,15 +691,15 @@ describe('file-unreferenced', () => {
     const settings = 'ai:\n  selectedProviderId: anthropic\n';
     const fs = new InMemoryFileSystem('p');
     fs.seed({
-      '.archcanvas/main.yaml': y(main),
-      '.archcanvas/svc.yaml': y(svc),
-      '.archcanvas/settings.yaml': settings,
+      'archcanvas/main.yaml': y(main),
+      'archcanvas/svc.yaml': y(svc),
+      'archcanvas/settings.yaml': settings,
     });
 
     await useFileStore.getState().openProject(memorySource(fs));
 
     expect(useFileStore.getState().status).toBe('loaded');
-    expect(await fs.readFile('.archcanvas/settings.yaml')).toBe(settings);
+    expect(await fs.readFile('archcanvas/settings.yaml')).toBe(settings);
     expect(unref(await validateView(fs, null))).toEqual([]);
   });
 
@@ -713,7 +713,7 @@ describe('file-unreferenced', () => {
       },
     });
     const found = unref(await validateView(p.fs('p'), null));
-    expect(found.map((f) => f.file).sort()).toEqual(['.archcanvas/dep.yaml', '.archcanvas/deployments/old.yaml']);
+    expect(found.map((f) => f.file).sort()).toEqual(['archcanvas/dep.yaml', 'archcanvas/deployments/old.yaml']);
     for (const f of found) {
       expect(f.message).toContain('overlay');
       expect(f.message).toContain('extends');
@@ -733,14 +733,14 @@ describe('file-unreferenced', () => {
       },
     });
     const found = unref(await validateView(p.fs('ext'), p.open));
-    expect(found.map((f) => f.file)).toEqual(['.archcanvas/old.yaml']);
+    expect(found.map((f) => f.file)).toEqual(['archcanvas/old.yaml']);
     for (const f of found) expect(f).not.toHaveProperty('project');
   });
 
   it('a deployments folder at any depth holds leftover overlays', async () => {
     const p = mem({ p: { 'main.yaml': main, 'svc.yaml': svc, 'old/deployments/x.yaml': { apiVersion: 'v1', id: 'x' } } });
     const found = unref(await validateView(p.fs('p'), null));
-    expect(found.map((f) => f.file)).toEqual(['.archcanvas/old/deployments/x.yaml']);
+    expect(found.map((f) => f.file)).toEqual(['archcanvas/old/deployments/x.yaml']);
     expect(found[0].message).toContain('overlay');
   });
 
@@ -790,7 +790,7 @@ describe('file-unreferenced', () => {
       },
     });
     const found = unref(await validateView(p.fs('ext'), p.open));
-    expect(found.map((f) => f.file)).toEqual(['.archcanvas/stray.yaml']);
+    expect(found.map((f) => f.file)).toEqual(['archcanvas/stray.yaml']);
   });
 
   it('refs are followed through an invalid subsystem of a project without extends', async () => {
@@ -838,12 +838,12 @@ describe('yaml-comment', () => {
   it("reports each of the project's own files that has comments, once, with their lines", async () => {
     const fs = new InMemoryFileSystem('p');
     fs.seed({
-      '.archcanvas/main.yaml': '# header\napiVersion: v1\nproject: { name: P }\nnodes:\n  - id: svc # the API\n    ref: svc.yaml\n',
-      '.archcanvas/svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\n',
+      'archcanvas/main.yaml': '# header\napiVersion: v1\nproject: { name: P }\nnodes:\n  - id: svc # the API\n    ref: svc.yaml\n',
+      'archcanvas/svc.yaml': 'apiVersion: v1\nid: svc\ntype: compute/service\n',
     });
     const found = comments(await validateView(fs, null));
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ severity: 'info', file: '.archcanvas/main.yaml' });
+    expect(found[0]).toMatchObject({ severity: 'info', file: 'archcanvas/main.yaml' });
     expect(found[0].message).toContain('lines 1, 5');
     expect(found[0].message).toContain('archcanvas fmt');
     expect(found[0].message).toContain('description');
@@ -852,18 +852,18 @@ describe('yaml-comment', () => {
   it("an extending project: its own patch file is reported, the base's files are not", async () => {
     const base = new InMemoryFileSystem('base');
     base.seed({
-      '.archcanvas/main.yaml': '# the base\napiVersion: v1\nproject: { name: B }\nnodes:\n  - id: svc\n    ref: svc.yaml\n  - id: db\n    ref: db.yaml\n',
-      '.archcanvas/svc.yaml': '# base subsystem\napiVersion: v1\nid: svc\ntype: compute/service\n',
-      '.archcanvas/db.yaml': '# only the base has this file\napiVersion: v1\nid: db\ntype: data/database\n',
+      'archcanvas/main.yaml': '# the base\napiVersion: v1\nproject: { name: B }\nnodes:\n  - id: svc\n    ref: svc.yaml\n  - id: db\n    ref: db.yaml\n',
+      'archcanvas/svc.yaml': '# base subsystem\napiVersion: v1\nid: svc\ntype: compute/service\n',
+      'archcanvas/db.yaml': '# only the base has this file\napiVersion: v1\nid: db\ntype: data/database\n',
     });
     const local = new InMemoryFileSystem('local');
     local.seed({
-      '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'base', projects: { base: { path: 'base' } }, nodes: [{ id: 'svc', ref: 'svc.yaml' }] }),
-      '.archcanvas/svc.yaml': 'apiVersion: v1\n# why this patch\ndescription: changed here\n',
+      'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'base', projects: { base: { path: 'base' } }, nodes: [{ id: 'svc', ref: 'svc.yaml' }] }),
+      'archcanvas/svc.yaml': 'apiVersion: v1\n# why this patch\ndescription: changed here\n',
     });
     const open: ProjectOpener = async () => base;
     const found = comments(await validateView(local, open));
-    expect(found.map((f) => [f.file, f.message.includes('line 2')])).toEqual([['.archcanvas/svc.yaml', true]]);
+    expect(found.map((f) => [f.file, f.message.includes('line 2')])).toEqual([['archcanvas/svc.yaml', true]]);
     expect(found[0].message).toContain("a description this file already sets (a new one in a patch file replaces the base's text");
   });
 });
@@ -877,10 +877,10 @@ describe('symlink-ignored', () => {
   it('names each link any check met, after every check has read what it needs', async () => {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'archcanvas-links-')));
     dirs.push(root);
-    mkdirSync(path.join(root, '.archcanvas'));
+    mkdirSync(path.join(root, 'archcanvas'));
     mkdirSync(path.join(root, 'src'));
     writeFileSync(
-      path.join(root, '.archcanvas', 'main.yaml'),
+      path.join(root, 'archcanvas', 'main.yaml'),
       y({
         apiVersion: 'v1',
         project: { name: 'P' },
@@ -893,8 +893,8 @@ describe('symlink-ignored', () => {
     writeFileSync(path.join(root, 'src', 'real.ts'), 'export {};\n');
     writeFileSync(path.join(root, 'shared.yaml'), y({ apiVersion: 'v1', id: 'orders', type: 'compute/service' }));
     symlinkSync('real.ts', path.join(root, 'src', 'linked.ts'));
-    symlinkSync('../shared.yaml', path.join(root, '.archcanvas', 'orders.yaml'));
-    symlinkSync('../shared.yaml', path.join(root, '.archcanvas', 'stray.yaml'));
+    symlinkSync('../shared.yaml', path.join(root, 'archcanvas', 'orders.yaml'));
+    symlinkSync('../shared.yaml', path.join(root, 'archcanvas', 'stray.yaml'));
 
     const fs = new NodeFileSystem(root);
     const view = await loadResolvedProject(fs, null);
@@ -907,12 +907,12 @@ describe('symlink-ignored', () => {
 
     const links = findings.filter((f) => f.ruleId === 'symlink-ignored');
     expect(links.map((f) => [f.file, f.severity])).toEqual([
-      ['.archcanvas/orders.yaml', 'warning'],
-      ['.archcanvas/stray.yaml', 'warning'],
+      ['archcanvas/orders.yaml', 'warning'],
+      ['archcanvas/stray.yaml', 'warning'],
       ['src/linked.ts', 'warning'],
     ]);
     expect(links[0].message).toBe(
-      "'.archcanvas/orders.yaml' is a symbolic link. ArchCanvas does not follow links, so it counts as missing, as it does in the app",
+      "'archcanvas/orders.yaml' is a symbolic link. ArchCanvas does not follow links, so it counts as missing, as it does in the app",
     );
     expect(links[0].suggestion).toBe(
       "Replace the link with the real file or folder, or refer to the real path. To reuse another project's design, pin that project (guide section 7)",
@@ -920,7 +920,7 @@ describe('symlink-ignored', () => {
     expect(findings).toContainEqual(
       expect.objectContaining({
         ruleId: 'ref-load-failed',
-        message: "Failed to load ref 'orders.yaml': .archcanvas/orders.yaml is a symbolic link, which ArchCanvas does not follow",
+        message: "Failed to load ref 'orders.yaml': archcanvas/orders.yaml is a symbolic link, which ArchCanvas does not follow",
       }),
     );
     expect(findings.filter((f) => f.ruleId === 'coderef-missing').map((f) => f.message)).toEqual([
@@ -933,10 +933,10 @@ describe('symlink-ignored', () => {
   it('includes a link only the project-link check met, which runs last', async () => {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'archcanvas-links-')));
     dirs.push(root);
-    mkdirSync(path.join(root, '.archcanvas', 'vendor'), { recursive: true });
-    mkdirSync(path.join(root, 'elsewhere', '.archcanvas'), { recursive: true });
+    mkdirSync(path.join(root, 'archcanvas', 'vendor'), { recursive: true });
+    mkdirSync(path.join(root, 'elsewhere', 'archcanvas'), { recursive: true });
     writeFileSync(
-      path.join(root, '.archcanvas', 'main.yaml'),
+      path.join(root, 'archcanvas', 'main.yaml'),
       y({
         apiVersion: 'v1',
         project: { name: 'P' },
@@ -944,13 +944,13 @@ describe('symlink-ignored', () => {
         nodes: [{ id: 'w', type: 'compute/worker', link: { project: 'core', node: 'worker' } }],
       }),
     );
-    writeFileSync(path.join(root, 'elsewhere', '.archcanvas', 'main.yaml'), y({ nodes: [{ id: 'worker', type: 'compute/worker' }] }));
-    symlinkSync('../../elsewhere', path.join(root, '.archcanvas', 'vendor', 'core'));
+    writeFileSync(path.join(root, 'elsewhere', 'archcanvas', 'main.yaml'), y({ nodes: [{ id: 'worker', type: 'compute/worker' }] }));
+    symlinkSync('../../elsewhere', path.join(root, 'archcanvas', 'vendor', 'core'));
 
     const fs = new NodeFileSystem(root);
     // Reads the linked project through the opened project's folder, as the pin opener does.
     const open: ProjectOpener = async () => {
-      await fs.readFile('.archcanvas/vendor/core/.archcanvas/main.yaml');
+      await fs.readFile('archcanvas/vendor/core/archcanvas/main.yaml');
       return fs;
     };
     const view = await loadResolvedProject(fs, null);
@@ -960,12 +960,12 @@ describe('symlink-ignored', () => {
       links: { openProject: open, chain: view.chain, requireProjects: false },
       skippedLinks: () => fs.skippedLinks(),
     });
-    expect(findings.filter((f) => f.ruleId === 'symlink-ignored').map((f) => f.file)).toEqual(['.archcanvas/vendor/core']);
+    expect(findings.filter((f) => f.ruleId === 'symlink-ignored').map((f) => f.file)).toEqual(['archcanvas/vendor/core']);
   });
 
   it('reports nothing when no reader is given, as in the app', async () => {
     const fs = new InMemoryFileSystem('p');
-    fs.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [] }) });
+    fs.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [] }) });
     const r = await validateView(fs, null);
     expect(ids(r)).not.toContain('symlink-ignored');
   });

@@ -70,13 +70,13 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('downloadAndInstallNodeDef', () => {
-  it('writes file to .archcanvas/nodedefs/{namespace}-{name}.yaml', async () => {
+  it('writes file to archcanvas/nodedefs/{namespace}-{name}.yaml', async () => {
     mockFetchDetail(VALID_BLOB);
     const fs = new InMemoryFileSystem();
 
     await downloadAndInstallNodeDef(fs, summary);
 
-    const expected = '.archcanvas/nodedefs/community-kubernetes-deployment.yaml';
+    const expected = 'archcanvas/nodedefs/community-kubernetes-deployment.yaml';
     const content = await fs.readFile(expected);
     // Compare semantically — yaml.stringify formatting may differ from any
     // hand-written reference, but the parsed structure must match the blob.
@@ -89,7 +89,7 @@ describe('downloadAndInstallNodeDef', () => {
 
     await downloadAndInstallNodeDef(fs, summary);
 
-    const lockContent = await fs.readFile('.archcanvas/registry.lock.yaml');
+    const lockContent = await fs.readFile('archcanvas/registry.lock.yaml');
     expect(lockContent).toContain('community/kubernetes-deployment');
     expect(lockContent).toContain("source: remote");
     expect(lockContent).toContain('version: 1.0.0');
@@ -102,7 +102,7 @@ describe('downloadAndInstallNodeDef', () => {
 
     await expect(downloadAndInstallNodeDef(fs, summary)).resolves.not.toThrow();
 
-    const lockExists = await fs.exists('.archcanvas/registry.lock.yaml');
+    const lockExists = await fs.exists('archcanvas/registry.lock.yaml');
     expect(lockExists).toBe(true);
   });
 
@@ -120,11 +120,11 @@ describe('downloadAndInstallNodeDef', () => {
       "    version: '2.0.0'",
       '    source: local',
     ].join('\n');
-    fs.seed({ '.archcanvas/registry.lock.yaml': existingLockYaml });
+    fs.seed({ 'archcanvas/registry.lock.yaml': existingLockYaml });
 
     await downloadAndInstallNodeDef(fs, summary);
 
-    const lockContent = await fs.readFile('.archcanvas/registry.lock.yaml');
+    const lockContent = await fs.readFile('archcanvas/registry.lock.yaml');
     // Both old and new entries should be present
     expect(lockContent).toContain('compute/service');
     expect(lockContent).toContain('community/kubernetes-deployment');
@@ -140,7 +140,7 @@ describe('downloadAndInstallNodeDef', () => {
 
     // File must NOT have been written
     const fileExists = await fs.exists(
-      '.archcanvas/nodedefs/community-kubernetes-deployment.yaml',
+      'archcanvas/nodedefs/community-kubernetes-deployment.yaml',
     );
     expect(fileExists).toBe(false);
   });
@@ -160,7 +160,7 @@ describe('downloadAndInstallNodeDef', () => {
 
     await downloadAndInstallNodeDef(fs, summary);
 
-    const expected = '.archcanvas/nodedefs/community-kubernetes-deployment.yaml';
+    const expected = 'archcanvas/nodedefs/community-kubernetes-deployment.yaml';
     const exists = await fs.exists(expected);
     expect(exists).toBe(true);
   });
@@ -194,7 +194,7 @@ describe('downloadAndInstallNodeDef', () => {
 
     await downloadAndInstallNodeDef(fs, summary, 'remote-official');
 
-    const lockContent = await fs.readFile('.archcanvas/registry.lock.yaml');
+    const lockContent = await fs.readFile('archcanvas/registry.lock.yaml');
     expect(lockContent).toContain('community/kubernetes-deployment');
     expect(lockContent).toContain('source: remote-official');
     expect(lockContent).toContain('version: 1.0.0');
@@ -206,7 +206,7 @@ describe('downloadAndInstallNodeDef', () => {
 
     await downloadAndInstallNodeDef(fs, summary);
 
-    const lockContent = await fs.readFile('.archcanvas/registry.lock.yaml');
+    const lockContent = await fs.readFile('archcanvas/registry.lock.yaml');
     expect(lockContent).toContain('source: remote');
     expect(lockContent).not.toContain('source: remote-official');
   });

@@ -19,7 +19,7 @@ async function setupStores() {
 
   const fs = new InMemoryFileSystem();
   fs.seed({
-    '.archcanvas/main.yaml': serializeCanvas({
+    'archcanvas/main.yaml': serializeCanvas({
       project: { name: 'ValidationStoreTest' },
       nodes: [{ id: 'svc-a', type: 'compute/service' }],
       edges: [],
@@ -60,7 +60,7 @@ describe('validationStore.runValidation', () => {
     const report = useValidationStore.getState().runValidation();
     const f = report.findings.filter((x) => x.ruleId === 'nodedef-copy-outdated');
     expect(f).toHaveLength(1);
-    expect(f[0]).toMatchObject({ severity: 'warning', file: '.archcanvas/nodedefs/old.yaml', canvasId: ROOT_CANVAS_KEY });
+    expect(f[0]).toMatchObject({ severity: 'warning', file: 'archcanvas/nodedefs/old.yaml', canvasId: ROOT_CANVAS_KEY });
     expect(report.summary.warning).toBe(before.warning + 1);
     expect(report.summary.total).toBe(before.total + 1);
   });
@@ -200,12 +200,12 @@ describe('validationStore.runValidation on an extending project', () => {
 
   function extend() {
     const patch = { edges: [{ from: { node: 'a' }, to: { node: 'b' }, add: true }] };
-    const loaded = { filePath: '.archcanvas/main.yaml', data: patch };
+    const loaded = { filePath: 'archcanvas/main.yaml', data: patch };
     useFileStore.setState({
       project: {
         root: loaded,
         canvases: new Map([[ROOT_CANVAS_KEY, loaded]]),
-        byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+        byFile: new Map([['archcanvas/main.yaml', loaded]]),
         errors: [],
         extends: 'core',
       } as never,

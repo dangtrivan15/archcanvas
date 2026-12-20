@@ -21,8 +21,8 @@ const pin: Pin = {
   rev: REV,
 };
 const FILES = {
-  '.archcanvas/main.yaml': MAIN,
-  '.archcanvas/nodedefs/a.yaml': 'a: 1\n',
+  'archcanvas/main.yaml': MAIN,
+  'archcanvas/nodedefs/a.yaml': 'a: 1\n',
 };
 
 async function rejection(promise: Promise<unknown>): Promise<PinError> {
@@ -63,18 +63,18 @@ describe('ensurePin', () => {
 
   it('downloads, writes the marker last and lists vendor/ in .gitignore', async () => {
     const fs = await ensurePin(root, pin, deps);
-    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+    expect(await fs.readFile('archcanvas/main.yaml')).toBe(MAIN);
     expect(writeOrder.at(-1)).toBe(`${copyDir(pin)}/${MARKER}`);
-    expect(await root.readFile('.archcanvas/.gitignore')).toBe('vendor/\n');
+    expect(await root.readFile('archcanvas/.gitignore')).toBe('vendor/\n');
   });
 
   it('appends vendor/ to an existing .gitignore once', async () => {
-    root.seed({ '.archcanvas/.gitignore': 'foo\n' });
+    root.seed({ 'archcanvas/.gitignore': 'foo\n' });
     await ensurePin(root, pin, deps);
-    expect(await root.readFile('.archcanvas/.gitignore')).toBe('foo\nvendor/\n');
+    expect(await root.readFile('archcanvas/.gitignore')).toBe('foo\nvendor/\n');
     await root.deleteFile(copy(MARKER));
     await ensurePin(root, pin, deps);
-    expect(await root.readFile('.archcanvas/.gitignore')).toBe('foo\nvendor/\n');
+    expect(await root.readFile('archcanvas/.gitignore')).toBe('foo\nvendor/\n');
   });
 
   it('a verified copy needs no network', async () => {
@@ -92,21 +92,21 @@ describe('ensurePin', () => {
     const fs = await ensurePin(root, pin, { ...deps, onNotice: (m) => notices.push(m) });
     expect(fake.requests.length).toBeGreaterThan(before);
     expect(notices).toEqual([]);
-    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+    expect(await fs.readFile('archcanvas/main.yaml')).toBe(MAIN);
   });
 
   it.each(['changed', 'missing', 'extra'])('a %s file is replaced with one notice', async (how) => {
     await ensurePin(root, pin, deps);
-    if (how === 'changed') await root.writeFile(copy('.archcanvas/main.yaml'), 'name: edited\n');
-    if (how === 'missing') await root.deleteFile(copy('.archcanvas/nodedefs/a.yaml'));
-    if (how === 'extra') await root.writeFile(copy('.archcanvas/nodedefs/evil.yaml'), 'x: 1\n');
+    if (how === 'changed') await root.writeFile(copy('archcanvas/main.yaml'), 'name: edited\n');
+    if (how === 'missing') await root.deleteFile(copy('archcanvas/nodedefs/a.yaml'));
+    if (how === 'extra') await root.writeFile(copy('archcanvas/nodedefs/evil.yaml'), 'x: 1\n');
     const notices: string[] = [];
     const fs = await ensurePin(root, pin, { ...deps, onNotice: (m) => notices.push(m) });
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain(describePin(pin));
-    expect(await root.exists(copy('.archcanvas/nodedefs/evil.yaml'))).toBe(false);
-    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
-    expect(await fs.readFile('.archcanvas/nodedefs/a.yaml')).toBe('a: 1\n');
+    expect(await root.exists(copy('archcanvas/nodedefs/evil.yaml'))).toBe(false);
+    expect(await fs.readFile('archcanvas/main.yaml')).toBe(MAIN);
+    expect(await fs.readFile('archcanvas/nodedefs/a.yaml')).toBe('a: 1\n');
   });
 
   it('a damaged marker counts as a damaged copy', async () => {
@@ -145,8 +145,8 @@ describe('ensurePin', () => {
 
   it('two runs on the same root at once both resolve and leave a verified copy', async () => {
     const [a, b] = await Promise.all([ensurePin(root, pin, deps), ensurePin(root, pin, deps)]);
-    expect(await a.readFile('.archcanvas/main.yaml')).toBe(MAIN);
-    expect(await b.readFile('.archcanvas/nodedefs/a.yaml')).toBe('a: 1\n');
+    expect(await a.readFile('archcanvas/main.yaml')).toBe(MAIN);
+    expect(await b.readFile('archcanvas/nodedefs/a.yaml')).toBe('a: 1\n');
     const notices: string[] = [];
     const before = fake.requests.length;
     await ensurePin(root, pin, { ...deps, onNotice: (m) => notices.push(m) });
@@ -158,30 +158,30 @@ describe('ensurePin', () => {
     const dir = await mkdtemp(join(tmpdir(), 'archcanvas-pin-'));
     try {
       const fs = await ensurePin(new NodeFileSystem(dir), pin, deps);
-      expect(await fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(MAIN);
       const again = await ensurePin(new NodeFileSystem(dir), pin, deps);
-      expect(await again.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+      expect(await again.readFile('archcanvas/main.yaml')).toBe(MAIN);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
 
   it('integrity: a byte that does not match the tree is refused and nothing is marked complete', async () => {
-    fake.edit('fixtures', 'proj', REV, '.archcanvas/main.yaml', 'name: tampered\n');
+    fake.edit('fixtures', 'proj', REV, 'archcanvas/main.yaml', 'name: tampered\n');
     const err = await rejection(ensurePin(root, pin, deps));
     expect(err.kind).toBe('integrity');
     expect(await root.exists(copy(MARKER))).toBe(false);
   });
 
   it('refuses a file that is not UTF-8 as unsupported-entry', async () => {
-    setup({ ...FILES, '.archcanvas/blob.bin': new Uint8Array([0xff, 0xfe, 0x00, 0xc3]) });
+    setup({ ...FILES, 'archcanvas/blob.bin': new Uint8Array([0xff, 0xfe, 0x00, 0xc3]) });
     const err = await rejection(ensurePin(root, pin, deps));
     expect(err.kind).toBe('unsupported-entry');
     expect(await root.exists(copy(MARKER))).toBe(false);
   });
 
   it('keeps a byte order mark so the copy still hashes to the commit', async () => {
-    setup({ ...FILES, '.archcanvas/bom.yaml': '﻿a: 1\n' });
+    setup({ ...FILES, 'archcanvas/bom.yaml': '﻿a: 1\n' });
     await ensurePin(root, pin, deps);
     const before = fake.requests.length;
     const notices: string[] = [];
@@ -203,12 +203,12 @@ describe('ensurePin', () => {
 
   it('write-failed through a symbolic link names the link, without write-access advice', async () => {
     const linked = Object.assign(new InMemoryFileSystem(), {
-      writeFile: () => Promise.reject(new LinkNotFollowedError('.archcanvas/vendor')),
+      writeFile: () => Promise.reject(new LinkNotFollowedError('archcanvas/vendor')),
     });
     const err = await rejection(ensurePin(linked, pin, deps));
     expect(err.kind).toBe('write-failed');
     expect(err.message).toBe(
-      `${describePin(pin)}: could not write the downloaded copy to ${copyDir(pin)}: .archcanvas/vendor is a symbolic link, which ArchCanvas does not follow.`,
+      `${describePin(pin)}: could not write the downloaded copy to ${copyDir(pin)}: archcanvas/vendor is a symbolic link, which ArchCanvas does not follow.`,
     );
   });
 
@@ -228,20 +228,20 @@ describe('ensurePin', () => {
 
   it('views are read-only', async () => {
     const fs = await ensurePin(root, pin, deps);
-    await expect(fs.writeFile('.archcanvas/x.yaml', '')).rejects.toThrow('A base project is read-only');
-    await expect(fs.mkdir('.archcanvas/x')).rejects.toThrow('A base project is read-only');
-    await expect(fs.deleteFile('.archcanvas/main.yaml')).rejects.toThrow('A base project is read-only');
+    await expect(fs.writeFile('archcanvas/x.yaml', '')).rejects.toThrow('A base project is read-only');
+    await expect(fs.mkdir('archcanvas/x')).rejects.toThrow('A base project is read-only');
+    await expect(fs.deleteFile('archcanvas/main.yaml')).rejects.toThrow('A base project is read-only');
     expect(fs.getName()).toBe('proj');
     expect(fs.getPath()).toBeNull();
-    expect(await fs.listFilesRecursive('.archcanvas')).toContain('.archcanvas/main.yaml');
+    expect(await fs.listFilesRecursive('archcanvas')).toContain('archcanvas/main.yaml');
   });
 
   it('a view of a folder with a path is rooted at that folder', async () => {
     const nested = { ...pin, path: 'svc' };
-    setup({ 'svc/.archcanvas/main.yaml': MAIN });
+    setup({ 'svc/archcanvas/main.yaml': MAIN });
     const fs = await ensurePin(root, nested, deps);
-    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
-    expect(await root.exists(`${copyDir(nested)}/.archcanvas/main.yaml`)).toBe(true);
+    expect(await fs.readFile('archcanvas/main.yaml')).toBe(MAIN);
+    expect(await root.exists(`${copyDir(nested)}/archcanvas/main.yaml`)).toBe(true);
   });
 
   it('uses the token for the owner, asking once per download', async () => {
@@ -253,7 +253,7 @@ describe('ensurePin', () => {
     };
     await ensurePin(root, pin, { ...deps, tokenFor });
     expect(owners).toEqual(['fixtures']);
-    expect(await root.readFile(copy('.archcanvas/main.yaml'))).toBe(MAIN);
+    expect(await root.readFile(copy('archcanvas/main.yaml'))).toBe(MAIN);
   });
 });
 
@@ -281,7 +281,7 @@ describe('ensurePin verify-only', () => {
     const requests = fake.requests.length;
     writes.length = 0;
     const fs = await ensurePin(readOnlyFileSystem(root), pin, { ...deps, mayDownload: false });
-    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+    expect(await fs.readFile('archcanvas/main.yaml')).toBe(MAIN);
     expect(fake.requests.length).toBe(requests);
     expect(writes).toEqual([]);
   });
@@ -295,7 +295,7 @@ describe('ensurePin verify-only', () => {
 
   it('a damaged copy is not-saved, with no request, no write and no notice', async () => {
     await ensurePin(root, pin, deps);
-    await root.writeFile(copy('.archcanvas/main.yaml'), 'name: edited\n');
+    await root.writeFile(copy('archcanvas/main.yaml'), 'name: edited\n');
     const requests = fake.requests.length;
     writes.length = 0;
     const notices: string[] = [];

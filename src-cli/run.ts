@@ -82,7 +82,7 @@ function helpText(commands: readonly CommandSpec[]): string {
     ...lines,
     '',
     'Global options:',
-    '  --root <dir>           Project root (default: nearest folder upward with .archcanvas/)',
+    '  --root <dir>           Project root (default: nearest folder upward with archcanvas/)',
     '  --json                 Emit a single JSON document on stdout',
     '  --help                 Show this help',
     '',

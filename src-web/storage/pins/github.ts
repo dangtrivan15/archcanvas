@@ -8,7 +8,7 @@ export interface GitHubDeps {
   token?: string;
 }
 
-/** `path` is relative to the copy root, e.g. `.archcanvas/main.yaml`. */
+/** `path` is relative to the copy root, e.g. `archcanvas/main.yaml`. */
 export interface RemoteFile {
   path: string;
   sha: string;
@@ -17,9 +17,9 @@ export interface RemoteFile {
 
 export const MAX_FILES = 500;
 export const MAX_BYTES = 20 * 1024 * 1024;
-/** Folder fetches allowed inside `.archcanvas/` when a tree is too big to list in one request. */
+/** Folder fetches allowed inside `archcanvas/` when a tree is too big to list in one request. */
 export const MAX_DIRS = 100;
-/** Folder nesting allowed inside `.archcanvas/` in that walk. */
+/** Folder nesting allowed inside `archcanvas/` in that walk. */
 export const MAX_DEPTH = 32;
 
 const API = 'https://api.github.com';
@@ -202,7 +202,7 @@ function isUnsupported(entry: TreeEntry): boolean {
   return entry.mode === SYMLINK || entry.mode === SUBMODULE || entry.type === 'commit';
 }
 
-/** The files of `<path>/.archcanvas/**` except `vendor/`, relative to the copy root. */
+/** The files of `<path>/archcanvas/**` except `vendor/`, relative to the copy root. */
 export async function listProjectFiles(pin: Pin, deps: GitHubDeps): Promise<RemoteFile[]> {
   const label = describePin(pin);
   const segments = [...(pin.path ? pin.path.split('/') : []), PROJECT_FOLDER];

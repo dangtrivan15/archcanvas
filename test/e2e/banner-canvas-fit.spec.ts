@@ -5,7 +5,7 @@ import { fixtureRepos, test } from './helpers/githubRoute';
 import { openMemoryProject } from './helpers/memoryProject';
 
 const GROUP = resolve(import.meta.dirname, '../fixtures/format-v1/extends');
-const MAIN = resolve(GROUP, 'cluster/.archcanvas/main.yaml');
+const MAIN = resolve(GROUP, 'cluster/archcanvas/main.yaml');
 const CANVAS = '[data-testid="main-canvas"]';
 const node = (page: Page, id: string) => page.locator(`${CANVAS} .react-flow__node[data-id="${id}"]`);
 
@@ -38,7 +38,7 @@ test('the combined view is centred after the base-loading banner leaves', async 
     }).observe(document, { childList: true, subtree: true, characterData: true });
   });
   await page.goto('/');
-  await openMemoryProject(page, { '.archcanvas/main.yaml': readFileSync(MAIN, 'utf-8') }, 'cluster');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': readFileSync(MAIN, 'utf-8') }, 'cluster');
   await expect(node(page, 'api')).toBeVisible();
 
   // The fit tween has finished once the transform holds still across reads spanning 600 ms:

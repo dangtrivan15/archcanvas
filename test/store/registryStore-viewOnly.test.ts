@@ -26,7 +26,7 @@ spec:
 async function spyingReadOnlyFs() {
   const mem = new InMemoryFileSystem('proj');
   await mem.writeFile('main.yaml', 'name: p\n');
-  await mem.writeFile('.archcanvas/nodedefs/x.yaml', NODEDEF);
+  await mem.writeFile('archcanvas/nodedefs/x.yaml', NODEDEF);
   const fs = readOnlyFileSystem(mem);
   const writes = {
     writeFile: vi.spyOn(fs, 'writeFile'),

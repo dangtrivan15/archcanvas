@@ -20,14 +20,14 @@ function yamlOf(data: Record<string, unknown>): string {
 function createSeededFs(name = 'Test'): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
   fs.seed({
-    '.archcanvas/main.yaml': yamlOf({
+    'archcanvas/main.yaml': yamlOf({
       project: { name },
       nodes: [
         { id: 'svc-api', ref: 'svc-api.yaml' },
         { id: 'db', type: 'data/database' },
       ],
     }),
-    '.archcanvas/svc-api.yaml': yamlOf({
+    'archcanvas/svc-api.yaml': yamlOf({
       id: 'svc-api',
       type: 'compute/service',
       displayName: 'API Service',
@@ -120,7 +120,7 @@ describe('fileStore', () => {
       expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
     });
 
-    it('sets needs_onboarding for empty directory (no .archcanvas/)', async () => {
+    it('sets needs_onboarding for empty directory (no archcanvas/)', async () => {
       const emptyFs = new InMemoryFileSystem();
       await useFileStore.getState().openProject(memorySource(emptyFs));
       expect(useFileStore.getState().status).toBe('needs_onboarding');
@@ -130,7 +130,7 @@ describe('fileStore', () => {
 
     it('sets error status on corrupt YAML', async () => {
       const corruptFs = new InMemoryFileSystem();
-      corruptFs.seed({ '.archcanvas/main.yaml': '{{ invalid yaml: [' });
+      corruptFs.seed({ 'archcanvas/main.yaml': '{{ invalid yaml: [' });
       await useFileStore.getState().openProject(memorySource(corruptFs));
       expect(useFileStore.getState().status).toBe('error');
       expect(useFileStore.getState().error).toBeTruthy();
@@ -158,7 +158,7 @@ describe('fileStore', () => {
       await useFileStore.getState().saveCanvas(fs, 'svc-api');
 
       expect(useFileStore.getState().dirtyCanvases.has('svc-api')).toBe(false);
-      const written = await fs.readFile('.archcanvas/svc-api.yaml');
+      const written = await fs.readFile('archcanvas/svc-api.yaml');
       expect(written).toContain('API Service');
     });
   });
@@ -182,7 +182,7 @@ describe('fileStore', () => {
       useFileStore.getState().markDirty('svc-api');
 
       // Make the root canvas fail to save
-      fs.failOnWrite('.archcanvas/main.yaml');
+      fs.failOnWrite('archcanvas/main.yaml');
 
       await useFileStore.getState().saveAll(fs);
 
@@ -201,7 +201,7 @@ describe('fileStore', () => {
       useFileStore.getState().markDirty('svc-api');
 
       // Make svc-api fail
-      fs.failOnWrite('.archcanvas/svc-api.yaml');
+      fs.failOnWrite('archcanvas/svc-api.yaml');
 
       await useFileStore.getState().saveAll(fs);
 
@@ -218,8 +218,8 @@ describe('fileStore', () => {
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
       useFileStore.getState().markDirty('svc-api');
 
-      fs.failOnWrite('.archcanvas/main.yaml');
-      fs.failOnWrite('.archcanvas/svc-api.yaml');
+      fs.failOnWrite('archcanvas/main.yaml');
+      fs.failOnWrite('archcanvas/svc-api.yaml');
 
       await useFileStore.getState().saveAll(fs);
 
@@ -245,7 +245,7 @@ describe('fileStore', () => {
       await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty('svc-api');
 
-      fs.failOnWrite('.archcanvas/svc-api.yaml');
+      fs.failOnWrite('archcanvas/svc-api.yaml');
 
       await useFileStore.getState().saveAll(fs);
 
@@ -296,7 +296,7 @@ describe('fileStore', () => {
       expect(updated.data.displayName).toBe('Modified Service');
 
       await useFileStore.getState().saveCanvas(fs, 'svc-api');
-      const written = await fs.readFile('.archcanvas/svc-api.yaml');
+      const written = await fs.readFile('archcanvas/svc-api.yaml');
       expect(written).toContain('Modified Service');
     });
 
@@ -378,7 +378,7 @@ describe('fileStore', () => {
     });
 
     it('routes to needs_onboarding for bare directory (fs is set)', async () => {
-      const emptyFs = new InMemoryFileSystem(); // no .archcanvas/ → needs_onboarding
+      const emptyFs = new InMemoryFileSystem(); // no archcanvas/ → needs_onboarding
       setFilePicker(createMockPicker(emptyFs));
 
       await useFileStore.getState().open();
@@ -389,7 +389,7 @@ describe('fileStore', () => {
 
     it('does not update recents when project load fails with error', async () => {
       const corruptFs = new InMemoryFileSystem();
-      corruptFs.seed({ '.archcanvas/main.yaml': '{{ invalid yaml: [' });
+      corruptFs.seed({ 'archcanvas/main.yaml': '{{ invalid yaml: [' });
       setFilePicker(createMockPicker(corruptFs));
 
       await useFileStore.getState().open();
@@ -576,11 +576,11 @@ describe('fileStore', () => {
     it('unloadCanvas removes the canvas everywhere and records the issue', async () => {
       await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().markDirty('svc-api');
-      const issue = { code: 'ref-load-failed' as const, severity: 'error' as const, file: '.archcanvas/main.yaml', message: 'gone' };
+      const issue = { code: 'ref-load-failed' as const, severity: 'error' as const, file: 'archcanvas/main.yaml', message: 'gone' };
       useFileStore.getState().unloadCanvas('svc-api', issue);
       const s = useFileStore.getState();
       expect(s.project!.canvases.has('svc-api')).toBe(false);
-      expect(s.project!.byFile.has('.archcanvas/svc-api.yaml')).toBe(false);
+      expect(s.project!.byFile.has('archcanvas/svc-api.yaml')).toBe(false);
       expect(s.dirtyCanvases.has('svc-api')).toBe(false);
       expect(s.project!.errors).toContainEqual(issue);
     });
@@ -588,13 +588,13 @@ describe('fileStore', () => {
     it('addLoadedCanvas registers a clean canvas that keeps its disk hash', async () => {
       await useFileStore.getState().openProject(memorySource(fs));
       useFileStore.getState().addLoadedCanvas('cache', {
-        filePath: '.archcanvas/cache.yaml',
+        filePath: 'archcanvas/cache.yaml',
         data: { id: 'cache', type: 'compute/service' } as never,
         diskHash: 'h1',
       });
       const s = useFileStore.getState();
       expect(s.project!.canvases.get('cache')).toMatchObject({ diskHash: 'h1' });
-      expect(s.project!.byFile.get('.archcanvas/cache.yaml')).toBe(s.project!.canvases.get('cache'));
+      expect(s.project!.byFile.get('archcanvas/cache.yaml')).toBe(s.project!.canvases.get('cache'));
       expect(s.dirtyCanvases.has('cache')).toBe(false);
     });
   });
@@ -604,13 +604,13 @@ describe('fileStore — base loading', () => {
   const y = (d: Record<string, unknown>) => stringify(d);
   const baseFs = () => {
     const b = new InMemoryFileSystem('core');
-    b.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'api', type: 'compute/service' }] }) });
+    b.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'api', type: 'compute/service' }] }) });
     return b;
   };
   const extending = (name: string) => {
     const f = new InMemoryFileSystem(name);
     f.seed({
-      '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'x', add: true, type: 'data/database' }] }),
+      'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ id: 'x', add: true, type: 'data/database' }] }),
     });
     return f;
   };
@@ -624,9 +624,9 @@ describe('fileStore — base loading', () => {
         owner: 'acme',
         repo: 'core',
         commits: {
-          [REV_A]: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'api', type: 'compute/service' }] }) },
+          [REV_A]: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'api', type: 'compute/service' }] }) },
           [REV_B]: {
-            '.archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'api', type: 'compute/service' }, { id: 'web', type: 'compute/service' }] }),
+            'archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [{ id: 'api', type: 'compute/service' }, { id: 'web', type: 'compute/service' }] }),
           },
         },
       },
@@ -684,12 +684,12 @@ describe('fileStore — base loading', () => {
     useBaseStore.getState().setOpenerOverride(null);
     vi.stubGlobal('fetch', github().fetch);
     const app = new InMemoryFileSystem('app');
-    app.seed({ '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: '../core' } } }) });
+    app.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: '../core' } } }) });
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
     expect(useBaseStore.getState().failureKind).toBe('invalid');
     // The user (or an agent) fixes the entry; the disk reload calls loadProject with the same filesystem.
-    await app.writeFile('.archcanvas/main.yaml', pinned(REV_A));
+    await app.writeFile('archcanvas/main.yaml', pinned(REV_A));
     await useFileStore.getState().loadProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     expect(baseNodes()).toEqual(['api']);
@@ -713,12 +713,12 @@ describe('fileStore — base loading', () => {
     useBaseStore.getState().setOpenerOverride(null);
     vi.stubGlobal('fetch', github().fetch);
     const app = new InMemoryFileSystem('app');
-    app.seed({ '.archcanvas/main.yaml': pinned(REV_A) });
+    app.seed({ 'archcanvas/main.yaml': pinned(REV_A) });
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     expect(baseNodes()).toEqual(['api']);
     const version = useBaseStore.getState().version;
-    await app.writeFile('.archcanvas/main.yaml', pinned(REV_B));
+    await app.writeFile('archcanvas/main.yaml', pinned(REV_B));
     await useFileStore.getState().loadProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().version).toBeGreaterThan(version));
     expect(useBaseStore.getState().status).toBe('ready');
@@ -730,14 +730,14 @@ describe('fileStore — base loading', () => {
     const fake = github();
     vi.stubGlobal('fetch', fake.fetch);
     const app = new InMemoryFileSystem('app');
-    app.seed({ '.archcanvas/main.yaml': pinned(REV_A) });
+    app.seed({ 'archcanvas/main.yaml': pinned(REV_A) });
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
     const requests = fake.requests.length;
     // The same pin, written differently, next to a new node of this project's own.
     await app.writeFile(
-      '.archcanvas/main.yaml',
+      'archcanvas/main.yaml',
       y({
         apiVersion: 'v1',
         extends: 'core',
@@ -757,7 +757,7 @@ describe('fileStore — base loading', () => {
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
-    await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'platform', projects: { platform: { path: 'platform' } } }));
+    await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'v1', extends: 'platform', projects: { platform: { path: 'platform' } } }));
     await useFileStore.getState().loadProject(app);
     await vi.waitFor(() => expect(useBaseStore.getState().baseName).toBe('platform'));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
@@ -768,7 +768,7 @@ describe('fileStore — base loading', () => {
     const app = extending('app');
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
-    await app.writeFile('.archcanvas/main.yaml', y({ apiVersion: 'v1', project: { name: 'App' }, nodes: [{ id: 'x', type: 'data/database' }] }));
+    await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'v1', project: { name: 'App' }, nodes: [{ id: 'x', type: 'data/database' }] }));
     await useFileStore.getState().loadProject(app);
     expect(useBaseStore.getState().status).toBe('idle');
   });

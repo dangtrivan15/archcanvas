@@ -57,7 +57,7 @@ describe('frameModel store adapter', () => {
     open(
       {
         [ROOT_CANVAS_KEY]: [MAIN_CANVAS_FILE, c({ extends: 'core', nodes: [{ id: 'sub', ref: 'sub-patch.yaml' }] })],
-        sub: ['.archcanvas/sub-patch.yaml', c({ nodes: [{ id: 'w', displayName: 'Worker' }] })],
+        sub: ['archcanvas/sub-patch.yaml', c({ nodes: [{ id: 'w', displayName: 'Worker' }] })],
       },
       'core',
     );
@@ -67,7 +67,7 @@ describe('frameModel store adapter', () => {
       }),
       sub: c({ nodes: [{ id: 'z', type: 'zone/namespace', contains: ['w'] }, { id: 'w', type: 'compute/service' }] }),
     });
-    expect([...shownProject()!.byFile.keys()]).toEqual(['.archcanvas/main.yaml', '.archcanvas/sub.yaml']);
+    expect([...shownProject()!.byFile.keys()]).toEqual(['archcanvas/main.yaml', 'archcanvas/sub.yaml']);
     expect(getFrameModel('sub')!.label).toMatchObject({ kind: 'in-zone', zoneName: 'Cluster' });
     expect(getFrameModel('sub')!.frames.get('z')!.members).toEqual(['w']);
   });
@@ -77,7 +77,7 @@ describe('frameModel store adapter', () => {
       {
         [ROOT_CANVAS_KEY]: [MAIN_CANVAS_FILE, c({ extends: 'core', nodes: [{ id: 'extra', ref: 'extra.yaml', add: true }] })],
         extra: [
-          '.archcanvas/extra.yaml',
+          'archcanvas/extra.yaml',
           c({ nodes: [{ id: 'z', type: 'zone/namespace', contains: { append: ['w'] } }, { id: 'w', type: 'compute/service' }] }),
         ],
       },
@@ -86,7 +86,7 @@ describe('frameModel store adapter', () => {
     baseReady({ [ROOT_CANVAS_KEY]: c({ nodes: [] }) });
     expect(() => getFrameModel(ROOT_CANVAS_KEY)).not.toThrow();
     expect(getFrameModel('extra')).toBeUndefined();
-    expect(shownProject()!.byFile.has('.archcanvas/extra.yaml')).toBe(false);
+    expect(shownProject()!.byFile.has('archcanvas/extra.yaml')).toBe(false);
   });
 
   it('memoised until the canvases, base version or base status change', () => {

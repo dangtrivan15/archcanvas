@@ -87,12 +87,12 @@ describe('parsePinTarget', () => {
 describe('pin helpers', () => {
   it('copyDir lowercases owner, repo and rev', () => {
     expect(copyDir(parsePin('c', { git: 'https://github.com/Acme/Design', rev: REV.toUpperCase(), path: 'svc' })))
-      .toBe(`.archcanvas/vendor/github.com/acme/design/${REV}/svc`);
+      .toBe(`archcanvas/vendor/github.com/acme/design/${REV}/svc`);
   });
 
   it('copyDir omits the path at the repo root', () => {
     expect(copyDir(parsePin('c', { git: 'https://github.com/acme/d', rev: REV })))
-      .toBe(`.archcanvas/vendor/github.com/acme/d/${REV}`);
+      .toBe(`archcanvas/vendor/github.com/acme/d/${REV}`);
   });
 
   it('describePin and gitHubTreeUrl', () => {

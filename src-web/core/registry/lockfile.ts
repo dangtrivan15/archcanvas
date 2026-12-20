@@ -135,7 +135,7 @@ export async function loadLockfile(
 }
 
 /**
- * Write a lockfile to disk, creating the .archcanvas/ directory if needed.
+ * Write a lockfile to disk, creating the archcanvas/ directory if needed.
  */
 export async function saveLockfile(
   fs: FileSystem,

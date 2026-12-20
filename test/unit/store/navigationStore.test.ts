@@ -16,14 +16,14 @@ function yamlOf(data: Record<string, unknown>): string {
 async function seedMultiCanvas(): Promise<void> {
   const fs = new InMemoryFileSystem();
   fs.seed({
-    '.archcanvas/main.yaml': yamlOf({
+    'archcanvas/main.yaml': yamlOf({
       project: { name: 'Test' },
       nodes: [
         { id: 'svc-api', ref: 'svc-api.yaml' },
         { id: 'db', type: 'data/database' },
       ],
     }),
-    '.archcanvas/svc-api.yaml': yamlOf({
+    'archcanvas/svc-api.yaml': yamlOf({
       id: 'svc-api',
       type: 'compute/service',
       displayName: 'API Service',
@@ -106,7 +106,7 @@ describe('navigationStore', () => {
     it("opens a ref whose file isn't loaded, so the canvas area can say why", async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
-        '.archcanvas/main.yaml': yamlOf({
+        'archcanvas/main.yaml': yamlOf({
           project: { name: 'Test' },
           nodes: [
             // ref points to a file that doesn't exist
@@ -126,11 +126,11 @@ describe('navigationStore', () => {
     it('falls back to refNodeId as displayName when canvas has no displayName', async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
-        '.archcanvas/main.yaml': yamlOf({
+        'archcanvas/main.yaml': yamlOf({
           project: { name: 'Test' },
           nodes: [{ id: 'worker', ref: 'worker.yaml' }],
         }),
-        '.archcanvas/worker.yaml': yamlOf({
+        'archcanvas/worker.yaml': yamlOf({
           id: 'worker',
           type: 'compute/service',
           // no displayName
@@ -235,7 +235,7 @@ describe('navigationStore', () => {
     it('diveIn stores parentCanvasId and parentEdges', async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
-        '.archcanvas/main.yaml': yamlOf({
+        'archcanvas/main.yaml': yamlOf({
           project: { name: 'Test' },
           nodes: [
             { id: 'svc-api', ref: 'svc-api.yaml' },
@@ -245,7 +245,7 @@ describe('navigationStore', () => {
             { from: { node: '@svc-api/handler' }, to: { node: 'db' }, label: 'persist' },
           ],
         }),
-        '.archcanvas/svc-api.yaml': yamlOf({
+        'archcanvas/svc-api.yaml': yamlOf({
           id: 'svc-api',
           type: 'compute/service',
           displayName: 'API Service',
@@ -265,7 +265,7 @@ describe('navigationStore', () => {
     it('goUp clears parentCanvasId and parentEdges', async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
-        '.archcanvas/main.yaml': yamlOf({
+        'archcanvas/main.yaml': yamlOf({
           project: { name: 'Test' },
           nodes: [
             { id: 'svc-api', ref: 'svc-api.yaml' },
@@ -275,7 +275,7 @@ describe('navigationStore', () => {
             { from: { node: '@svc-api/handler' }, to: { node: 'db' } },
           ],
         }),
-        '.archcanvas/svc-api.yaml': yamlOf({
+        'archcanvas/svc-api.yaml': yamlOf({
           id: 'svc-api',
           type: 'compute/service',
           nodes: [{ id: 'handler', type: 'compute/function' }],
@@ -460,12 +460,12 @@ describe('navigationStore', () => {
 
   describe('an extending project', () => {
     it('dives into a base subsystem the patch never mentions, and takes its name from the base', () => {
-      const loaded = { filePath: '.archcanvas/main.yaml', data: { nodes: [] } };
+      const loaded = { filePath: 'archcanvas/main.yaml', data: { nodes: [] } };
       useFileStore.setState({
         project: {
           root: loaded,
           canvases: new Map([[ROOT_CANVAS_KEY, loaded]]),
-          byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+          byFile: new Map([['archcanvas/main.yaml', loaded]]),
           errors: [],
           extends: 'core',
         } as never,

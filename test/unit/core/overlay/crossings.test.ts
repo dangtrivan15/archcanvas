@@ -50,7 +50,7 @@ async function deriveFrom(view: Awaited<ReturnType<typeof loadResolvedProject>>,
 
 async function runR(files: Record<string, Record<string, unknown>>, reg = registry) {
   const fs = new InMemoryFileSystem();
-  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
+  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, y(d)])));
   return deriveFrom(await loadResolvedProject(fs, null), reg);
 }
 
@@ -275,7 +275,7 @@ describe('deriveCrossings', () => {
     expect(r.crossings).toEqual([
       {
         canvas: 'main',
-        file: '.archcanvas/main.yaml',
+        file: 'archcanvas/main.yaml',
         from: 'main:a',
         to: 'main:b',
         fromPort: 'p',
@@ -311,7 +311,7 @@ describe('deriveCrossings', () => {
       ruleId: 'edge-enforcement-unused',
       severity: 'warning',
       source: 'integrity',
-      file: '.archcanvas/main.yaml',
+      file: 'archcanvas/main.yaml',
       canvasId: 'main',
       address: 'main:a',
       edgeKey: 'main:a#p→main:b#q',
@@ -324,22 +324,22 @@ describe('deriveCrossings', () => {
       ...mainR([zn('z', { trust: 'low', contains: ['svc'] }), { id: 'svc', ref: 'svc.yaml' }], [], withLevels),
       'svc.yaml': { nodes: [svc('w1'), svc('w2')], edges: [edge('w1', 'w2', { enforcedBy: [waf] })] },
     });
-    expect(r.findings[0]).toMatchObject({ ruleId: 'edge-enforcement-unused', file: '.archcanvas/svc.yaml', canvasId: 'svc' });
+    expect(r.findings[0]).toMatchObject({ ruleId: 'edge-enforcement-unused', file: 'archcanvas/svc.yaml', canvasId: 'svc' });
   });
 
   it('trust-unassigned carries the file of the node canvas and no deployment', async () => {
     const r = await runR(mainR([zn('out', { trust: 'low', contains: ['a'] }), svc('a'), svc('d')], [edge('a', 'd')], withLevels));
-    expect(r.findings[0]).toMatchObject({ ruleId: 'trust-unassigned', file: '.archcanvas/main.yaml', address: 'main:d' });
+    expect(r.findings[0]).toMatchObject({ ruleId: 'trust-unassigned', file: 'archcanvas/main.yaml', address: 'main:d' });
     expect(r.findings[0]).not.toHaveProperty('deployment');
   });
 
   it('skips an edge whose endpoint sits in a failed canvas', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': y(
+      'archcanvas/main.yaml': y(
         mainR(lowHigh([], [], [svc('a'), svc('b'), { id: 'bad', ref: 'bad.yaml' }]), [edge('a', 'bad')], withLevels)['main.yaml'],
       ),
-      '.archcanvas/bad.yaml': 'nodes: [unclosed',
+      'archcanvas/bad.yaml': 'nodes: [unclosed',
     });
     const r = await deriveFrom(await loadResolvedProject(fs, null));
     expect(r.crossings).toEqual([]);
@@ -352,7 +352,7 @@ describe('deriveCrossings', () => {
       expect(f).toMatchObject({
         ruleId: 'trust-crossing-unenforced',
         severity: 'critical',
-        file: '.archcanvas/main.yaml',
+        file: 'archcanvas/main.yaml',
         message: 'main:a → main:b crosses from out (low) into in (high) with no enforcement',
       });
       expect(f).not.toHaveProperty('deployment');
@@ -369,9 +369,9 @@ describe('deriveCrossings', () => {
 
 function memChain(base: Record<string, unknown>, ext: Record<string, unknown>) {
   const baseFs = new InMemoryFileSystem('base');
-  baseFs.seed({ '.archcanvas/main.yaml': y(base) });
+  baseFs.seed({ 'archcanvas/main.yaml': y(base) });
   const fs = new InMemoryFileSystem('ext');
-  fs.seed({ '.archcanvas/main.yaml': y({ extends: 'base', projects: { base: { path: 'base' } }, ...ext }) });
+  fs.seed({ 'archcanvas/main.yaml': y({ extends: 'base', projects: { base: { path: 'base' } }, ...ext }) });
   const open: ProjectOpener = async ({ entry }) => {
     if ((entry as { path?: string }).path !== 'base') throw new Error('no project found there');
     return baseFs as FileSystem;

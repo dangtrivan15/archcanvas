@@ -1,5 +1,5 @@
 // The one place that names the project folder. Every path inside it is built from here.
-export const PROJECT_FOLDER = '.archcanvas';
+export const PROJECT_FOLDER = 'archcanvas';
 
 export const MAIN_PATH = `${PROJECT_FOLDER}/main.yaml`;
 

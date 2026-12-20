@@ -28,7 +28,7 @@ const sv = (id: string) => ({ id, type: 'compute/service' });
 
 async function runR(nodes: unknown[], edges: unknown[] = [], extra: Record<string, unknown> = {}) {
   const fs = new InMemoryFileSystem();
-  fs.seed({ '.archcanvas/main.yaml': y({ project: { name: 'T' }, nodes, edges, ...extra }) });
+  fs.seed({ 'archcanvas/main.yaml': y({ project: { name: 'T' }, nodes, edges, ...extra }) });
   const view = await loadResolvedProject(fs, null);
   const idx = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
@@ -62,7 +62,7 @@ describe('checkAccessRules: access-rule-unenforced', () => {
     );
     expect(f.map((x) => x.severity)).toEqual([severity]);
     expect(f[0].message).toContain(text);
-    expect(f[0]).toMatchObject({ ruleId: 'access-rule-unenforced', source: 'builtin-rule', file: '.archcanvas/main.yaml', address: 'main:a' });
+    expect(f[0]).toMatchObject({ ruleId: 'access-rule-unenforced', source: 'builtin-rule', file: 'archcanvas/main.yaml', address: 'main:a' });
     expect(f[0]).not.toHaveProperty('deployment');
   });
 
@@ -136,7 +136,7 @@ describe('checkAccessRules: access-rule-violated', () => {
       ['access-rule-violated', 'error', 'main:worker'],
     ]);
     expect(f[0].message).toBe("Zone 'db-zone' accepts only from web-zone, but nothing enforces it; worker-zone could reach it");
-    expect(f[1]).toMatchObject({ file: '.archcanvas/main.yaml', canvasId: 'main', edgeKey: 'main:worker#p→main:db#q' });
+    expect(f[1]).toMatchObject({ file: 'archcanvas/main.yaml', canvasId: 'main', edgeKey: 'main:worker#p→main:db#q' });
     expect(f[1]).not.toHaveProperty('deployment');
   });
 
@@ -197,7 +197,7 @@ describe('checkAccessRules: access-rule-violated (cases ported from the deployme
       address: 'main:web',
       edgeKey: 'main:web→main:db',
       canvasId: 'main',
-      file: '.archcanvas/main.yaml',
+      file: 'archcanvas/main.yaml',
     });
     expect(f[0].message).toBe("main:web → main:db enters zone 'p', which accepts only from p, from zone 't'");
   });
@@ -310,7 +310,7 @@ describe('checkAccessRules: trust-zone-nested', () => {
       lv,
     );
     expect(f).toHaveLength(1);
-    expect(f[0]).toMatchObject({ ruleId: 'trust-zone-nested', severity: 'warning', source: 'integrity', file: '.archcanvas/main.yaml', address: 'main:t' });
+    expect(f[0]).toMatchObject({ ruleId: 'trust-zone-nested', severity: 'warning', source: 'integrity', file: 'archcanvas/main.yaml', address: 'main:t' });
     expect(f[0]).not.toHaveProperty('deployment');
     expect(f[0].message).toContain("'p/t'");
     expect(f[0].suggestion).toMatch(/siblings/);

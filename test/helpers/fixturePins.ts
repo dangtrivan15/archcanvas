@@ -59,8 +59,8 @@ export const fixtureOpener: ProjectOpener = async ({ name, entry }) => {
     throw new PinError('not-found', `${label}: not a fixture repository at the fixture commit`);
   }
   const dir = join(FIXTURES, pin.repo, pin.path);
-  if (!existsSync(join(dir, '.archcanvas', 'main.yaml'))) {
-    throw new PinError('path-not-found', `${label}: no ArchCanvas project at ${pin.path || '/'} (it has no .archcanvas/main.yaml)`);
+  if (!existsSync(join(dir, 'archcanvas', 'main.yaml'))) {
+    throw new PinError('path-not-found', `${label}: no ArchCanvas project at ${pin.path || '/'} (it has no archcanvas/main.yaml)`);
   }
   let fs = opened.get(dir);
   if (!fs) {

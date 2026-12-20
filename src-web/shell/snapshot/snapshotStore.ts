@@ -87,7 +87,7 @@ function folderView(fs: FileSystem, dir: string, name: string): FileSystem {
 
 /**
  * The picked files that are UTF-8 text, unchanged byte for byte (a BOM is kept). Any other file (a `.DS_Store`,
- * an exported image) is left out: the app reads `.archcanvas/` only as text, so it never sees such a file, and
+ * an exported image) is left out: the app reads `archcanvas/` only as text, so it never sees such a file, and
  * storing its bytes as text would change them. A selection without a text main.yaml is no project.
  */
 async function readTexts(sel: Accepted): Promise<{ path: string; text: string }[]> {

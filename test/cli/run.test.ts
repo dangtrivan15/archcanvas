@@ -8,9 +8,9 @@ let tmp: string;
 
 beforeEach(() => {
   tmp = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-cli-')));
-  mkdirSync(join(tmp, '.archcanvas'));
+  mkdirSync(join(tmp, 'archcanvas'));
   writeFileSync(
-    join(tmp, '.archcanvas', 'main.yaml'),
+    join(tmp, 'archcanvas', 'main.yaml'),
     'project:\n  name: T\nnodes:\n  - id: svc\n    type: compute/function\n',
   );
 });
@@ -53,13 +53,13 @@ describe('run', () => {
     expect(JSON.parse(t.out()).root).toBe(tmp);
   });
 
-  it('--root given as the .archcanvas folder resolves to its parent', async () => {
+  it('--root given as the archcanvas folder resolves to its parent', async () => {
     const t = makeIo(tmp);
-    expect(await run(['validate', '--json', '--root', join(tmp, '.archcanvas')], t.io)).toBe(0);
+    expect(await run(['validate', '--json', '--root', join(tmp, 'archcanvas')], t.io)).toBe(0);
     expect(JSON.parse(t.out()).root).toBe(tmp);
   });
 
-  it('no .archcanvas at the root exits 2 project-not-found', async () => {
+  it('no archcanvas at the root exits 2 project-not-found', async () => {
     const empty = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-cli-empty-')));
     try {
       const t = makeIo(empty);

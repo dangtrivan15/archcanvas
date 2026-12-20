@@ -8,8 +8,8 @@ import { PROJECT_FOLDER, projectPath } from '@/core/projectFolder';
 const PROJECT_DIR = projectPath('');
 
 /**
- * Paths under `.archcanvas/` that the app manages and no canvas load reaches:
- * a name ending in `/` is a folder, anything else a file at the top of `.archcanvas/`.
+ * Paths under `archcanvas/` that the app manages and no canvas load reaches:
+ * a name ending in `/` is a folder, anything else a file at the top of `archcanvas/`.
  */
 export const APP_MANAGED_PATHS: readonly string[] = [
   'main.yaml',
@@ -62,7 +62,7 @@ async function namedByRefs(fs: Fs, files: Iterable<string>): Promise<Set<string>
 }
 
 /**
- * `.yaml`/`.yml` files under the opened project's `.archcanvas/` that no load reached.
+ * `.yaml`/`.yml` files under the opened project's `archcanvas/` that no load reached.
  * Reached means loaded as the root, a subsystem, a patch file or an added subsystem,
  * or named by a ref node in one of the opened project's own files, following refs
  * through files that never loaded; a file that was reached but failed to load

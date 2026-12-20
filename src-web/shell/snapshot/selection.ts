@@ -5,7 +5,7 @@ import { MAX_BYTES, MAX_FILES } from '../../storage/pins/github';
 import { PinError, copyDir, parsePin, type Pin } from '../../storage/pins/pin';
 import { PROJECT_FOLDER } from '../../core/projectFolder';
 
-/** `path` is relative to the copy's root and starts with `.archcanvas/`. */
+/** `path` is relative to the copy's root and starts with `archcanvas/`. */
 export interface PickedFile {
   path: string;
   file: File;
@@ -22,7 +22,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * `bytes` as text when they are UTF-8, else null. The app reads `.archcanvas/` only as text. `keepBom` keeps a
+ * `bytes` as text when they are UTF-8, else null. The app reads `archcanvas/` only as text. `keepBom` keeps a
  * leading byte-order mark, so writing the text back gives the same bytes.
  */
 export function utf8Text(bytes: Uint8Array, keepBom = false): string | null {
@@ -61,8 +61,8 @@ function pinsOf(doc: Record<string, unknown> | null): Pin[] {
 
 /**
  * Where the project sits in the pick. `<input webkitdirectory>` paths start with the picked folder's name.
- * `strip` is what is cut off so paths start at `.archcanvas/`: the folder's name for a repo folder,
- * nothing when the `.archcanvas` folder itself was picked.
+ * `strip` is what is cut off so paths start at `archcanvas/`: the folder's name for a repo folder,
+ * nothing when the `archcanvas` folder itself was picked.
  */
 function locate(files: File[]): { folder: string; strip: string } | null {
   let repoFolder: string | undefined;
@@ -101,8 +101,8 @@ function nameProblem(path: string): string | null {
 }
 
 /**
- * The files to copy from a picked folder: its `.archcanvas/**`, and under `vendor/` only the revisions the
- * project's pins reach. Accepts a folder holding `.archcanvas/main.yaml`, or the `.archcanvas` folder itself.
+ * The files to copy from a picked folder: its `archcanvas/**`, and under `vendor/` only the revisions the
+ * project's pins reach. Accepts a folder holding `archcanvas/main.yaml`, or the `archcanvas` folder itself.
  */
 export async function selectProjectFiles(files: File[]): Promise<Selection> {
   const at = locate(files);

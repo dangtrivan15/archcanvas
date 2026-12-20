@@ -134,7 +134,7 @@ function baseParentOf(id: string): { parent: string; ref: string } | undefined {
 }
 
 /**
- * The file name (under `.archcanvas`) for this project's patch of base subsystem `id`.
+ * The file name (under `archcanvas`) for this project's patch of base subsystem `id`.
  * A base's `ref` is never used as a path: only its last segment is kept, and only if it
  * is a plain `.yaml` name; otherwise the name comes from the canvas id. A name already
  * taken (by a canvas of the project, or by a file the project does not load) gets `-2`, `-3`, ….
@@ -150,7 +150,7 @@ export function patchFileName(ref: string, id: string, taken: (name: string) => 
 }
 
 /**
- * Whether a file name under `.archcanvas` is taken: by a canvas of the project, by a
+ * Whether a file name under `archcanvas` is taken: by a canvas of the project, by a
  * file some `ref` of the project names (loaded or not), by (with `withBase`) a canvas file of the base chain,
  * by a file the app manages, by a file on disk when the project opened or at a later watcher poll (loaded or
  * not), or by a file this session registered or saved. Case-insensitive.

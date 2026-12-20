@@ -21,7 +21,7 @@ async function open() {
   useDiskSyncStore.getState().reset();
   const fs = new InMemoryFileSystem();
   fs.seed({
-    '.archcanvas/main.yaml': serializeCanvas({
+    'archcanvas/main.yaml': serializeCanvas({
       project: { name: 'Gate' },
       nodes: [{ id: 'a', type: 'compute/service' }],
     } as never),

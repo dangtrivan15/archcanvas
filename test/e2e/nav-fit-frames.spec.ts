@@ -36,7 +36,7 @@ test('entering a subsystem frames its zone frames, as Fit View does', { tag: '@v
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-  await openMemoryProject(page, { '.archcanvas/main.yaml': ROOT, '.archcanvas/pay.yaml': PAY }, 'nested');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': ROOT, 'archcanvas/pay.yaml': PAY }, 'nested');
   await waitForViewportToSettle(page);
   await diveIntoSubsystem(page, 'Payments');
   await waitForViewportToSettle(page);

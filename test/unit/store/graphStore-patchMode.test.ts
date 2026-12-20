@@ -17,7 +17,7 @@ enablePatches();
 // An extending project as the app opens it: its own files only, unresolved.
 // `svc` patches a base subsystem; `extra` is a subsystem this project adds (a full canvas).
 const EXTENDING = {
-  '.archcanvas/main.yaml': [
+  'archcanvas/main.yaml': [
     'apiVersion: v1',
     'extends: app',
     'projects: { app: { path: ../base } }',
@@ -27,13 +27,13 @@ const EXTENDING = {
     '  - { id: extra, ref: extra.yaml, add: true }',
     '',
   ].join('\n'),
-  '.archcanvas/svc-patch.yaml': 'apiVersion: v1\nnodes:\n  - { id: inner, description: enriched }\n',
-  '.archcanvas/extra.yaml': 'apiVersion: v1\nid: extra\ntype: compute/service\nnodes:\n  - { id: x, type: compute/service }\n  - { id: deep, ref: deep.yaml }\n',
-  '.archcanvas/deep.yaml': 'apiVersion: v1\nid: deep\ntype: compute/service\n',
+  'archcanvas/svc-patch.yaml': 'apiVersion: v1\nnodes:\n  - { id: inner, description: enriched }\n',
+  'archcanvas/extra.yaml': 'apiVersion: v1\nid: extra\ntype: compute/service\nnodes:\n  - { id: x, type: compute/service }\n  - { id: deep, ref: deep.yaml }\n',
+  'archcanvas/deep.yaml': 'apiVersion: v1\nid: deep\ntype: compute/service\n',
 };
 
 const PLAIN = {
-  '.archcanvas/main.yaml': 'apiVersion: v1\nproject: { name: P }\nnodes:\n  - { id: api, type: compute/service }\n',
+  'archcanvas/main.yaml': 'apiVersion: v1\nproject: { name: P }\nnodes:\n  - { id: api, type: compute/service }\n',
 };
 
 async function open(files: Record<string, string>) {
@@ -112,7 +112,7 @@ describe('graphStore in patch mode stamps add: true on what the user creates', (
     const fs = useFileStore.getState().fs!;
     useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'saved', type: 'compute/service' });
     await useFileStore.getState().save();
-    const saved = parse(await fs.readFile('.archcanvas/main.yaml'));
+    const saved = parse(await fs.readFile('archcanvas/main.yaml'));
     expect(saved.nodes.find((n: { id: string }) => n.id === 'saved')).toMatchObject({ add: true });
   });
 });

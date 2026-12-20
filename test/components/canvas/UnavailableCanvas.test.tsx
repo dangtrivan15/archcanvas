@@ -21,8 +21,8 @@ vi.mock('motion/react', () => ({
   useReducedMotion: () => false,
 }));
 
-const M = '.archcanvas/main.yaml';
-const S = '.archcanvas/svc-api.yaml';
+const M = 'archcanvas/main.yaml';
+const S = 'archcanvas/svc-api.yaml';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const yamlOf = (d: Record<string, unknown>) => serializeCanvas(d as any);
 const main = (...refs: { id: string; ref: string }[]) =>
@@ -63,7 +63,7 @@ describe('UnavailableCanvas', () => {
     await useDiskSyncStore.getState().applyBatch([{ path: S, content: null }]);
     render(<UnavailableCanvas />);
     expect(screen.getByRole('status').textContent).toContain(
-      ".archcanvas/svc-api.yaml cannot be loaded: Failed to load ref 'svc-api.yaml': not found.",
+      "archcanvas/svc-api.yaml cannot be loaded: Failed to load ref 'svc-api.yaml': not found.",
     );
     fireEvent.click(screen.getByRole('button', { name: 'Go to parent' }));
     expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
@@ -74,7 +74,7 @@ describe('UnavailableCanvas', () => {
     await open({ [M]: main(), [S]: 'nodes: [' });
     useNavigationStore.setState({ currentCanvasId: 'svc-api' });
     render(<UnavailableCanvas />);
-    expect(screen.getByRole('status').textContent).toMatch(/^\.archcanvas\/svc-api\.yaml cannot be loaded: .+\.Go to parent$/);
+    expect(screen.getByRole('status').textContent).toMatch(/^archcanvas\/svc-api\.yaml cannot be loaded: .+\.Go to parent$/);
   });
 
   it("falls back to a generic message when no issue explains it", async () => {

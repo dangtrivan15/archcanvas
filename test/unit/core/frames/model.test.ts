@@ -10,7 +10,7 @@ const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
 
 async function modelOf(files: Record<string, Record<string, unknown>>, canvasId = ROOT_CANVAS_KEY) {
   const fs = new InMemoryFileSystem();
-  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
+  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, y(d)])));
   return buildFrameModel(await loadProject(fs), canvasId);
 }
 const svc = (id: string) => ({ id, type: 'compute/service' });

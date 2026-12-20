@@ -33,7 +33,7 @@ nodes:
 describe('a patch file keeps { append } through an edit in the app and a save', () => {
   it('adds a note to an append-form list and saves it as append with both notes', async () => {
     const fs = new InMemoryFileSystem('ext');
-    fs.seed({ '.archcanvas/main.yaml': PATCH });
+    fs.seed({ 'archcanvas/main.yaml': PATCH });
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
     await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().status).toBe('loaded');
@@ -45,7 +45,7 @@ describe('a patch file keeps { append } through an edit in the app and a save', 
     fireEvent.click(screen.getByText('Save'));
 
     await useFileStore.getState().save();
-    const saved = parse(await fs.readFile('.archcanvas/main.yaml'));
+    const saved = parse(await fs.readFile('archcanvas/main.yaml'));
     const notes = saved.nodes[0].notes;
     expect(notes.append.map((n: { content: string }) => n.content)).toEqual(['first', 'second']);
     expect(saved.extends).toBe('app');
@@ -89,7 +89,7 @@ entities:
 describe('a patch file that deletes fields with null', () => {
   it('opens, maps, validates and renders its tabs, and saves the nulls back', async () => {
     const fs = new InMemoryFileSystem('ext');
-    fs.seed({ '.archcanvas/main.yaml': NULLS, '.archcanvas/sub.yaml': 'apiVersion: v1\n' });
+    fs.seed({ 'archcanvas/main.yaml': NULLS, 'archcanvas/sub.yaml': 'apiVersion: v1\n' });
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
     await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().status).toBe('loaded');
@@ -109,7 +109,7 @@ describe('a patch file that deletes fields with null', () => {
 
     useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
     await useFileStore.getState().save();
-    const saved = parse(await fs.readFile('.archcanvas/main.yaml'));
+    const saved = parse(await fs.readFile('archcanvas/main.yaml'));
     expect(saved.codeRefs).toBeNull();
     expect(saved.nodes[0]).toMatchObject({ id: 'api', description: null, codeRefs: null, args: null, position: null });
     expect(saved.entities[0]).toEqual({ name: 'Order', codeRefs: null });

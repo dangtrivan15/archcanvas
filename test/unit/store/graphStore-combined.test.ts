@@ -23,12 +23,12 @@ const baseRoot = c({
 });
 
 function open(patch: Canvas) {
-  const loaded = { filePath: '.archcanvas/main.yaml', data: patch };
+  const loaded = { filePath: 'archcanvas/main.yaml', data: patch };
   useFileStore.setState({
     project: {
       root: loaded,
       canvases: new Map([[ROOT_CANVAS_KEY, loaded]]),
-      byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+      byFile: new Map([['archcanvas/main.yaml', loaded]]),
       errors: [],
       extends: 'core',
     } as never,
@@ -135,7 +135,7 @@ describe('positions in the view shown before the base is ready (1A)', () => {
   });
 
   it('a project that extends nothing moves every node as before', () => {
-    const loaded = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'api', type: 'compute/service' }] }) };
+    const loaded = { filePath: 'archcanvas/main.yaml', data: c({ nodes: [{ id: 'api', type: 'compute/service' }] }) };
     useFileStore.setState({
       project: { root: loaded, canvases: new Map([[ROOT_CANVAS_KEY, loaded]]), byFile: new Map([[loaded.filePath, loaded]]), errors: [] } as never,
       dirtyCanvases: new Set(),
@@ -414,8 +414,8 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
   });
 
   it('a subsystem this project adds is a full canvas: its edits go to its data as they are', () => {
-    const root = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'extra', ref: 'extra.yaml', add: true }] }) };
-    const extra = { filePath: '.archcanvas/extra.yaml', data: c({ nodes: [{ id: 'w', type: 'compute/worker' }] }) };
+    const root = { filePath: 'archcanvas/main.yaml', data: c({ nodes: [{ id: 'extra', ref: 'extra.yaml', add: true }] }) };
+    const extra = { filePath: 'archcanvas/extra.yaml', data: c({ nodes: [{ id: 'w', type: 'compute/worker' }] }) };
     useFileStore.setState({
       project: {
         root,

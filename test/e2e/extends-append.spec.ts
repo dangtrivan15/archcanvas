@@ -5,7 +5,7 @@ import { REV, test } from './helpers/githubRoute';
 import { fakeGitHub } from '../helpers/fakeGitHub';
 import { openMemoryProject } from './helpers/memoryProject';
 
-const ONPREM = resolve(import.meta.dirname, '../fixtures/format-v1/extends-append/onprem/.archcanvas/main.yaml');
+const ONPREM = resolve(import.meta.dirname, '../fixtures/format-v1/extends-append/onprem/archcanvas/main.yaml');
 const CAPTION = "Added to the base's list";
 
 test('a patch whose lists use { append } opens, and its entries show with the caption', async ({ page, github }) => {
@@ -15,7 +15,7 @@ test('a patch whose lists use { append } opens, and its entries show with the ca
   github.serve(fakeGitHub([]));
   await page.goto('/');
 
-  await openMemoryProject(page, { '.archcanvas/main.yaml': readFileSync(ONPREM, 'utf-8') }, 'onprem');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': readFileSync(ONPREM, 'utf-8') }, 'onprem');
 
   await expect(page.getByRole('status').filter({ hasText: 'fixtures/extends-append is private or doesn\'t exist' })).toBeVisible();
 
@@ -81,7 +81,7 @@ test('a patch that deletes fields with null opens, validates and shows its entri
   github.serve(fakeGitHub([]));
   await page.goto('/');
 
-  await openMemoryProject(page, { '.archcanvas/main.yaml': NULLS }, 'nulls');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': NULLS }, 'nulls');
 
   await expect(page.getByRole('status').filter({ hasText: 'fixtures/extends is private or doesn\'t exist' })).toBeVisible();
   await expect

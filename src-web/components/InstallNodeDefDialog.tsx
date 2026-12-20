@@ -66,7 +66,7 @@ export function InstallNodeDefDialog() {
           <DialogDescription>
             This definition will be downloaded from{' '}
             <span className="font-mono text-xs">registry.archcanvas.dev</span> and saved to{' '}
-            <span className="font-mono text-xs">.archcanvas/nodedefs/</span>.
+            <span className="font-mono text-xs">archcanvas/nodedefs/</span>.
           </DialogDescription>
         </DialogHeader>
 

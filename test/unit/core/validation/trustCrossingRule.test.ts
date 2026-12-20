@@ -28,7 +28,7 @@ const crossing = (direction: Crossing['direction'], enforced = false): Crossing 
 async function treeOf() {
   const fs = new InMemoryFileSystem();
   fs.seed({
-    '.archcanvas/main.yaml': [
+    'archcanvas/main.yaml': [
       'apiVersion: v1',
       'project: { name: T }',
       'trustLevels: [low, high]',
@@ -49,7 +49,7 @@ describe('trustCrossingFindings', () => {
     ['unknown', 'warning'],
     ['down', 'info'],
   ] as const)('%s crossing is %s', async (direction, severity) => {
-    const [f] = trustCrossingFindings([crossing(direction)], await treeOf(), '.archcanvas/main.yaml');
+    const [f] = trustCrossingFindings([crossing(direction)], await treeOf(), 'archcanvas/main.yaml');
     expect(f.severity).toBe(severity);
     expect(f.ruleId).toBe(TRUST_CROSSING_RULE_ID);
   });
@@ -59,9 +59,9 @@ describe('trustCrossingFindings', () => {
   });
 
   it('takes trust values from the tree, falls back to the root file, and has no deployment', async () => {
-    const [f] = trustCrossingFindings([crossing('up')], await treeOf(), '.archcanvas/main.yaml');
+    const [f] = trustCrossingFindings([crossing('up')], await treeOf(), 'archcanvas/main.yaml');
     expect(f).toMatchObject({
-      file: '.archcanvas/main.yaml',
+      file: 'archcanvas/main.yaml',
       edgeKey: 'main:a→main:b',
       address: 'main:a',
       source: 'builtin-rule',
@@ -74,8 +74,8 @@ describe('trustCrossingFindings', () => {
   });
 
   it('prefers the file of the canvas the edge sits on', async () => {
-    const [f] = trustCrossingFindings([{ ...crossing('up'), file: '.archcanvas/svc.yaml' }], await treeOf(), '.archcanvas/main.yaml');
-    expect(f.file).toBe('.archcanvas/svc.yaml');
+    const [f] = trustCrossingFindings([{ ...crossing('up'), file: 'archcanvas/svc.yaml' }], await treeOf(), 'archcanvas/main.yaml');
+    expect(f.file).toBe('archcanvas/svc.yaml');
   });
 
   it('names an unassigned side and a trust-less zone by path', async () => {

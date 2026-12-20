@@ -20,7 +20,7 @@ import { waitForViewportToSettle } from './e2e-helpers';
  *
  * The fixture is a project folder as a person picks it: a project extending a base that is saved in its
  * `vendor/` at the revision it references, an older revision nothing references, a community type in
- * `nodedefs/`, and the lockfile that records it as one. The `.complete` marker of a saved base lists each of
+ * `nodedefs/`, and the lockfile that records it as one. The `complete.json` marker of a saved base lists each of
  * its files' git blob ids (`git hash-object <file>`): edit a file under `vendor/` and its id must change too.
  */
 
@@ -28,12 +28,12 @@ import { waitForViewportToSettle } from './e2e-helpers';
 test.use({ serviceWorkers: 'block' });
 
 const FIXTURE = 'test/fixtures/view-only';
-const VENDOR = '.archcanvas/vendor/github.com/fixtures/extends';
+const VENDOR = 'archcanvas/vendor/github.com/fixtures/extends';
 /** The base, saved at the revision main.yaml references. */
 const BASE = `${VENDOR}/0123456789abcdef0123456789abcdef01234567`;
 /** An earlier revision of the base that nothing references. */
 const OLD_BASE = `${VENDOR}/fedcba9876543210fedcba9876543210fedcba98`;
-const LOCKFILE = '.archcanvas/registry.lock.yaml';
+const LOCKFILE = 'archcanvas/registry.lock.yaml';
 
 const NOT_SAVED = "The base project app wasn't saved with this copy. Showing this project's own parts.";
 const GITHUB = /^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//;
@@ -162,7 +162,7 @@ const throughTheCopyFlow: Opening = {
   },
 };
 
-/** The same files, on WebKit, whose folder picks leave out `.archcanvas/`. */
+/** The same files, on WebKit, whose folder picks leave out `archcanvas/`. */
 const fromMemory: Opening = {
   title: 'the same files opened from memory',
   runsOn: (browserName) => browserName === 'webkit',

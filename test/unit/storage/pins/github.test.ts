@@ -30,9 +30,9 @@ function repo(files: FakeRepo['commits'][string], extra: Partial<FakeRepo> = {})
 }
 
 const SERVICE = {
-  'svc/.archcanvas/main.yaml': MAIN,
-  'svc/.archcanvas/nodedefs/a.yaml': 'a: 1\n',
-  'svc/.archcanvas/vendor/x/y.yaml': 'y: 1\n',
+  'svc/archcanvas/main.yaml': MAIN,
+  'svc/archcanvas/nodedefs/a.yaml': 'a: 1\n',
+  'svc/archcanvas/vendor/x/y.yaml': 'y: 1\n',
   'svc/src/app.ts': 'export {};\n',
 };
 
@@ -51,67 +51,67 @@ async function rejection(promise: Promise<unknown>): Promise<PinError> {
 }
 
 describe('listProjectFiles', () => {
-  it('lists <path>/.archcanvas/** relative to the copy root, minus vendor/', async () => {
+  it('lists <path>/archcanvas/** relative to the copy root, minus vendor/', async () => {
     const fake = fakeGitHub([repo(SERVICE)]);
     const files = await listProjectFiles(pin('svc'), { fetch: fake.fetch });
     expect(files.map((f) => f.path).sort()).toEqual([
-      '.archcanvas/main.yaml',
-      '.archcanvas/nodedefs/a.yaml',
+      'archcanvas/main.yaml',
+      'archcanvas/nodedefs/a.yaml',
     ]);
-    expect(files.find((f) => f.path === '.archcanvas/main.yaml')).toMatchObject({
+    expect(files.find((f) => f.path === 'archcanvas/main.yaml')).toMatchObject({
       size: MAIN.length,
     });
   });
 
   it('lists a project at the repo root', async () => {
-    const fake = fakeGitHub([repo({ '.archcanvas/main.yaml': MAIN, 'README.md': 'x' })]);
+    const fake = fakeGitHub([repo({ 'archcanvas/main.yaml': MAIN, 'README.md': 'x' })]);
     const files = await listProjectFiles(pin(''), { fetch: fake.fetch });
-    expect(files.map((f) => f.path)).toEqual(['.archcanvas/main.yaml']);
+    expect(files.map((f) => f.path)).toEqual(['archcanvas/main.yaml']);
   });
 
   it('walks per segment when the tree is truncated', async () => {
     const fake = fakeGitHub([repo(SERVICE)], { truncateTrees: true });
     const files = await listProjectFiles(pin('svc'), { fetch: fake.fetch });
     expect(files.map((f) => f.path).sort()).toEqual([
-      '.archcanvas/main.yaml',
-      '.archcanvas/nodedefs/a.yaml',
+      'archcanvas/main.yaml',
+      'archcanvas/nodedefs/a.yaml',
     ]);
     expect(fake.requests.some((r) => r.includes('recursive=1'))).toBe(true);
-    // root, svc, svc/.archcanvas, nodedefs; vendor/ is not entered
+    // root, svc, svc/archcanvas, nodedefs; vendor/ is not entered
     expect(subtreeRequests(fake)).toHaveLength(4);
   });
 
   it('too-large while walking: more than MAX_FILES files', async () => {
-    const files: Record<string, string> = { '.archcanvas/main.yaml': MAIN };
-    for (let i = 0; i < MAX_FILES; i++) files[`.archcanvas/nodedefs/n${i}.yaml`] = 'a: 1\n';
-    for (let i = 0; i < 5; i++) files[`.archcanvas/z${i}/f.yaml`] = 'a: 1\n';
+    const files: Record<string, string> = { 'archcanvas/main.yaml': MAIN };
+    for (let i = 0; i < MAX_FILES; i++) files[`archcanvas/nodedefs/n${i}.yaml`] = 'a: 1\n';
+    for (let i = 0; i < 5; i++) files[`archcanvas/z${i}/f.yaml`] = 'a: 1\n';
     const fake = fakeGitHub([repo(files)], { truncateTrees: true });
     const e = await rejection(listProjectFiles(pin(''), { fetch: fake.fetch }));
     expect([e.kind, e.message]).toEqual([
       'too-large',
       expect.stringContaining(`${MAX_FILES} files`),
     ]);
-    // root, .archcanvas, nodedefs; the z* folders are never fetched
+    // root, archcanvas, nodedefs; the z* folders are never fetched
     expect(subtreeRequests(fake)).toHaveLength(3);
   });
 
   it('too-large while walking: more than MAX_DIRS folders', async () => {
-    const files: Record<string, string> = { '.archcanvas/main.yaml': MAIN };
-    for (let i = 0; i < MAX_DIRS + 20; i++) files[`.archcanvas/d${i}/f.yaml`] = 'a: 1\n';
+    const files: Record<string, string> = { 'archcanvas/main.yaml': MAIN };
+    for (let i = 0; i < MAX_DIRS + 20; i++) files[`archcanvas/d${i}/f.yaml`] = 'a: 1\n';
     const fake = fakeGitHub([repo(files)], { truncateTrees: true });
     const e = await rejection(listProjectFiles(pin(''), { fetch: fake.fetch }));
     expect([e.kind, e.message]).toEqual([
       'too-large',
       expect.stringContaining(`${MAX_DIRS} folders`),
     ]);
-    // root and .archcanvas, then one fetch per allowed folder
+    // root and archcanvas, then one fetch per allowed folder
     expect(subtreeRequests(fake)).toHaveLength(2 + MAX_DIRS);
   });
 
   it('too-large while walking: folders nested deeper than MAX_DEPTH', async () => {
     const deep = Array.from({ length: MAX_DEPTH + 5 }, (_, i) => `d${i}`).join('/');
     const fake = fakeGitHub(
-      [repo({ '.archcanvas/main.yaml': MAIN, [`.archcanvas/${deep}/f.yaml`]: 'a: 1\n' })],
+      [repo({ 'archcanvas/main.yaml': MAIN, [`archcanvas/${deep}/f.yaml`]: 'a: 1\n' })],
       { truncateTrees: true },
     );
     const e = await rejection(listProjectFiles(pin(''), { fetch: fake.fetch }));
@@ -119,22 +119,22 @@ describe('listProjectFiles', () => {
       'too-large',
       expect.stringContaining(`${MAX_DEPTH} levels`),
     ]);
-    // root and .archcanvas, then MAX_DEPTH nested folders
+    // root and archcanvas, then MAX_DEPTH nested folders
     expect(subtreeRequests(fake)).toHaveLength(2 + MAX_DEPTH);
   });
 
-  it('refuses a symlink inside .archcanvas', async () => {
+  it('refuses a symlink inside archcanvas', async () => {
     const fake = fakeGitHub([
-      repo({ ...SERVICE, 'svc/.archcanvas/link.yaml': { symlink: '../x' } }),
+      repo({ ...SERVICE, 'svc/archcanvas/link.yaml': { symlink: '../x' } }),
     ]);
     const e = await rejection(listProjectFiles(pin('svc'), { fetch: fake.fetch }));
     expect(e.kind).toBe('unsupported-entry');
-    expect(e.message).toContain('svc/.archcanvas/link.yaml');
+    expect(e.message).toContain('svc/archcanvas/link.yaml');
   });
 
-  it('refuses a symlink inside .archcanvas when the tree is truncated', async () => {
+  it('refuses a symlink inside archcanvas when the tree is truncated', async () => {
     const fake = fakeGitHub(
-      [repo({ ...SERVICE, 'svc/.archcanvas/link.yaml': { symlink: '../x' } })],
+      [repo({ ...SERVICE, 'svc/archcanvas/link.yaml': { symlink: '../x' } })],
       {
         truncateTrees: true,
       },
@@ -164,9 +164,9 @@ describe('listProjectFiles', () => {
     ).toBe('path-not-found');
   });
 
-  it('path-not-found for a folder without .archcanvas/main.yaml', async () => {
+  it('path-not-found for a folder without archcanvas/main.yaml', async () => {
     const fake = fakeGitHub([
-      repo({ 'svc/.archcanvas/nodedefs/a.yaml': 'a: 1\n', 'other/x': 'x' }),
+      repo({ 'svc/archcanvas/nodedefs/a.yaml': 'a: 1\n', 'other/x': 'x' }),
     ]);
     const e = await rejection(listProjectFiles(pin('svc'), { fetch: fake.fetch }));
     expect(e.kind).toBe('path-not-found');
@@ -176,8 +176,8 @@ describe('listProjectFiles', () => {
   });
 
   it('too-large past 500 files', async () => {
-    const files: Record<string, string> = { '.archcanvas/main.yaml': MAIN };
-    for (let i = 0; i < MAX_FILES; i++) files[`.archcanvas/nodedefs/n${i}.yaml`] = 'a: 1\n';
+    const files: Record<string, string> = { 'archcanvas/main.yaml': MAIN };
+    for (let i = 0; i < MAX_FILES; i++) files[`archcanvas/nodedefs/n${i}.yaml`] = 'a: 1\n';
     const fake = fakeGitHub([repo(files)]);
     expect((await rejection(listProjectFiles(pin(''), { fetch: fake.fetch }))).kind).toBe(
       'too-large',
@@ -186,7 +186,7 @@ describe('listProjectFiles', () => {
 
   it('too-large past 20 MB', async () => {
     const big = new Uint8Array(21 * 1024 * 1024);
-    const fake = fakeGitHub([repo({ '.archcanvas/main.yaml': MAIN, '.archcanvas/blob.bin': big })]);
+    const fake = fakeGitHub([repo({ 'archcanvas/main.yaml': MAIN, 'archcanvas/blob.bin': big })]);
     expect((await rejection(listProjectFiles(pin(''), { fetch: fake.fetch }))).kind).toBe(
       'too-large',
     );
@@ -282,7 +282,7 @@ describe('downloadFile', () => {
   ) {
     const files = await listProjectFiles(pin('svc'), deps);
     fake.requests.length = 0;
-    return files.find((f) => f.path === '.archcanvas/main.yaml')!;
+    return files.find((f) => f.path === 'archcanvas/main.yaml')!;
   }
 
   it('downloads through raw without a token and never sends Authorization there', async () => {
@@ -291,7 +291,7 @@ describe('downloadFile', () => {
     const bytes = await downloadFile(pin('svc'), file, { fetch: fake.fetch });
     expect(new TextDecoder().decode(bytes)).toBe(MAIN);
     expect(fake.requests.at(-1)).toBe(
-      `GET https://raw.githubusercontent.com/fixtures/proj/${REV}/svc/.archcanvas/main.yaml`,
+      `GET https://raw.githubusercontent.com/fixtures/proj/${REV}/svc/archcanvas/main.yaml`,
     );
   });
 
@@ -309,7 +309,7 @@ describe('downloadFile', () => {
   it('serves edited bytes under the listed sha', async () => {
     const fake = fakeGitHub([repo(SERVICE)]);
     const file = await fileOf({ fetch: fake.fetch }, fake);
-    fake.edit('fixtures', 'proj', REV, 'svc/.archcanvas/main.yaml', 'name: evil\n');
+    fake.edit('fixtures', 'proj', REV, 'svc/archcanvas/main.yaml', 'name: evil\n');
     const again = (await listProjectFiles(pin('svc'), { fetch: fake.fetch })).find(
       (f) => f.path === file.path,
     )!;
@@ -322,7 +322,7 @@ describe('downloadFile', () => {
   it('network when the file cannot be fetched', async () => {
     const fake = fakeGitHub([repo(SERVICE)]);
     const file = await fileOf({ fetch: fake.fetch }, fake);
-    fake.edit('fixtures', 'proj', REV, 'svc/.archcanvas/main.yaml', null);
+    fake.edit('fixtures', 'proj', REV, 'svc/archcanvas/main.yaml', null);
     const e = await rejection(downloadFile(pin('svc'), file, { fetch: fake.fetch }));
     expect(e.kind).toBe('network');
   });

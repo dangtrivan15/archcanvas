@@ -12,7 +12,7 @@ function yamlOf(data: Record<string, unknown>): string {
 function createSeededFs(): InMemoryFileSystem {
   const fs = new InMemoryFileSystem();
   fs.seed({
-    '.archcanvas/main.yaml': yamlOf({
+    'archcanvas/main.yaml': yamlOf({
       project: { name: 'Test' },
       nodes: [{ id: 'db', type: 'data/database' }],
     }),
@@ -36,7 +36,7 @@ describe('fileStore.registerCanvas', () => {
   it('registers a new canvas and returns ok', () => {
     const result = useFileStore.getState().registerCanvas(
       'order-svc',
-      '.archcanvas/order-svc.yaml',
+      'archcanvas/order-svc.yaml',
       { id: 'order-svc', type: 'compute/service', displayName: 'Order Service', nodes: [], edges: [] },
     );
     expect(result).toEqual({ ok: true });
@@ -45,19 +45,19 @@ describe('fileStore.registerCanvas', () => {
   it('makes the canvas retrievable via getCanvas', () => {
     useFileStore.getState().registerCanvas(
       'order-svc',
-      '.archcanvas/order-svc.yaml',
+      'archcanvas/order-svc.yaml',
       { id: 'order-svc', type: 'compute/service', displayName: 'Order Service', nodes: [], edges: [] },
     );
     const canvas = useFileStore.getState().getCanvas('order-svc');
     expect(canvas).toBeDefined();
     expect(canvas!.data.displayName).toBe('Order Service');
-    expect(canvas!.filePath).toBe('.archcanvas/order-svc.yaml');
+    expect(canvas!.filePath).toBe('archcanvas/order-svc.yaml');
   });
 
   it('marks the new canvas as dirty', () => {
     useFileStore.getState().registerCanvas(
       'order-svc',
-      '.archcanvas/order-svc.yaml',
+      'archcanvas/order-svc.yaml',
       { id: 'order-svc', type: 'compute/service', nodes: [], edges: [] },
     );
     expect(useFileStore.getState().dirtyCanvases.has('order-svc')).toBe(true);
@@ -66,7 +66,7 @@ describe('fileStore.registerCanvas', () => {
   it('sets data.id on the registered canvas', () => {
     useFileStore.getState().registerCanvas(
       'order-svc',
-      '.archcanvas/order-svc.yaml',
+      'archcanvas/order-svc.yaml',
       { id: 'order-svc', type: 'compute/service', nodes: [], edges: [] },
     );
     expect(useFileStore.getState().getCanvas('order-svc')!.data.id).toBe('order-svc');
@@ -76,13 +76,13 @@ describe('fileStore.registerCanvas', () => {
     // Register once
     useFileStore.getState().registerCanvas(
       'order-svc',
-      '.archcanvas/order-svc.yaml',
+      'archcanvas/order-svc.yaml',
       { id: 'order-svc', type: 'compute/service', nodes: [], edges: [] },
     );
     // Register again with same ID
     const result = useFileStore.getState().registerCanvas(
       'order-svc',
-      '.archcanvas/order-svc-2.yaml',
+      'archcanvas/order-svc-2.yaml',
       { id: 'order-svc', type: 'compute/service', nodes: [], edges: [] },
     );
     expect(result).toEqual({
@@ -95,7 +95,7 @@ describe('fileStore.registerCanvas', () => {
     useFileStore.setState({ project: null });
     const result = useFileStore.getState().registerCanvas(
       'order-svc',
-      '.archcanvas/order-svc.yaml',
+      'archcanvas/order-svc.yaml',
       { id: 'order-svc', type: 'compute/service', nodes: [], edges: [] },
     );
     expect(result).toEqual({

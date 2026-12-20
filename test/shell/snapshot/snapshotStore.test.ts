@@ -110,8 +110,8 @@ describe('snapshot store', () => {
 
   it('create writes under snapshots/<id> with relative paths and stores meta', async () => {
     const sel = await accepted({
-      'repo/.archcanvas/main.yaml': MAIN,
-      'repo/.archcanvas/nodedefs/x.yaml': NODEDEF,
+      'repo/archcanvas/main.yaml': MAIN,
+      'repo/archcanvas/nodedefs/x.yaml': NODEDEF,
       'repo/src/index.ts': 'export {}\n',
     });
     const copy = await store.create(sel);
@@ -119,8 +119,8 @@ describe('snapshot store', () => {
     expect(copy).toEqual({ id: copy.id, name: 'Shop', copiedAt: now, files: 2 });
     expect(copy.id).toMatch(/^[A-Za-z0-9-]+$/);
     expect(stored(root)).toEqual({
-      [`snapshots/${copy.id}/.archcanvas/main.yaml`]: MAIN,
-      [`snapshots/${copy.id}/.archcanvas/nodedefs/x.yaml`]: NODEDEF,
+      [`snapshots/${copy.id}/archcanvas/main.yaml`]: MAIN,
+      [`snapshots/${copy.id}/archcanvas/nodedefs/x.yaml`]: NODEDEF,
     });
     expect(Object.keys(root.getAll()).every((k) => !k.startsWith('/'))).toBe(true);
     expect(meta.all.get(copy.id)).toEqual(copy);
@@ -129,12 +129,12 @@ describe('snapshot store', () => {
 
   it('copies unusual names with their exact paths, and text byte for byte', async () => {
     const odd = {
-      '.archcanvas/my canvas.yaml': 'a: 1\n',
-      '.archcanvas/日本.yaml': 'name: 東京\r\n',
-      '.archcanvas/🙂.yaml': '﻿smile: 🙂\n',
-      '.archcanvas/.hidden.yaml': 'hidden: true\n',
+      'archcanvas/my canvas.yaml': 'a: 1\n',
+      'archcanvas/日本.yaml': 'name: 東京\r\n',
+      'archcanvas/🙂.yaml': '﻿smile: 🙂\n',
+      'archcanvas/.hidden.yaml': 'hidden: true\n',
     };
-    const files: Record<string, string> = { 'repo/.archcanvas/main.yaml': MAIN };
+    const files: Record<string, string> = { 'repo/archcanvas/main.yaml': MAIN };
     for (const [p, c] of Object.entries(odd)) files[`repo/${p}`] = c;
     const copy = await store.create(await accepted(files));
     for (const [p, c] of Object.entries(odd)) {
@@ -144,19 +144,19 @@ describe('snapshot store', () => {
 
   it('leaves out files ArchCanvas never reads (a .DS_Store, a PNG) and the canvases still open', async () => {
     const sel = await accepted({
-      'repo/.archcanvas/main.yaml': MAIN,
-      'repo/.archcanvas/.DS_Store': DS_STORE,
-      'repo/.archcanvas/exports/diagram.png': PNG,
-      'repo/.archcanvas/nodedefs/x.yaml': NODEDEF,
-      'repo/.archcanvas/nodedefs/.DS_Store': DS_STORE,
+      'repo/archcanvas/main.yaml': MAIN,
+      'repo/archcanvas/.DS_Store': DS_STORE,
+      'repo/archcanvas/exports/diagram.png': PNG,
+      'repo/archcanvas/nodedefs/x.yaml': NODEDEF,
+      'repo/archcanvas/nodedefs/.DS_Store': DS_STORE,
     });
     expect(sel.files).toHaveLength(5);
 
     const copy = await store.create(sel);
     expect(copy.files).toBe(2);
     expect(stored(root)).toEqual({
-      [`snapshots/${copy.id}/.archcanvas/main.yaml`]: MAIN,
-      [`snapshots/${copy.id}/.archcanvas/nodedefs/x.yaml`]: NODEDEF,
+      [`snapshots/${copy.id}/archcanvas/main.yaml`]: MAIN,
+      [`snapshots/${copy.id}/archcanvas/nodedefs/x.yaml`]: NODEDEF,
     });
     expect(meta.all.get(copy.id)).toEqual(copy);
 
@@ -172,8 +172,8 @@ describe('snapshot store', () => {
     const again = await store.replace(copy.id, sel);
     expect(again.files).toBe(2);
     expect(Object.keys(stored(root)).sort()).toEqual([
-      `snapshots/${copy.id}/.archcanvas/main.yaml`,
-      `snapshots/${copy.id}/.archcanvas/nodedefs/x.yaml`,
+      `snapshots/${copy.id}/archcanvas/main.yaml`,
+      `snapshots/${copy.id}/archcanvas/nodedefs/x.yaml`,
     ]);
   });
 
@@ -182,8 +182,8 @@ describe('snapshot store', () => {
       ok: true,
       name: 'Shop',
       files: [
-        { path: '.archcanvas/main.yaml', file: fileAt('repo/.archcanvas/main.yaml', PNG) },
-        { path: '.archcanvas/a.yaml', file: fileAt('repo/.archcanvas/a.yaml', 'a: 1\n') },
+        { path: 'archcanvas/main.yaml', file: fileAt('repo/archcanvas/main.yaml', PNG) },
+        { path: 'archcanvas/a.yaml', file: fileAt('repo/archcanvas/a.yaml', 'a: 1\n') },
       ],
     };
     const writes = writeSpies(root);
@@ -195,7 +195,7 @@ describe('snapshot store', () => {
 
   it('open returns a read-only source', async () => {
     const copy = await store.create(
-      await accepted({ 'repo/.archcanvas/main.yaml': MAIN, 'repo/.archcanvas/nodedefs/x.yaml': NODEDEF }),
+      await accepted({ 'repo/archcanvas/main.yaml': MAIN, 'repo/archcanvas/nodedefs/x.yaml': NODEDEF }),
     );
     const writes = writeSpies(root);
 
@@ -207,14 +207,14 @@ describe('snapshot store', () => {
     expect(source.name).toBe('Shop');
     expect(source.detail).toBe(new Date(now).toLocaleString());
     expect(source.fs.getName()).toBe('Shop');
-    expect(await source.fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
-    expect(await source.fs.listFilesRecursive('.archcanvas')).toEqual([
-      '.archcanvas/main.yaml',
-      '.archcanvas/nodedefs/x.yaml',
+    expect(await source.fs.readFile('archcanvas/main.yaml')).toBe(MAIN);
+    expect(await source.fs.listFilesRecursive('archcanvas')).toEqual([
+      'archcanvas/main.yaml',
+      'archcanvas/nodedefs/x.yaml',
     ]);
-    await expect(source.fs.writeFile('.archcanvas/main.yaml', 'x')).rejects.toBeInstanceOf(ViewOnlyError);
-    await expect(source.fs.deleteFile('.archcanvas/main.yaml')).rejects.toBeInstanceOf(ViewOnlyError);
-    await expect(source.fs.mkdir('.archcanvas/new')).rejects.toBeInstanceOf(ViewOnlyError);
+    await expect(source.fs.writeFile('archcanvas/main.yaml', 'x')).rejects.toBeInstanceOf(ViewOnlyError);
+    await expect(source.fs.deleteFile('archcanvas/main.yaml')).rejects.toBeInstanceOf(ViewOnlyError);
+    await expect(source.fs.mkdir('archcanvas/new')).rejects.toBeInstanceOf(ViewOnlyError);
     await expect(source.fs.readFile('../other/x')).rejects.toThrow(/escapes/);
 
     setLocalStorage(mockStorage());
@@ -222,11 +222,11 @@ describe('snapshot store', () => {
     await useFileStore.getState().openProject(source);
     expect(useFileStore.getState().status).toBe('loaded');
     expect(writes()).toBe(0);
-    expect(await root.readFile(`snapshots/${copy.id}/.archcanvas/main.yaml`)).toBe(MAIN);
+    expect(await root.readFile(`snapshots/${copy.id}/archcanvas/main.yaml`)).toBe(MAIN);
   });
 
   it('open reports gone after the folder is deleted', async () => {
-    const copy = await store.create(await accepted({ 'repo/.archcanvas/main.yaml': MAIN }));
+    const copy = await store.create(await accepted({ 'repo/archcanvas/main.yaml': MAIN }));
     for (const file of await root.listFilesRecursive(`snapshots/${copy.id}`)) await root.deleteFile(file);
     expect(await store.open(copy.id)).toEqual({ ok: false, gone: true });
     expect(await store.open('no-such-copy')).toEqual({ ok: false, gone: true });
@@ -234,28 +234,28 @@ describe('snapshot store', () => {
 
   it('replace swaps the files and keeps the id', async () => {
     const first = await store.create(
-      await accepted({ 'repo/.archcanvas/main.yaml': MAIN, 'repo/.archcanvas/old.yaml': 'old: 1\n' }),
+      await accepted({ 'repo/archcanvas/main.yaml': MAIN, 'repo/archcanvas/old.yaml': 'old: 1\n' }),
     );
     now += 60_000;
     const renamed = stringify({ apiVersion: 'v1', project: { name: 'Shop 2' }, nodes: [] });
     const second = await store.replace(
       first.id,
-      await accepted({ 'repo/.archcanvas/main.yaml': renamed, 'repo/.archcanvas/new.yaml': 'new: 1\n' }),
+      await accepted({ 'repo/archcanvas/main.yaml': renamed, 'repo/archcanvas/new.yaml': 'new: 1\n' }),
     );
 
     expect(second).toEqual({ id: first.id, name: 'Shop 2', copiedAt: now, files: 2 });
     expect(stored(root)).toEqual({
-      [`snapshots/${first.id}/.archcanvas/main.yaml`]: renamed,
-      [`snapshots/${first.id}/.archcanvas/new.yaml`]: 'new: 1\n',
+      [`snapshots/${first.id}/archcanvas/main.yaml`]: renamed,
+      [`snapshots/${first.id}/archcanvas/new.yaml`]: 'new: 1\n',
     });
     expect(await store.list()).toEqual([second]);
   });
 
   it('a pick that cannot be read leaves the old copy as it was', async () => {
-    const first = await store.create(await accepted({ 'repo/.archcanvas/main.yaml': MAIN }));
+    const first = await store.create(await accepted({ 'repo/archcanvas/main.yaml': MAIN }));
     const before = stored(root);
     const unreadable = new DOMException('The file could not be read.', 'NotReadableError');
-    const sel = await accepted({ 'repo/.archcanvas/main.yaml': MAIN, 'repo/.archcanvas/a.yaml': 'a: 1\n' });
+    const sel = await accepted({ 'repo/archcanvas/main.yaml': MAIN, 'repo/archcanvas/a.yaml': 'a: 1\n' });
     Object.defineProperty(sel.files[1].file, 'arrayBuffer', { value: () => Promise.reject(unreadable) });
 
     await expect(store.replace(first.id, sel)).rejects.toBe(unreadable);
@@ -264,13 +264,13 @@ describe('snapshot store', () => {
   });
 
   it('remove deletes the files and the meta', async () => {
-    const a = await store.create(await accepted({ 'repo/.archcanvas/main.yaml': MAIN }));
+    const a = await store.create(await accepted({ 'repo/archcanvas/main.yaml': MAIN }));
     now += 1;
-    const b = await store.create(await accepted({ 'other/.archcanvas/main.yaml': MAIN }));
+    const b = await store.create(await accepted({ 'other/archcanvas/main.yaml': MAIN }));
     await store.remove(a.id);
 
     expect(await root.exists(`snapshots/${a.id}`)).toBe(false);
-    expect(await root.exists(`snapshots/${b.id}/.archcanvas/main.yaml`)).toBe(true);
+    expect(await root.exists(`snapshots/${b.id}/archcanvas/main.yaml`)).toBe(true);
     expect(meta.all.has(a.id)).toBe(false);
     expect(await store.list()).toEqual([b]);
     // Removing a copy that is already gone is not an error.
@@ -287,10 +287,10 @@ describe('snapshot store', () => {
       return write(path, content);
     });
     const sel = await accepted({
-      'repo/.archcanvas/main.yaml': MAIN,
-      'repo/.archcanvas/a.yaml': 'a: 1\n',
-      'repo/.archcanvas/b.yaml': 'b: 1\n',
-      'repo/.archcanvas/c.yaml': 'c: 1\n',
+      'repo/archcanvas/main.yaml': MAIN,
+      'repo/archcanvas/a.yaml': 'a: 1\n',
+      'repo/archcanvas/b.yaml': 'b: 1\n',
+      'repo/archcanvas/c.yaml': 'c: 1\n',
     });
 
     await expect(store.create(sel)).rejects.toBe(quota);
@@ -300,18 +300,18 @@ describe('snapshot store', () => {
   });
 
   it('a failed replace leaves nothing behind, not even the old copy', async () => {
-    const first = await store.create(await accepted({ 'repo/.archcanvas/main.yaml': MAIN }));
+    const first = await store.create(await accepted({ 'repo/archcanvas/main.yaml': MAIN }));
     const quota = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     vi.spyOn(root, 'writeFile').mockRejectedValue(quota);
 
-    await expect(store.replace(first.id, await accepted({ 'repo/.archcanvas/main.yaml': MAIN }))).rejects.toBe(quota);
+    await expect(store.replace(first.id, await accepted({ 'repo/archcanvas/main.yaml': MAIN }))).rejects.toBe(quota);
     expect(stored(root)).toEqual({});
     expect(meta.all.size).toBe(0);
     expect(await store.open(first.id)).toEqual({ ok: false, gone: true });
   });
 
   it('persist is asked once', async () => {
-    const sel = await accepted({ 'repo/.archcanvas/main.yaml': MAIN });
+    const sel = await accepted({ 'repo/archcanvas/main.yaml': MAIN });
     expect(persist).not.toHaveBeenCalled();
     const a = await store.create(sel);
     await store.create(sel);
@@ -321,14 +321,14 @@ describe('snapshot store', () => {
 
   it('a persist request that never answers does not hold the copy up', async () => {
     persist.mockImplementation(() => new Promise<boolean>(() => {}));
-    await expect(store.create(await accepted({ 'repo/.archcanvas/main.yaml': MAIN }))).resolves.toMatchObject({
+    await expect(store.create(await accepted({ 'repo/archcanvas/main.yaml': MAIN }))).resolves.toMatchObject({
       name: 'Shop',
     });
   });
 
   it('lists newest first and finds copies by name', async () => {
-    const shop = await accepted({ 'repo/.archcanvas/main.yaml': MAIN });
-    const other = await accepted({ 'other/.archcanvas/main.yaml': 'nodes: []\n' });
+    const shop = await accepted({ 'repo/archcanvas/main.yaml': MAIN });
+    const other = await accepted({ 'other/archcanvas/main.yaml': 'nodes: []\n' });
     const first = await store.create(shop);
     now += 1000;
     const middle = await store.create(other);
@@ -349,7 +349,7 @@ describe('snapshot store', () => {
         repo: 'platform',
         commits: {
           [REV]: {
-            '.archcanvas/main.yaml': stringify({
+            'archcanvas/main.yaml': stringify({
               apiVersion: 'v1',
               project: { name: 'Platform' },
               nodes: [{ id: 'api', type: 'compute/service' }],
@@ -369,8 +369,8 @@ describe('snapshot store', () => {
       projects: { platform: { git: 'https://github.com/acme/platform', rev: REV } },
       nodes: [{ id: 'web', add: true, type: 'compute/service' }],
     });
-    const copy = await withBase.create(await accepted({ 'repo/.archcanvas/main.yaml': main }));
-    expect(await root.exists(`snapshots/${copy.id}/.archcanvas/vendor/github.com/acme/platform/${REV}/.archcanvas/.complete`)).toBe(true);
+    const copy = await withBase.create(await accepted({ 'repo/archcanvas/main.yaml': main }));
+    expect(await root.exists(`snapshots/${copy.id}/archcanvas/vendor/github.com/acme/platform/${REV}/archcanvas/complete.json`)).toBe(true);
 
     const writes = writeSpies(root);
     const requests = fake.requests.length;

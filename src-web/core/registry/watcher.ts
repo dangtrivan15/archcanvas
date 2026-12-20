@@ -37,7 +37,7 @@ function simpleHash(str: string): number {
 }
 
 /**
- * Watch .archcanvas/nodedefs/ for changes and trigger registry reload.
+ * Watch archcanvas/nodedefs/ for changes and trigger registry reload.
  * Content-aware polling: the browser has no native file watcher.
  */
 export function createNodeDefWatcher(

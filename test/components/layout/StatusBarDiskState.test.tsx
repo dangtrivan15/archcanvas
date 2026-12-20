@@ -36,8 +36,8 @@ vi.mock('@/store/uiStore', () => ({
   useUiStore: vi.fn((selector) => selector({ openRegistryPanel: vi.fn(), openValidationPanel: vi.fn() })),
 }));
 
-const M = '.archcanvas/main.yaml';
-const S = '.archcanvas/svc-api.yaml';
+const M = 'archcanvas/main.yaml';
+const S = 'archcanvas/svc-api.yaml';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const yamlOf = (d: Record<string, unknown>) => serializeCanvas(d as any);
 

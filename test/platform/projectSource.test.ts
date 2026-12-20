@@ -10,7 +10,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 function seeded(name: string): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
   fs.seed({
-    '.archcanvas/main.yaml': serializeCanvas({
+    'archcanvas/main.yaml': serializeCanvas({
       project: { name },
       nodes: [{ id: 'svc-api', type: 'compute/service' }],
     } as never),
@@ -63,7 +63,7 @@ describe('project sources', () => {
     const read = b.readFile.bind(b);
     let reads = 0;
     b.readFile = async (path: string) => {
-      if (path === '.archcanvas/main.yaml' && ++reads > 1) throw new Error('boom');
+      if (path === 'archcanvas/main.yaml' && ++reads > 1) throw new Error('boom');
       return read(path);
     };
     await useFileStore.getState().openProject(memorySource(b));

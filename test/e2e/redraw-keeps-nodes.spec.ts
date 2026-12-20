@@ -12,7 +12,7 @@ import { diveIntoSubsystem, waitForViewportToSettle } from './e2e-helpers';
 // new ports, a new size.
 
 const CANVAS = '[data-testid="main-canvas"]';
-const TYPE_FILE = '.archcanvas/nodedefs/local-box.yaml';
+const TYPE_FILE = 'archcanvas/nodedefs/local-box.yaml';
 
 const boxType = (shape: string, ports: string[]) => `kind: NodeDef
 apiVersion: v1
@@ -143,7 +143,7 @@ test.describe('a node mapped again', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openMemoryProject(page, { [TYPE_FILE]: boxType('rectangle', ['out-a']), '.archcanvas/main.yaml': MAIN }, 'redraw');
+    await openMemoryProject(page, { [TYPE_FILE]: boxType('rectangle', ['out-a']), 'archcanvas/main.yaml': MAIN }, 'redraw');
     await expect(node(page, 'z').locator('.zone-frame-label')).toBeVisible();
     await expect(page.locator(`${CANVAS} .react-flow__edge`)).toHaveCount(1);
     await waitForViewportToSettle(page);
@@ -268,7 +268,7 @@ nodes:
   test('frames its nodes at their own sizes, though one shares an id with a node above', async ({ page }) => {
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openMemoryProject(page, { '.archcanvas/main.yaml': ROOT, '.archcanvas/pay.yaml': PAY }, 'nested');
+    await openMemoryProject(page, { 'archcanvas/main.yaml': ROOT, 'archcanvas/pay.yaml': PAY }, 'nested');
     await expect(node(page, 'api')).toContainText('Public API gateway');
     await waitForViewportToSettle(page);
 

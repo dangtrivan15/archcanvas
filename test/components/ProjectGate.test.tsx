@@ -95,13 +95,13 @@ describe('ProjectGate', () => {
   // -------------------------------------------------------------------------
 
   it('shows error banner when status is error', () => {
-    useFileStore.setState({ status: 'error', error: 'File not found: .archcanvas/main.yaml' });
+    useFileStore.setState({ status: 'error', error: 'File not found: archcanvas/main.yaml' });
 
     render(<ProjectGate />);
     const alert = screen.getByRole('alert');
     expect(alert).toBeInTheDocument();
     expect(alert).toHaveTextContent('Failed to load project');
-    expect(alert).toHaveTextContent('File not found: .archcanvas/main.yaml');
+    expect(alert).toHaveTextContent('File not found: archcanvas/main.yaml');
   });
 
   it('does not show error banner when status is idle', () => {
@@ -294,7 +294,7 @@ describe('ProjectGate', () => {
 
       expect(screen.getByRole('button', { name: 'Open a folder to view' })).toBeInTheDocument();
       expect(
-        screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === "ArchCanvas copies the project's .archcanvas files and opens them view only."),
+        screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === "ArchCanvas copies the project's archcanvas files and opens them view only."),
       ).toBeInTheDocument();
       expect(screen.getByText('Adding ArchCanvas to the Home Screen keeps copies longer.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^open…/i })).not.toBeInTheDocument();
@@ -442,21 +442,21 @@ describe('ProjectGate', () => {
       });
       setSnapshotStore(store);
       const main = 'project: { name: Shop }\nnodes:\n  - { id: api, type: compute/service }\n';
-      const sel = await selectProjectFiles(pick({ 'shop/.archcanvas/main.yaml': main }));
+      const sel = await selectProjectFiles(pick({ 'shop/archcanvas/main.yaml': main }));
       if (!sel.ok) throw new Error(sel.reason);
       const first = await store.create(sel);
 
       try {
         render(<ProjectGate />);
         await act(() =>
-          useFileStore.getState().pickCopy(pick({ 'shop/.archcanvas/main.yaml': `${main}  - { id: db, type: data/database }\n` })),
+          useFileStore.getState().pickCopy(pick({ 'shop/archcanvas/main.yaml': `${main}  - { id: db, type: data/database }\n` })),
         );
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
         await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
         expect(useFileStore.getState().pendingReplace).toBeNull();
         expect(await store.list()).toEqual([first]);
-        expect(await root.readFile(`snapshots/${first.id}/.archcanvas/main.yaml`)).toBe(main);
+        expect(await root.readFile(`snapshots/${first.id}/archcanvas/main.yaml`)).toBe(main);
         expect(useFileStore.getState().recentProjects).toEqual([]);
         expect(useFileStore.getState().project).toBeNull();
         expect(useFileStore.getState().status).toBe('idle');

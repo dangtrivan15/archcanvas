@@ -506,7 +506,7 @@ nodes:
       }, mode);
       await page.goto('/');
       await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-      await openMemoryProject(page, { ...legacyShapeFiles(), '.archcanvas/main.yaml': SHAPES_PROJECT }, 'shapes');
+      await openMemoryProject(page, { ...legacyShapeFiles(), 'archcanvas/main.yaml': SHAPES_PROJECT }, 'shapes');
       const canvas = page.getByTestId('main-canvas');
       for (const { id, shape } of SHAPES) {
         await expect(canvas.locator(`.react-flow__node[data-id="${id}"] .node-shape-${shape}`)).toBeVisible();
@@ -590,7 +590,7 @@ ${NODES.map(({ id, shape, x, y }) => `  - id: ${id}
     });
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openMemoryProject(page, { ...legacyShapeFiles('legacy', ['rectangle', ...OUTLINES]), '.archcanvas/main.yaml': PROJECT }, 'badges');
+    await openMemoryProject(page, { ...legacyShapeFiles('legacy', ['rectangle', ...OUTLINES]), 'archcanvas/main.yaml': PROJECT }, 'badges');
     const canvas = page.getByTestId('main-canvas');
     for (const { id, shape } of NODES) {
       await expect(canvas.locator(`.react-flow__node[data-id="${id}"] .node-shape-${shape} .arch-node-badge`)).toHaveCount(2);
@@ -679,7 +679,7 @@ nodes:
       }, mode);
       await page.goto('/');
       await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-      await openMemoryProject(page, { '.archcanvas/main.yaml': FRAMES_PROJECT }, 'frames');
+      await openMemoryProject(page, { 'archcanvas/main.yaml': FRAMES_PROJECT }, 'frames');
       const canvas = page.getByTestId('main-canvas');
       await expect(canvas.locator('.react-flow__node[data-id="cluster"] .zone-frame-trust')).toBeVisible();
       await expect(canvas.locator('.react-flow__node[data-id="payments"] .zone-frame-group')).toBeVisible();

@@ -14,7 +14,7 @@ const base = c({
   entities: [{ name: 'User' }],
 });
 
-const own = (data: Record<string, unknown>, isPatch = true) => ({ data: c(data), filePath: '.archcanvas/main.yaml', isPatch });
+const own = (data: Record<string, unknown>, isPatch = true) => ({ data: c(data), filePath: 'archcanvas/main.yaml', isPatch });
 
 describe('composeCanvas', () => {
   it('a patch enriching a base node yields changed and the merged field', () => {
@@ -97,7 +97,7 @@ describe('an added subsystem with the id of a base canvas', () => {
   it('is diffed against nothing, so no base node shows as removed', () => {
     const base = { nodes: [{ id: 'leaf', type: 'data/cache' }] } as unknown as Canvas;
     const own = { nodes: [{ id: 'mine', type: 'compute/service' }] } as unknown as Canvas;
-    const c = composeCanvas({ canvasId: 'inner', baseName: 'core', base, own: { data: own, filePath: '.archcanvas/inner.yaml', isPatch: false, referenced: true } })!;
+    const c = composeCanvas({ canvasId: 'inner', baseName: 'core', base, own: { data: own, filePath: 'archcanvas/inner.yaml', isPatch: false, referenced: true } })!;
     expect(c.canvas).toBe(own);
     expect([...c.diff.nodes].filter(([, d]) => d.status === 'removed')).toEqual([]);
     expect(c.diff.nodes.get('mine')?.status).toBe('added');

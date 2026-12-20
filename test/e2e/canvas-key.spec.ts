@@ -133,7 +133,7 @@ test('Escape with a node selected closes only the Key first', { tag: '@view' }, 
     '    position: { x: 0, y: 0 }',
     '',
   ].join('\n');
-  await openMemoryProject(page, { '.archcanvas/main.yaml': main }, 'key');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': main }, 'key');
   const node = canvas(page).locator('.react-flow__node[data-id="api"] .arch-node');
 
   await node.click();

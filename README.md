@@ -19,7 +19,7 @@ Most architecture tools weren't built for this world. They produce static diagra
 - **Your architecture drives the code** — design visually, commit to git, and let AI implement from your diagram. The canvas is the single source of truth, not an afterthought.
 - **Infinite depth** — dive into any service to see its internals, then zoom back out to the full system. Subsystems nest recursively, just like real architectures.
 - **Community-driven catalog** — 40+ built-in component types (services, databases, queues, gateways, AI pipelines). Define custom types for your team. Share them across the community.
-- **Git-native** — human-readable YAML files in `.archcanvas/`, committed alongside your source code. Meaningful diffs in PRs. Architecture changes reviewed like code changes.
+- **Git-native** — human-readable YAML files in `archcanvas/`, committed alongside your source code. Meaningful diffs in PRs. Architecture changes reviewed like code changes.
 
 ## Features
 
@@ -35,21 +35,21 @@ Most architecture tools weren't built for this world. They produce static diagra
 - Command palette (`Cmd+K`) with fuzzy search across nodes, actions, types, and entities
 
 ### Working with coding agents
-- Your coding agent edits the `.archcanvas/*.yaml` files directly; the files are the only integration point
+- Your coding agent edits the `archcanvas/*.yaml` files directly; the files are the only integration point
 - The `archcanvas` CLI helps it along: `archcanvas guide` (format reference), `archcanvas validate` (check the result) and `archcanvas catalog` (available node types)
 - The running app watches the files and reloads them when they change. If you have unsaved edits, you choose between Keep mine, Load from disk and Compare; saving over a newer version on disk asks before overwriting
 - A project that extends another opens as one combined canvas: the base's nodes with their types, and what this project adds or changes marked. Edits to base nodes are saved as patch entries in this project's own files, and the base is never written
 - Onboarding offers "Set up with your agent": a prompt to copy into any coding agent, including the format guide, so it can map your codebase. "Blank Canvas" and "Start from Template" are the other options
 
 ### Data Model
-- Human-readable YAML file format (`.archcanvas/` directory)
+- Human-readable YAML file format (`archcanvas/` directory)
 - One file per canvas scope — clean git diffs, no monolithic blobs
 - Entities (domain objects) as first-class concepts on edges
 - Cross-scope references (`@<ref>/<node-id>`) for connecting across subsystem boundaries
 
 ### NodeDef System
 - ~40 built-in node types across 9 namespaces (compute, data, messaging, network, client, integration, security, observability, AI)
-- Project-local custom node definitions in `.archcanvas/nodedefs/`
+- Project-local custom node definitions in `archcanvas/nodedefs/`
 - Each NodeDef specifies shape, icon, configurable args, ports, nesting rules, and AI hints
 - Validated with Zod schemas at all boundaries
 
@@ -104,7 +104,7 @@ npm run build
 
 ### Command-line Tool
 
-`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `.archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml` and `fmt` rewrites them in the form the app saves. Downloaded projects go to `.archcanvas/vendor/`, which it lists in `.archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
+`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml` and `fmt` rewrites them in the form the app saves. Downloaded projects go to `archcanvas/vendor/`, which it lists in `archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
 
 ```bash
 # Requires Bun. Builds dist-cli/archcanvas for this machine
@@ -152,7 +152,7 @@ A project can extend another project: its canvas files are then patches over the
 
 Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--help`.
 
-`projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into `.archcanvas/vendor/` and adds `vendor/` to `.archcanvas/.gitignore` (creating the file if needed); set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos. The web app never holds a GitHub token, since scripts and extensions on a web page could read it: it downloads public repos itself, and for a private repo it uses the copy the CLI downloaded into the project folder (run `archcanvas validate` there, then Retry). Never commit `.archcanvas/vendor/`: a copy present in a checkout is trusted, in CI too.
+`projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into `archcanvas/vendor/` and adds `vendor/` to `archcanvas/.gitignore` (creating the file if needed); set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos. The web app never holds a GitHub token, since scripts and extensions on a web page could read it: it downloads public repos itself, and for a private repo it uses the copy the CLI downloaded into the project folder (run `archcanvas validate` there, then Retry). Never commit `archcanvas/vendor/`: a copy present in a checkout is trusted, in CI too.
 
 Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate`), or a file `fmt` left as it is, `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
 
@@ -161,7 +161,7 @@ With `--json`, an exit-`2` failure prints an `error` object instead of `result`.
 | Code | Meaning |
 |------|---------|
 | `usage` | A bad command, flag or argument, or no command |
-| `project-not-found` | No `.archcanvas/` folder at `--root` or above the working directory |
+| `project-not-found` | No `archcanvas/` folder at `--root` or above the working directory |
 | `project-unloadable` | `main.yaml` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read |
 | `base-unreachable` | The base named by `extends` cannot be downloaded (no network, a private repo without a token, a repo, commit or folder that does not exist) |
 | `base-unloadable` | The base's `main.yaml` is unparseable, invalid or of an unsupported version, or `extends` names no `projects:` entry or an entry that is not a valid pin |
@@ -230,7 +230,7 @@ The codebase follows strict layering — each layer only depends on the one belo
 ### v1 — Current (pre-release)
 
 - [x] Nestable canvas with dive-in/go-up navigation
-- [x] YAML file format (`.archcanvas/` folder, one file per canvas)
+- [x] YAML file format (`archcanvas/` folder, one file per canvas)
 - [x] ~40 built-in NodeDefs across 9 namespaces
 - [x] Project-local custom NodeDefs
 - [x] Files-only agent integration: `archcanvas` CLI, file watching and reload

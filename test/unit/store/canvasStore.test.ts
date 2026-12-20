@@ -44,7 +44,7 @@ async function setupStores() {
   });
 
   const fs = new InMemoryFileSystem();
-  fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
+  fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
 
   await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();
@@ -355,7 +355,7 @@ describe('copies of auto-placed nodes', () => {
     useHistoryStore.getState().clear();
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': serializeCanvas({
+      'archcanvas/main.yaml': serializeCanvas({
         project: { name: 'Copies' },
         nodes: [
           { id: 'a', type: 'compute/service' },

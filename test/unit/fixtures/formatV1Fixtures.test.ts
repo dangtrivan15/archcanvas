@@ -10,7 +10,7 @@ function listYamlFiles(): string[] {
     .map(String)
     .filter((name) => name.endsWith('.yaml'))
     // Deliberately malformed (base-broken: an unparseable base main.yaml); the CLI tests assert how they fail.
-    .filter((name) => !/(^|[\\/])broken[\\/]\.archcanvas[\\/](bad-yaml|conflict)\.yaml$/.test(name))
+    .filter((name) => !/(^|[\\/])broken[\\/]archcanvas[\\/](bad-yaml|conflict)\.yaml$/.test(name))
     .filter((name) => !/(^|[\\/])extends-chain[\\/]base-broken[\\/]/.test(name))
     .map((name) => join(FIXTURE_ROOT, name));
 }
@@ -36,7 +36,7 @@ describe('format v1 extends fixtures', () => {
   it('ships the four extends projects', () => {
     const root = join(FIXTURE_ROOT, 'extends');
     for (const name of ['base', 'local', 'cluster', 'remote-worker']) {
-      const text = readFileSync(join(root, name, '.archcanvas/main.yaml'), 'utf8');
+      const text = readFileSync(join(root, name, 'archcanvas/main.yaml'), 'utf8');
       const doc = parse(text) as Record<string, unknown>;
       expect(doc.apiVersion, name).toBe('v1');
       if (name === 'base') expect(doc.extends).toBeUndefined();

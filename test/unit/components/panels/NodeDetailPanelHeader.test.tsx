@@ -17,7 +17,7 @@ function header(): HTMLElement {
 
 describe('NodeDetailPanel header icon', () => {
   beforeEach(() => {
-    const root = { filePath: '.archcanvas/main.yaml', data: { nodes: [node] } as unknown as Canvas };
+    const root = { filePath: 'archcanvas/main.yaml', data: { nodes: [node] } as unknown as Canvas };
     useFileStore.setState({
       project: {
         root,

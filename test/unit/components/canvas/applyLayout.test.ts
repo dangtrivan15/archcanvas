@@ -16,12 +16,12 @@ const ROOT = ROOT_CANVAS_KEY;
 const svc = (id: string, x: number, y: number) => ({ id, type: 'compute/service', position: { x, y } });
 
 function open(own: Canvas) {
-  const loaded = { filePath: '.archcanvas/main.yaml', data: own };
+  const loaded = { filePath: 'archcanvas/main.yaml', data: own };
   useFileStore.setState({
     project: {
       root: loaded,
       canvases: new Map([[ROOT, loaded]]),
-      byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+      byFile: new Map([['archcanvas/main.yaml', loaded]]),
       errors: [],
     } as never,
     dirtyCanvases: new Set(),

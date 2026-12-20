@@ -31,7 +31,7 @@ const goRoot = (page: Page) => page.locator('[data-testid="breadcrumb"]').getByT
 test('adding the first node after re-entering an empty subsystem leaves the view alone', async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-  await openMemoryProject(page, { '.archcanvas/main.yaml': ROOT, '.archcanvas/pay.yaml': PAY }, 'nested');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': ROOT, 'archcanvas/pay.yaml': PAY }, 'nested');
   await waitForViewportToSettle(page);
   const rootBefore = await transform(page);
 
@@ -81,7 +81,7 @@ async function addFirstNodeFromPalette(page: Page) {
 async function openWide(page: Page) {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-  await openMemoryProject(page, { '.archcanvas/main.yaml': WIDE_ROOT, '.archcanvas/pay.yaml': PAY }, 'nested');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': WIDE_ROOT, 'archcanvas/pay.yaml': PAY }, 'nested');
   await waitForViewportToSettle(page);
   expect((await transform(page)).zoom).toBeLessThan(1);
 }
@@ -176,7 +176,7 @@ async function openWithPendingBase(page: Page, files: Record<string, string>) {
     ([root, pay]) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const w = window as any;
-      const files = new Map([['.archcanvas/main.yaml', root], ['.archcanvas/pay.yaml', pay]]);
+      const files = new Map([['archcanvas/main.yaml', root], ['archcanvas/pay.yaml', pay]]);
       const read = async (p: string) => {
         if (!files.has(p)) throw Object.assign(new Error('ENOENT ' + p), { code: 'ENOENT' });
         return files.get(p)!;
@@ -187,7 +187,7 @@ async function openWithPendingBase(page: Page, files: Record<string, string>) {
         readFile: read,
         readFileBytes: async (p: string) => new TextEncoder().encode(await read(p)),
         writeFile: async () => {},
-        exists: async (p: string) => p === '.archcanvas' || files.has(p),
+        exists: async (p: string) => p === 'archcanvas' || files.has(p),
         mkdir: async () => {},
         listFiles: async () => [...files.keys()],
         listFilesRecursive: async () => [...files.keys()],
@@ -228,7 +228,7 @@ const ADDED_LEDGER_ROOT = extendingRoot(`  - { id: ledger, ref: ledger.yaml, add
 
 for (const ok of [true, false]) {
   test(`an empty subsystem entered while the base loads: the first node leaves the view alone once the base ${ok ? 'arrives' : 'fails'}`, async ({ page }) => {
-    await openWithPendingBase(page, { '.archcanvas/main.yaml': ADDED_LEDGER_ROOT, '.archcanvas/ledger.yaml': LEDGER });
+    await openWithPendingBase(page, { 'archcanvas/main.yaml': ADDED_LEDGER_ROOT, 'archcanvas/ledger.yaml': LEDGER });
     await expect(canvasNodes(page).filter({ hasText: 'Ledger' })).toBeVisible();
     await waitForViewportToSettle(page);
     await diveIntoSubsystem(page, 'Ledger');
@@ -246,10 +246,10 @@ for (const ok of [true, false]) {
 test('a subsystem entered while the base loads is framed once the base brings its nodes', async ({ page }) => {
   // The patch entry names this project's (empty) patch file for the base's subsystem.
   await openWithPendingBase(page, {
-    '.archcanvas/main.yaml': extendingRoot(`  - { id: pay, ref: pay.yaml, position: { x: 0, y: 200 } }
+    'archcanvas/main.yaml': extendingRoot(`  - { id: pay, ref: pay.yaml, position: { x: 0, y: 200 } }
   - { id: far, type: compute/service, add: true, position: { x: 1400, y: 900 } }
 `),
-    '.archcanvas/pay.yaml': 'nodes: []\n',
+    'archcanvas/pay.yaml': 'nodes: []\n',
   });
   const pay = page.locator('[data-testid="main-canvas"] .react-flow__node[data-id="pay"]');
   await expect(pay).toBeVisible();

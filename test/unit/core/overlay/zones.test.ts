@@ -14,7 +14,7 @@ const yaml = (d: Record<string, unknown>) => serializeCanvas(d as any);
 
 async function zonesOf(files: Record<string, Record<string, unknown>>) {
   const fs = new InMemoryFileSystem();
-  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, yaml(d)])));
+  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, yaml(d)])));
   const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
   return buildZoneTree(index, view.project.root.data, view.project.root.filePath);
@@ -202,7 +202,7 @@ describe('buildZoneTree: zones from containment', () => {
     expect(f[0]).toMatchObject({
       severity: 'error',
       source: 'integrity',
-      file: '.archcanvas/sub.yaml',
+      file: 'archcanvas/sub.yaml',
       canvasId: 'sub',
       address: 'sub:a',
     });
@@ -217,7 +217,7 @@ describe('buildZoneTree: zones from containment', () => {
     expect(findings[0]).toMatchObject({
       ruleId: 'zone-member-unknown',
       severity: 'error',
-      file: '.archcanvas/main.yaml',
+      file: 'archcanvas/main.yaml',
       address: 'main:a',
     });
   });
@@ -228,7 +228,7 @@ describe('buildZoneTree: zones from containment', () => {
     );
     expect(findings.map((f) => f.ruleId)).toEqual(['zone-unknown', 'zone-unknown']);
     const dflt = findings.find((f) => f.message.includes('Default'))!;
-    expect(dflt.file).toBe('.archcanvas/main.yaml');
+    expect(dflt.file).toBe('archcanvas/main.yaml');
     expect(dflt.canvasId).toBe('__root__');
     expect(findings.find((f) => f.address === 'main:a')).toBeDefined();
   });

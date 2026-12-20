@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = 'archcanvas/main.yaml';
 
 const yaml = (ids: string[], edges: [string, string][] = []) =>
   `apiVersion: v1\nproject:\n  name: place\nnodes:\n${ids
@@ -27,7 +27,7 @@ async function openFiles(page: Page, seed: Record<string, string>, firstId: stri
         return files.get(p)!;
       },
       writeFile: async (p: string, c: string) => { files.set(p, c); },
-      exists: async (p: string) => p === '.archcanvas' || files.has(p),
+      exists: async (p: string) => p === 'archcanvas' || files.has(p),
       mkdir: async () => {},
       listFiles: async () => [...files.keys()],
       stat: async (p: string) => ({ size: files.get(p)?.length ?? 0, mtimeMs: 0 }),

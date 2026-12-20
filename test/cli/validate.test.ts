@@ -42,7 +42,7 @@ describe('validate', () => {
   it('reports stray files, naming the leftover overlay', async () => {
     const { doc } = await validateJson(['--root', fixture('unreferenced')]);
     const found = doc.result.findings.filter((f: any) => f.id === 'file-unreferenced');
-    expect(found.map((f: any) => f.file).sort()).toEqual(['.archcanvas/deployments/old.yaml', '.archcanvas/stray.yaml']);
+    expect(found.map((f: any) => f.file).sort()).toEqual(['archcanvas/deployments/old.yaml', 'archcanvas/stray.yaml']);
     expect(found.find((f: any) => f.file.endsWith('old.yaml')).message).toContain('overlay');
     expect(found.every((f: any) => f.severity === 'warning')).toBe(true);
   });
@@ -91,7 +91,7 @@ describe('validate', () => {
     expect(got.filter((i: string) => i === 'file-unparseable')).toHaveLength(2);
     expect(got).toContain('version-unsupported');
     expect(got).toContain('ref-load-failed');
-    expect(doc.result.findings.find((f: any) => f.id === 'ref-load-failed').file).toBe('.archcanvas/main.yaml');
+    expect(doc.result.findings.find((f: any) => f.id === 'ref-load-failed').file).toBe('archcanvas/main.yaml');
   });
 
   it('broken fixture messages are single-line and carry no absolute paths', async () => {
@@ -110,21 +110,21 @@ describe('validate', () => {
   it('an older unrecorded copy of a built-in type -> nodedef-copy-outdated warning', async () => {
     const { builtinNodeDefs } = await import('../../src-web/core/registry/builtins');
     const b = builtinNodeDefs[0];
-    mkdirSync(join(tmp, '.archcanvas', 'nodedefs'), { recursive: true });
-    writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'apiVersion: v1\nnodes: []\n');
+    mkdirSync(join(tmp, 'archcanvas', 'nodedefs'), { recursive: true });
+    writeFileSync(join(tmp, 'archcanvas', 'main.yaml'), 'apiVersion: v1\nnodes: []\n');
     writeFileSync(
-      join(tmp, '.archcanvas', 'nodedefs', 'old.yaml'),
+      join(tmp, 'archcanvas', 'nodedefs', 'old.yaml'),
       `kind: NodeDef\napiVersion: v1\nmetadata:\n  name: ${b.metadata.name}\n  namespace: ${b.metadata.namespace}\n  version: "0.0.1"\n  displayName: Old\n  description: old\n  icon: Box\n  shape: rectangle\nspec:\n  ports:\n    - name: in\n      direction: inbound\n      protocol: [HTTP]\n`,
     );
     const { doc } = await validateJson(['--root', tmp]);
     const f = doc.result.findings.find((x: any) => x.id === 'nodedef-copy-outdated');
-    expect(f).toMatchObject({ severity: 'warning', file: '.archcanvas/nodedefs/old.yaml' });
+    expect(f).toMatchObject({ severity: 'warning', file: 'archcanvas/nodedefs/old.yaml' });
     expect(f.message).toContain('Raise its version');
   });
 
   it('main.yaml apiVersion v9: exit 2, project-unloadable, envelope under --json', async () => {
-    mkdirSync(join(tmp, '.archcanvas'));
-    writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');
+    mkdirSync(join(tmp, 'archcanvas'));
+    writeFileSync(join(tmp, 'archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');
     const { code, doc } = await validateJson(['--root', tmp]);
     expect(code).toBe(2);
     expect(doc.error.code).toBe('project-unloadable');
@@ -160,11 +160,11 @@ describe('validate', () => {
   });
 
   it('a base whose main.yaml cannot load: exit 2, base-unloadable', async () => {
-    mkdirSync(join(tmp, 'base', '.archcanvas'), { recursive: true });
-    writeFileSync(join(tmp, 'base', '.archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');
-    mkdirSync(join(tmp, 'ext', '.archcanvas'), { recursive: true });
+    mkdirSync(join(tmp, 'base', 'archcanvas'), { recursive: true });
+    writeFileSync(join(tmp, 'base', 'archcanvas', 'main.yaml'), 'apiVersion: v9\nnodes: []\n');
+    mkdirSync(join(tmp, 'ext', 'archcanvas'), { recursive: true });
     writeFileSync(
-      join(tmp, 'ext', '.archcanvas', 'main.yaml'),
+      join(tmp, 'ext', 'archcanvas', 'main.yaml'),
       `apiVersion: v1\nextends: base\nprojects:\n  base: ${pinYaml('temp', 'base')}\n`,
     );
     const { code, doc } = await validateJson(['--root', join(tmp, 'ext')], tmp, folderGitHub({ temp: tmp }));
@@ -173,9 +173,9 @@ describe('validate', () => {
   });
 
   it('a projects: entry whose path is not a string: exit 2, base-unloadable', async () => {
-    mkdirSync(join(tmp, '.archcanvas'));
+    mkdirSync(join(tmp, 'archcanvas'));
     writeFileSync(
-      join(tmp, '.archcanvas', 'main.yaml'),
+      join(tmp, 'archcanvas', 'main.yaml'),
       `apiVersion: v1\nextends: base\nprojects:\n  base: { git: https://github.com/fixtures/temp, rev: ${FIXTURE_REV}, path: 5 }\n`,
     );
     const { code, doc } = await validateJson(['--root', tmp]);
@@ -190,9 +190,9 @@ describe('validate', () => {
   });
 
   it('a v0 project with inline positions and no deployments: exit 0, no version or deployment ids', async () => {
-    mkdirSync(join(tmp, '.archcanvas'));
+    mkdirSync(join(tmp, 'archcanvas'));
     writeFileSync(
-      join(tmp, '.archcanvas', 'main.yaml'),
+      join(tmp, 'archcanvas', 'main.yaml'),
       'project:\n  name: V0\nnodes:\n  - id: svc\n    type: compute/service\n    position: { x: 10, y: 20 }\n',
     );
     const { code, doc } = await validateJson(['--root', tmp]);
@@ -268,10 +268,10 @@ describe('validate', () => {
     });
   });
 
-  it('a ref that leaves .archcanvas/ is a ref-invalid error and exits 1', async () => {
-    mkdirSync(join(tmp, '.archcanvas'));
+  it('a ref that leaves archcanvas/ is a ref-invalid error and exits 1', async () => {
+    mkdirSync(join(tmp, 'archcanvas'));
     writeFileSync(
-      join(tmp, '.archcanvas', 'main.yaml'),
+      join(tmp, 'archcanvas', 'main.yaml'),
       'apiVersion: v1\nproject:\n  name: P\nnodes:\n  - id: sub\n    ref: ../x.yaml\n',
     );
     const { code, doc } = await validateJson(['--root', tmp]);
@@ -280,9 +280,9 @@ describe('validate', () => {
   });
 
   it('a backslash in a codeRef or a decision path is a missing-file warning, not a crash', async () => {
-    mkdirSync(join(tmp, '.archcanvas'));
+    mkdirSync(join(tmp, 'archcanvas'));
     writeFileSync(
-      join(tmp, '.archcanvas', 'main.yaml'),
+      join(tmp, 'archcanvas', 'main.yaml'),
       [
         'apiVersion: v1',
         'project:',

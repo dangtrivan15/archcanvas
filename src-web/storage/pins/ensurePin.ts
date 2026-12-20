@@ -19,7 +19,7 @@ export interface EnsureDeps {
 }
 
 /** Inside the copy: written last, so a copy that has it was fully downloaded. JSON `{ git, rev, path, files }`. */
-export const MARKER = projectPath('.complete');
+export const MARKER = projectPath('complete.json');
 
 const GITIGNORE = projectPath('.gitignore');
 

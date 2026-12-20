@@ -48,7 +48,7 @@ async function seedPrivateFolder(page: Page) {
   await page.evaluate(async (yaml) => {
     const root = await navigator.storage.getDirectory();
     const dir = await root.getDirectoryHandle('handoff', { create: true });
-    const meta = await dir.getDirectoryHandle('.archcanvas', { create: true });
+    const meta = await dir.getDirectoryHandle('archcanvas', { create: true });
     const file = await meta.getFileHandle('main.yaml', { create: true });
     const out = await file.createWritable();
     await out.write(yaml);
@@ -129,7 +129,7 @@ test.describe('Open… with a project already open', () => {
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
     await seedPrivateFolder(page);
-    await openMemoryProject(page, { '.archcanvas/main.yaml': FIRST }, 'first');
+    await openMemoryProject(page, { 'archcanvas/main.yaml': FIRST }, 'first');
     await expect.poll(() => projectName(page)).toBe('First');
 
     const [second] = await Promise.all([context.waitForEvent('page'), page.keyboard.press('ControlOrMeta+o')]);
@@ -149,7 +149,7 @@ test.describe('Open… with a project already open', () => {
     await fakePicker(context, 'cancel');
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openMemoryProject(page, { '.archcanvas/main.yaml': FIRST }, 'first');
+    await openMemoryProject(page, { 'archcanvas/main.yaml': FIRST }, 'first');
     await expect.poll(() => projectName(page)).toBe('First');
     await page.keyboard.press('ControlOrMeta+o');
     await expect.poll(() => pickerCalls(page)).toHaveLength(1);
@@ -161,7 +161,7 @@ test.describe('Open… with a project already open', () => {
     await fakePicker(context, 'refuse');
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openMemoryProject(page, { '.archcanvas/main.yaml': FIRST }, 'first');
+    await openMemoryProject(page, { 'archcanvas/main.yaml': FIRST }, 'first');
     await expect.poll(() => projectName(page)).toBe('First');
     await page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

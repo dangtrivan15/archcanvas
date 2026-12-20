@@ -334,7 +334,7 @@ nodes:
     }, [palette, mode]);
     await page.goto('/');
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openMemoryProject(page, { ...TYPES, '.archcanvas/main.yaml': PROJECT }, 'shapes');
+    await openMemoryProject(page, { ...TYPES, 'archcanvas/main.yaml': PROJECT }, 'shapes');
     for (const [id, shape] of [['dia', 'diamond'], ['tra', 'trapezoid'], ['pen', 'pentagon'], ['hex', 'hexagon']]) {
       await expect(arch(page, id)).toHaveClass(new RegExp(`\\bnode-shape-${shape}\\b`));
     }

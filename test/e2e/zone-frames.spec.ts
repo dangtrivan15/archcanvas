@@ -3,7 +3,7 @@ import { test } from './helpers/offlineRegistry';
 import { openMemoryProject, memoryFiles } from './helpers/memoryProject';
 import { screenMatrix } from './helpers/svgScreen';
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = 'archcanvas/main.yaml';
 
 // Every zone is positionless: the shape agents write.
 const fixture = (stray = '{ x: 0, y: 520 }') => `apiVersion: v1

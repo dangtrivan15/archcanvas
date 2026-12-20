@@ -50,7 +50,7 @@ describe('fileStore.completeOnboarding with template', () => {
     const template = getTemplateById('serverless')!;
     await useFileStore.getState().completeOnboarding('template', template);
 
-    const content = await fs.readFile('.archcanvas/main.yaml');
+    const content = await fs.readFile('archcanvas/main.yaml');
     const { data } = parseCanvas(content);
 
     expect(data.project!.name).toBe('MyProject');

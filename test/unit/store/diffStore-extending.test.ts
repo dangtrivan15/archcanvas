@@ -13,7 +13,7 @@ import type { GitProvider } from '@/platform/git';
 import { readGitBaseline } from '@/core/diff/gitBaseline';
 import { memorySource } from '@/platform/projectSource';
 
-const M = '.archcanvas/main.yaml';
+const M = 'archcanvas/main.yaml';
 const api = { id: 'api', type: 'compute/service' };
 const db = { id: 'db', type: 'data/database' };
 const y = (d: unknown) => stringify(d);

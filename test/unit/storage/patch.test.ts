@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { applyPatch, baseProvenance, mergePatch, ownerAt } from '@/storage/patch';
 import type { Canvas, PatchCanvas } from '@/types';
 
-const CTX = { project: 'self', file: '.archcanvas/main.yaml' };
+const CTX = { project: 'self', file: 'archcanvas/main.yaml' };
 
 const node = (id: string, extra: object = {}) => ({ id, type: 'compute/service', ...extra });
 

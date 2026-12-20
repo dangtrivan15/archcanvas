@@ -6,7 +6,7 @@ import { PROJECT_FOLDER, MAIN_PATH } from '../projectFolder';
 /**
  * Write a template's canvas data to disk as a new project.
  *
- * Creates `.archcanvas/main.yaml` with the template's nodes, edges, and
+ * Creates `archcanvas/main.yaml` with the template's nodes, edges, and
  * entities wrapped in a root canvas with project metadata.
  *
  * The caller is responsible for calling `loadProject(fs)` afterwards to
@@ -16,7 +16,7 @@ export async function applyTemplate(
   fs: FileSystem,
   template: ArchTemplate,
 ): Promise<void> {
-  // Ensure .archcanvas/ exists
+  // Ensure archcanvas/ exists
   if (!(await fs.exists(PROJECT_FOLDER))) {
     await fs.mkdir(PROJECT_FOLDER);
   }

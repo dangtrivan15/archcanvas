@@ -78,7 +78,7 @@ export const fmtCommand: CommandSpec = {
   async run(ctx) {
     const root = ctx.root();
     if (VENDOR_DIR.test(root)) {
-      throw new CliError('usage', `${root} is a downloaded copy under .archcanvas/vendor/, which is never edited; run fmt in your own project`);
+      throw new CliError('usage', `${root} is a downloaded copy under archcanvas/vendor/, which is never edited; run fmt in your own project`);
     }
     const fs = new NodeFileSystem(root);
     let project: ResolvedProject;

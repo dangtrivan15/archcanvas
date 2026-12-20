@@ -2,7 +2,7 @@ import type { FileSystem } from '../platform/fileSystem';
 import { PROJECT_FOLDER } from '../core/projectFolder';
 
 /**
- * File names under `.archcanvas` that this session has registered or saved, or that
+ * File names under `archcanvas` that this session has registered or saved, or that
  * were on disk when the project was opened or at a later poll, kept after their canvas is
  * unloaded, so a new file never reuses one. Lower case.
  */
@@ -18,7 +18,7 @@ export function isSessionFile(name: string): boolean {
   return names.has(name.toLowerCase());
 }
 
-/** Names of every entry under `.archcanvas` on disk now; none when the folder can't be listed. */
+/** Names of every entry under `archcanvas` on disk now; none when the folder can't be listed. */
 export async function filesOnDisk(fs: FileSystem): Promise<string[]> {
   try {
     return (await fs.listEntries(PROJECT_FOLDER)).map((e) => e.name);

@@ -25,24 +25,24 @@ describe('InMemoryFileSystem', () => {
     });
 
     it('handles nested paths', async () => {
-      await fs.writeFile('.archcanvas/main.yaml', 'content');
-      expect(await fs.readFile('.archcanvas/main.yaml')).toBe('content');
+      await fs.writeFile('archcanvas/main.yaml', 'content');
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe('content');
     });
   });
 
   describe('listFiles', () => {
     it('lists files in a directory', async () => {
-      await fs.writeFile('.archcanvas/main.yaml', 'a');
-      await fs.writeFile('.archcanvas/svc-api.yaml', 'b');
-      await fs.writeFile('.archcanvas/nodedefs/custom.yaml', 'c');
-      const files = await fs.listFiles('.archcanvas');
+      await fs.writeFile('archcanvas/main.yaml', 'a');
+      await fs.writeFile('archcanvas/svc-api.yaml', 'b');
+      await fs.writeFile('archcanvas/nodedefs/custom.yaml', 'c');
+      const files = await fs.listFiles('archcanvas');
       expect(files).toContain('main.yaml');
       expect(files).toContain('svc-api.yaml');
       expect(files).not.toContain('custom.yaml'); // in subdirectory
     });
 
     it('returns empty array for empty directory', async () => {
-      expect(await fs.listFiles('.archcanvas')).toEqual([]);
+      expect(await fs.listFiles('archcanvas')).toEqual([]);
     });
   });
 
@@ -57,25 +57,25 @@ describe('InMemoryFileSystem', () => {
     });
 
     it('returns true for directory containing files', async () => {
-      await fs.writeFile('.archcanvas/main.yaml', 'content');
-      expect(await fs.exists('.archcanvas')).toBe(true);
+      await fs.writeFile('archcanvas/main.yaml', 'content');
+      expect(await fs.exists('archcanvas')).toBe(true);
     });
   });
 
   describe('mkdir', () => {
     it('is a no-op (directories are implicit)', async () => {
-      await expect(fs.mkdir('.archcanvas')).resolves.toBeUndefined();
+      await expect(fs.mkdir('archcanvas')).resolves.toBeUndefined();
     });
   });
 
   describe('seed helper', () => {
     it('populates multiple files at once', async () => {
       fs.seed({
-        '.archcanvas/main.yaml': 'root content',
-        '.archcanvas/svc-api.yaml': 'api content',
+        'archcanvas/main.yaml': 'root content',
+        'archcanvas/svc-api.yaml': 'api content',
       });
-      expect(await fs.readFile('.archcanvas/main.yaml')).toBe('root content');
-      expect(await fs.readFile('.archcanvas/svc-api.yaml')).toBe('api content');
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe('root content');
+      expect(await fs.readFile('archcanvas/svc-api.yaml')).toBe('api content');
     });
   });
 });

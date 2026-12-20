@@ -17,7 +17,7 @@ const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 beforeEach(() => {
   vi.useFakeTimers();
   const root = {
-    filePath: '.archcanvas/main.yaml',
+    filePath: 'archcanvas/main.yaml',
     data: { nodes: [{ id: 'q', ref: 'q.yaml' }, { id: 'r', ref: 'r.yaml' }] },
   };
   useFileStore.setState({

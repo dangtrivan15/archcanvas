@@ -11,7 +11,7 @@ import { openMemoryProject } from "../e2e/helpers/memoryProject";
  *   - the outlines built-in types use (rectangle, cylinder, pipe, stadium), and the container;
  *   - the outlines only custom types still use (hexagon, parallelogram, cloud, document, diamond),
  *     through project-local NodeDefs `legacy/<shape>` in an in-memory project's
- *     `.archcanvas/nodedefs/`, loaded the way the app loads a project's own types.
+ *     `archcanvas/nodedefs/`, loaded the way the app loads a project's own types.
  * Plus a pipe with a long name, and one with metadata badges: its text and its badges must stay
  * clear of the end face.
  * Uses toHaveScreenshot() for pixel-level comparison against baselines; each baseline is named
@@ -238,7 +238,7 @@ test.describe("Node hover states — visual regression (custom-type outlines)", 
   test.beforeEach(async ({ page }) => {
     await page.goto("/");
     await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-    await openMemoryProject(page, { ...legacyShapeFiles(), ".archcanvas/main.yaml": NO_NODES }, "legacy");
+    await openMemoryProject(page, { ...legacyShapeFiles(), "archcanvas/main.yaml": NO_NODES }, "legacy");
   });
 
   shapeStateTests(LEGACY_SHAPE_NODES);
@@ -274,8 +274,8 @@ test.describe("Clip-path outlines with metadata badges — visual regression", (
       page,
       {
         ...legacyShapeFiles("legacy", CLIP_SHAPES),
-        ".archcanvas/nodedefs/legacy-pennant.yaml": PENNANT_NODEDEF,
-        ".archcanvas/main.yaml": NO_NODES,
+        "archcanvas/nodedefs/legacy-pennant.yaml": PENNANT_NODEDEF,
+        "archcanvas/main.yaml": NO_NODES,
       },
       "legacy",
     );

@@ -6,7 +6,7 @@ On-disk projects used by the format v1 tests. They are data only. Aggregator tes
 
 Projects reach each other through git pins. Each group folder (`extends/`, `extends-append/`, `extends-chain/`, `linked/`) stands for one GitHub repository, `https://github.com/fixtures/<group>`, at the commit `0123456789abcdef0123456789abcdef01234567`. A `projects:` entry's `path` is the project folder inside its group, e.g. `extends-chain/nested/ext` pins `nested/base`.
 
-`test/helpers/fixturePins.ts` serves these repositories without a network: `fixtureGitHub()` is a fake GitHub built from the group folders, and `fixtureOpener` opens a pinned folder straight from disk. Tests that run the CLI work on a temporary copy of the group (`copyFixtureGroup`), because the CLI writes `.archcanvas/vendor/` and `.archcanvas/.gitignore` into the project it opens.
+`test/helpers/fixturePins.ts` serves these repositories without a network: `fixtureGitHub()` is a fake GitHub built from the group folders, and `fixtureOpener` opens a pinned folder straight from disk. Tests that run the CLI work on a temporary copy of the group (`copyFixtureGroup`), because the CLI writes `archcanvas/vendor/` and `archcanvas/.gitignore` into the project it opens.
 
 ## Fixtures
 
@@ -26,7 +26,7 @@ Projects reach each other through git pins. Each group folder (`extends/`, `exte
 | Fixture | Expected |
 |---|---|
 | linked/downstream | `up-worker` ok; `up-missing` `link-target-missing` (error); `gone-node` `link-project-unreachable` (info, error with `--require-projects`); `ghost-node` `link-project-undeclared` (error) |
-| unreferenced | `file-unreferenced` (warning) on `.archcanvas/stray.yaml` and on `.archcanvas/deployments/old.yaml`, whose message calls it a leftover deployment overlay. `orders.yaml` is reached and not reported. |
+| unreferenced | `file-unreferenced` (warning) on `archcanvas/stray.yaml` and on `archcanvas/deployments/old.yaml`, whose message calls it a leftover deployment overlay. `orders.yaml` is reached and not reported. |
 | extends-append/onprem | No `coderef-*` or `decision-*` findings. `resolve --json` lists `pathOrigins` for core's and cloud's entries with their `index`; `crossings` tags each `enforcedBy` entry with the base that wrote it. |
 
 The `extends/` projects have no integrity errors. Existing architecture rules may add design findings; the CLI tests record whatever the current rules produce.

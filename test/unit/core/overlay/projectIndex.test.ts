@@ -9,7 +9,7 @@ const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
 
 async function indexOf(files: Record<string, Record<string, unknown>>) {
   const fs = new InMemoryFileSystem();
-  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
+  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, y(d)])));
   return buildProjectIndex(await loadProject(fs));
 }
 
@@ -108,7 +108,7 @@ describe('buildProjectIndex', () => {
   it('names the canvases that failed to load', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': y({
+      'archcanvas/main.yaml': y({
         project: { name: 'T' },
         nodes: [
           { id: 'api', type: 'compute/service' },
@@ -117,8 +117,8 @@ describe('buildProjectIndex', () => {
           { id: 'ok', ref: 'ok.yaml' },
         ],
       }),
-      '.archcanvas/svc.yaml': 'nodes: [unclosed',
-      '.archcanvas/ok.yaml': y({ nodes: [{ id: 'w', type: 'compute/worker' }] }),
+      'archcanvas/svc.yaml': 'nodes: [unclosed',
+      'archcanvas/ok.yaml': y({ nodes: [{ id: 'w', type: 'compute/worker' }] }),
     });
     const idx = buildProjectIndex(await loadProject(fs));
     expect([...idx.failedCanvases].sort()).toEqual(['gone', 'svc']);
@@ -140,7 +140,7 @@ describe('buildProjectIndex', () => {
 
   it("a parent cycle doesn't loop", () => {
     const mk = (file: string, id: string, ref: string): LoadedCanvas => ({
-      filePath: `.archcanvas/${file}`,
+      filePath: `archcanvas/${file}`,
       data: { nodes: [{ id, ref }, { id: 'leaf', type: 'x/y' }] },
     } as LoadedCanvas);
     const a = mk('a.yaml', 'toB', 'b.yaml');

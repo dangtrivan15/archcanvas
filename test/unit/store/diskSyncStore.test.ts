@@ -18,8 +18,8 @@ import { getCombined } from '@/store/combinedCanvas';
 import { copyFixtureGroup, fixtureGitHub } from '../../helpers/fixturePins';
 import { memorySource } from '@/platform/projectSource';
 
-const M = '.archcanvas/main.yaml';
-const S = '.archcanvas/svc-api.yaml';
+const M = 'archcanvas/main.yaml';
+const S = 'archcanvas/svc-api.yaml';
 const svcRef = { id: 'svc-api', ref: 'svc-api.yaml' };
 const db = { id: 'db', type: 'data/database' };
 
@@ -438,10 +438,10 @@ describe('diskSyncStore', () => {
   });
 
   it('deleting the file behind an invalid ref leaves the issue as ref-invalid', async () => {
-    fs.seed({ [M]: mainWith({ id: 'old', ref: 'legacy.yml' }), '.archcanvas/legacy.yml': svcYaml() });
+    fs.seed({ [M]: mainWith({ id: 'old', ref: 'legacy.yml' }), 'archcanvas/legacy.yml': svcYaml() });
     await file().openProject(memorySource(fs));
     expect(file().project!.errors).toContainEqual(expect.objectContaining({ code: 'ref-invalid', target: 'legacy.yml' }));
-    await sync().applyBatch([gone('.archcanvas/legacy.yml')]);
+    await sync().applyBatch([gone('archcanvas/legacy.yml')]);
     const codes = file().project!.errors.map((e) => e.code);
     expect(codes).toContain('ref-invalid');
     expect(codes).not.toContain('ref-load-failed');
@@ -528,7 +528,7 @@ describe('diskSyncStore', () => {
 
   it('changes to paths with no loaded canvas are ignored', async () => {
     const before = file().project;
-    await sync().applyBatch([{ path: '.archcanvas/unrelated.yaml', content: 'x: 1' }]);
+    await sync().applyBatch([{ path: 'archcanvas/unrelated.yaml', content: 'x: 1' }]);
     expect(file().project).toBe(before);
     expect(sync().conflicts.size).toBe(0);
     expect(sync().readOnly.size).toBe(0);
@@ -582,7 +582,7 @@ describe('diskSyncStore', () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
       fs.seed({ [M]: 'nodes: [' });
       await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow(
-        "Cannot save .archcanvas/main.yaml: the file on disk can't be read, so it is not overwritten",
+        "Cannot save archcanvas/main.yaml: the file on disk can't be read, so it is not overwritten",
       );
       expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject({ code: 'file-unparseable', file: M });
       expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(false);
@@ -637,16 +637,16 @@ describe('diskSyncStore', () => {
     });
 
     it('a canvas created in the app whose path now exists on disk is a conflict', async () => {
-      file().registerCanvas('fresh', '.archcanvas/fresh.yaml', { id: 'fresh', type: 'compute/service' } as never);
-      fs.seed({ '.archcanvas/fresh.yaml': svcYaml('Theirs') });
+      file().registerCanvas('fresh', 'archcanvas/fresh.yaml', { id: 'fresh', type: 'compute/service' } as never);
+      fs.seed({ 'archcanvas/fresh.yaml': svcYaml('Theirs') });
       await expect(file().saveCanvas(fs, 'fresh')).rejects.toThrow(/^File changed on disk:/);
       expect(sync().conflicts.get('fresh')).toMatchObject({ origin: 'save', kind: 'changed' });
     });
 
     it('a canvas created in the app with no file on disk saves', async () => {
-      file().registerCanvas('fresh', '.archcanvas/fresh.yaml', { id: 'fresh', type: 'compute/service' } as never);
+      file().registerCanvas('fresh', 'archcanvas/fresh.yaml', { id: 'fresh', type: 'compute/service' } as never);
       await file().saveCanvas(fs, 'fresh');
-      expect(await fs.exists('.archcanvas/fresh.yaml')).toBe(true);
+      expect(await fs.exists('archcanvas/fresh.yaml')).toBe(true);
     });
 
     it('a read-only canvas is never written', async () => {
@@ -688,8 +688,8 @@ describe('diskSyncStore', () => {
   });
 
   describe('structure changes', () => {
-    const C = '.archcanvas/cache.yaml';
-    const I = '.archcanvas/cache-inner.yaml';
+    const C = 'archcanvas/cache.yaml';
+    const I = 'archcanvas/cache-inner.yaml';
     const cacheRef = { id: 'cache', ref: 'cache.yaml' };
     const cacheYaml = (...nodes: unknown[]) =>
       yamlOf({ id: 'cache', type: 'compute/service', displayName: 'Cache', ...(nodes.length ? { nodes } : {}) });
@@ -831,9 +831,9 @@ describe('diskSyncStore', () => {
     });
 
     it('a file still referenced by another canvas stays loaded when one ref is dropped', async () => {
-      const A = '.archcanvas/a.yaml';
-      const B = '.archcanvas/b.yaml';
-      const SH = '.archcanvas/shared.yaml';
+      const A = 'archcanvas/a.yaml';
+      const B = 'archcanvas/b.yaml';
+      const SH = 'archcanvas/shared.yaml';
       const base = new InMemoryFileSystem('Test');
       base.seed({
         [M]: yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'b', ref: 'b.yaml' }] }),
@@ -868,8 +868,8 @@ describe('diskSyncStore', () => {
       });
 
       it('ref-cycle found at open, after the cycle is fixed; an unrelated change keeps it until then', async () => {
-        const A = '.archcanvas/a.yaml';
-        const B = '.archcanvas/b.yaml';
+        const A = 'archcanvas/a.yaml';
+        const B = 'archcanvas/b.yaml';
         fs.seed({
           [M]: mainWith({ id: 'a', ref: 'a.yaml' }),
           [A]: yamlOf({ id: 'a', type: 'compute/service', nodes: [{ id: 'b', ref: 'b.yaml' }] }),

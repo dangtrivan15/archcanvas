@@ -23,7 +23,7 @@ export function isUnsafeId(id: string): boolean {
   return /[:/@\s]/.test(id);
 }
 
-/** '.archcanvas/svc-orders.yaml' -> 'svc-orders' */
+/** 'archcanvas/svc-orders.yaml' -> 'svc-orders' */
 export function canvasNameOf(filePath: string): string {
   const base = filePath.slice(filePath.lastIndexOf('/') + 1);
   return base.replace(/\.yaml$/, '');

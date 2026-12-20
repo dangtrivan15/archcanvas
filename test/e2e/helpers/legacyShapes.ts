@@ -1,10 +1,10 @@
 /**
  * Outlines no built-in type uses any more, though a custom type still may. Tests that need one
- * declare it as a project-local NodeDef (`.archcanvas/nodedefs/`), as a user would.
+ * declare it as a project-local NodeDef (`archcanvas/nodedefs/`), as a user would.
  */
 export const LEGACY_SHAPES = ['hexagon', 'parallelogram', 'cloud', 'document', 'diamond'] as const;
 
-const NODEDEFS_DIR = '.archcanvas/nodedefs/';
+const NODEDEFS_DIR = 'archcanvas/nodedefs/';
 
 /**
  * Project files declaring one NodeDef per outline, typed `<namespace>/<shape>` with `shape: <shape>`.

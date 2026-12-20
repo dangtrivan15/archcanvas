@@ -29,7 +29,7 @@ function mem(name: string, files: Record<string, string>): InMemoryFileSystem {
 
 const core = () =>
   mem('core', {
-    '.archcanvas/main.yaml': y({
+    'archcanvas/main.yaml': y({
       apiVersion: 'v1',
       project: { name: 'Core' },
       nodes: [
@@ -41,7 +41,7 @@ const core = () =>
 
 const cloud = () =>
   mem('cloud', {
-    '.archcanvas/main.yaml': y({
+    'archcanvas/main.yaml': y({
       apiVersion: 'v1',
       extends: 'core',
       projects: { core: { path: 'core' } },
@@ -57,7 +57,7 @@ function openedWith(base: string, extra: Record<string, unknown> = {}) {
     fs,
     status: 'loaded',
     project: {
-      root: { filePath: '.archcanvas/main.yaml', data },
+      root: { filePath: 'archcanvas/main.yaml', data },
       canvases: new Map(),
       byFile: new Map(),
       errors: [],
@@ -109,7 +109,7 @@ describe('baseStore', () => {
 
   it('issues from the immediate base are tagged with its name', async () => {
     const badCloud = mem('cloud', {
-      '.archcanvas/main.yaml': y({
+      'archcanvas/main.yaml': y({
         apiVersion: 'v1',
         extends: 'core',
         projects: { core: { path: 'core' } },
@@ -136,7 +136,7 @@ describe('baseStore', () => {
 
   it('a base whose main.yaml fails sets failed with a message', async () => {
     openedWith('core');
-    const broken = mem('core', { '.archcanvas/main.yaml': ': : not yaml [' });
+    const broken = mem('core', { 'archcanvas/main.yaml': ': : not yaml [' });
     useBaseStore.getState().setOpenerOverride(opener({ core: broken }));
     await useBaseStore.getState().load();
     const s = useBaseStore.getState();
@@ -166,13 +166,13 @@ describe('baseStore', () => {
   it('an opener that throws a PinError keeps its kind and its message whole', async () => {
     openedWith('core');
     useBaseStore.getState().setOpenerOverride(async () => {
-      throw new PinError('path-not-found', "https://github.com/acme/core@aaaaaaa: no ArchCanvas project at / (it has no .archcanvas/main.yaml)", 'acme');
+      throw new PinError('path-not-found', "https://github.com/acme/core@aaaaaaa: no ArchCanvas project at / (it has no archcanvas/main.yaml)", 'acme');
     });
     await useBaseStore.getState().load();
     const s = useBaseStore.getState();
     expect(s.status).toBe('failed');
     expect(s.failureKind).toBe('path-not-found');
-    expect(s.message).toBe('https://github.com/acme/core@aaaaaaa: no ArchCanvas project at / (it has no .archcanvas/main.yaml)');
+    expect(s.message).toBe('https://github.com/acme/core@aaaaaaa: no ArchCanvas project at / (it has no archcanvas/main.yaml)');
   });
 
   it('a load that finishes after a reset is dropped', async () => {
@@ -212,7 +212,7 @@ describe('baseStore', () => {
     it('hands the opener the original filesystem as `from`, and chain holds originals', async () => {
       const coreFs = core();
       const mid = mem('mid', {
-        '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [] }),
+        'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [] }),
       });
       openedWith('mid');
       const froms: FileSystem[] = [];
@@ -233,9 +233,9 @@ describe('baseStore', () => {
       '  version: 1.0.0', '  displayName: Old', '  description: stale', '  icon: Shield', '  shape: octagon', 'spec: {}', '',
     ].join('\n');
     const withStale = mem('core', {
-      '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [] }),
-      '.archcanvas/nodedefs/auth-provider.yaml': stale,
-      '.archcanvas/registry.lock.yaml': y({
+      'archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [] }),
+      'archcanvas/nodedefs/auth-provider.yaml': stale,
+      'archcanvas/registry.lock.yaml': y({
         lockfileVersion: 1,
         resolvedAt: '2026-01-01T00:00:00.000Z',
         entries: { 'security/auth-provider': { version: '1.0.0', source: 'remote-official' } },
@@ -257,7 +257,7 @@ describe('baseStore — pinned bases', () => {
   const REV_B = 'b'.repeat(40);
   const coreYaml = y({ apiVersion: 'v1', project: { name: 'Core' }, nodes: [{ id: 'api', type: 'compute/service' }, { id: 'db', type: 'data/database' }] });
   const pin = (repo: string, rev = REV_A, extra: Record<string, unknown> = {}) => ({ git: `https://github.com/acme/${repo}`, rev, ...extra });
-  const copyOf = (repo: string, rev = REV_A) => `.archcanvas/vendor/github.com/acme/${repo}/${rev}`;
+  const copyOf = (repo: string, rev = REV_A) => `archcanvas/vendor/github.com/acme/${repo}/${rev}`;
 
   /** A fake GitHub with acme's repositories, each with one commit per rev. */
   function github(
@@ -271,7 +271,7 @@ describe('baseStore — pinned bases', () => {
 
   /** Opens `app` through fileStore: its main.yaml extends `core` with `entry`, plus `nodes` of its own. */
   async function openApp(entry: unknown, nodes: unknown[] = []) {
-    const app = mem('app', { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: entry }, nodes }) });
+    const app = mem('app', { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: entry }, nodes }) });
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(['loading', 'idle']).not.toContain(useBaseStore.getState().status));
     return app;
@@ -289,7 +289,7 @@ describe('baseStore — pinned bases', () => {
   });
 
   it('loads a pinned base into the combined view', async () => {
-    github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
+    github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } });
     const app = await openApp(pin('core'), [{ id: 'x', add: true, type: 'data/cache' }]);
     const s = useBaseStore.getState();
     expect(s.status).toBe('ready');
@@ -297,18 +297,18 @@ describe('baseStore — pinned bases', () => {
     expect(s.downloading).toBe(false);
     expect(s.chain.map((h) => h.name)).toEqual(['core']);
     expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toEqual(['api', 'db', 'x']);
-    expect(await app.exists(`${copyOf('core')}/.archcanvas/main.yaml`)).toBe(true);
+    expect(await app.exists(`${copyOf('core')}/archcanvas/main.yaml`)).toBe(true);
   });
 
   it('a base pinned into a folder of its repo loads that folder', async () => {
-    github({ core: { commits: { [REV_A]: { 'services/core/.archcanvas/main.yaml': coreYaml, '.archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [] }) } } } });
+    github({ core: { commits: { [REV_A]: { 'services/core/archcanvas/main.yaml': coreYaml, 'archcanvas/main.yaml': y({ apiVersion: 'v1', nodes: [] }) } } } });
     await openApp(pin('core', REV_A, { path: 'services/core' }));
     expect(useBaseStore.getState().status).toBe('ready');
     expect(useBaseStore.getState().canvases.get(ROOT_CANVAS_KEY)!.nodes!.map((n) => n.id)).toEqual(['api', 'db']);
   });
 
   it('a private base is needs-cli, naming the repository', async () => {
-    github({ core: { private: true, commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
+    github({ core: { private: true, commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } });
     await openApp(pin('core'));
     const s = useBaseStore.getState();
     expect(s.status).toBe('needs-cli');
@@ -327,17 +327,17 @@ describe('baseStore — pinned bases', () => {
     });
     db.close();
     // GitHub would serve the repository to tok-1, so a load that sent it would succeed.
-    const fake = github({ core: { private: true, commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } }, { tokens: { 'tok-1': ['acme'] } });
+    const fake = github({ core: { private: true, commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } }, { tokens: { 'tok-1': ['acme'] } });
     await openApp(pin('core'));
     expect(useBaseStore.getState().status).toBe('needs-cli');
     expect(fake.requests.some((r) => r.includes('/git/blobs/'))).toBe(false);
   });
 
   it('reaches not-saved for a read-only fs whose base copy is missing, without any request', async () => {
-    const fake = github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
+    const fake = github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } });
     const app = await openApp(pin('core'));
     expect(useBaseStore.getState().status).toBe('ready');
-    await app.deleteFile(`${copyOf('core')}/.archcanvas/.complete`);
+    await app.deleteFile(`${copyOf('core')}/archcanvas/complete.json`);
     const before = fake.requests.length;
     useFileStore.setState({ fs: readOnlyFileSystem(app) });
     await useBaseStore.getState().load();
@@ -350,7 +350,7 @@ describe('baseStore — pinned bases', () => {
   });
 
   it('a read-only fs loads an intact vendored base', async () => {
-    github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
+    github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } });
     const app = await openApp(pin('core'));
     useFileStore.setState({ fs: readOnlyFileSystem(app) });
     await useBaseStore.getState().load();
@@ -358,7 +358,7 @@ describe('baseStore — pinned bases', () => {
   });
 
   it('a copy the CLI downloaded loads on Retry without any request to GitHub', async () => {
-    const fake = github({ core: { private: true, commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } }, { tokens: { 'tok-1': ['acme'] } });
+    const fake = github({ core: { private: true, commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } }, { tokens: { 'tok-1': ['acme'] } });
     const app = await openApp(pin('core'));
     expect(useBaseStore.getState().status).toBe('needs-cli');
 
@@ -396,13 +396,13 @@ describe('baseStore — pinned bases', () => {
     expect(useBaseStore.getState().status).toBe('failed');
     expect(useBaseStore.getState().failureKind).toBe('path-not-found');
     expect(useBaseStore.getState().message).toBe(
-      'https://github.com/acme/core@aaaaaaa: no ArchCanvas project at / (it has no .archcanvas/main.yaml)',
+      'https://github.com/acme/core@aaaaaaa: no ArchCanvas project at / (it has no archcanvas/main.yaml)',
     );
   });
 
   it("an invalid entry inside the base names the base", async () => {
     const extendsOld = y({ apiVersion: 'v1', extends: 'platform', projects: { platform: { path: '../platform' } }, nodes: [] });
-    github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': extendsOld } } } });
+    github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': extendsOld } } } });
     await openApp(pin('core'));
     const s = useBaseStore.getState();
     expect(s.status).toBe('failed');
@@ -413,18 +413,18 @@ describe('baseStore — pinned bases', () => {
   });
 
   it("a base that extends an undeclared name names the base", async () => {
-    github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'platform', nodes: [] }) } } } });
+    github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'platform', nodes: [] }) } } } });
     await openApp(pin('core'));
     expect(useBaseStore.getState().message).toBe(
-      "Base project 'core': .archcanvas/main.yaml: extends 'platform', which is not declared under projects:",
+      "Base project 'core': archcanvas/main.yaml: extends 'platform', which is not declared under projects:",
     );
   });
 
   it('a failure deeper in the chain keeps the name the resolver gave it', async () => {
     const coreExtends = y({ apiVersion: 'v1', extends: 'platform', projects: { platform: pin('platform', REV_B) }, nodes: [] });
     github({
-      core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreExtends } } },
-      platform: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } },
+      core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreExtends } } },
+      platform: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } },
     });
     await openApp(pin('core'));
     const s = useBaseStore.getState();
@@ -439,8 +439,8 @@ describe('baseStore — pinned bases', () => {
   it('a private base of the base is needs-cli, naming that repository', async () => {
     const coreExtends = y({ apiVersion: 'v1', extends: 'platform', projects: { platform: pin('platform') }, nodes: [] });
     github({
-      core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreExtends } } },
-      platform: { private: true, commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } },
+      core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreExtends } } },
+      platform: { private: true, commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } },
     });
     await openApp(pin('core'));
     const s = useBaseStore.getState();
@@ -449,7 +449,7 @@ describe('baseStore — pinned bases', () => {
   });
 
   it('downloading is set while a download runs and cleared when the load settles', async () => {
-    github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
+    github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } });
     const seen: [string, boolean][] = [];
     const unsub = useBaseStore.subscribe((s) => seen.push([s.status, s.downloading]));
     try {
@@ -466,10 +466,10 @@ describe('baseStore — pinned bases', () => {
   });
 
   it('a replaced copy leaves the notice as the ready message', async () => {
-    github({ core: { commits: { [REV_A]: { '.archcanvas/main.yaml': coreYaml } } } });
+    github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } });
     const app = await openApp(pin('core'));
     expect(useBaseStore.getState().status).toBe('ready');
-    await app.writeFile(`${copyOf('core')}/.archcanvas/main.yaml`, y({ apiVersion: 'v1', nodes: [] }));
+    await app.writeFile(`${copyOf('core')}/archcanvas/main.yaml`, y({ apiVersion: 'v1', nodes: [] }));
     await useBaseStore.getState().load();
     const s = useBaseStore.getState();
     expect(s.status).toBe('ready');
@@ -483,7 +483,7 @@ describe('baseStore — pinned bases', () => {
 describe('declaredBaseEntry and pinIdentity', () => {
   const REV = 'A'.repeat(40);
   const project = (data: Record<string, unknown>, ext?: string) =>
-    ({ root: { filePath: '.archcanvas/main.yaml', data }, canvases: new Map(), byFile: new Map(), errors: [], extends: ext }) as never;
+    ({ root: { filePath: 'archcanvas/main.yaml', data }, canvases: new Map(), byFile: new Map(), errors: [], extends: ext }) as never;
 
   it("declaredBaseEntry is the opened project's own entry for its extends name", () => {
     const entry = { git: 'https://github.com/acme/core', rev: REV };

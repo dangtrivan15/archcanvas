@@ -8,7 +8,7 @@ import { fakeGitHub } from '../helpers/fakeGitHub';
 
 const OLD = '3f2a9c1' + 'a'.repeat(33);
 const HEAD = '8b0d2e4' + 'b'.repeat(33);
-const FILES = { 'svc/.archcanvas/main.yaml': 'project:\n  name: Svc\n' };
+const FILES = { 'svc/archcanvas/main.yaml': 'project:\n  name: Svc\n' };
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -18,9 +18,9 @@ afterEach(() => {
 function project(rev?: string): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-update-')));
   dirs.push(root);
-  mkdirSync(join(root, '.archcanvas'));
+  mkdirSync(join(root, 'archcanvas'));
   writeFileSync(
-    join(root, '.archcanvas/main.yaml'),
+    join(root, 'archcanvas/main.yaml'),
     `project:\n  name: App\nprojects:\n  core:\n    git: https://github.com/acme/proj\n${rev ? `    rev: ${rev}\n` : ''}    path: svc\n`,
   );
   return root;
@@ -46,7 +46,7 @@ describe('archcanvas update', () => {
     expect(i.err.join('')).toContain(
       "GitHub rate limit reached; try again after later, or add a token (the CLI reads a token from GH_TOKEN, GITHUB_TOKEN or `gh auth token`). main.yaml now pins 8b0d2e4; run 'archcanvas update core' again, or restore 3f2a9c1.",
     );
-    expect(readFileSync(join(root, '.archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${HEAD}`);
+    expect(readFileSync(join(root, 'archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${HEAD}`);
   });
 
   it('prints the move and exits 0', async () => {
@@ -54,7 +54,7 @@ describe('archcanvas update', () => {
     const i = io(root);
     expect(await run(['update', 'core', '--root', root], i)).toBe(0);
     expect(i.out.join('')).toBe('core: 3f2a9c1 → 8b0d2e4 (main)\n');
-    expect(readFileSync(join(root, '.archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${HEAD}`);
+    expect(readFileSync(join(root, 'archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${HEAD}`);
   });
 
   it('says so when already at the latest commit', async () => {
@@ -94,7 +94,7 @@ describe('archcanvas update', () => {
 
   it('a download that fails after main.yaml was written says the pin moved, and how to go back', async () => {
     const root = project(OLD);
-    const moved = { 'elsewhere/.archcanvas/main.yaml': 'project:\n  name: Svc\n' };
+    const moved = { 'elsewhere/archcanvas/main.yaml': 'project:\n  name: Svc\n' };
     const i = cliIo(
       root,
       fakeGitHub([{ owner: 'acme', repo: 'proj', branches: { main: HEAD }, commits: { [OLD]: FILES, [HEAD]: moved } }]),
@@ -103,23 +103,23 @@ describe('archcanvas update', () => {
     const { error } = JSON.parse(i.out.join(''));
     expect(error.code).toBe('pin-unreachable');
     expect(error.message).toMatch(/main\.yaml now pins 8b0d2e4; run 'archcanvas update core' again, or restore 3f2a9c1\.$/);
-    expect(readFileSync(join(root, '.archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${HEAD}`);
+    expect(readFileSync(join(root, 'archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${HEAD}`);
   });
 
   // Root ignores file modes, so a read-only folder can only be shown to another user.
   it.skipIf(process.getuid?.() === 0)('a main.yaml that cannot be written: exit 2 pin-unreachable', async () => {
     const root = project(OLD);
     const i = io(root);
-    chmodSync(join(root, '.archcanvas'), 0o555);
+    chmodSync(join(root, 'archcanvas'), 0o555);
     try {
       expect(await run(['update', 'core', '--json', '--root', root], i)).toBe(2);
     } finally {
-      chmodSync(join(root, '.archcanvas'), 0o755);
+      chmodSync(join(root, 'archcanvas'), 0o755);
     }
     const { error } = JSON.parse(i.out.join(''));
     expect(error.code).toBe('pin-unreachable');
-    expect(error.message).toContain('could not write .archcanvas/main.yaml');
-    expect(readFileSync(join(root, '.archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${OLD}`);
+    expect(error.message).toContain('could not write archcanvas/main.yaml');
+    expect(readFileSync(join(root, 'archcanvas/main.yaml'), 'utf8')).toContain(`rev: ${OLD}`);
   });
 
   it('a rate limit names where the CLI looks for a token', async () => {

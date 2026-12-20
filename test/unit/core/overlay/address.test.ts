@@ -26,8 +26,8 @@ describe('isUnsafeId', () => {
 
 describe('canvasNameOf', () => {
   it('strips directory and extension', () => {
-    expect(canvasNameOf('.archcanvas/svc-orders.yaml')).toBe('svc-orders');
-    expect(canvasNameOf('.archcanvas/main.yaml')).toBe('main');
+    expect(canvasNameOf('archcanvas/svc-orders.yaml')).toBe('svc-orders');
+    expect(canvasNameOf('archcanvas/main.yaml')).toBe('main');
   });
 });
 

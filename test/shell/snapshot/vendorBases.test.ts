@@ -8,7 +8,7 @@ import { pick } from './pickedFiles';
 
 const AAA = 'a'.repeat(40);
 const CCC = 'c'.repeat(40);
-const copyOf = (repo: string, rev: string) => `.archcanvas/vendor/github.com/acme/${repo}/${rev}`;
+const copyOf = (repo: string, rev: string) => `archcanvas/vendor/github.com/acme/${repo}/${rev}`;
 const pinTo = (repo: string, rev: string) => ({ git: `https://github.com/acme/${repo}`, rev });
 
 const PLATFORM_MAIN = stringify({ apiVersion: 'v1', project: { name: 'Platform' }, nodes: [{ id: 'api', type: 'compute/service' }] });
@@ -32,13 +32,13 @@ function platform(main = PLATFORM_MAIN): FakeRepo {
   return {
     owner: 'acme',
     repo: 'platform',
-    commits: { [AAA]: { '.archcanvas/main.yaml': main, '.archcanvas/nodedefs/t.yaml': PLATFORM_TYPE, 'README.md': '# not copied\n' } },
+    commits: { [AAA]: { 'archcanvas/main.yaml': main, 'archcanvas/nodedefs/t.yaml': PLATFORM_TYPE, 'README.md': '# not copied\n' } },
   };
 }
 
 function copyWith(main: string): InMemoryFileSystem {
   const fs = new InMemoryFileSystem('copy');
-  fs.seed({ '.archcanvas/main.yaml': main });
+  fs.seed({ 'archcanvas/main.yaml': main });
   return fs;
 }
 
@@ -59,8 +59,8 @@ describe('vendorBases', () => {
     expect(await vendorBases(copy, ensure)).toEqual({ missing: [] });
 
     const dir = copyOf('platform', AAA);
-    expect(await copy.readFile(`${dir}/.archcanvas/main.yaml`)).toBe(PLATFORM_MAIN);
-    expect(await copy.readFile(`${dir}/.archcanvas/nodedefs/t.yaml`)).toBe(PLATFORM_TYPE);
+    expect(await copy.readFile(`${dir}/archcanvas/main.yaml`)).toBe(PLATFORM_MAIN);
+    expect(await copy.readFile(`${dir}/archcanvas/nodedefs/t.yaml`)).toBe(PLATFORM_TYPE);
     expect(await copy.exists(`${dir}/${MARKER}`)).toBe(true);
     expect(await copy.exists(`${dir}/README.md`)).toBe(false);
     expect(fake.requests.length).toBeGreaterThan(0);
@@ -68,7 +68,7 @@ describe('vendorBases', () => {
 
   it('vendorBases records a missing transitive base', async () => {
     for (const core of [
-      { owner: 'acme', repo: 'core', private: true, commits: { [CCC]: { '.archcanvas/main.yaml': CORE_MAIN } } },
+      { owner: 'acme', repo: 'core', private: true, commits: { [CCC]: { 'archcanvas/main.yaml': CORE_MAIN } } },
       { owner: 'acme', repo: 'core', commits: {} },
       null,
     ]) {
@@ -82,10 +82,10 @@ describe('vendorBases', () => {
   });
 
   it('a whole chain is saved, each base beside the others', async () => {
-    github([platform(PLATFORM_ON_CORE), { owner: 'acme', repo: 'core', commits: { [CCC]: { '.archcanvas/main.yaml': CORE_MAIN } } }]);
+    github([platform(PLATFORM_ON_CORE), { owner: 'acme', repo: 'core', commits: { [CCC]: { 'archcanvas/main.yaml': CORE_MAIN } } }]);
     const copy = copyWith(extendsPlatform);
     expect(await vendorBases(copy, ensure)).toEqual({ missing: [] });
-    expect(await copy.readFile(`${copyOf('core', CCC)}/.archcanvas/main.yaml`)).toBe(CORE_MAIN);
+    expect(await copy.readFile(`${copyOf('core', CCC)}/archcanvas/main.yaml`)).toBe(CORE_MAIN);
     expect(await copy.exists(`${copyOf('core', CCC)}/${MARKER}`)).toBe(true);
   });
 
@@ -109,7 +109,7 @@ describe('vendorBases', () => {
     const copy = copyWith(stringify({ apiVersion: 'v1', projects: { platform: pinTo('platform', AAA) }, nodes: [] }));
     expect(await vendorBases(copy, ensure)).toEqual({ missing: [] });
     expect(fake.requests).toEqual([]);
-    expect(Object.keys(copy.getAll())).toEqual(['.archcanvas/main.yaml']);
+    expect(Object.keys(copy.getAll())).toEqual(['archcanvas/main.yaml']);
   });
 
   it('a copy without a readable main.yaml has no base to save', async () => {
@@ -143,7 +143,7 @@ describe('vendorBases', () => {
 
   it('a base chain that loops ends', async () => {
     const coreOnPlatform = stringify({ apiVersion: 'v1', extends: 'platform', projects: { platform: pinTo('platform', AAA) }, nodes: [] });
-    github([platform(PLATFORM_ON_CORE), { owner: 'acme', repo: 'core', commits: { [CCC]: { '.archcanvas/main.yaml': coreOnPlatform } } }]);
+    github([platform(PLATFORM_ON_CORE), { owner: 'acme', repo: 'core', commits: { [CCC]: { 'archcanvas/main.yaml': coreOnPlatform } } }]);
     const copy = copyWith(extendsPlatform);
     expect(await vendorBases(copy, ensure)).toEqual({ missing: [] });
   });
@@ -159,13 +159,13 @@ describe('vendorBases', () => {
     };
     github([platform(PLATFORM_ON_CORE)]);
     const store = createSnapshotStore({ root: async () => memorySnapshotRoot(root), meta, ensure });
-    const sel = await selectProjectFiles(pick({ 'repo/.archcanvas/main.yaml': extendsPlatform }));
+    const sel = await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': extendsPlatform }));
     if (!sel.ok) throw new Error(sel.reason);
 
     const copy = await store.create(sel);
     const dir = `snapshots/${copy.id}/${copyOf('platform', AAA)}`;
     expect(await root.exists(`${dir}/${MARKER}`)).toBe(true);
-    expect(await root.exists(`${dir}/.archcanvas/nodedefs/t.yaml`)).toBe(true);
+    expect(await root.exists(`${dir}/archcanvas/nodedefs/t.yaml`)).toBe(true);
     // main.yaml, the base's two files and marker, and the .gitignore the download adds.
     expect(copy.files).toBe(5);
     expect(await store.open(copy.id)).toMatchObject({ ok: true });

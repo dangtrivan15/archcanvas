@@ -47,7 +47,7 @@ describe('loadProjectLocal', () => {
   it('loads valid YAML files', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
     });
 
     const result = await loadProjectLocal(fs);
@@ -59,7 +59,7 @@ describe('loadProjectLocal', () => {
   it('collects errors for invalid YAML files without throwing', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
+      'archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
     });
 
     const result = await loadProjectLocal(fs);
@@ -71,8 +71,8 @@ describe('loadProjectLocal', () => {
   it('loads valid files and collects errors for invalid ones', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/good.yaml': validNodeDefYaml,
-      '.archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
+      'archcanvas/nodedefs/good.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
     });
 
     const result = await loadProjectLocal(fs);
@@ -83,10 +83,10 @@ describe('loadProjectLocal', () => {
   it('reads files in sorted order, whatever order the file system lists them in', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/b.yaml': invalidNodeDefYaml,
-      '.archcanvas/nodedefs/a.yaml': invalidNodeDefYaml,
-      '.archcanvas/nodedefs/d.yaml': validNodeDefYaml.replace('A custom node', 'from d'),
-      '.archcanvas/nodedefs/c.yaml': validNodeDefYaml.replace('A custom node', 'from c'),
+      'archcanvas/nodedefs/b.yaml': invalidNodeDefYaml,
+      'archcanvas/nodedefs/a.yaml': invalidNodeDefYaml,
+      'archcanvas/nodedefs/d.yaml': validNodeDefYaml.replace('A custom node', 'from d'),
+      'archcanvas/nodedefs/c.yaml': validNodeDefYaml.replace('A custom node', 'from c'),
     });
     const result = await loadProjectLocal(fs);
     expect(result.errors.map((e) => e.file)).toEqual(['a.yaml', 'b.yaml']);
@@ -97,8 +97,8 @@ describe('loadProjectLocal', () => {
   it('ignores non-YAML files', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/readme.md': '# NodeDefs',
-      '.archcanvas/nodedefs/good.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/readme.md': '# NodeDefs',
+      'archcanvas/nodedefs/good.yaml': validNodeDefYaml,
     });
 
     const result = await loadProjectLocal(fs);
@@ -119,7 +119,7 @@ describe('loadProjectLocal', () => {
   it('works with .yml extension', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom.yml': validNodeDefYaml,
+      'archcanvas/nodedefs/custom.yml': validNodeDefYaml,
     });
 
     const result = await loadProjectLocal(fs);
@@ -133,7 +133,7 @@ describe('loadProjectLocal', () => {
   it('classifies file as remoteInstalledNodeDefs when lockfile has source: remote', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
     });
 
     const lockfile: LockfileData = {
@@ -153,7 +153,7 @@ describe('loadProjectLocal', () => {
   it('classifies file as nodeDefs (authored) when lockfile has source: local', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
     });
 
     const lockfile: LockfileData = {
@@ -172,7 +172,7 @@ describe('loadProjectLocal', () => {
   it('classifies file as nodeDefs when no lockfile provided (backwards compatible)', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
     });
 
     const result = await loadProjectLocal(fs);
@@ -183,7 +183,7 @@ describe('loadProjectLocal', () => {
   it('classifies file as nodeDefs when lockfile has no entry for that key', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
     });
 
     const lockfile: LockfileData = {
@@ -214,8 +214,8 @@ spec:
 `;
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
-      '.archcanvas/nodedefs/community-remote-node.yaml': remoteNodeDefYaml,
+      'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/community-remote-node.yaml': remoteNodeDefYaml,
     });
 
     const lockfile: LockfileData = {
@@ -243,7 +243,7 @@ spec:
   it('classifies file as remoteOfficialNodeDefs when lockfile has source: remote-official', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
     });
 
     const lockfile: LockfileData = {
@@ -298,9 +298,9 @@ spec:
 `;
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
-      '.archcanvas/nodedefs/official-node.yaml': officialNodeDefYaml,
-      '.archcanvas/nodedefs/community-remote-node.yaml': remoteNodeDefYaml,
+      'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml,
+      'archcanvas/nodedefs/official-node.yaml': officialNodeDefYaml,
+      'archcanvas/nodedefs/community-remote-node.yaml': remoteNodeDefYaml,
     });
 
     const lockfile: LockfileData = {
@@ -334,7 +334,7 @@ describe('unrecorded copies of a built-in type', () => {
       .replace('"1.0.0"', `"${version}"`);
   const seed = (version: string) => {
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/nodedefs/copy.yaml': copy(version) });
+    fs.seed({ 'archcanvas/nodedefs/copy.yaml': copy(version) });
     return fs;
   };
 
@@ -378,7 +378,7 @@ describe('unrecorded copies of a built-in type', () => {
 
   it('a file with a new key stays authored, without a warning', async () => {
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml });
+    fs.seed({ 'archcanvas/nodedefs/custom-node.yaml': validNodeDefYaml });
     const result = await loadProjectLocal(fs);
     expect(result.nodeDefs.has('custom/custom-node')).toBe(true);
     expect(result.warnings).toHaveLength(0);
@@ -391,7 +391,7 @@ describe('a copy recorded as builtin in the lockfile', () => {
     const key = `${builtin.metadata.namespace}/${builtin.metadata.name}`;
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/nodedefs/copy.yaml': validNodeDefYaml
+      'archcanvas/nodedefs/copy.yaml': validNodeDefYaml
         .replace('custom-node', builtin.metadata.name)
         .replace('namespace: custom', `namespace: ${builtin.metadata.namespace}`)
         .replace('"1.0.0"', '"0.0.1"'),

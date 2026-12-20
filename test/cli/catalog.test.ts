@@ -9,8 +9,8 @@ let tmp: string;
 
 beforeEach(() => {
   tmp = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-catalog-')));
-  mkdirSync(join(tmp, '.archcanvas'));
-  writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'project:\n  name: T\nnodes: []\n');
+  mkdirSync(join(tmp, 'archcanvas'));
+  writeFileSync(join(tmp, 'archcanvas', 'main.yaml'), 'project:\n  name: T\nnodes: []\n');
 });
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -41,9 +41,9 @@ describe('catalog', () => {
   });
 
   it('a project-local override reports source project', async () => {
-    mkdirSync(join(tmp, '.archcanvas', 'nodedefs'));
+    mkdirSync(join(tmp, 'archcanvas', 'nodedefs'));
     writeFileSync(
-      join(tmp, '.archcanvas', 'nodedefs', 'service.yaml'),
+      join(tmp, 'archcanvas', 'nodedefs', 'service.yaml'),
       [
         'kind: NodeDef',
         'apiVersion: v1',
@@ -69,9 +69,9 @@ describe('catalog', () => {
 
   it('an older downloaded official copy loses to a newer built-in and reports builtin', async () => {
     const builtin = loadBuiltins().get('security/auth-provider')!;
-    mkdirSync(join(tmp, '.archcanvas', 'nodedefs'), { recursive: true });
+    mkdirSync(join(tmp, 'archcanvas', 'nodedefs'), { recursive: true });
     writeFileSync(
-      join(tmp, '.archcanvas', 'nodedefs', 'auth-provider.yaml'),
+      join(tmp, 'archcanvas', 'nodedefs', 'auth-provider.yaml'),
       [
         'kind: NodeDef',
         'apiVersion: v1',
@@ -88,7 +88,7 @@ describe('catalog', () => {
       ].join('\n'),
     );
     writeFileSync(
-      join(tmp, '.archcanvas', 'registry.lock.yaml'),
+      join(tmp, 'archcanvas', 'registry.lock.yaml'),
       'lockfileVersion: 1\nresolvedAt: "2026-01-01T00:00:00.000Z"\nentries:\n  security/auth-provider:\n    version: 1.0.0\n    source: remote-official\n',
     );
     const { doc } = await catalogJson();

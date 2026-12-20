@@ -260,7 +260,7 @@ interface FileStoreState {
    * Abandon onboarding and return to the ProjectGate. Used when the user
    * opened the wrong folder and wants to pick a different project. Because
    * nothing is written to disk until an onboarding option is chosen, this is
-   * a pure in-memory reset — no `.archcanvas` cleanup is needed.
+   * a pure in-memory reset — no `archcanvas` cleanup is needed.
    */
   cancelOnboarding: () => void;
 }
@@ -341,7 +341,7 @@ export function neverWrittenReachableFrom(project: ResolvedProject | null | unde
 }
 
 /**
- * How long opening a project waits for its own types (`.archcanvas/nodedefs/`). After that it opens
+ * How long opening a project waits for its own types (`archcanvas/nodedefs/`). After that it opens
  * with the built-ins, and the project's types replace them when they arrive.
  */
 export const TYPE_LOAD_WAIT_MS = 2000;
@@ -438,7 +438,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
         else set({ status: 'error', error: NO_PROJECT_TEXT });
       };
 
-      // 1. Check if .archcanvas/ exists
+      // 1. Check if archcanvas/ exists
       const dirExists = await fs.exists(PROJECT_FOLDER);
       if (!dirExists) {
         noProject();
@@ -880,7 +880,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     }
     try {
       const project = await loadProjectFile(fs);
-      // Every file already under `.archcanvas`, loaded or not: a new file must not take one.
+      // Every file already under `archcanvas`, loaded or not: a new file must not take one.
       for (const name of await filesOnDisk(fs)) noteSessionFile(name);
       if (!typesLoaded) await Promise.all([loadOwnTypes(fs), nodeFonts]);
       set({ project, ...(source ? { source } : {}), fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null });
@@ -912,7 +912,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // Return to the ProjectGate (App renders it whenever fs === null).
     // recentProjects is deliberately preserved so the gate still shows
     // history. No disk cleanup: the misclicked folder was only bound in
-    // memory — .archcanvas is created lazily in completeOnboarding().
+    // memory — archcanvas is created lazily in completeOnboarding().
     set({
       source: null,
       fs: null,
@@ -928,12 +928,12 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   completeOnboarding: async (type, template) => {
     const { fs } = get();
     if (!fs) return;
-    // Scaffolding writes `.archcanvas/`; a view-only source never gets that far.
+    // Scaffolding writes `archcanvas/`; a view-only source never gets that far.
     if (!projectWritable()) return;
 
     const name = fs.getName();
 
-    // 1. Scaffold .archcanvas/
+    // 1. Scaffold archcanvas/
     if (!(await fs.exists(PROJECT_FOLDER))) {
       await fs.mkdir(PROJECT_FOLDER);
     }

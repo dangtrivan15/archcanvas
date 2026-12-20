@@ -9,7 +9,7 @@ const yaml = (ids: string[]) =>
 const WATCH_BANNER = 'This file changed on disk, and you have unsaved changes.';
 const SAVE_BANNER = 'Saving would overwrite it.';
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = 'archcanvas/main.yaml';
 
 async function openFiles(page: Page, seed: Record<string, string>, firstId: string) {
   const errors: string[] = [];
@@ -27,7 +27,7 @@ async function openFiles(page: Page, seed: Record<string, string>, firstId: stri
         return files.get(p)!;
       },
       writeFile: async (p: string, c: string) => { files.set(p, c); },
-      exists: async (p: string) => p === '.archcanvas' || files.has(p),
+      exists: async (p: string) => p === 'archcanvas' || files.has(p),
       mkdir: async () => {},
       listFiles: async () => [...files.keys()],
       stat: async (p: string) => ({ size: files.get(p)?.length ?? 0, mtimeMs: 0 }),
@@ -66,7 +66,7 @@ const canvasName = (page: Page, id: string) =>
   );
 
 /** A root with one inline node `api` and a subsystem `svc` in `svc.yaml`. */
-const SUB = '.archcanvas/svc.yaml';
+const SUB = 'archcanvas/svc.yaml';
 const rootWithSub = `apiVersion: v1\nproject:\n  name: disk\nnodes:\n  - id: api\n    type: compute/service\n  - id: svc\n    ref: svc.yaml\n`;
 const subYaml = (name: string) =>
   `id: svc\ntype: compute/service\ndisplayName: ${name}\nnodes:\n  - id: inner\n    type: compute/service\n`;
@@ -126,7 +126,7 @@ test('with unsaved edits, Keep mine then Save keeps the app version', async ({ p
   await save(page);
   const written = await page.evaluate(() =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__files__.get('.archcanvas/main.yaml') as string,
+    (window as any).__files__.get('archcanvas/main.yaml') as string,
   );
   expect(written).toContain(mine);
   expect(written).not.toContain('disk-node');
@@ -150,7 +150,7 @@ test('saving over a newer disk version asks before overwriting', async ({ page }
   await expect
     .poll(() =>
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      page.evaluate(() => (window as any).__files__.get('.archcanvas/main.yaml') as string),
+      page.evaluate(() => (window as any).__files__.get('archcanvas/main.yaml') as string),
     )
     .toContain(mine);
 });
@@ -224,7 +224,7 @@ test("deleting the open subsystem's file says why it is unavailable; Go to paren
   await expect(node(page, 'inner')).toBeVisible();
   await writeFile(page, SUB, null);
   await expect(notice(page)).toContainText(
-    ".archcanvas/svc.yaml cannot be loaded: Failed to load ref 'svc.yaml': not found.",
+    "archcanvas/svc.yaml cannot be loaded: Failed to load ref 'svc.yaml': not found.",
     { timeout: 6000 },
   );
   await expect(node(page, 'inner')).toHaveCount(0);
@@ -239,7 +239,7 @@ test('a subsystem whose file is missing at open opens to a notice', async ({ pag
   const errors = await openFiles(page, { [MAIN]: rootWithSub }, 'api');
   await expect(page.getByTestId('unloadable-files-indicator')).toHaveText("1 file can't be loaded");
   await node(page, 'svc').dblclick();
-  await expect(notice(page)).toContainText(".archcanvas/svc.yaml cannot be loaded:");
+  await expect(notice(page)).toContainText("archcanvas/svc.yaml cannot be loaded:");
   await expect(page.getByTestId('unloadable-files-indicator')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

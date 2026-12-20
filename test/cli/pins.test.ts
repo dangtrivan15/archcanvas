@@ -33,7 +33,7 @@ type ValidateDoc = { result: { findings: Finding[] } };
 
 /** The copy of `fixtures/<repo>`'s `path` inside the opened project. */
 const copyOf = (root: string, repo: string, path: string) =>
-  join(root, '.archcanvas/vendor/github.com/fixtures', repo, FIXTURE_REV, path);
+  join(root, 'archcanvas/vendor/github.com/fixtures', repo, FIXTURE_REV, path);
 
 /** Replaces exactly one occurrence of `from` in a file. */
 function rewrite(file: string, from: string | RegExp, to: string): void {
@@ -56,21 +56,21 @@ describe('the CLI resolves pins', () => {
     expect(doc.result.summary.error).toBe(0);
     // No token: file contents come from the raw host.
     expect(fake.requests).toContain(
-      `GET https://raw.githubusercontent.com/fixtures/extends/${FIXTURE_REV}/base/.archcanvas/main.yaml`,
+      `GET https://raw.githubusercontent.com/fixtures/extends/${FIXTURE_REV}/base/archcanvas/main.yaml`,
     );
     expect(io.err).toEqual([]);
   });
 
-  it('writes vendor/ and .archcanvas/.gitignore', async () => {
+  it('writes vendor/ and archcanvas/.gitignore', async () => {
     const dir = group('extends');
     const root = join(dir, 'cluster');
     await json('validate', root);
     const copy = copyOf(root, 'extends', 'base');
-    expect(readFileSync(join(copy, '.archcanvas/main.yaml'), 'utf8')).toBe(
-      readFileSync(join(dir, 'base/.archcanvas/main.yaml'), 'utf8'),
+    expect(readFileSync(join(copy, 'archcanvas/main.yaml'), 'utf8')).toBe(
+      readFileSync(join(dir, 'base/archcanvas/main.yaml'), 'utf8'),
     );
-    expect(existsSync(join(copy, '.archcanvas/.complete'))).toBe(true);
-    expect(readFileSync(join(root, '.archcanvas/.gitignore'), 'utf8').split('\n')).toContain('vendor/');
+    expect(existsSync(join(copy, 'archcanvas/complete.json'))).toBe(true);
+    expect(readFileSync(join(root, 'archcanvas/.gitignore'), 'utf8').split('\n')).toContain('vendor/');
   });
 
   it('a second run makes no requests', async () => {
@@ -90,7 +90,7 @@ describe('the CLI resolves pins', () => {
     const dir = group('extends');
     const root = join(dir, 'cluster');
     await json('validate', root);
-    const main = join(copyOf(root, 'extends', 'base'), '.archcanvas/main.yaml');
+    const main = join(copyOf(root, 'extends', 'base'), 'archcanvas/main.yaml');
     writeFileSync(main, 'apiVersion: v1\nproject: { name: Edited }\nnodes: []\n');
 
     const fake = fixtureGitHub();
@@ -99,19 +99,19 @@ describe('the CLI resolves pins', () => {
     expect(code).toBe(0);
     expect(io.err).toEqual([NOTICE]);
     expect(fake.requests.length).toBeGreaterThan(0);
-    expect(readFileSync(main, 'utf8')).toBe(readFileSync(join(dir, 'base/.archcanvas/main.yaml'), 'utf8'));
+    expect(readFileSync(main, 'utf8')).toBe(readFileSync(join(dir, 'base/archcanvas/main.yaml'), 'utf8'));
   });
 
   it('old path entry: exit 2, base-unloadable, migration message', async () => {
     const root = join(group('extends'), 'cluster');
-    rewrite(join(root, '.archcanvas/main.yaml'), /\{ app: \{[^}]*\} \}/, '{ app: { path: ../base } }');
+    rewrite(join(root, 'archcanvas/main.yaml'), /\{ app: \{[^}]*\} \}/, '{ app: { path: ../base } }');
     const fake = fixtureGitHub();
     const { code, doc } = await json('validate', root, cliIo(root, fake));
     expect(code).toBe(2);
     expect(doc.error.code).toBe('base-unloadable');
     expect(doc.error.message).toContain('projects are git pins now');
     expect(fake.requests).toEqual([]);
-    expect(existsSync(join(root, '.archcanvas/vendor'))).toBe(false);
+    expect(existsSync(join(root, 'archcanvas/vendor'))).toBe(false);
   });
 
   it('private repo without a token: base-unreachable naming the owner', async () => {
@@ -191,7 +191,7 @@ describe('the CLI resolves pins', () => {
   it('a malformed link entry fails validate', async () => {
     const root = join(group('linked'), 'downstream');
     rewrite(
-      join(root, '.archcanvas/main.yaml'),
+      join(root, 'archcanvas/main.yaml'),
       `  upstream:\n    git: https://github.com/fixtures/linked\n    rev: ${FIXTURE_REV}\n    path: upstream\n`,
       '  upstream:\n    path: ../upstream\n',
     );
