@@ -1,12 +1,11 @@
 import type { FileSystem } from '../../platform/fileSystem';
 import { LinkNotFollowedError } from '../../platform/pathGuard';
 import { asSentence } from '../errorText';
-import { MAIN_PATH, PROJECT_API_VERSION, isProjectManifest } from '../../core/projectFolder';
+import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest, projectPath } from '../../core/projectFolder';
 import { downloadFile, listProjectFiles } from './github';
 import { gitBlobSha } from './blobHash';
 import { PinError, copyDir, describePin, type Pin } from './pin';
 import { readOnlyView } from './readOnlyView';
-import { PROJECT_FOLDER, projectPath } from '../../core/projectFolder';
 
 export interface EnsureDeps {
   fetch: typeof fetch;

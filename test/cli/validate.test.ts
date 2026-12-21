@@ -1,6 +1,6 @@
 import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../src-cli/run';
@@ -171,6 +171,20 @@ describe('validate', () => {
     const { code, doc } = await validateJson(['--root', join(tmp, 'ext')], tmp, folderGitHub({ temp: tmp }));
     expect(code).toBe(2);
     expect(doc.error.code).toBe('base-unloadable');
+  });
+
+  it('a pinned base whose main.yaml has no identity line: exit 2, base-unreachable, naming the line', async () => {
+    mkdirSync(join(tmp, 'base', 'archcanvas'), { recursive: true });
+    writeFileSync(join(tmp, 'base', 'archcanvas', 'main.yaml'), 'apiVersion: v1\nproject:\n  name: base\nnodes: []\n');
+    mkdirSync(join(tmp, 'ext', 'archcanvas'), { recursive: true });
+    writeProjectFile(
+      join(tmp, 'ext', 'archcanvas', 'main.yaml'),
+      `apiVersion: v1\nextends: base\nprojects:\n  base: ${pinYaml('temp', 'base')}\n`,
+    );
+    const { code, doc } = await validateJson(['--root', join(tmp, 'ext')], tmp, folderGitHub({ temp: tmp }));
+    expect(code).toBe(2);
+    expect(doc.error.code).toBe('base-unreachable');
+    expect(doc.error.message).toContain('"apiVersion: archcanvas/v1"');
   });
 
   it('a projects: entry whose path is not a string: exit 2, base-unloadable', async () => {

@@ -11,7 +11,6 @@ import { fetchNodeDefYaml } from './remoteRegistry';
 import type { RemoteNodeDefRef } from './remoteRegistry';
 import { PROJECT_FOLDER } from '@/core/projectFolder';
 
-
 /**
  * Download a NodeDef from the registry, validate it, write it to
  * `archcanvas/nodedefs/`, and record it in the lockfile with the given source.
