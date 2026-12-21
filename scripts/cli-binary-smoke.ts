@@ -39,7 +39,7 @@ try {
   const clusterMain = join(cluster, 'archcanvas', 'main.yaml');
   const pinLine = /^projects:.*$/m;
   const pin =
-    'projects: { app: { git: https://github.com/dangtrivan15/archcanvas, rev: a77092089ae02b7755e2a740624a6d5337b3b873, path: test/fixtures/format-v1/extends/base } }';
+    'projects: { app: { git: https://github.com/dangtrivan15/archcanvas, rev: 9b7440988306215e10611c8384d8ce1b7e6086a9, path: test/fixtures/format-v1/extends/base } }';
   const original = readFileSync(clusterMain, 'utf8');
   assert.match(original, pinLine);
   writeFileSync(clusterMain, original.replace(pinLine, pin));
