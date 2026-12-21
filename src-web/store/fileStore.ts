@@ -27,7 +27,7 @@ import { useBaseStore, declaredBaseEntry, pinIdentity } from './baseStore';
 import { useRegistryStore } from './registryStore';
 import { settleWithin } from '../lib/settleWithin';
 import { loadNodeFonts } from '../lib/nodeFonts';
-import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest } from '../core/projectFolder';
+import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest, PROJECT_API_VERSION } from '../core/projectFolder';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -938,6 +938,13 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
 
     const name = fs.getName();
 
+    // 0. Never write over someone else's main.yaml: one without the project
+    // marker that appeared while the wizard was open is not ours to replace.
+    if (!(await isMissingOrEmpty(fs, MAIN_PATH)) && !isProjectManifest(await fs.readFile(MAIN_PATH))) {
+      set({ status: 'error', error: NOT_A_PROJECT_TEXT });
+      return;
+    }
+
     // 1. Scaffold archcanvas/
     if (!(await fs.exists(PROJECT_FOLDER))) {
       await fs.mkdir(PROJECT_FOLDER);
@@ -953,6 +960,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // (a coding agent may have written one while the wizard was open). A
       // missing or whitespace-only file is what openProject routes to the wizard.
       const mainYaml = serializeCanvas({
+        apiVersion: PROJECT_API_VERSION,
         project: { name, description: '', version: '1.0.0' },
         nodes: [],
         edges: [],

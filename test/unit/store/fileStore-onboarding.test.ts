@@ -3,7 +3,8 @@ import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore'
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { localFolderSource, memorySource } from '@/platform/projectSource';
+import { localFolderSource, memorySource, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
+import { isProjectManifest } from '@/core/projectFolder';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -228,6 +229,56 @@ describe('fileStore — onboarding', () => {
 
       const root = useFileStore.getState().project?.root;
       expect(root?.data.project?.description).toBe('');
+    });
+
+    it('blank: the main.yaml it writes carries the project marker', async () => {
+      const fs = new InMemoryFileSystem('Marked');
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
+
+      await useFileStore.getState().completeOnboarding('blank');
+
+      const text = await fs.readFile('archcanvas/main.yaml');
+      expect(isProjectManifest(text)).toBe(true);
+      expect(text.startsWith('apiVersion: archcanvas/v1\n')).toBe(true);
+    });
+
+    it('template: a foreign main.yaml that appears while the wizard is open is left alone', async () => {
+      const fs = new InMemoryFileSystem('Raced');
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      const foreign = 'name: someone-elses\nkind: other\n';
+      fs.seed({ 'archcanvas/main.yaml': foreign });
+      const template = (await import('@/core/templates/loader')).getTemplateById('microservices')!;
+
+      await useFileStore.getState().completeOnboarding('template', template);
+
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
+      expect(useFileStore.getState().status).toBe('error');
+      expect(useFileStore.getState().error).toBe(NOT_A_PROJECT_TEXT);
+    });
+
+    it.each(['blank', 'agent'] as const)('%s: a foreign main.yaml is left alone, with the error set', async (type) => {
+      const fs = new InMemoryFileSystem('Raced');
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      const foreign = 'name: someone-elses\n';
+      fs.seed({ 'archcanvas/main.yaml': foreign });
+
+      await useFileStore.getState().completeOnboarding(type);
+
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
+      expect(useFileStore.getState().status).toBe('error');
+      expect(useFileStore.getState().error).toBe(NOT_A_PROJECT_TEXT);
+    });
+
+    it('template: replaces a marked, empty-canvas main.yaml as before', async () => {
+      const fs = new InMemoryFileSystem('Empty');
+      fs.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Empty\n' });
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      const template = (await import('@/core/templates/loader')).getTemplateById('microservices')!;
+
+      await useFileStore.getState().completeOnboarding('template', template);
+
+      expect(useFileStore.getState().status).toBe('loaded');
+      expect((useFileStore.getState().project?.root.data.nodes ?? []).length).toBeGreaterThan(0);
     });
 
     it("'agent' writes a blank main.yaml when none exists", async () => {

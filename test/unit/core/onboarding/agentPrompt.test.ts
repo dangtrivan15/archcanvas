@@ -24,4 +24,8 @@ describe('agentSetupPrompt', () => {
     expect(p).toContain('Do not write node positions; keep any that exist.');
     expect(p).toContain('archcanvas validate');
   });
+
+  it('says main.yaml starts with the project marker', () => {
+    expect(agentSetupPrompt('Shop', null)).toContain('apiVersion: archcanvas/v1');
+  });
 });

@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { applyTemplate } from '@/core/templates/apply';
 import { getTemplateById } from '@/core/templates/loader';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { parseCanvas } from '@/storage/yamlCodec';
+import { parseCanvas, serializeCanvas } from '@/storage/yamlCodec';
+import { isProjectManifest } from '@/core/projectFolder';
 
 describe('applyTemplate', () => {
   it('creates archcanvas directory and main.yaml', async () => {
@@ -99,5 +100,19 @@ describe('applyTemplate', () => {
       expect(data.project).toBeDefined();
       expect(data.nodes!.length).toBeGreaterThan(0);
     }
+  });
+
+  it('writes the project marker first, so the app can open the project again', async () => {
+    const fs = new InMemoryFileSystem('TestProject');
+    await applyTemplate(fs, getTemplateById('microservices')!);
+
+    const content = await fs.readFile('archcanvas/main.yaml');
+    expect(isProjectManifest(content)).toBe(true);
+    expect(content.startsWith('apiVersion: archcanvas/v1\n')).toBe(true);
+  });
+
+  it('keeps the marker through a load and save round trip', () => {
+    const text = serializeCanvas(parseCanvas('apiVersion: archcanvas/v1\nproject:\n  name: x\n').data);
+    expect(text.startsWith('apiVersion: archcanvas/v1\n')).toBe(true);
   });
 });

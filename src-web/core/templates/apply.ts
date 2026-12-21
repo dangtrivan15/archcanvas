@@ -1,7 +1,7 @@
 import type { FileSystem } from '../../platform/fileSystem';
 import type { ArchTemplate } from './schema';
 import { serializeCanvas } from '../../storage/yamlCodec';
-import { PROJECT_FOLDER, MAIN_PATH } from '../projectFolder';
+import { PROJECT_FOLDER, MAIN_PATH, PROJECT_API_VERSION } from '../projectFolder';
 
 /**
  * Write a template's canvas data to disk as a new project.
@@ -24,6 +24,7 @@ export async function applyTemplate(
   const projectName = fs.getName() || template.name;
 
   const yaml = serializeCanvas({
+    apiVersion: PROJECT_API_VERSION,
     project: {
       name: projectName,
       description: template.description,

@@ -154,17 +154,17 @@ Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--help`.
 
 `projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into `archcanvas/vendor/` and adds `vendor/` to `archcanvas/.gitignore` (creating the file if needed); set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos. The web app never holds a GitHub token, since scripts and extensions on a web page could read it: it downloads public repos itself, and for a private repo it uses the copy the CLI downloaded into the project folder (run `archcanvas validate` there, then Retry). Never commit `archcanvas/vendor/`: a copy present in a checkout is trusted, in CI too.
 
-Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate`), or a file `fmt` left as it is, `2` the project cannot be evaluated (usage error, missing or unsupported `main.yaml`, or a base project that cannot be used).
+Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate`), or a file `fmt` left as it is, `2` the project cannot be evaluated (usage error, missing, unmarked or invalid `main.yaml`, or a base project that cannot be used).
 
 With `--json`, an exit-`2` failure prints an `error` object instead of `result`. Its `code` is one of:
 
 | Code | Meaning |
 |------|---------|
 | `usage` | A bad command, flag or argument, or no command |
-| `project-not-found` | No `archcanvas/` folder at `--root` or above the working directory |
-| `project-unloadable` | `main.yaml` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read |
-| `base-unreachable` | The base named by `extends` cannot be downloaded (no network, a private repo without a token, a repo, commit or folder that does not exist) |
-| `base-unloadable` | The base's `main.yaml` is unparseable, invalid or of an unsupported version, or `extends` names no `projects:` entry or an entry that is not a valid pin |
+| `project-not-found` | No `archcanvas/main.yaml` that starts with `apiVersion: archcanvas/v1` at `--root` or above the working directory (a `main.yaml` without that line is not a project) |
+| `project-unloadable` | `main.yaml` is missing, unparseable or invalid, or the registry files cannot be read |
+| `base-unreachable` | The base named by `extends` cannot be downloaded or is not a project (no network, a private repo without a token, a repo, commit or folder that does not exist, or a `main.yaml` without `apiVersion: archcanvas/v1`) |
+| `base-unloadable` | The base's `main.yaml` is unparseable or invalid, or `extends` names no `projects:` entry or an entry that is not a valid pin |
 | `extends-cycle` | The `extends` chain loops back on itself |
 | `canvas-unknown` | `resolve --canvas` names no canvas in the resolved project |
 | `address-invalid` | `placement` got a malformed address |

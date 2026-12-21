@@ -33,7 +33,7 @@ The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix fin
 ## 3. Canvas format
 
 ~~~yaml
-apiVersion: v1
+apiVersion: archcanvas/v1        # first line of main.yaml: it marks the project (section 10)
 project:
   name: Example Platform
   description: One line about the system.
@@ -234,7 +234,7 @@ The **resolved view** is the project's canvases with every patch applied, down t
 
 ~~~yaml
 # local/archcanvas/main.yaml
-apiVersion: v1
+apiVersion: archcanvas/v1
 extends: app                       # names an entry in projects:
 projects:
   app:
@@ -341,8 +341,8 @@ nodes:
 - \`resolve\` prints the merged canvas with paths as written. Each path a base wrote (\`codeRefs\`, \`decision\` and \`enforcedBy\` on nodes and zones, \`enforcedBy\` on edges, and canvas-level \`codeRefs\`) is listed with the base's name: under \`--json\` in \`pathOrigins\`, and in text mode as a leading comment, so the canvas below it still parses. An entry of a list carries its \`index\` in the resolved list: \`# <address> <field>[<index>]: from project '<name>'\`. A \`decision\` has none: \`# <address> decision: from project '<name>'\`. Entity \`codeRefs\` are not listed: an entity has no address.
 
 **When the base is missing or broken,** the project cannot be evaluated, and every command that reads it exits \`2\` with one of these codes:
-- \`base-unreachable\`: the base cannot be downloaded (no network, a private repo without a token, a repo, commit or folder that does not exist);
-- \`base-unloadable\`: the base's \`main.yaml\` is unparseable, invalid or of an unsupported version, or \`extends\` names no \`projects:\` entry or an entry that is not a valid pin (no \`rev\` yet, a local \`path:\`);
+- \`base-unreachable\`: the base cannot be downloaded or is not a project (no network, a private repo without a token, a repo, commit or folder that does not exist, or a \`main.yaml\` without \`apiVersion: archcanvas/v1\`);
+- \`base-unloadable\`: the base's \`main.yaml\` is unparseable or invalid, or \`extends\` names no \`projects:\` entry or an entry that is not a valid pin (no \`rev\` yet, a local \`path:\`);
 - \`extends-cycle\`: the chain loops back on itself.
 
 ## 8. Example: one design, three installations
@@ -351,7 +351,7 @@ nodes:
 
 ~~~yaml
 # cluster/archcanvas/main.yaml
-apiVersion: v1
+apiVersion: archcanvas/v1
 extends: app
 projects:
   app: { git: https://github.com/acme/platform-design, rev: 0123456789abcdef0123456789abcdef01234567, path: base }
@@ -458,9 +458,10 @@ nodes:
 
 ## 10. Versioning and unknown fields
 
-- Canvases carry \`apiVersion: v1\` (a canvas without it is v0 and still valid). Layout files carry \`kind\` and \`apiVersion: v1\`.
+- \`main.yaml\` must start with \`apiVersion: archcanvas/v1\`; it is how ArchCanvas and the CLI recognize a project. Other canvases carry \`apiVersion: v1\` (a canvas without it is v0 and still valid). Layout files carry \`kind\` and \`apiVersion: v1\`.
+- A \`main.yaml\` without that line is not a project: the app will not open it, and the CLI gives \`project-not-found\`. A pinned base whose \`main.yaml\` lacks it gives \`base-unreachable\`. Keep the line when you edit; never add it to a \`main.yaml\` that someone else wrote for another purpose.
 - \`apiVersion\` changes only on breaking changes. New optional fields are added without a bump, so keep every field you find.
-- An unknown \`apiVersion\` gives \`version-unsupported\` (the file is skipped), or exit \`2\` for a \`main.yaml\`: \`project-unloadable\` for this project's, \`base-unloadable\` for a base's.
+- An unknown \`apiVersion\` in any other canvas gives \`version-unsupported\` (the file is skipped).
 - \`file-unreferenced\` (warning): a \`.yaml\` or \`.yml\` file under this project's \`archcanvas/\` that nothing loads is ignored, so it is reported with its own path. A subsystem a ref node points at, a patch file and an added subsystem are reached, and so is any file a ref node in this project's own files names, directly or through other such files, even when the load skipped it (\`patch-ref-conflict\`) or never got to it because its base subsystem failed to load: those cases have their own findings. The files the app manages or that earlier versions of it wrote (\`main.yaml\`, \`registry.lock.yaml\`, \`settings.yaml\`, \`decisions.yaml\`, \`nodedefs/\`, \`layout/\`) are never reported, and neither are a base's stray files or anything under \`vendor/\`. A file under a folder named deployments, at any depth, or one with \`kind: Deployment\`, is a leftover overlay from the pre-release format: overlays were replaced by \`extends\` (section 7), so move its content into patches and delete it.
 - \`symlink-ignored\` (warning): a symbolic link below the project root that a check met, with its own path. ArchCanvas does not follow links, so what it leads to counts as missing; the app cannot see links, so only the CLI reports this.
 - \`nodedef-copy-outdated\` (warning): a file in this project's \`archcanvas/nodedefs/\` is a copy of a built-in type that is not newer than the built-in, and the lockfile does not record it as the project's own, so the built-in is used. Raise the copy's version to use it, or delete the file to use the built-in. A base's are never reported.
@@ -490,7 +491,7 @@ Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the re
 - \`zones\`: \`{ extends, trustLevels, default?, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first; \`default\` is a zone path.
 - \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, protocol?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
 - \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`default\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name. Without \`--json\` it prints a header row, \`ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA\`, then one row, with \`-\` for an absent value.
-- \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
+- \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. \`content\` keeps \`apiVersion\` as written in the file (\`archcanvas/v1\` for the root). Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
 - \`fmt\`: \`{ formatted, unchanged, left: [{ file, reason, lines?, message? }] }\`. \`formatted\` lists the files it rewrote and \`unchanged\` counts the ones already in form. \`reason\` is \`comments\` (with \`lines\`), \`would-change\` (YAML the canonical form would change), or \`unloadable\` (with the load error as \`message\`).
 
 - \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`fmt\`, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
@@ -498,7 +499,7 @@ Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the re
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.
 - \`--root\` defaults to the nearest folder upward containing \`archcanvas/\`.
-- Exit codes: \`0\` nothing at or above the threshold (default \`error\`); \`1\` findings at or above it; \`2\` cannot evaluate (usage error, no \`main.yaml\`, an unparseable or unsupported \`main.yaml\`, or a base that cannot be used).
+- Exit codes: \`0\` nothing at or above the threshold (default \`error\`); \`1\` findings at or above it; \`2\` cannot evaluate (usage error, no marked \`main.yaml\`, an unparseable or invalid \`main.yaml\`, or a base that cannot be used).
 - With \`--json\`, stdout is one document:
 
 ~~~json
@@ -512,8 +513,8 @@ Exit codes and output:
 - \`root\` is the project root; it is omitted when none was resolved (for example on a usage error). \`--help --json\` returns \`{ "result": { "usage": "..." } }\`.
 - A failure with exit \`2\` prints \`{ "apiVersion": "v1", "command": "...", "root": "...", "error": { "code": "...", "message": "..." } }\` instead of \`result\`. Error codes:
   - \`usage\`: a bad command, flag or argument, or no command;
-  - \`project-not-found\`: no \`archcanvas/\` folder at \`--root\` or above the working directory;
-  - \`project-unloadable\`: this project's \`main.yaml\` is missing, unparseable, invalid or of an unsupported version, or the registry files cannot be read;
+  - \`project-not-found\`: no \`archcanvas/main.yaml\` that starts with \`apiVersion: archcanvas/v1\` at \`--root\` or above the working directory (a \`main.yaml\` without that line is not a project);
+  - \`project-unloadable\`: this project's \`main.yaml\` is missing, unparseable or invalid, or the registry files cannot be read;
   - \`base-unreachable\`, \`base-unloadable\`, \`extends-cycle\`: the base cannot be used (section 7);
   - \`canvas-unknown\`: \`resolve --canvas\` names no canvas in the resolved view;
   - \`address-invalid\`, \`address-unknown\`: \`placement\` got a malformed address, or one that names no node;
