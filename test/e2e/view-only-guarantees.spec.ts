@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { cpSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { pickFolder } from './helpers/folderPick';
+import { NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
 import { openViewOnlyMemoryProject, projectFilesIn } from './helpers/memoryProject';
 import { REGISTRY_HOST } from './helpers/offlineRegistry';
 import { test } from './helpers/webkitStorage';
@@ -143,6 +143,8 @@ function fixtureFiles(drop: string[] = []): Record<string, string> {
 /** How the fixture reaches the app. */
 interface Opening {
   title: string;
+  /** Whether the opening keeps a copy in the site's private storage, which Linux WebKit lacks. */
+  needsPrivateStorage: boolean;
   /** Opens the fixture, less the paths in `drop`, view only. */
   open(page: Page, guard: NetworkGuard, testInfo: TestInfo, drop?: string[]): Promise<void>;
   /** Whether a pick copies the folder first: a base not in the folder is then looked for on GitHub. */
@@ -151,6 +153,7 @@ interface Opening {
 
 const throughTheCopyFlow: Opening = {
   title: 'a picked copy',
+  needsPrivateStorage: true,
   picks: true,
   async open(page, _guard, testInfo, drop = []) {
     const folder = drop.length === 0 ? FIXTURE : fixtureWithout(testInfo, drop);
@@ -162,6 +165,7 @@ const throughTheCopyFlow: Opening = {
 /** The same files handed in as memory, the way a host that supplies ArchCanvas its files does. */
 const fromMemory: Opening = {
   title: 'the same files opened from memory',
+  needsPrivateStorage: false,
   picks: false,
   async open(page, guard, _testInfo, drop = []) {
     guard.opening();
@@ -302,6 +306,8 @@ async function expectOwnPartsOnly(page: Page, touch: boolean) {
 
 for (const via of [throughTheCopyFlow, fromMemory]) {
   test.describe(`view-only guarantees, ${via.title} @view`, () => {
+    test.skip(({ browserName }) => via.needsPrivateStorage && webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
+
     test.beforeEach(async ({ context }) => {
       // A browser without folder access, which every iPad browser is: Open makes a view-only copy.
       await context.addInitScript(() => {

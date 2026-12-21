@@ -88,6 +88,8 @@ const storedCopies = (page: Page) =>
   });
 
 test.describe('view-only copies @view', () => {
+  test.skip(({ browserName }) => webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
+
   test('a picked folder opens view only, and after a reload Recent reopens it with no pick', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByText("ArchCanvas copies the project's archcanvas files and opens them view only.")).toBeVisible();
