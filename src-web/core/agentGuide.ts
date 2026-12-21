@@ -1,6 +1,6 @@
 // Goes with src-cli/commands/migrate.ts: delete this constant, its one use below and the
 // `archcanvas migrate` line in the command list when the command goes.
-const MIGRATE_GUIDE = `- \`migrate\`: a one-time move for a project that still has the old folder (\`archcanvas/\` with a leading dot). It moves it to \`archcanvas/\`, puts \`apiVersion: archcanvas/v1\` first in its \`main.yaml\`, and deletes \`archcanvas/vendor/\`. Like \`update\` and \`fmt\`, it reads no resolved view and needs no network; it is the only command that works on the old folder, and it writes \`main.yaml\` and moves the folder. It refuses when \`archcanvas/\` already exists, and prints "Already migrated." when the project is already in the new layout. If it fails before the move, run it again. Result: \`{ root, renamed, vendorRemoved }\`.`;
+const MIGRATE_GUIDE = `- \`migrate\`: a one-time move for a project that still has the old folder (\`archcanvas/\` with a leading dot). It moves it to \`archcanvas/\`, puts \`apiVersion: archcanvas/v1\` first in its \`main.yaml\`, and deletes \`archcanvas/vendor/\`. Like \`update\` and \`fmt\`, it reads no resolved view; it needs no network and is the only command that works on the old folder, and it writes \`main.yaml\` and moves the folder. It refuses when \`archcanvas/\` already exists, and prints "Already migrated." when the project is already in the new layout. If it fails before the move, run it again. Result: \`{ root, renamed, vendorRemoved }\`.`;
 
 export const GUIDE_MARKDOWN = `# ArchCanvas format guide for AI agents
 

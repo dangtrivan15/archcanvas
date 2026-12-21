@@ -1,6 +1,7 @@
 // The only file that knows the old project folder name. Delete it, its test, and its
 // registration in run.ts together when no project is left to move.
-import { lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest } from '@/core/projectFolder';
 import { CliError, EXIT } from '../output';
@@ -101,15 +102,32 @@ export function markManifest(text: string): string {
   return bom + lines.join('');
 }
 
-/** Replaces `file` with `text` through a temp file beside it, so the file is never empty or partly written. */
+const TEMP_PREFIX = 'main.yaml.migrate-';
+
+/**
+ * Replaces `file` with `text` through a temp file beside it, so the file is never empty or partly written.
+ * The temp file is created exclusively under a random name, so no link already there is written through.
+ */
 function replaceFile(file: string, text: string): void {
-  const tmp = `${file}.migrate-${process.pid}`;
+  const tmp = join(dirname(file), `${TEMP_PREFIX}${randomUUID()}`);
+  const mode = lstatSync(file).mode & 0o7777;
   try {
-    writeFileSync(tmp, text, { mode: statSync(file).mode });
+    writeFileSync(tmp, text, { flag: 'wx', mode });
+    chmodSync(tmp, mode); // the umask narrows the mode given at creation
     renameSync(tmp, file);
   } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new CliError('usage', `${tmp} already exists; remove it, then run migrate again. Nothing was changed`);
+    }
     rmSync(tmp, { force: true });
     throw e;
+  }
+}
+
+/** Deletes the regular files a crashed run left beside `main.yaml`; a link is never touched. */
+function removeLeftovers(folder: string): void {
+  for (const name of readdirSync(folder)) {
+    if (name.startsWith(TEMP_PREFIX) && entry(join(folder, name)) === 'file') rmSync(join(folder, name), { force: true });
   }
 }
 
@@ -136,6 +154,7 @@ export const migrateCommand: CommandSpec = {
     // The edit comes first and gives the same text when repeated, so a run that fails before the
     // move leaves the old folder in place and can simply be run again.
     const oldMain = join(root, OLD_FOLDER, 'main.yaml');
+    removeLeftovers(join(root, OLD_FOLDER));
     replaceFile(oldMain, markManifest(readFileSync(oldMain, 'utf8')));
     renameSync(join(root, OLD_FOLDER), target);
     const vendor = join(target, 'vendor');

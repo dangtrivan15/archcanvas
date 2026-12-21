@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { run } from '../../src-cli/run';
@@ -161,5 +161,21 @@ describe('archcanvas migrate', () => {
     const i = cliIo(root);
     expect(await run(['migrate'], i)).toBe(2);
     expect(i.err.join('')).toContain(`passed over ${join(root, OLD)}: a symbolic link`);
+  });
+
+  it('never writes through a link planted at a temp-looking path', async () => {
+    const root = project({ [`${OLD}/main.yaml`]: 'project:\n  name: x\n', 'outside/target.txt': 'untouched' });
+    symlinkSync(join(root, 'outside/target.txt'), join(root, OLD, 'main.yaml.migrate-planted'));
+    expect(await run(['migrate', '--root', root], cliIo(root))).toBe(0);
+    expect(read(root, 'outside/target.txt')).toBe('untouched');
+    expect(read(root, 'archcanvas/main.yaml')).toBe(`${MARKER}\nproject:\n  name: x\n`);
+  });
+
+  it('deletes a temp file a crashed run left in the old folder, and keeps the main.yaml mode', async () => {
+    const root = project({ [`${OLD}/main.yaml`]: 'project:\n  name: x\n', [`${OLD}/main.yaml.migrate-old`]: 'half' });
+    chmodSync(join(root, OLD, 'main.yaml'), 0o640);
+    expect(await run(['migrate', '--root', root], cliIo(root))).toBe(0);
+    expect(readdirSync(join(root, 'archcanvas')).sort()).toEqual(['main.yaml']);
+    expect(statSync(join(root, 'archcanvas/main.yaml')).mode & 0o777).toBe(0o640);
   });
 });
