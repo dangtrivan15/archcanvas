@@ -480,12 +480,13 @@ archcanvas placement <address>
 archcanvas resolve [--canvas <name>]
 archcanvas update <name>
 archcanvas fmt
+archcanvas migrate
 archcanvas version
 
 Global: --root <dir>  --json  --help
 ~~~
 
-Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the resolved view (section 7). \`fmt\` reads only this project's own files, so it needs no network; it exits \`1\` when it left a file (comments, or a file that does not load), else \`0\`. With \`--json\`, each returns this \`result\`:
+Every command except \`guide\`, \`update\`, \`fmt\`, \`migrate\` and \`version\` reads the resolved view (section 7). \`fmt\` reads only this project's own files, so it needs no network; it exits \`1\` when it left a file (comments, or a file that does not load), else \`0\`. With \`--json\`, each returns this \`result\`:
 - \`validate\`: \`{ findings, summary }\`, as shown below.
 - \`catalog\`: \`{ types: [{ key, version, displayName, description, tags, args, ports, source, ai? }] }\`.
 - \`zones\`: \`{ extends, trustLevels, default?, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first; \`default\` is a zone path.
@@ -494,7 +495,10 @@ Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the re
 - \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. \`content\` keeps \`apiVersion\` as written in the file (\`archcanvas/v1\` for the root). Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
 - \`fmt\`: \`{ formatted, unchanged, left: [{ file, reason, lines?, message? }] }\`. \`formatted\` lists the files it rewrote and \`unchanged\` counts the ones already in form. \`reason\` is \`comments\` (with \`lines\`), \`would-change\` (YAML the canonical form would change), or \`unloadable\` (with the load error as \`message\`).
 
-- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`fmt\`, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
+- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`fmt\` and the one-time \`migrate\`, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
+
+<!-- migrate goes with src-cli/commands/migrate.ts: remove this entry when the command goes. -->
+- \`migrate\`: moves a project that still has the old folder (\`archcanvas/\` with a leading dot) to \`archcanvas/\`, puts \`apiVersion: archcanvas/v1\` first in its \`main.yaml\`, and deletes \`archcanvas/vendor/\`. It refuses when \`archcanvas/\` already exists, and prints "Already migrated." when the project is already in the new layout. Run it once, then commit the rename. Result: \`{ root, renamed, vendorRemoved }\`.
 
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.

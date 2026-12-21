@@ -19,7 +19,7 @@ try {
   mkdirSync(join(project, 'archcanvas'));
   writeFileSync(
     join(project, 'archcanvas', 'main.yaml'),
-    'project:\n  name: Smoke\nnodes:\n  - id: svc\n    type: compute/service\n',
+    'apiVersion: archcanvas/v1\nproject:\n  name: Smoke\nnodes:\n  - id: svc\n    type: compute/service\n',
   );
 
   const version = exec(['version', '--json']);
@@ -60,7 +60,7 @@ try {
   const canvases = join(linked, 'project', 'archcanvas');
   writeFileSync(
     join(canvases, 'main.yaml'),
-    'project:\n  name: Links\nnodes:\n  - id: away\n    ref: away.yaml\n  - id: near\n    ref: near.yaml\n',
+    'apiVersion: archcanvas/v1\nproject:\n  name: Links\nnodes:\n  - id: away\n    ref: away.yaml\n  - id: near\n    ref: near.yaml\n',
   );
   symlinkSync('../../outside/secret.yaml', join(canvases, 'away.yaml'));
   writeFileSync(join(canvases, 'real-near.yaml'), 'nodes:\n  - id: db\n    type: data/database\n');
