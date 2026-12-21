@@ -14,7 +14,7 @@ test('opening a project never sends a request to the community registry network'
   });
 
   await gotoApp(page);
-  await openMemoryProject(page, { '.archcanvas/main.yaml': MAIN });
+  await openMemoryProject(page, { 'archcanvas/main.yaml': MAIN });
 
   // Official sync runs on open, so the registry is asked; the test is vacuous if it is not.
   await expect.poll(() => seen.length).toBeGreaterThan(0);

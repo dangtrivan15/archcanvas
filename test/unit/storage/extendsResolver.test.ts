@@ -39,7 +39,7 @@ function memProjects(projects: Record<string, Record<string, string>>) {
   return { fs: (name: string) => byName.get(name)! as FileSystem, open };
 }
 
-const canvas = (view: ResolvedView, file: string) => view.project.byFile.get(`.archcanvas/${file}`)!.data;
+const canvas = (view: ResolvedView, file: string) => view.project.byFile.get(`archcanvas/${file}`)!.data;
 const nodeOf = (view: ResolvedView, file: string, id: string) =>
   (canvas(view, file).nodes ?? []).find((n) => n.id === id) as Record<string, unknown> | undefined;
 const touch = (view: ResolvedView, name: string, id: string) => view.provenance.get(name)?.nodes.get(id);
@@ -73,7 +73,7 @@ const baseSvc = {
     { id: 'queue', type: 'messaging/message-queue' },
   ],
 };
-const baseFiles = { '.archcanvas/main.yaml': y(baseMain), '.archcanvas/svc.yaml': y(baseSvc) };
+const baseFiles = { 'archcanvas/main.yaml': y(baseMain), 'archcanvas/svc.yaml': y(baseSvc) };
 const extMain = (extra: Record<string, unknown> = {}) =>
   y({ apiVersion: 'v1', extends: 'base', projects: { base: { path: 'base' } }, ...extra });
 
@@ -128,7 +128,7 @@ describe('loadResolvedProject — chains', () => {
   it('an added subsystem loads with origin added, and an extension can patch it', async () => {
     const cloud = await resolveDisk(path.join(CHAIN, 'cloud'));
     expect(cloud.issues).toEqual([]);
-    expect(cloud.project.canvases.get('billing')?.filePath).toBe('.archcanvas/billing.yaml');
+    expect(cloud.project.canvases.get('billing')?.filePath).toBe('archcanvas/billing.yaml');
     expect(touch(cloud, 'billing', 'invoicer')).toEqual({ origin: 'added', project: 'self' });
     expect(touch(cloud, 'main', 'billing')).toEqual({ origin: 'added', project: 'self' });
 
@@ -146,19 +146,19 @@ describe('loadResolvedProject — chains', () => {
     expect(nodeOf(view, 'store.yaml', 'bucket')?.args).toEqual({ provider: 'MinIO' });
     expect(touch(view, 'store', 'bucket')).toEqual({ origin: 'enriched', project: 'self' });
     expect([...view.project.byFile.keys()]).toEqual([
-      '.archcanvas/main.yaml',
-      '.archcanvas/svc.yaml',
-      '.archcanvas/store.yaml',
+      'archcanvas/main.yaml',
+      'archcanvas/svc.yaml',
+      'archcanvas/store.yaml',
     ]);
   });
 
   it('an unpatched subsystem is inherited unchanged', async () => {
     const view = await resolveDisk(path.join(CHAIN, 'onprem'));
     const core = await loadProject(new NodeFileSystem(path.join(CHAIN, 'core')));
-    expect(canvas(view, 'jobs.yaml')).toEqual(core.byFile.get('.archcanvas/jobs.yaml')!.data);
+    expect(canvas(view, 'jobs.yaml')).toEqual(core.byFile.get('archcanvas/jobs.yaml')!.data);
     expect(touch(view, 'jobs', 'cron')).toEqual({ origin: 'base', project: 'core' });
-    expect(view.project.canvases.get('jobs')?.filePath).toBe('.archcanvas/jobs.yaml');
-    expect(view.project.canvases.get(ROOT_CANVAS_KEY)?.filePath).toBe('.archcanvas/main.yaml');
+    expect(view.project.canvases.get('jobs')?.filePath).toBe('archcanvas/jobs.yaml');
+    expect(view.project.canvases.get(ROOT_CANVAS_KEY)?.filePath).toBe('archcanvas/main.yaml');
   });
 
   it('passes the declaring project as `from` at every level', async () => {
@@ -179,7 +179,7 @@ describe('loadResolvedProject — chains', () => {
     const entry = { path: 'base', git: 'https://github.com/acme/base', rev: 'a'.repeat(40), description: 'Base', owner: 'x' };
     const { fs, open } = memProjects({
       base: baseFiles,
-      ext: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'base', projects: { base: entry } }) },
+      ext: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'base', projects: { base: entry } }) },
     });
     const calls: { name: string; entry: unknown }[] = [];
     await loadResolvedProject(fs('ext'), async (p) => {
@@ -192,7 +192,7 @@ describe('loadResolvedProject — chains', () => {
   it('records which project wrote each path-bearing field', async () => {
     const { fs, open } = memProjects({
       base: baseFiles,
-      ext: { '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'api', description: 'enriched' }] }) },
+      ext: { 'archcanvas/main.yaml': extMain({ nodes: [{ id: 'api', description: 'enriched' }] }) },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(touch(view, 'main', 'api')).toEqual({ origin: 'enriched', project: 'self' });
@@ -225,7 +225,7 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
   });
 
   it('an opener throwing PinError invalid is base-unloadable with its message', async () => {
-    const { fs } = memProjects({ ext: { '.archcanvas/main.yaml': extMain() } });
+    const { fs } = memProjects({ ext: { 'archcanvas/main.yaml': extMain() } });
     const message = 'projects.base: rev must be a full 40-character commit id';
     const err = await loadError(
       loadResolvedProject(fs('ext'), async () => {
@@ -237,8 +237,8 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
 
   it("an opener throwing PinError no-rev for a base's own declaration is base-unloadable, naming the declarer", async () => {
     const { fs, open } = memProjects({
-      ext: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'mid', projects: { mid: { path: 'mid' } } }) },
-      mid: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } } }) },
+      ext: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'mid', projects: { mid: { path: 'mid' } } }) },
+      mid: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } } }) },
     });
     const message = "projects.core has no rev yet: run 'archcanvas update core', or use Update in the app";
     const err = await loadError(
@@ -251,7 +251,7 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
   });
 
   it('an opener throwing any other PinError is base-unreachable with its message', async () => {
-    const { fs } = memProjects({ ext: { '.archcanvas/main.yaml': extMain() } });
+    const { fs } = memProjects({ ext: { 'archcanvas/main.yaml': extMain() } });
     const message = 'projects.base: https://github.com/acme/base was not found; check the owner and repository name';
     const err = await loadError(
       loadResolvedProject(fs('ext'), async () => {
@@ -271,7 +271,7 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
   ])('%s costs only the base: the own main.yaml loads, the base is base-unloadable', async (_n, fields, message) => {
     const fs = new InMemoryFileSystem('ext');
     fs.seed({
-      '.archcanvas/main.yaml': `apiVersion: v1\nextends: base\nprojects:\n  base:\n    git: https://github.com/acme/base\n    ${fields}\n`,
+      'archcanvas/main.yaml': `apiVersion: v1\nextends: base\nprojects:\n  base:\n    git: https://github.com/acme/base\n    ${fields}\n`,
     });
     const pins: ProjectOpener = async ({ name, entry }) => {
       parsePin(name, entry);
@@ -282,7 +282,7 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
   });
 
   it('an opener throwing anything else is base-unreachable', async () => {
-    const { fs } = memProjects({ ext: { '.archcanvas/main.yaml': extMain() } });
+    const { fs } = memProjects({ ext: { 'archcanvas/main.yaml': extMain() } });
     const err = await loadError(
       loadResolvedProject(fs('ext'), async () => {
         throw new Error('offline');
@@ -293,8 +293,8 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
 
   it('base-unloadable: the base main.yaml is unparseable', async () => {
     const { fs, open } = memProjects({
-      base: { '.archcanvas/main.yaml': 'nodes: [unclosed' },
-      ext: { '.archcanvas/main.yaml': extMain() },
+      base: { 'archcanvas/main.yaml': 'nodes: [unclosed' },
+      ext: { 'archcanvas/main.yaml': extMain() },
     });
     const err = await loadError(loadResolvedProject(fs('ext'), open));
     expect(err.reason).toBe('base-unloadable');
@@ -304,8 +304,8 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
 
   it('base-unloadable: the base main.yaml has an unsupported version', async () => {
     const { fs, open } = memProjects({
-      base: { '.archcanvas/main.yaml': 'apiVersion: v9\nproject: { name: B }\n' },
-      ext: { '.archcanvas/main.yaml': extMain() },
+      base: { 'archcanvas/main.yaml': 'apiVersion: v9\nproject: { name: B }\n' },
+      ext: { 'archcanvas/main.yaml': extMain() },
     });
     const err = await loadError(loadResolvedProject(fs('ext'), open));
     expect(err.reason).toBe('base-unloadable');
@@ -313,7 +313,7 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
 
   it('base-unloadable: extends names no projects: entry', async () => {
     const { fs, open } = memProjects({
-      ext: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'missing', projects: {} }) },
+      ext: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'missing', projects: {} }) },
     });
     const err = await loadError(loadResolvedProject(fs('ext'), open));
     expect(err.reason).toBe('base-unloadable');
@@ -332,8 +332,8 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
 
   it('extends-cycle: in memory, where projects have no folder path, by instance', async () => {
     const { fs, open } = memProjects({
-      a: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'b', projects: { b: { path: 'b' } } }) },
-      b: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'a', projects: { a: { path: 'a' } } }) },
+      a: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'b', projects: { b: { path: 'b' } } }) },
+      b: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'a', projects: { a: { path: 'a' } } }) },
     });
     const err = await loadError(loadResolvedProject(fs('a'), open));
     expect(err.reason).toBe('extends-cycle');
@@ -342,9 +342,9 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
   it('two distinct in-memory bases that share a projects: key are not a cycle', async () => {
     // Each project calls its base 'core', but they are different projects.
     const { fs, open } = memProjects({
-      ext: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'mid' } } }) },
-      mid: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'deep' } } }) },
-      deep: { '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Deep' }, nodes: [] }) },
+      ext: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'mid' } } }) },
+      mid: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'deep' } } }) },
+      deep: { 'archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'Deep' }, nodes: [] }) },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.chain.map((h) => h.name)).toEqual(['core', 'core', 'self']);
@@ -353,7 +353,7 @@ describe('loadResolvedProject — base errors throw ProjectLoadError', () => {
 
   it('the opened project keeps loadProject\'s own reasons', async () => {
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/main.yaml': 'apiVersion: v9\n' });
+    fs.seed({ 'archcanvas/main.yaml': 'apiVersion: v9\n' });
     expect((await loadError(loadResolvedProject(fs, null))).reason).toBe('version-unsupported');
   });
 });
@@ -363,7 +363,7 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const view = await resolveDisk(path.join(CHAIN, 'diamond-conflict/ext'));
     const conflict = view.issues.filter((i) => i.code === 'patch-ref-conflict');
     expect(conflict).toHaveLength(1);
-    expect(conflict[0]).toMatchObject({ severity: 'error', file: '.archcanvas/right.yaml' });
+    expect(conflict[0]).toMatchObject({ severity: 'error', file: 'archcanvas/right.yaml' });
     expect(conflict[0].message).toContain('shared-left.yaml');
     expect(conflict[0].message).toContain('shared-right.yaml');
     expect(nodeOf(view, 'shared.yaml', 'cache')?.args).toEqual({ engine: 'Redis' });
@@ -374,16 +374,16 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const side = (id: string) => ({ apiVersion: 'v1', id, type: 'compute/service', nodes: [{ id: 'shared', ref: 'shared.yaml' }] });
     const { fs, open } = memProjects({
       base: {
-        '.archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'B' }, nodes: [{ id: 'l', ref: 'l.yaml' }, { id: 'r', ref: 'r.yaml' }] }),
-        '.archcanvas/l.yaml': y(side('l')),
-        '.archcanvas/r.yaml': y(side('r')),
-        '.archcanvas/shared.yaml': y(shared),
+        'archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'B' }, nodes: [{ id: 'l', ref: 'l.yaml' }, { id: 'r', ref: 'r.yaml' }] }),
+        'archcanvas/l.yaml': y(side('l')),
+        'archcanvas/r.yaml': y(side('r')),
+        'archcanvas/shared.yaml': y(shared),
       },
       ext: {
-        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'l', ref: 'l.yaml' }, { id: 'r', ref: 'r.yaml' }] }),
-        '.archcanvas/l.yaml': y({ nodes: [{ id: 'shared', ref: 'shared.yaml' }] }),
-        '.archcanvas/r.yaml': y({ nodes: [{ id: 'shared', ref: 'shared.yaml' }] }),
-        '.archcanvas/shared.yaml': y({ nodes: [{ id: 'c', args: { engine: 'Redis' } }] }),
+        'archcanvas/main.yaml': extMain({ nodes: [{ id: 'l', ref: 'l.yaml' }, { id: 'r', ref: 'r.yaml' }] }),
+        'archcanvas/l.yaml': y({ nodes: [{ id: 'shared', ref: 'shared.yaml' }] }),
+        'archcanvas/r.yaml': y({ nodes: [{ id: 'shared', ref: 'shared.yaml' }] }),
+        'archcanvas/shared.yaml': y({ nodes: [{ id: 'c', args: { engine: 'Redis' } }] }),
       },
     });
     const view = await loadResolvedProject(fs('ext'), open);
@@ -395,13 +395,13 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const { fs, open } = memProjects({
       base: baseFiles,
       ext: {
-        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
-        '.archcanvas/svc-patch.yaml': y({ nodes: [{ id: 'worker', type: 42 }] }),
+        'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
+        'archcanvas/svc-patch.yaml': y({ nodes: [{ id: 'worker', type: 42 }] }),
       },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([
-      expect.objectContaining({ code: 'file-invalid', file: '.archcanvas/svc-patch.yaml' }),
+      expect.objectContaining({ code: 'file-invalid', file: 'archcanvas/svc-patch.yaml' }),
     ]);
     expect(canvas(view, 'svc.yaml')).toEqual(baseSvc);
   });
@@ -409,11 +409,11 @@ describe('loadResolvedProject — patch-tree issues', () => {
   it('a missing patch file is ref-load-failed on the parent patch', async () => {
     const { fs, open } = memProjects({
       base: baseFiles,
-      ext: { '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'nope.yaml' }] }) },
+      ext: { 'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'nope.yaml' }] }) },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([
-      expect.objectContaining({ code: 'ref-load-failed', file: '.archcanvas/main.yaml' }),
+      expect.objectContaining({ code: 'ref-load-failed', file: 'archcanvas/main.yaml' }),
     ]);
   });
 
@@ -422,8 +422,8 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const { fs, open } = memProjects({
       base: baseFiles,
       ext: {
-        '.archcanvas/main.yaml': crlf(extMain({ nodes: [{ id: 'svc', ref: 'svc.yaml' }] })),
-        '.archcanvas/svc.yaml': crlf(y({ nodes: [{ id: 'worker', args: { replicas: 2 } }] })),
+        'archcanvas/main.yaml': crlf(extMain({ nodes: [{ id: 'svc', ref: 'svc.yaml' }] })),
+        'archcanvas/svc.yaml': crlf(y({ nodes: [{ id: 'worker', args: { replicas: 2 } }] })),
       },
     });
     const view = await loadResolvedProject(fs('ext'), open);
@@ -435,13 +435,13 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const { fs, open } = memProjects({
       base: baseFiles,
       ext: {
-        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc.yaml' }, { id: 'web', type: 'client/web-app', add: true }] }),
-        '.archcanvas/svc.yaml': 'nodes:\n<<<<<<< HEAD\n  - id: worker\n=======\n  - id: queue\n>>>>>>> other\n',
+        'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc.yaml' }, { id: 'web', type: 'client/web-app', add: true }] }),
+        'archcanvas/svc.yaml': 'nodes:\n<<<<<<< HEAD\n  - id: worker\n=======\n  - id: queue\n>>>>>>> other\n',
       },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([
-      expect.objectContaining({ code: 'file-unparseable', file: '.archcanvas/svc.yaml' }),
+      expect.objectContaining({ code: 'file-unparseable', file: 'archcanvas/svc.yaml' }),
     ]);
     expect(nodeOf(view, 'main.yaml', 'web')).toBeDefined();
     expect(canvas(view, 'svc.yaml')).toEqual(baseSvc);
@@ -451,13 +451,13 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const { fs, open } = memProjects({
       base: baseFiles,
       ext: {
-        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
-        '.archcanvas/svc-patch.yaml': y({ nodes: [{ id: 'worker', remove: true }] }),
+        'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
+        'archcanvas/svc-patch.yaml': y({ nodes: [{ id: 'worker', remove: true }] }),
       },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([
-      expect.objectContaining({ code: 'cross-scope-ref-unresolved', file: '.archcanvas/svc-patch.yaml' }),
+      expect.objectContaining({ code: 'cross-scope-ref-unresolved', file: 'archcanvas/svc-patch.yaml' }),
     ]);
     expect(view.issues[0].project).toBeUndefined();
     expect(view.issues[0].message).toContain('@svc/worker');
@@ -465,24 +465,24 @@ describe('loadResolvedProject — patch-tree issues', () => {
 
   it('an inherited cross-scope problem points at the base, tagged with its name', async () => {
     const { fs, open } = memProjects({
-      base: { ...baseFiles, '.archcanvas/svc.yaml': y({ ...baseSvc, nodes: [{ id: 'queue', type: 'messaging/message-queue' }] }) },
-      ext: { '.archcanvas/main.yaml': extMain() },
+      base: { ...baseFiles, 'archcanvas/svc.yaml': y({ ...baseSvc, nodes: [{ id: 'queue', type: 'messaging/message-queue' }] }) },
+      ext: { 'archcanvas/main.yaml': extMain() },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([
-      expect.objectContaining({ code: 'cross-scope-ref-unresolved', file: '.archcanvas/main.yaml', project: 'base' }),
+      expect.objectContaining({ code: 'cross-scope-ref-unresolved', file: 'archcanvas/main.yaml', project: 'base' }),
     ]);
   });
 
   it('issues from a base project carry its name', async () => {
     const { fs, open } = memProjects({
-      base: { ...baseFiles, '.archcanvas/main.yaml': y({ ...baseMain, nodes: [...baseMain.nodes, { id: 'gone', ref: 'gone.yaml' }] }) },
-      ext: { '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'ghost', description: 'x' }] }) },
+      base: { ...baseFiles, 'archcanvas/main.yaml': y({ ...baseMain, nodes: [...baseMain.nodes, { id: 'gone', ref: 'gone.yaml' }] }) },
+      ext: { 'archcanvas/main.yaml': extMain({ nodes: [{ id: 'ghost', description: 'x' }] }) },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([
-      expect.objectContaining({ code: 'ref-load-failed', file: '.archcanvas/main.yaml', project: 'base' }),
-      expect.objectContaining({ code: 'patch-target-missing', file: '.archcanvas/main.yaml' }),
+      expect.objectContaining({ code: 'ref-load-failed', file: 'archcanvas/main.yaml', project: 'base' }),
+      expect.objectContaining({ code: 'patch-target-missing', file: 'archcanvas/main.yaml' }),
     ]);
     expect(view.issues[1].project).toBeUndefined();
   });
@@ -491,24 +491,24 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const { fs, open } = memProjects({
       base: baseFiles,
       ext: {
-        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc2', ref: 'svc.yaml', add: true }] }),
-        '.archcanvas/svc.yaml': y({ apiVersion: 'v1', id: 'svc2', type: 'compute/service' }),
+        'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc2', ref: 'svc.yaml', add: true }] }),
+        'archcanvas/svc.yaml': y({ apiVersion: 'v1', id: 'svc2', type: 'compute/service' }),
       },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(codes(view)).toEqual(['file-invalid']);
-    expect(view.issues[0].file).toBe('.archcanvas/svc.yaml');
+    expect(view.issues[0].file).toBe('archcanvas/svc.yaml');
     expect(canvas(view, 'svc.yaml')).toEqual(baseSvc);
   });
 
   it.each(['../svc.yaml', 'sub/svc.yaml', 'svc'])('an added subsystem with the bad ref %j is ref-invalid, not a name clash', async (ref) => {
     const { fs, open } = memProjects({
       base: baseFiles,
-      ext: { '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc2', ref, add: true }] }) },
+      ext: { 'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc2', ref, add: true }] }) },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([
-      expect.objectContaining({ code: 'ref-invalid', file: '.archcanvas/main.yaml', target: ref }),
+      expect.objectContaining({ code: 'ref-invalid', file: 'archcanvas/main.yaml', target: ref }),
     ]);
   });
 
@@ -516,24 +516,24 @@ describe('loadResolvedProject — patch-tree issues', () => {
     const { fs, open } = memProjects({
       base: baseFiles,
       ext: {
-        '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc.yaml' }] }),
-        '.archcanvas/svc.yaml': y({ extends: 'base', nodes: [{ id: 'worker', args: { replicas: 2 } }] }),
+        'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc.yaml' }] }),
+        'archcanvas/svc.yaml': y({ extends: 'base', nodes: [{ id: 'worker', args: { replicas: 2 } }] }),
       },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([
-      expect.objectContaining({ code: 'file-invalid', file: '.archcanvas/svc.yaml' }),
+      expect.objectContaining({ code: 'file-invalid', file: 'archcanvas/svc.yaml' }),
     ]);
   });
 
   it('a subsystem whose ref node an extension removes leaves the view', async () => {
     const { fs, open } = memProjects({
       base: baseFiles,
-      ext: { '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', remove: true }] }) },
+      ext: { 'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', remove: true }] }) },
     });
     const view = await loadResolvedProject(fs('ext'), open);
     expect(view.issues).toEqual([]);
-    expect([...view.project.byFile.keys()]).toEqual(['.archcanvas/main.yaml']);
+    expect([...view.project.byFile.keys()]).toEqual(['archcanvas/main.yaml']);
     expect([...view.provenance.keys()]).toEqual(['main']);
   });
 });
@@ -594,33 +594,33 @@ describe('loadResolvedProject — { append } in patch files', () => {
     it('in a subsystem of a project with no extends', async () => {
       const fs = new InMemoryFileSystem('plain');
       fs.seed({
-        '.archcanvas/main.yaml': y({ ...baseMain }),
-        '.archcanvas/svc.yaml': y({ ...baseSvc, nodes: [appendNode] }),
+        'archcanvas/main.yaml': y({ ...baseMain }),
+        'archcanvas/svc.yaml': y({ ...baseSvc, nodes: [appendNode] }),
       });
       const view = await loadResolvedProject(fs, null);
-      expect(view.issues).toEqual([expect.objectContaining({ code: 'file-invalid', file: '.archcanvas/svc.yaml' })]);
+      expect(view.issues).toEqual([expect.objectContaining({ code: 'file-invalid', file: 'archcanvas/svc.yaml' })]);
     });
 
     it('in a subsystem the extending project adds (a full canvas)', async () => {
       const { fs, open } = memProjects({
         base: baseFiles,
         ext: {
-          '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'jobs', ref: 'jobs.yaml', add: true }] }),
-          '.archcanvas/jobs.yaml': y({ apiVersion: 'v1', id: 'jobs', type: 'compute/service', nodes: [appendNode] }),
+          'archcanvas/main.yaml': extMain({ nodes: [{ id: 'jobs', ref: 'jobs.yaml', add: true }] }),
+          'archcanvas/jobs.yaml': y({ apiVersion: 'v1', id: 'jobs', type: 'compute/service', nodes: [appendNode] }),
         },
       });
       const view = await loadResolvedProject(fs('ext'), open);
-      expect(view.issues).toEqual([expect.objectContaining({ code: 'file-invalid', file: '.archcanvas/jobs.yaml' })]);
+      expect(view.issues).toEqual([expect.objectContaining({ code: 'file-invalid', file: 'archcanvas/jobs.yaml' })]);
     });
 
     it("in a base's own subsystem, reported with the base's name", async () => {
       const { fs, open } = memProjects({
-        base: { ...baseFiles, '.archcanvas/svc.yaml': y({ ...baseSvc, nodes: [appendNode] }) },
-        ext: { '.archcanvas/main.yaml': extMain() },
+        base: { ...baseFiles, 'archcanvas/svc.yaml': y({ ...baseSvc, nodes: [appendNode] }) },
+        ext: { 'archcanvas/main.yaml': extMain() },
       });
       const view = await loadResolvedProject(fs('ext'), open);
       expect(view.issues).toEqual([
-        expect.objectContaining({ code: 'file-invalid', file: '.archcanvas/svc.yaml', project: 'base' }),
+        expect.objectContaining({ code: 'file-invalid', file: 'archcanvas/svc.yaml', project: 'base' }),
       ]);
     });
 
@@ -628,8 +628,8 @@ describe('loadResolvedProject — { append } in patch files', () => {
       const { fs, open } = memProjects({
         base: baseFiles,
         ext: {
-          '.archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
-          '.archcanvas/svc-patch.yaml': y({ codeRefs: { append: ['svc.ts'] }, nodes: [{ id: 'worker', codeRefs: { append: ['w.ts'] } }] }),
+          'archcanvas/main.yaml': extMain({ nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] }),
+          'archcanvas/svc-patch.yaml': y({ codeRefs: { append: ['svc.ts'] }, nodes: [{ id: 'worker', codeRefs: { append: ['w.ts'] } }] }),
         },
       });
       const view = await loadResolvedProject(fs('ext'), open);

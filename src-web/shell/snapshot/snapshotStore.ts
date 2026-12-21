@@ -9,6 +9,7 @@ import { WebFileSystem, webPathParts } from '../../platform/webFileSystem';
 import type { EnsureDeps } from '../../storage/pins/ensurePin';
 import { utf8Text, type Selection } from './selection';
 import { vendorBases } from './vendorBases';
+import { MAIN_PATH } from '../../core/projectFolder';
 
 export interface CopyMeta {
   id: string;
@@ -55,7 +56,7 @@ export interface SnapshotStore {
 }
 
 const SNAPSHOTS = 'snapshots';
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = MAIN_PATH;
 const dirOf = (id: string) => `${SNAPSHOTS}/${id}`;
 
 /** A writable view of `dir` inside `fs`: paths are relative to `dir`, and none can leave it. */
@@ -86,7 +87,7 @@ function folderView(fs: FileSystem, dir: string, name: string): FileSystem {
 
 /**
  * The picked files that are UTF-8 text, unchanged byte for byte (a BOM is kept). Any other file (a `.DS_Store`,
- * an exported image) is left out: the app reads `.archcanvas/` only as text, so it never sees such a file, and
+ * an exported image) is left out: the app reads `archcanvas/` only as text, so it never sees such a file, and
  * storing its bytes as text would change them. A selection without a text main.yaml is no project.
  */
 async function readTexts(sel: Accepted): Promise<{ path: string; text: string }[]> {

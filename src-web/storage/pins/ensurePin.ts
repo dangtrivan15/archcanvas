@@ -1,6 +1,7 @@
 import type { FileSystem } from '../../platform/fileSystem';
 import { LinkNotFollowedError } from '../../platform/pathGuard';
 import { asSentence } from '../errorText';
+import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest, projectPath } from '../../core/projectFolder';
 import { downloadFile, listProjectFiles } from './github';
 import { gitBlobSha } from './blobHash';
 import { PinError, copyDir, describePin, type Pin } from './pin';
@@ -18,10 +19,9 @@ export interface EnsureDeps {
 }
 
 /** Inside the copy: written last, so a copy that has it was fully downloaded. JSON `{ git, rev, path, files }`. */
-export const MARKER = '.archcanvas/.complete';
+export const MARKER = projectPath('complete.json');
 
-const PROJECT_DIR = '.archcanvas';
-const GITIGNORE = '.archcanvas/.gitignore';
+const GITIGNORE = projectPath('.gitignore');
 
 interface Marker {
   git: string;
@@ -56,7 +56,7 @@ async function verify(rootFs: FileSystem, pin: Pin, dir: string): Promise<Verdic
     if (!sameRepo || marker.rev !== pin.rev.toLowerCase() || marker.path !== pin.path) {
       return 'damaged';
     }
-    const present = (await rootFs.listFilesRecursive(`${dir}/${PROJECT_DIR}`)).map((f) =>
+    const present = (await rootFs.listFilesRecursive(`${dir}/${PROJECT_FOLDER}`)).map((f) =>
       f.slice(dir.length + 1),
     );
     const expected = new Set([...Object.keys(marker.files), MARKER]);
@@ -86,6 +86,12 @@ async function fetchCopy(pin: Pin, deps: EnsureDeps): Promise<Map<string, { text
       text = decoder.decode(bytes);
     } catch {
       throw new PinError('unsupported-entry', `${label}: ${file.path} is not UTF-8 text`);
+    }
+    if (file.path === MAIN_PATH && !isProjectManifest(text)) {
+      throw new PinError(
+        'path-not-found',
+        `${label}: no ArchCanvas project at ${pin.path || '/'} (its ${MAIN_PATH} has no "apiVersion: ${PROJECT_API_VERSION}" line)`,
+      );
     }
     copy.set(file.path, { text, sha: file.sha });
   }
@@ -136,8 +142,8 @@ export async function ensurePin(rootFs: FileSystem, pin: Pin, deps: EnsureDeps):
     if (ignore !== null) await rootFs.writeFile(GITIGNORE, ignore);
     for (const [path, { text }] of copy) await rootFs.writeFile(`${dir}/${path}`, text);
     // Files of an earlier copy that the commit does not have.
-    if (await rootFs.exists(`${dir}/${PROJECT_DIR}`)) {
-      for (const file of await rootFs.listFilesRecursive(`${dir}/${PROJECT_DIR}`)) {
+    if (await rootFs.exists(`${dir}/${PROJECT_FOLDER}`)) {
+      for (const file of await rootFs.listFilesRecursive(`${dir}/${PROJECT_FOLDER}`)) {
         if (!copy.has(file.slice(dir.length + 1))) await removeIfPresent(rootFs, file);
       }
     }

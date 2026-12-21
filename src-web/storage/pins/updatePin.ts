@@ -5,8 +5,9 @@ import { latestCommit } from './github';
 import { PinError, parsePin, parsePinTarget } from './pin';
 import { ensurePin, type EnsureDeps } from './ensurePin';
 import { setPinRev } from './setPinRev';
+import { MAIN_PATH } from '../../core/projectFolder';
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = MAIN_PATH;
 
 export interface UpdateResult {
   name: string;

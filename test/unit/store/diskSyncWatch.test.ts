@@ -42,7 +42,7 @@ describe('watchProjectFiles', () => {
   it("hands each batch to the store with the watcher's filesystem", async () => {
     const apply = vi.spyOn(useDiskSyncStore.getState(), 'applyBatch').mockResolvedValue();
     useFileStore.setState({ status: 'loaded', fs: fsA });
-    const batch: DiskChange[] = [{ path: '.archcanvas/main.yaml', content: 'x' }];
+    const batch: DiskChange[] = [{ path: 'archcanvas/main.yaml', content: 'x' }];
     await created[0].opts.onBatch(batch);
     expect(apply).toHaveBeenCalledWith(batch, fsA);
   });
@@ -63,10 +63,10 @@ describe('watchProjectFiles', () => {
     expect(created[0].stop).toHaveBeenCalled();
   });
 
-  it('each poll notes the files under .archcanvas, so a file added after open is a taken name', async () => {
+  it('each poll notes the files under archcanvas, so a file added after open is a taken name', async () => {
     resetSessionFiles();
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/main.yaml': 'x', '.archcanvas/late.yaml': 'y' });
+    fs.seed({ 'archcanvas/main.yaml': 'x', 'archcanvas/late.yaml': 'y' });
     useFileStore.setState({ status: 'loaded', fs });
     await created[0].opts.onTick!();
     expect(isSessionFile('late.yaml')).toBe(true);
@@ -75,7 +75,7 @@ describe('watchProjectFiles', () => {
   it('a poll whose listing ends after the project was closed notes nothing', async () => {
     resetSessionFiles();
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/main.yaml': 'x', '.archcanvas/late.yaml': 'y' });
+    fs.seed({ 'archcanvas/main.yaml': 'x', 'archcanvas/late.yaml': 'y' });
     useFileStore.setState({ status: 'loaded', fs });
     const polled = created[0].opts.onTick!();
     useFileStore.setState({ status: 'loading' });

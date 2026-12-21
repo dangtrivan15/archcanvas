@@ -8,7 +8,7 @@ function makeProject(canvases: Record<string, { entities?: any[]; edges?: any[];
 
   for (const [id, data] of Object.entries(canvases)) {
     const canvas = {
-      filePath: `.archcanvas/${id}.yaml`,
+      filePath: `archcanvas/${id}.yaml`,
       data: {
         nodes: data.nodes ?? [],
         edges: data.edges ?? [],
@@ -23,7 +23,7 @@ function makeProject(canvases: Record<string, { entities?: any[]; edges?: any[];
     map.set(id, canvas);
   }
   if (!root) {
-    root = { filePath: '.archcanvas/main.yaml', data: { nodes: [], edges: [], entities: [], displayName: 'Root' } };
+    root = { filePath: 'archcanvas/main.yaml', data: { nodes: [], edges: [], entities: [], displayName: 'Root' } };
     map.set(ROOT_CANVAS_KEY, root);
   }
   const byFile = new Map([...map.values()].map((c) => [c.filePath, c]));

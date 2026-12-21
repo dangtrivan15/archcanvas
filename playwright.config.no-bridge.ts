@@ -2,6 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 process.env.SLOT_GUARD_POOL = "playwright";
 
+// Specs that use the persistent WebKit context from test/e2e/helpers/webkitStorage.ts.
+const COPY_FLOW_SPECS = /view-only-(copy|guarantees)\.spec\.ts$/;
+
 export default defineConfig({
   testDir: "./test/e2e",
   globalSetup: ["./test/setup/playwrightSlotGuard.ts"],
@@ -27,11 +30,32 @@ export default defineConfig({
     {
       name: "webkit-desktop",
       grep: /@view/,
+      testIgnore: COPY_FLOW_SPECS,
       use: { ...devices["Desktop Safari"], serviceWorkers: "block" },
     },
     {
       name: "webkit-ipad",
       grep: /@view/,
+      testIgnore: COPY_FLOW_SPECS,
+      use: { ...devices["iPad Pro 11"], serviceWorkers: "block" },
+    },
+    // The copy-flow specs keep their copies in WebKit's private storage, which every persistent
+    // context on the machine shares (see test/e2e/helpers/webkitStorage.ts). They run one at a time:
+    // one worker per project, and the iPad project waits for the desktop one (so the two never run at once;
+    // a failure in the desktop project therefore skips the iPad one).
+    {
+      name: "webkit-desktop-copy",
+      testMatch: COPY_FLOW_SPECS,
+      grep: /@view/,
+      workers: 1,
+      use: { ...devices["Desktop Safari"], serviceWorkers: "block" },
+    },
+    {
+      name: "webkit-ipad-copy",
+      testMatch: COPY_FLOW_SPECS,
+      grep: /@view/,
+      workers: 1,
+      dependencies: ["webkit-desktop-copy"],
       use: { ...devices["iPad Pro 11"], serviceWorkers: "block" },
     },
   ],

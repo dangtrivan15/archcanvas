@@ -21,8 +21,8 @@ async function run(
 ) {
   const fs = new InMemoryFileSystem();
   fs.seed({
-    '.archcanvas/main.yaml': y({ project: { name: 'P' }, ...main }),
-    ...Object.fromEntries(Object.entries(opts.extra ?? {}).map(([p, d]) => [`.archcanvas/${p}`, y(d)])),
+    'archcanvas/main.yaml': y({ project: { name: 'P' }, ...main }),
+    ...Object.fromEntries(Object.entries(opts.extra ?? {}).map(([p, d]) => [`archcanvas/${p}`, y(d)])),
     ...(opts.files ?? {}),
   });
   const view = await loadResolvedProject(fs, null);
@@ -61,14 +61,14 @@ describe('checkIntegrity: canvas content', () => {
       () => run({ nodes: [node('a'), node('a')] }),
       'node-id-duplicate',
       'error',
-      { file: '.archcanvas/main.yaml', canvasId: 'main', address: 'main:a' },
+      { file: 'archcanvas/main.yaml', canvasId: 'main', address: 'main:a' },
     ],
     [
       'edge-endpoint-missing',
       () => run({ nodes: [node('a')], edges: [{ from: { node: 'a' }, to: { node: 'ghost' } }] }),
       'edge-endpoint-missing',
       'error',
-      { file: '.archcanvas/main.yaml', canvasId: 'main', address: 'main:a', edgeKey: 'main:a→main:ghost' },
+      { file: 'archcanvas/main.yaml', canvasId: 'main', address: 'main:a', edgeKey: 'main:a→main:ghost' },
     ],
     [
       'address-unsafe-id (node)',
@@ -82,7 +82,7 @@ describe('checkIntegrity: canvas content', () => {
       () => run({ nodes: [node('a', { codeRefs: ['src/nope.ts'] })] }),
       'coderef-missing',
       'warning',
-      { canvasId: 'main', address: 'main:a', file: '.archcanvas/main.yaml' },
+      { canvasId: 'main', address: 'main:a', file: 'archcanvas/main.yaml' },
     ],
     [
       'coderef-outside-root',
@@ -139,7 +139,7 @@ describe('checkIntegrity: canvas content', () => {
 
   it('an outside-root path never reaches fs.exists', async () => {
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [node('a', { codeRefs: ['../x', '/etc/x', 'a/../../y'] })] }) });
+    fs.seed({ 'archcanvas/main.yaml': y({ project: { name: 'P' }, nodes: [node('a', { codeRefs: ['../x', '/etc/x', 'a/../../y'] })] }) });
     const spy = vi.spyOn(fs, 'exists');
     const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
@@ -211,19 +211,19 @@ describe('checkIntegrity', () => {
 
   async function run(selfMain: Record<string, unknown>, selfFiles: Record<string, string> = {}) {
     const base = mem('base', {
-      '.archcanvas/main.yaml': ys(baseMain),
-      '.archcanvas/svc.yaml': ys(baseSvc),
+      'archcanvas/main.yaml': ys(baseMain),
+      'archcanvas/svc.yaml': ys(baseSvc),
       'docs/adr.md': '# adr',
       'src/enr.ts': '',
     });
     const self = mem('self', {
-      '.archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'base-x', projects: { 'base-x': { path: 'base' } }, ...selfMain }),
+      'archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'base-x', projects: { 'base-x': { path: 'base' } }, ...selfMain }),
       ...selfFiles,
     });
     const open: ProjectOpener = async () => base;
     const view = await loadResolvedProject(self, open);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
+    const { tree } = buildZoneTree(index, view.project.root.data, 'archcanvas/main.yaml');
     return checkIntegrity(view, index, tree);
   }
   const ids = (fs: { ruleId: string; address?: string }[], rule: string) =>
@@ -232,7 +232,7 @@ describe('checkIntegrity', () => {
   it('reports only what self touched: an enriched node, not an untouched base node', async () => {
     const f = await run({ nodes: [{ id: 'enr', codeRefs: ['nope/enr.ts'] }] });
     expect(ids(f, 'coderef-missing')).toEqual(['main:enr']);
-    expect(f.find((x) => x.ruleId === 'coderef-missing')!.file).toBe('.archcanvas/main.yaml');
+    expect(f.find((x) => x.ruleId === 'coderef-missing')!.file).toBe('archcanvas/main.yaml');
   });
 
   it('a path set by the base is checked in the base folder; set by the patch, in the patch folder', async () => {
@@ -268,7 +268,7 @@ describe('checkIntegrity', () => {
     const hits = f.filter((x) => x.ruleId === 'coderef-missing' && x.address === undefined);
     expect(hits).toHaveLength(1);
     expect(hits[0].message).toContain('nope/root.ts');
-    expect(hits[0].file).toBe('.archcanvas/main.yaml');
+    expect(hits[0].file).toBe('archcanvas/main.yaml');
   });
 
   it('inherited canvas-level codeRefs are not reported in the extending project', async () => {
@@ -301,11 +301,11 @@ describe('checkIntegrity', () => {
   it('a finding on a patched subsystem names the canvas by its resolved file (validateProject maps it)', async () => {
     const f = await run(
       { nodes: [{ id: 'svc', ref: 'svc-patch.yaml' }] },
-      { '.archcanvas/svc-patch.yaml': ys({ nodes: [{ id: 'worker', codeRefs: ['nope/w.ts'] }] }) },
+      { 'archcanvas/svc-patch.yaml': ys({ nodes: [{ id: 'worker', codeRefs: ['nope/w.ts'] }] }) },
     );
     const hit = f.find((x) => x.ruleId === 'coderef-missing')!;
     expect(hit.address).toBe('svc:worker');
-    expect(hit.file).toBe('.archcanvas/svc.yaml');
+    expect(hit.file).toBe('archcanvas/svc.yaml');
   });
 
   it('an added node is reported with its unsafe id and outside-root path', async () => {
@@ -315,10 +315,10 @@ describe('checkIntegrity', () => {
   });
 
   it('in a project with no extends everything is reported', async () => {
-    const fs = mem('p', { '.archcanvas/main.yaml': ys(baseMain) });
+    const fs = mem('p', { 'archcanvas/main.yaml': ys(baseMain) });
     const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
+    const { tree } = buildZoneTree(index, view.project.root.data, 'archcanvas/main.yaml');
     const f = await checkIntegrity(view, index, tree);
     expect(ids(f, 'coderef-missing').sort()).toEqual(['main:bad', 'main:enr']);
     expect(ids(f, 'decision-missing')).toEqual(['main:zb']);
@@ -365,20 +365,20 @@ describe('checkIntegrity: per-entry owners after { append }', () => {
   /** The base's paths exist only in the base folder, so each must resolve from there. */
   async function run(selfMain: Record<string, unknown>, selfFiles: Record<string, string> = {}) {
     const base = mem('base', {
-      '.archcanvas/main.yaml': ys(baseMain),
+      'archcanvas/main.yaml': ys(baseMain),
       'src/base-root.ts': '',
       'src/base.ts': '',
       'src/order.ts': '',
       'docs/fw.md': '',
     });
     const self = mem('self', {
-      '.archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'app', projects: { app: { path: 'base' } }, ...selfMain }),
+      'archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'app', projects: { app: { path: 'base' } }, ...selfMain }),
       ...selfFiles,
     });
     const view = await loadResolvedProject(self, async () => base);
     expect(view.issues).toEqual([]);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
+    const { tree } = buildZoneTree(index, view.project.root.data, 'archcanvas/main.yaml');
     return checkIntegrity(view, index, tree);
   }
   const missing = (f: { ruleId: string; message: string }[]) =>
@@ -387,7 +387,7 @@ describe('checkIntegrity: per-entry owners after { append }', () => {
   it('an appended node codeRef missing from the patch folder is reported; the base entry is not', async () => {
     const f = await run({ nodes: [{ id: 'api', codeRefs: { append: ['src/gone.ts'] } }] });
     expect(missing(f)).toEqual(["codeRef 'src/gone.ts' does not exist"]);
-    expect(f.find((x) => x.ruleId === 'coderef-missing')).toMatchObject({ address: 'main:api', file: '.archcanvas/main.yaml' });
+    expect(f.find((x) => x.ruleId === 'coderef-missing')).toMatchObject({ address: 'main:api', file: 'archcanvas/main.yaml' });
   });
 
   it('an appended entry present in the patch folder passes, next to a base entry present only in the base', async () => {
@@ -420,7 +420,7 @@ describe('checkIntegrity: per-entry owners after { append }', () => {
     const view = await loadResolvedProject(new NodeFileSystem(path.join(dir, 'onprem')), fixtureOpener);
     expect(view.issues).toEqual([]);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, '.archcanvas/main.yaml');
+    const { tree } = buildZoneTree(index, view.project.root.data, 'archcanvas/main.yaml');
     expect(missing(await checkIntegrity(view, index, tree))).toEqual([]);
   });
 });

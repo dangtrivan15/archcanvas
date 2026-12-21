@@ -1,9 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import { waitForViewportToSettle } from '../e2e-helpers';
 import { REV } from './githubRoute';
-import { openMemoryProject } from './memoryProject';
+import { openMemoryProject, withMarker } from './memoryProject';
 
-export const MAIN = '.archcanvas/main.yaml';
+export const MAIN = 'archcanvas/main.yaml';
 
 export interface Point { x: number; y: number }
 export interface Box extends Point { width: number; height: number }
@@ -117,12 +117,15 @@ export const readMain = (page: Page): Promise<string> =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   page.evaluate((p) => (window as any).__files__.get(p) as string, MAIN);
 
-/** Writes the project's main file the way an editor outside the app would; the app's watcher picks it up. */
+/**
+ * Writes the project's main file the way an editor outside the app would; the app's watcher picks it up.
+ * The file keeps the project's identity line, as the one it opened with has it.
+ */
 export const writeMain = (page: Page, content: string) =>
   page.evaluate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ([p, c]) => void (window as any).__files__.set(p, c),
-    [MAIN, content] as const,
+    [MAIN, withMarker(content)] as const,
   );
 
 export const zoneDialog = (page: Page) => page.getByRole('alertdialog', { name: 'Change zone membership?' });
@@ -161,7 +164,7 @@ export async function openExtending(page: Page, local = LOCAL_ZONES, base = BASE
         },
         readFileBytes: async (p: string) => new TextEncoder().encode(files.get(p) ?? ''),
         writeFile: async (p: string, c: string) => { files.set(p, c); },
-        exists: async (p: string) => p === '.archcanvas' || files.has(p),
+        exists: async (p: string) => p === 'archcanvas' || files.has(p),
         mkdir: async () => {},
         listFiles: async () => [...files.keys()],
         listFilesRecursive: async () => [...files.keys()],
@@ -173,14 +176,14 @@ export async function openExtending(page: Page, local = LOCAL_ZONES, base = BASE
         deleteFile: async (p: string) => { files.delete(p); },
         getRootHandle: () => ({ name }),
       });
-      const files = new Map<string, string>([['.archcanvas/main.yaml', local]]);
+      const files = new Map<string, string>([['archcanvas/main.yaml', local]]);
       w.__files__ = files;
-      const baseFs = makeFs('base', new Map<string, string>([['.archcanvas/main.yaml', base]]));
+      const baseFs = makeFs('base', new Map<string, string>([['archcanvas/main.yaml', base]]));
       w.__archcanvas_baseStore__.getState().setOpenerOverride(async () => baseFs);
       const asSource = (f: { getName(): string }) => ({ kind: 'memory', fs: f, capabilities: { write: true, watch: true }, name: f.getName() });
       await w.__archcanvas_fileStore__.getState().openProject(asSource(makeFs('local', files)));
     },
-    [local, base] as const,
+    [withMarker(local), base] as const,
   );
   await expect(node(page, 'cache')).toBeVisible();
   await settle(page, ['core']);

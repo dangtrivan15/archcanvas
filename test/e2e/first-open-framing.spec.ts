@@ -10,7 +10,7 @@ import { test } from './helpers/offlineRegistry';
 // its own resize observer reports the real width in the same frame as the node sizes, but after
 // them. A fit run straight from the node sizes framed the diagram into the left third.
 
-const MAIN = `apiVersion: v1
+const MAIN = `apiVersion: archcanvas/v1
 project:
   name: Shopfront
 nodes:
@@ -45,7 +45,7 @@ async function servePickedFolder(page: Page, main: string) {
     (window as any).showDirectoryPicker = async () => {
       const opfs = await navigator.storage.getDirectory();
       const root = await opfs.getDirectoryHandle('shopfront', { create: true });
-      const dir = await root.getDirectoryHandle('.archcanvas', { create: true });
+      const dir = await root.getDirectoryHandle('archcanvas', { create: true });
       const file = await dir.getFileHandle('main.yaml', { create: true });
       const w = await file.createWritable();
       await w.write(yaml);

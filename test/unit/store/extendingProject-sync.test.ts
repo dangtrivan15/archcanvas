@@ -13,7 +13,7 @@ const { useDiskSyncStore } = await import('@/store/diskSyncStore');
 const { getCombined, toCombined } = await import('@/store/combinedCanvas');
 type Canvas = import('@/types').Canvas;
 
-const M = '.archcanvas/main.yaml';
+const M = 'archcanvas/main.yaml';
 const y = (d: Record<string, unknown>) => stringify(d);
 const api = { id: 'api', type: 'compute/service' };
 const db = { id: 'db', type: 'data/database' };
@@ -23,9 +23,9 @@ function mem(name: string, files: Record<string, string>) {
   fs.seed(files);
   return fs;
 }
-const baseYaml = (...nodes: unknown[]) => y({ apiVersion: 'v1', project: { name: 'Core' }, nodes });
+const baseYaml = (...nodes: unknown[]) => y({ apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes });
 const ownYaml = (...nodes: unknown[]) =>
-  y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes });
+  y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: { path: 'core' } }, nodes });
 
 describe('an extending project: disk sync, diff and combined view', () => {
   let core: InstanceType<typeof InMemoryFileSystem>;
@@ -121,7 +121,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
 
   it('toCombined reads patch-ness from the revision it composes, not from the open project', async () => {
     await openApp([]);
-    core.seed({ '.archcanvas/sub.yaml': baseYaml({ id: 'w', type: 'compute/worker' }) });
+    core.seed({ 'archcanvas/sub.yaml': baseYaml({ id: 'w', type: 'compute/worker' }) });
     await base().reload();
     // The base has a `sub` canvas; HEAD's root patch referenced a patch file for it.
     useBaseStore.setState({
@@ -136,26 +136,26 @@ describe('an extending project: disk sync, diff and combined view', () => {
   });
 
   it('Overwrite of the root also writes a referenced canvas that was never written', async () => {
-    app = mem('app', { [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db] }) });
+    app = mem('app', { [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db] }) });
     await file().openProject(memorySource(app));
-    file().registerCanvas('fresh', '.archcanvas/fresh.yaml', { nodes: [], edges: [], entities: [] } as never);
+    file().registerCanvas('fresh', 'archcanvas/fresh.yaml', { nodes: [], edges: [], entities: [] } as never);
     useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'fresh', ref: 'fresh.yaml' } as never);
-    app.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
+    app.seed({ [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
     await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
     expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
-    expect(await app.exists('.archcanvas/fresh.yaml')).toBe(false);
+    expect(await app.exists('archcanvas/fresh.yaml')).toBe(false);
     await sync().overwrite(ROOT_CANVAS_KEY);
-    expect(await app.exists('.archcanvas/fresh.yaml')).toBe(true);
+    expect(await app.exists('archcanvas/fresh.yaml')).toBe(true);
   });
 
   describe('Overwrite writes only the never-written canvases the written canvas reaches', () => {
     const fresh = { nodes: [], edges: [], entities: [] } as never;
     async function conflictOnRoot() {
-      app = mem('app', { [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db] }) });
+      app = mem('app', { [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db] }) });
       await file().openProject(memorySource(app));
       return async () => {
         useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' } as never);
-        app.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db, { id: 'theirs', type: 'data/cache' }] }) });
+        app.seed({ [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db, { id: 'theirs', type: 'data/cache' }] }) });
         await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
         expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
       };
@@ -163,23 +163,23 @@ describe('an extending project: disk sync, diff and combined view', () => {
 
     it('a child only an unsaved canvas references is not written', async () => {
       const raise = await conflictOnRoot();
-      file().registerCanvas('api', '.archcanvas/api.yaml', { nodes: [{ id: 'db2', ref: 'db2.yaml' }], edges: [], entities: [] } as never);
-      file().registerCanvas('db2', '.archcanvas/db2.yaml', fresh);
+      file().registerCanvas('api', 'archcanvas/api.yaml', { nodes: [{ id: 'db2', ref: 'db2.yaml' }], edges: [], entities: [] } as never);
+      file().registerCanvas('db2', 'archcanvas/db2.yaml', fresh);
       await raise();
       await sync().overwrite(ROOT_CANVAS_KEY);
-      expect(await app.exists('.archcanvas/api.yaml')).toBe(false);
-      expect(await app.exists('.archcanvas/db2.yaml')).toBe(false);
+      expect(await app.exists('archcanvas/api.yaml')).toBe(false);
+      expect(await app.exists('archcanvas/db2.yaml')).toBe(false);
     });
 
     it('children reached through refs, directly and through each other, are written', async () => {
       const raise = await conflictOnRoot();
-      file().registerCanvas('api', '.archcanvas/api.yaml', { nodes: [{ id: 'db2', ref: 'db2.yaml' }], edges: [], entities: [] } as never);
-      file().registerCanvas('db2', '.archcanvas/db2.yaml', fresh);
+      file().registerCanvas('api', 'archcanvas/api.yaml', { nodes: [{ id: 'db2', ref: 'db2.yaml' }], edges: [], entities: [] } as never);
+      file().registerCanvas('db2', 'archcanvas/db2.yaml', fresh);
       useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'api', ref: 'api.yaml' } as never);
       await raise();
       await sync().overwrite(ROOT_CANVAS_KEY);
-      expect(await app.exists('.archcanvas/api.yaml')).toBe(true);
-      expect(await app.exists('.archcanvas/db2.yaml')).toBe(true);
+      expect(await app.exists('archcanvas/api.yaml')).toBe(true);
+      expect(await app.exists('archcanvas/db2.yaml')).toBe(true);
     });
   });
 });

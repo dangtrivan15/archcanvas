@@ -10,6 +10,7 @@ import { placementCommand } from './commands/placement';
 import { resolveCommand } from './commands/resolve';
 import { updateCommand } from './commands/update';
 import { fmtCommand } from './commands/fmt';
+import { migrateCommand } from './commands/migrate';
 import pkg from '../package.json';
 
 export interface CliIo {
@@ -70,6 +71,7 @@ export const COMMANDS: CommandSpec[] = [
   resolveCommand,
   updateCommand,
   fmtCommand,
+  migrateCommand,
 ];
 
 function helpText(commands: readonly CommandSpec[]): string {
@@ -82,7 +84,7 @@ function helpText(commands: readonly CommandSpec[]): string {
     ...lines,
     '',
     'Global options:',
-    '  --root <dir>           Project root (default: nearest folder upward with .archcanvas/)',
+    '  --root <dir>           Project root (default: nearest folder upward with an ArchCanvas project)',
     '  --json                 Emit a single JSON document on stdout',
     '  --help                 Show this help',
     '',

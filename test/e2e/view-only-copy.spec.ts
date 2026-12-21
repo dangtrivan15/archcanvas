@@ -1,59 +1,28 @@
 import { expect, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DOT_FOLDERS_LEFT_OUT, NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
-import { test as base } from './helpers/offlineRegistry';
+import { NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
+import { test } from './helpers/webkitStorage';
+import { openUnmarkedMemoryProject } from './helpers/memoryProject';
 import { node } from './helpers/zoneProject';
 
 /**
  * A browser without folder access (Safari, Firefox, every iPad browser) opens a view-only copy: the
- * picked folder's `.archcanvas/` files are copied into the site's private storage. The copy is listed
+ * picked folder's `archcanvas/` files are copied into the site's private storage. The copy is listed
  * under Recent, reopens with no pick, can be replaced or kept beside a newer one, and removed.
  *
  * The picker is the browser's own file chooser for `<input type="file" webkitdirectory>`; Playwright
  * answers it with a folder on disk.
  */
 
-/**
- * Playwright's WebKit gives a page no private storage in its default contexts, which keep nothing on
- * disk: `navigator.storage.getDirectory()` rejects with UnknownError. A persistent context has it, as
- * Safari outside Private Browsing does, so on WebKit each test runs in a new one with the project's
- * device settings.
- */
-const test = base.extend({
-  context: async (
-    { context, browserName, playwright, launchOptions, headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL, serviceWorkers },
-    use,
-  ) => {
-    if (browserName !== 'webkit') {
-      await use(context);
-      return;
-    }
-    const profile = await mkdtemp(path.join(os.tmpdir(), 'archcanvas-webkit-'));
-    const persistent = await playwright.webkit.launchPersistentContext(profile, {
-      ...launchOptions,
-      headless,
-      viewport,
-      userAgent,
-      deviceScaleFactor,
-      isMobile,
-      hasTouch,
-      baseURL,
-      serviceWorkers,
-    });
-    await use(persistent);
-    await persistent.close();
-    await rm(profile, { recursive: true, force: true });
-  },
-});
-
 const FIXTURE = 'test/fixtures/copy-project';
 const NO_PROJECT_TEXT = 'This folder has no ArchCanvas project.';
+const NOT_A_PROJECT_TEXT =
+  'This folder\'s archcanvas/main.yaml isn\'t an ArchCanvas project file: it has no "apiVersion: archcanvas/v1" line.';
 const GONE_TEXT = 'This copy is gone — pick the folder again';
 
 /** The fixture project with one more node: the same project, changed since the first copy. */
-const CHANGED = `apiVersion: v1
+const CHANGED = `apiVersion: archcanvas/v1
 project:
   name: Copy Project
 nodes:
@@ -119,19 +88,18 @@ const storedCopies = (page: Page) =>
   });
 
 test.describe('view-only copies @view', () => {
-  // Decided from the worker's browser, before any fixture runs.
-  test.skip(({ browserName }) => browserName === 'webkit', DOT_FOLDERS_LEFT_OUT);
+  test.skip(({ browserName }) => webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
 
   test('a picked folder opens view only, and after a reload Recent reopens it with no pick', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByText("ArchCanvas copies the project's .archcanvas files and opens them view only.")).toBeVisible();
+    await expect(page.getByText("ArchCanvas copies the project's archcanvas files and opens them view only.")).toBeVisible();
     await expect(page.getByText('Adding ArchCanvas to the Home Screen keeps copies longer.')).toBeVisible();
 
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();
     await expect(viewOnlyChip(page)).toBeVisible();
-    // Only the project's files were copied; the README beside `.archcanvas/` was not.
-    expect(Object.values(await storedCopies(page))).toEqual([['.archcanvas/main.yaml']]);
+    // Only the project's files were copied; the README beside `archcanvas/` was not.
+    expect(Object.values(await storedCopies(page))).toEqual([['archcanvas/main.yaml']]);
 
     await page.reload();
     let chooserShown = false;
@@ -144,7 +112,7 @@ test.describe('view-only copies @view', () => {
   });
 
   test('File → Open… picks again; the same project asks first, and Replace refreshes the copy', async ({ page }, testInfo) => {
-    const changed = await folderOnDisk(testInfo.outputPath('changed'), { '.archcanvas/main.yaml': CHANGED });
+    const changed = await folderOnDisk(testInfo.outputPath('changed'), { 'archcanvas/main.yaml': CHANGED });
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();
@@ -172,7 +140,7 @@ test.describe('view-only copies @view', () => {
   });
 
   test('⌘O picks again; Keep both keeps the first copy beside the new one, and Recent lists both', async ({ page }, testInfo) => {
-    const changed = await folderOnDisk(testInfo.outputPath('changed'), { '.archcanvas/main.yaml': CHANGED });
+    const changed = await folderOnDisk(testInfo.outputPath('changed'), { 'archcanvas/main.yaml': CHANGED });
     await page.goto('/');
     await pickFolder(page, FIXTURE, openFolderToView(page));
     await expect(node(page, 'api')).toBeVisible();
@@ -271,4 +239,20 @@ test.describe('view-only copies in every browser @view', () => {
     await expect(recentCopies(page)).toHaveCount(0);
     expect(await storedCopies(page)).toEqual({});
   });
+
+  // Someone else's archcanvas/main.yaml is never onboarded over, with folder access or as a copy.
+  for (const viewOnly of [false, true]) {
+    test(`a folder whose archcanvas/main.yaml is another tool's file is refused, never onboarded${viewOnly ? ' (copy)' : ''}`, async ({ page }) => {
+      await page.goto('/');
+      await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+      const configMap = 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n';
+      await openUnmarkedMemoryProject(page, { 'archcanvas/main.yaml': configMap }, viewOnly);
+
+      await expect(page.getByText(NOT_A_PROJECT_TEXT)).toBeVisible();
+      await expect(page.getByText('Failed to load project')).toBeVisible();
+      expect(await page.evaluate(() => [...((window as any).__files__ as Map<string, string>)])).toEqual([
+        ['archcanvas/main.yaml', configMap],
+      ]);
+    });
+  }
 });

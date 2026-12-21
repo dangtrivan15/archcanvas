@@ -263,7 +263,7 @@ describe('registryStore', () => {
     it('loads project-local defs when fs and projectRoot are provided', async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
-        '.archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
+        'archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
       });
 
       await useRegistryStore.getState().initialize(fs);
@@ -281,7 +281,7 @@ describe('registryStore', () => {
     it('sets loadErrors for invalid YAML files', async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
-        '.archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
+        'archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
       });
 
       await useRegistryStore.getState().initialize(fs);
@@ -296,7 +296,7 @@ describe('registryStore', () => {
     it('detects overrides when project-local shadows builtin', async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
-        '.archcanvas/nodedefs/service.yaml': overrideNodeDefYaml,
+        'archcanvas/nodedefs/service.yaml': overrideNodeDefYaml,
       });
 
       await useRegistryStore.getState().initialize(fs);
@@ -305,7 +305,7 @@ describe('registryStore', () => {
       expect(state.overrides.length).toBeGreaterThan(0);
     });
 
-    it('initializes cleanly when .archcanvas/nodedefs/ does not exist', async () => {
+    it('initializes cleanly when archcanvas/nodedefs/ does not exist', async () => {
       const fs = new InMemoryFileSystem();
       await useRegistryStore.getState().initialize(fs);
 
@@ -341,7 +341,7 @@ spec:
     it('initialize warns and the built-in resolves', async () => {
       const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const fs = new InMemoryFileSystem();
-      fs.seed({ '.archcanvas/nodedefs/old.yaml': outdated });
+      fs.seed({ 'archcanvas/nodedefs/old.yaml': outdated });
       await useRegistryStore.getState().initialize(fs);
       expect(warned(spy)).toBe(true);
       expect(useRegistryStore.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
@@ -353,7 +353,7 @@ spec:
       const fs = new InMemoryFileSystem();
       await useRegistryStore.getState().initialize(fs);
       const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      fs.seed({ '.archcanvas/nodedefs/old.yaml': outdated });
+      fs.seed({ 'archcanvas/nodedefs/old.yaml': outdated });
       await useRegistryStore.getState().reloadProjectLocal(fs);
       expect(warned(spy)).toBe(true);
       expect(useRegistryStore.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
@@ -370,7 +370,7 @@ spec:
 
       // Add a file and reload
       fs.seed({
-        '.archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
+        'archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
       });
       await useRegistryStore.getState().reloadProjectLocal(fs);
 
@@ -384,7 +384,7 @@ spec:
 
       // Trigger reload with a bad file
       fs.seed({
-        '.archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
+        'archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
       });
       await useRegistryStore.getState().reloadProjectLocal(fs);
 
@@ -397,7 +397,7 @@ spec:
     it('keeps previous registry on full failure', async () => {
       const fs = new InMemoryFileSystem();
       fs.seed({
-        '.archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
+        'archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
       });
       await useRegistryStore.getState().initialize(fs);
       const prevCount = useRegistryStore.getState().list().length;
@@ -427,8 +427,8 @@ spec:
         '    source: remote',
       ].join('\n');
       fs.seed({
-        '.archcanvas/nodedefs/community-kubernetes-deployment.yaml': remoteNodeDefYaml,
-        '.archcanvas/registry.lock.yaml': lockfileYaml,
+        'archcanvas/nodedefs/community-kubernetes-deployment.yaml': remoteNodeDefYaml,
+        'archcanvas/registry.lock.yaml': lockfileYaml,
       });
 
       await useRegistryStore.getState().initialize(fs);
@@ -452,8 +452,8 @@ spec:
         '    source: remote',
       ].join('\n');
       fs.seed({
-        '.archcanvas/nodedefs/community-kubernetes-deployment.yaml': remoteNodeDefYaml,
-        '.archcanvas/registry.lock.yaml': lockfileYaml,
+        'archcanvas/nodedefs/community-kubernetes-deployment.yaml': remoteNodeDefYaml,
+        'archcanvas/registry.lock.yaml': lockfileYaml,
       });
 
       await useRegistryStore.getState().initialize(fs);
@@ -550,7 +550,7 @@ spec:
 
     it('removes the file from disk', async () => {
       const fs = await installFixture();
-      const filePath = '.archcanvas/nodedefs/community-kubernetes-deployment.yaml';
+      const filePath = 'archcanvas/nodedefs/community-kubernetes-deployment.yaml';
       expect(await fs.exists(filePath)).toBe(true);
 
       await useRegistryStore.getState().uninstallRemoteNodeDef(
@@ -599,7 +599,7 @@ spec:
 
     it('is tolerant of an already-missing file (lockfile cleanup still runs)', async () => {
       const fs = await installFixture();
-      const filePath = '.archcanvas/nodedefs/community-kubernetes-deployment.yaml';
+      const filePath = 'archcanvas/nodedefs/community-kubernetes-deployment.yaml';
       // External actor removed the file; lockfile still references it
       await fs.deleteFile(filePath);
 
@@ -692,8 +692,8 @@ spec:
   ports: []
 `;
       fs.seed({
-        '.archcanvas/nodedefs/community-kubernetes-deployment.yaml': remoteYaml.replace('2.0.0', '1.0.0'),
-        '.archcanvas/registry.lock.yaml': lockfileYaml,
+        'archcanvas/nodedefs/community-kubernetes-deployment.yaml': remoteYaml.replace('2.0.0', '1.0.0'),
+        'archcanvas/registry.lock.yaml': lockfileYaml,
       });
 
       // Mock fetch: first call hits the detail endpoint (for downloadAndInstallNodeDef),
@@ -789,10 +789,10 @@ spec:
     useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map() });
   });
 
-  /** Defs as a base's `.archcanvas/nodedefs/` loads them, through the same registry path. */
+  /** Defs as a base's `archcanvas/nodedefs/` loads them, through the same registry path. */
   async function inheritedFrom(yaml: Record<string, string>) {
     const base = new InMemoryFileSystem();
-    base.seed(Object.fromEntries(Object.entries(yaml).map(([f, c]) => [`.archcanvas/nodedefs/${f}`, c])));
+    base.seed(Object.fromEntries(Object.entries(yaml).map(([f, c]) => [`archcanvas/nodedefs/${f}`, c])));
     const { loadProjectLocal } = await import('@/core/registry');
     return (await loadProjectLocal(base, null)).nodeDefs;
   }
@@ -807,7 +807,7 @@ spec:
 
   it("the project's own nodedef wins over the base's", async () => {
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/nodedefs/shared.yaml': own });
+    fs.seed({ 'archcanvas/nodedefs/shared.yaml': own });
     await useRegistryStore.getState().initialize(fs);
     useRegistryStore.getState().setInherited(await inheritedFrom({ 'shared.yaml': def('shared', 'from the base') }));
     expect(useRegistryStore.getState().resolve('custom/shared')?.metadata.description).toBe('the project own');
@@ -829,7 +829,7 @@ spec:
 });
 
 describe('registryStore — type loads', () => {
-  const LOCK = '.archcanvas/registry.lock.yaml';
+  const LOCK = 'archcanvas/registry.lock.yaml';
   const typeYaml = (name: string) => validNodeDefYaml.replace('name: custom-node', `name: ${name}`);
 
   /** A project with one NodeDef of its own, whose reads and writes of a path can be held. */
@@ -839,7 +839,7 @@ describe('registryStore — type loads', () => {
 
     constructor(typeName: string) {
       super(typeName);
-      this.seed({ [`.archcanvas/nodedefs/${typeName}.yaml`]: typeYaml(typeName) });
+      this.seed({ [`archcanvas/nodedefs/${typeName}.yaml`]: typeYaml(typeName) });
     }
 
     /**
@@ -887,7 +887,7 @@ describe('registryStore — type loads', () => {
   it("a late result from an earlier open is dropped: the later open's types stay", async () => {
     const a = new HeldFs('from-a');
     const b = new HeldFs('from-b');
-    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+    const slowRead = a.hold('read', 'archcanvas/nodedefs/from-a.yaml');
 
     const first = useRegistryStore.getState().initialize(a);
     await useRegistryStore.getState().initialize(b);
@@ -907,7 +907,7 @@ describe('registryStore — type loads', () => {
   it("an open replaced by another project's open never starts the earlier project's follow-up work", async () => {
     const a = new HeldFs('from-a');
     const b = new HeldFs('from-b');
-    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+    const slowRead = a.hold('read', 'archcanvas/nodedefs/from-a.yaml');
     const sync = vi.spyOn(useRegistryStore.getState(), 'syncOfficialNodeDefs').mockResolvedValue();
 
     const first = useRegistryStore.getState().initialize(a);
@@ -950,7 +950,7 @@ describe('registryStore — type loads', () => {
   it('a reload of an earlier project that ends after another opens is dropped', async () => {
     const a = new HeldFs('from-a');
     await useRegistryStore.getState().initialize(a);
-    const slowRead = a.hold('read', '.archcanvas/nodedefs/from-a.yaml');
+    const slowRead = a.hold('read', 'archcanvas/nodedefs/from-a.yaml');
     const reload = useRegistryStore.getState().reloadProjectLocal(a);
 
     const b = new HeldFs('from-b');
@@ -963,7 +963,7 @@ describe('registryStore — type loads', () => {
   });
 
   describe('two loads of the same project', () => {
-    const TYPE = '.archcanvas/nodedefs/own.yaml';
+    const TYPE = 'archcanvas/nodedefs/own.yaml';
     const described = () => useRegistryStore.getState().resolve('custom/own')?.metadata.description;
     const edit = (fs: HeldFs) => fs.seed({ [TYPE]: typeYaml('own').replace('A custom node', 'Edited on disk') });
 

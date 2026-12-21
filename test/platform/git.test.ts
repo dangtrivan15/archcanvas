@@ -14,12 +14,12 @@ beforeAll(() => {
   git('init', '-q');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
-  mkdirSync(join(repoDir, '.archcanvas'), { recursive: true });
-  writeFileSync(join(repoDir, '.archcanvas', 'main.yaml'), 'nodes: []\nedges: []\n');
+  mkdirSync(join(repoDir, 'archcanvas'), { recursive: true });
+  writeFileSync(join(repoDir, 'archcanvas', 'main.yaml'), 'nodes: []\nedges: []\n');
   git('add', '-A');
   git('commit', '-q', '-m', 'initial');
   // Modify the working tree AFTER commit so HEAD differs from disk
-  writeFileSync(join(repoDir, '.archcanvas', 'main.yaml'), 'nodes: [changed]\n');
+  writeFileSync(join(repoDir, 'archcanvas', 'main.yaml'), 'nodes: [changed]\n');
 });
 
 afterAll(() => {
@@ -41,13 +41,13 @@ describe('IsomorphicGitProvider', () => {
 
   it('reads a committed file at HEAD (not the working-tree version)', async () => {
     const provider = createGitProvider(new NodeFileSystem(repoDir));
-    const content = await provider.readFileAtRef('HEAD', '.archcanvas/main.yaml');
+    const content = await provider.readFileAtRef('HEAD', 'archcanvas/main.yaml');
     expect(content).toBe('nodes: []\nedges: []\n');
   });
 
   it('returns null for a path absent in the ref', async () => {
     const provider = createGitProvider(new NodeFileSystem(repoDir));
-    const content = await provider.readFileAtRef('HEAD', '.archcanvas/missing.yaml');
+    const content = await provider.readFileAtRef('HEAD', 'archcanvas/missing.yaml');
     expect(content).toBeNull();
   });
 
@@ -59,7 +59,7 @@ describe('IsomorphicGitProvider', () => {
   it('propagates an error for an unresolvable ref', async () => {
     const provider = createGitProvider(new NodeFileSystem(repoDir));
     await expect(
-      provider.readFileAtRef('refs/heads/does-not-exist', '.archcanvas/main.yaml'),
+      provider.readFileAtRef('refs/heads/does-not-exist', 'archcanvas/main.yaml'),
     ).rejects.toThrow();
   });
 });
@@ -76,8 +76,8 @@ describe('IsomorphicGitProvider (packed repo)', () => {
     git('init', '-q');
     git('config', 'user.email', 'test@example.com');
     git('config', 'user.name', 'Test');
-    mkdirSync(join(packedRepoDir, '.archcanvas'), { recursive: true });
-    writeFileSync(join(packedRepoDir, '.archcanvas', 'main.yaml'), 'nodes: []\nedges: []\n');
+    mkdirSync(join(packedRepoDir, 'archcanvas'), { recursive: true });
+    writeFileSync(join(packedRepoDir, 'archcanvas', 'main.yaml'), 'nodes: []\nedges: []\n');
     git('add', '-A');
     git('commit', '-q', '-m', 'initial');
     // Pack loose objects into a .pack/.idx so reads hit the packfile path.
@@ -92,8 +92,8 @@ describe('IsomorphicGitProvider (packed repo)', () => {
     const provider = createGitProvider(new NodeFileSystem(packedRepoDir));
     // Two sequential reads: proves packfile reads work and exercises the
     // shared cache carried across calls on the same provider instance.
-    const first = await provider.readFileAtRef('HEAD', '.archcanvas/main.yaml');
-    const second = await provider.readFileAtRef('HEAD', '.archcanvas/main.yaml');
+    const first = await provider.readFileAtRef('HEAD', 'archcanvas/main.yaml');
+    const second = await provider.readFileAtRef('HEAD', 'archcanvas/main.yaml');
     expect(first).toBe('nodes: []\nedges: []\n');
     expect(second).toBe('nodes: []\nedges: []\n');
   });

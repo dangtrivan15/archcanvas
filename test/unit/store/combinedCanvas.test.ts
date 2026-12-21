@@ -10,12 +10,12 @@ const c = (x: Record<string, unknown>) => x as unknown as Canvas;
 const baseRoot = c({ nodes: [{ id: 'api', type: 'compute/service' }] });
 
 function open(patch: Canvas, extendsName: string | null = 'core') {
-  const loaded = { filePath: '.archcanvas/main.yaml', data: patch };
+  const loaded = { filePath: 'archcanvas/main.yaml', data: patch };
   useFileStore.setState({
     project: {
       root: loaded,
       canvases: new Map([[ROOT_CANVAS_KEY, loaded]]),
-      byFile: new Map([['.archcanvas/main.yaml', loaded]]),
+      byFile: new Map([['archcanvas/main.yaml', loaded]]),
       errors: [],
       extends: extendsName ?? undefined,
     } as never,
@@ -81,8 +81,8 @@ describe('combinedCanvas', () => {
   it('useCombined follows a change to the ref that makes a canvas a patch', () => {
     const subBase = c({ nodes: [{ id: 'w', type: 'compute/worker' }] });
     const subOwn = c({ nodes: [{ id: 'w', displayName: 'Mine' }] });
-    const root = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'sub', ref: 'sub.yaml' }] }) };
-    const sub = { filePath: '.archcanvas/sub.yaml', data: subOwn };
+    const root = { filePath: 'archcanvas/main.yaml', data: c({ nodes: [{ id: 'sub', ref: 'sub.yaml' }] }) };
+    const sub = { filePath: 'archcanvas/sub.yaml', data: subOwn };
     const project = (rootData: Canvas) => {
       const r = { ...root, data: rootData };
       return {

@@ -30,6 +30,7 @@ const seedEntities = [
 function makeMainYaml() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return serializeCanvas({
+    apiVersion: 'archcanvas/v1',
     project: { name: 'GraphStoreTest' },
     nodes: seedNodes,
     edges: seedEdges,
@@ -47,7 +48,7 @@ async function setupStores() {
   });
 
   const fs = new InMemoryFileSystem();
-  fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
+  fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
 
   await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();
@@ -472,7 +473,8 @@ describe('graphStore pinning of auto-placed nodes', () => {
     useDiskSyncStore.setState({ readOnly: new Map() });
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': serializeCanvas({
+      'archcanvas/main.yaml': serializeCanvas({
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Pins' },
         nodes: [
           { id: 'a', type: 'compute/service' },

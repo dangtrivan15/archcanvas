@@ -1,9 +1,10 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { cpSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { DOT_FOLDERS_LEFT_OUT, pickFolder } from './helpers/folderPick';
+import { NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
 import { openViewOnlyMemoryProject, projectFilesIn } from './helpers/memoryProject';
-import { REGISTRY_HOST, test } from './helpers/offlineRegistry';
+import { REGISTRY_HOST } from './helpers/offlineRegistry';
+import { test } from './helpers/webkitStorage';
 import { boxOf, centre, node } from './helpers/zoneProject';
 import { waitForViewportToSettle } from './e2e-helpers';
 
@@ -20,7 +21,7 @@ import { waitForViewportToSettle } from './e2e-helpers';
  *
  * The fixture is a project folder as a person picks it: a project extending a base that is saved in its
  * `vendor/` at the revision it references, an older revision nothing references, a community type in
- * `nodedefs/`, and the lockfile that records it as one. The `.complete` marker of a saved base lists each of
+ * `nodedefs/`, and the lockfile that records it as one. The `complete.json` marker of a saved base lists each of
  * its files' git blob ids (`git hash-object <file>`): edit a file under `vendor/` and its id must change too.
  */
 
@@ -28,12 +29,12 @@ import { waitForViewportToSettle } from './e2e-helpers';
 test.use({ serviceWorkers: 'block' });
 
 const FIXTURE = 'test/fixtures/view-only';
-const VENDOR = '.archcanvas/vendor/github.com/fixtures/extends';
+const VENDOR = 'archcanvas/vendor/github.com/fixtures/extends';
 /** The base, saved at the revision main.yaml references. */
 const BASE = `${VENDOR}/0123456789abcdef0123456789abcdef01234567`;
 /** An earlier revision of the base that nothing references. */
 const OLD_BASE = `${VENDOR}/fedcba9876543210fedcba9876543210fedcba98`;
-const LOCKFILE = '.archcanvas/registry.lock.yaml';
+const LOCKFILE = 'archcanvas/registry.lock.yaml';
 
 const NOT_SAVED = "The base project app wasn't saved with this copy. Showing this project's own parts.";
 const GITHUB = /^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//;
@@ -142,8 +143,8 @@ function fixtureFiles(drop: string[] = []): Record<string, string> {
 /** How the fixture reaches the app. */
 interface Opening {
   title: string;
-  runsOn(browserName: string): boolean;
-  skipReason: string;
+  /** Whether the opening keeps a copy in the site's private storage, which Linux WebKit lacks. */
+  needsPrivateStorage: boolean;
   /** Opens the fixture, less the paths in `drop`, view only. */
   open(page: Page, guard: NetworkGuard, testInfo: TestInfo, drop?: string[]): Promise<void>;
   /** Whether a pick copies the folder first: a base not in the folder is then looked for on GitHub. */
@@ -152,8 +153,7 @@ interface Opening {
 
 const throughTheCopyFlow: Opening = {
   title: 'a picked copy',
-  runsOn: (browserName) => browserName !== 'webkit',
-  skipReason: DOT_FOLDERS_LEFT_OUT,
+  needsPrivateStorage: true,
   picks: true,
   async open(page, _guard, testInfo, drop = []) {
     const folder = drop.length === 0 ? FIXTURE : fixtureWithout(testInfo, drop);
@@ -162,11 +162,10 @@ const throughTheCopyFlow: Opening = {
   },
 };
 
-/** The same files, on WebKit, whose folder picks leave out `.archcanvas/`. */
+/** The same files handed in as memory, the way a host that supplies ArchCanvas its files does. */
 const fromMemory: Opening = {
   title: 'the same files opened from memory',
-  runsOn: (browserName) => browserName === 'webkit',
-  skipReason: 'Chromium opens the fixture through the copy flow',
+  needsPrivateStorage: false,
   picks: false,
   async open(page, guard, _testInfo, drop = []) {
     guard.opening();
@@ -307,8 +306,7 @@ async function expectOwnPartsOnly(page: Page, touch: boolean) {
 
 for (const via of [throughTheCopyFlow, fromMemory]) {
   test.describe(`view-only guarantees, ${via.title} @view`, () => {
-    // Decided from the worker's browser, before any fixture runs.
-    test.skip(({ browserName }) => !via.runsOn(browserName), via.skipReason);
+    test.skip(({ browserName }) => via.needsPrivateStorage && webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
 
     test.beforeEach(async ({ context }) => {
       // A browser without folder access, which every iPad browser is: Open makes a view-only copy.

@@ -16,7 +16,7 @@ describe('CreateSubsystemDialog file name', () => {
   beforeEach(async () => {
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
     const fs = new InMemoryFileSystem();
-    fs.seed({ '.archcanvas/main.yaml': serializeCanvas({ project: { name: 'T' }, nodes: [{ id: 'node-a', type: 'compute/service' }], edges: [] } as never) });
+    fs.seed({ 'archcanvas/main.yaml': serializeCanvas({ apiVersion: 'archcanvas/v1', project: { name: 'T' }, nodes: [{ id: 'node-a', type: 'compute/service' }], edges: [] } as never) });
     await useFileStore.getState().openProject(memorySource(fs));
     await useRegistryStore.getState().initialize();
     useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY });
@@ -29,7 +29,7 @@ describe('CreateSubsystemDialog file name', () => {
     expect((screen.getByTestId('subsystem-filename-input') as HTMLInputElement).value).toBe('svc-2.yaml');
     fireEvent.click(screen.getByTestId('subsystem-create-btn'));
     await waitFor(() => expect(useFileStore.getState().getCanvas('svc-2')).toBeDefined());
-    expect(useFileStore.getState().getCanvas('svc-2')!.filePath).toBe('.archcanvas/svc-2.yaml');
+    expect(useFileStore.getState().getCanvas('svc-2')!.filePath).toBe('archcanvas/svc-2.yaml');
   });
 
   it('creates exactly the typed file name', async () => {
@@ -38,7 +38,7 @@ describe('CreateSubsystemDialog file name', () => {
     type('subsystem-filename-input', 'invoices.yaml');
     fireEvent.click(screen.getByTestId('subsystem-create-btn'));
     await waitFor(() => expect(useFileStore.getState().getCanvas('billing')).toBeDefined());
-    expect(useFileStore.getState().getCanvas('billing')!.filePath).toBe('.archcanvas/invoices.yaml');
+    expect(useFileStore.getState().getCanvas('billing')!.filePath).toBe('archcanvas/invoices.yaml');
   });
 
   it('refuses a folder in the file name', () => {

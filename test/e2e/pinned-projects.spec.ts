@@ -10,9 +10,9 @@ import { parsePin } from '../../src-web/storage/pins/pin';
 
 const BASE_FILES = filesFromFolder(resolve(import.meta.dirname, '../fixtures/format-v1/extends'));
 const NEXT_REV = 'fedcba9876543210fedcba9876543210fedcba98';
-const COPY = `.archcanvas/vendor/github.com/${OWNER}/extends/${REV}/base`;
+const COPY = `archcanvas/vendor/github.com/${OWNER}/extends/${REV}/base`;
 
-const pinned = (rev: string) => `apiVersion: v1
+const pinned = (rev: string) => `apiVersion: archcanvas/v1
 # kept as written
 extends: app
 projects:
@@ -27,7 +27,7 @@ nodes:
 /** A base commit with one more node than BASE_FILES. */
 const withQueue = (files: Record<string, string>) => ({
   ...files,
-  'base/.archcanvas/main.yaml': files['base/.archcanvas/main.yaml'].replace(
+  'base/archcanvas/main.yaml': files['base/archcanvas/main.yaml'].replace(
     'edges:',
     '  - id: queue\n    type: compute/worker\nedges:',
   ),
@@ -39,15 +39,15 @@ const banner = (page: Page) => page.getByRole('status').filter({ hasText: /Downl
 test('an extending project downloads its pinned base and shows the combined view', async ({ page, github }) => {
   github.serve(fakeGitHub([{ owner: OWNER, repo: 'extends', commits: { [REV]: BASE_FILES } }]));
   await page.goto('/');
-  await openMemoryProject(page, { '.archcanvas/main.yaml': pinned(REV) });
+  await openMemoryProject(page, { 'archcanvas/main.yaml': pinned(REV) });
 
   for (const id of ['api', 'agent-runtime', 'object-store', 'cache']) await expect(node(page, id)).toBeVisible();
   await expect(banner(page)).toHaveCount(0);
 
   const files = await memoryFiles(page);
-  expect(files['.archcanvas/.gitignore']).toBe('vendor/\n');
-  expect(Object.keys(files)).toContain(`${COPY}/.archcanvas/.complete`);
-  expect(Object.keys(files)).toContain(`${COPY}/.archcanvas/main.yaml`);
+  expect(files['archcanvas/.gitignore']).toBe('vendor/\n');
+  expect(Object.keys(files)).toContain(`${COPY}/archcanvas/complete.json`);
+  expect(Object.keys(files)).toContain(`${COPY}/archcanvas/main.yaml`);
 });
 
 test('a private base points to the CLI, and the copy the CLI downloads loads on Retry without asking GitHub', async ({ page, github }) => {
@@ -56,7 +56,7 @@ test('a private base points to the CLI, and the copy the CLI downloads loads on 
   });
   github.serve(fake);
   await page.goto('/');
-  await openMemoryProject(page, { '.archcanvas/main.yaml': pinned(REV) });
+  await openMemoryProject(page, { 'archcanvas/main.yaml': pinned(REV) });
 
   const line = page.getByRole('status').filter({ hasText: "private or doesn't exist" });
   await expect(line).toContainText('archcanvas validate');
@@ -67,7 +67,7 @@ test('a private base points to the CLI, and the copy the CLI downloads loads on 
   const cli = new InMemoryFileSystem('project');
   const entry = { git: `https://github.com/${OWNER}/extends`, rev: REV, path: 'base' };
   await ensurePin(cli, parsePin('app', entry), { fetch: fake.fetch, tokenFor: async () => 'secret-token' });
-  const written = await cli.listFilesRecursive('.archcanvas');
+  const written = await cli.listFilesRecursive('archcanvas');
   const copy = Object.fromEntries(await Promise.all(written.map(async (p) => [p, await cli.readFile(p)] as const)));
   await page.evaluate((files) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -94,7 +94,7 @@ test('Update moves the pin in main.yaml, keeps its comment, and loads the new ba
     ]),
   );
   await page.goto('/');
-  await openMemoryProject(page, { '.archcanvas/main.yaml': pinned(REV) });
+  await openMemoryProject(page, { 'archcanvas/main.yaml': pinned(REV) });
   await expect(node(page, 'agent-runtime')).toBeVisible();
   await expect(node(page, 'queue')).toHaveCount(0);
 
@@ -104,9 +104,9 @@ test('Update moves the pin in main.yaml, keeps its comment, and loads the new ba
 
   await expect(node(page, 'queue')).toBeVisible();
   const files = await memoryFiles(page);
-  expect(files['.archcanvas/main.yaml']).toBe(pinned(NEXT_REV));
-  expect(files['.archcanvas/main.yaml']).toContain('# kept as written');
-  expect(Object.keys(files)).toContain(`.archcanvas/vendor/github.com/${OWNER}/extends/${NEXT_REV}/base/.archcanvas/.complete`);
+  expect(files['archcanvas/main.yaml']).toBe(pinned(NEXT_REV));
+  expect(files['archcanvas/main.yaml']).toContain('# kept as written');
+  expect(Object.keys(files)).toContain(`archcanvas/vendor/github.com/${OWNER}/extends/${NEXT_REV}/base/archcanvas/complete.json`);
   await expect(page.getByTestId('pin-update-error')).toHaveCount(0);
 });
 
@@ -114,7 +114,7 @@ test('a copy edited between loads is downloaded again and the banner says so', a
   const fake = fakeGitHub([{ owner: OWNER, repo: 'extends', commits: { [REV]: BASE_FILES } }]);
   github.serve(fake);
   await page.goto('/');
-  await openMemoryProject(page, { '.archcanvas/main.yaml': pinned(REV) });
+  await openMemoryProject(page, { 'archcanvas/main.yaml': pinned(REV) });
   await expect(node(page, 'agent-runtime')).toBeVisible();
   const downloads = () => fake.requests.filter((r) => r.includes('raw.githubusercontent.com')).length;
   const first = downloads();
@@ -125,11 +125,11 @@ test('a copy edited between loads is downloaded again and the banner says so', a
     files.set(path, files.get(path)! + '\n# edited by hand\n');
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (window as any).__archcanvas_baseStore__.getState().load();
-  }, `${COPY}/.archcanvas/main.yaml`);
+  }, `${COPY}/archcanvas/main.yaml`);
 
   await expect(banner(page)).toContainText('the downloaded copy was changed or incomplete, so it was downloaded again');
   expect(downloads()).toBeGreaterThan(first);
-  expect((await memoryFiles(page))[`${COPY}/.archcanvas/main.yaml`]).not.toContain('edited by hand');
+  expect((await memoryFiles(page))[`${COPY}/archcanvas/main.yaml`]).not.toContain('edited by hand');
   await expect(node(page, 'agent-runtime')).toBeVisible();
 });
 
@@ -144,14 +144,14 @@ test('a rev changed in main.yaml on disk reloads the base at the new commit', as
     ]),
   );
   await page.goto('/');
-  await openMemoryProject(page, { '.archcanvas/main.yaml': pinned(REV) });
+  await openMemoryProject(page, { 'archcanvas/main.yaml': pinned(REV) });
   await expect(node(page, 'agent-runtime')).toBeVisible();
   await expect(node(page, 'queue')).toHaveCount(0);
 
   // What `git pull` or an agent does: rewrite the file under the open app.
   await page.evaluate((text) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ((window as any).__files__ as Map<string, string>).set('.archcanvas/main.yaml', text);
+    ((window as any).__files__ as Map<string, string>).set('archcanvas/main.yaml', text);
   }, pinned(NEXT_REV));
 
   await expect(node(page, 'queue')).toBeVisible({ timeout: 15000 });

@@ -30,7 +30,7 @@ edges:
 const NONE = { reactFlow: [], store: [] };
 const both = (...ids: string[]) => ({ reactFlow: ids, store: ids });
 
-async function open(page: Page, files: Record<string, string> = { '.archcanvas/main.yaml': MAIN }) {
+async function open(page: Page, files: Record<string, string> = { 'archcanvas/main.yaml': MAIN }) {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
   await openMemoryProject(page, files, 'selection');
@@ -174,7 +174,7 @@ displayName: Payments
 nodes:
   - { id: api, type: compute/service, displayName: API, position: { x: 0, y: 0 } }
 `;
-    await open(page, { '.archcanvas/main.yaml': ROOT, '.archcanvas/pay.yaml': PAY });
+    await open(page, { 'archcanvas/main.yaml': ROOT, 'archcanvas/pay.yaml': PAY });
     await diveIntoSubsystem(page, 'Payments');
     await expect(node(page, 'api')).toHaveText(/^API/);
     await waitForViewportToSettle(page);
@@ -202,7 +202,7 @@ displayName: Payments
 nodes:
   - { id: ledger, type: data/database, displayName: Ledger DB, args: { engine: PostgreSQL, replicas: 0 }, position: { x: 0, y: 0 } }
 `;
-    await open(page, { '.archcanvas/main.yaml': ROOT, '.archcanvas/pay.yaml': PAY });
+    await open(page, { 'archcanvas/main.yaml': ROOT, 'archcanvas/pay.yaml': PAY });
     await page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const w = window as any;

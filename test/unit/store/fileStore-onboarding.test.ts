@@ -3,7 +3,8 @@ import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore'
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { localFolderSource, memorySource } from '@/platform/projectSource';
+import { localFolderSource, memorySource, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
+import { isProjectManifest } from '@/core/projectFolder';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -19,14 +20,15 @@ function yamlOf(data: Record<string, unknown>): string {
 function createSeededFs(name = 'Test'): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
   fs.seed({
-    '.archcanvas/main.yaml': yamlOf({
+    'archcanvas/main.yaml': yamlOf({
+      apiVersion: 'archcanvas/v1',
       project: { name },
       nodes: [
         { id: 'svc-api', ref: 'svc-api.yaml' },
         { id: 'db', type: 'data/database' },
       ],
     }),
-    '.archcanvas/svc-api.yaml': yamlOf({
+    'archcanvas/svc-api.yaml': yamlOf({
       id: 'svc-api',
       type: 'compute/service',
       displayName: 'API Service',
@@ -85,7 +87,7 @@ describe('fileStore — onboarding', () => {
   // =========================================================================
 
   describe('openProject — needs_onboarding detection', () => {
-    it('sets needs_onboarding when .archcanvas/ does not exist', async () => {
+    it('sets needs_onboarding when archcanvas/ does not exist', async () => {
       const fs = new InMemoryFileSystem('bare-project');
       // No files at all — bare directory
 
@@ -96,10 +98,10 @@ describe('fileStore — onboarding', () => {
       expect(useFileStore.getState().error).toBeNull();
     });
 
-    it('sets needs_onboarding when .archcanvas/ exists but main.yaml does not', async () => {
+    it('sets needs_onboarding when archcanvas/ exists but main.yaml does not', async () => {
       const fs = new InMemoryFileSystem('partial-project');
       fs.seed({
-        '.archcanvas/other.yaml': 'id: other',
+        'archcanvas/other.yaml': 'id: other',
       });
 
       await useFileStore.getState().openProject(memorySource(fs));
@@ -111,7 +113,7 @@ describe('fileStore — onboarding', () => {
     it('sets needs_onboarding when main.yaml is empty', async () => {
       const fs = new InMemoryFileSystem('empty-yaml');
       fs.seed({
-        '.archcanvas/main.yaml': '',
+        'archcanvas/main.yaml': '',
       });
 
       await useFileStore.getState().openProject(memorySource(fs));
@@ -123,7 +125,7 @@ describe('fileStore — onboarding', () => {
     it('sets needs_onboarding when main.yaml is whitespace-only', async () => {
       const fs = new InMemoryFileSystem('whitespace-yaml');
       fs.seed({
-        '.archcanvas/main.yaml': '   \n  \n  ',
+        'archcanvas/main.yaml': '   \n  \n  ',
       });
 
       await useFileStore.getState().openProject(memorySource(fs));
@@ -135,7 +137,8 @@ describe('fileStore — onboarding', () => {
     it('sets needs_onboarding when main.yaml is valid but canvas is empty', async () => {
       const fs = new InMemoryFileSystem('empty-canvas');
       fs.seed({
-        '.archcanvas/main.yaml': yamlOf({
+        'archcanvas/main.yaml': yamlOf({
+          apiVersion: 'archcanvas/v1',
           project: { name: 'EmptyCanvas', description: 'Has metadata but no content' },
           nodes: [],
           edges: [],
@@ -152,15 +155,15 @@ describe('fileStore — onboarding', () => {
     it('loads, not onboarding, when a root with no entries extends another project', async () => {
       // A root that only extends, or only sets trustLevels/default, is not empty:
       // onboarding would overwrite main.yaml and drop `extends`.
-      const content = 'apiVersion: v1\nextends: app\nprojects: { app: { path: ../base } }\ntrustLevels: [low, high]\n';
+      const content = 'apiVersion: archcanvas/v1\nextends: app\nprojects: { app: { path: ../base } }\ntrustLevels: [low, high]\n';
       const fs = new InMemoryFileSystem('root-only-extension');
-      fs.seed({ '.archcanvas/main.yaml': content });
+      fs.seed({ 'archcanvas/main.yaml': content });
 
       await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('loaded');
       expect(useFileStore.getState().extendsBase).toBe('app');
-      expect(await fs.readFile('.archcanvas/main.yaml')).toBe(content);
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(content);
     });
 
     it('loads normally with valid main.yaml (existing behavior preserved)', async () => {
@@ -177,7 +180,7 @@ describe('fileStore — onboarding', () => {
     it('sets error status on corrupt YAML (existing behavior preserved)', async () => {
       const fs = new InMemoryFileSystem('corrupt-project');
       fs.seed({
-        '.archcanvas/main.yaml': '{{ invalid yaml: [',
+        'archcanvas/main.yaml': '{{ invalid yaml: [',
       });
 
       await useFileStore.getState().openProject(memorySource(fs));
@@ -204,7 +207,7 @@ describe('fileStore — onboarding', () => {
   describe('completeOnboarding', () => {
     it('blank: writes main.yaml, loads project, status is loaded', async () => {
       const fs = new InMemoryFileSystem('MyProject');
-      // Simulate needs_onboarding state: fs set, no .archcanvas/
+      // Simulate needs_onboarding state: fs set, no archcanvas/
       useFileStore.setState({ fs, status: 'needs_onboarding' });
 
       await useFileStore.getState().completeOnboarding('blank');
@@ -214,7 +217,7 @@ describe('fileStore — onboarding', () => {
       expect(useFileStore.getState().project?.root.data.project?.name).toBe('MyProject');
 
       // Verify file was written
-      const content = await fs.readFile('.archcanvas/main.yaml');
+      const content = await fs.readFile('archcanvas/main.yaml');
       expect(content).toContain('MyProject');
     });
 
@@ -226,6 +229,56 @@ describe('fileStore — onboarding', () => {
 
       const root = useFileStore.getState().project?.root;
       expect(root?.data.project?.description).toBe('');
+    });
+
+    it('blank: the main.yaml it writes carries the project marker', async () => {
+      const fs = new InMemoryFileSystem('Marked');
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
+
+      await useFileStore.getState().completeOnboarding('blank');
+
+      const text = await fs.readFile('archcanvas/main.yaml');
+      expect(isProjectManifest(text)).toBe(true);
+      expect(text.startsWith('apiVersion: archcanvas/v1\n')).toBe(true);
+    });
+
+    it('template: a foreign main.yaml that appears while the wizard is open is left alone', async () => {
+      const fs = new InMemoryFileSystem('Raced');
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      const foreign = 'name: someone-elses\nkind: other\n';
+      fs.seed({ 'archcanvas/main.yaml': foreign });
+      const template = (await import('@/core/templates/loader')).getTemplateById('microservices')!;
+
+      await useFileStore.getState().completeOnboarding('template', template);
+
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
+      expect(useFileStore.getState().status).toBe('error');
+      expect(useFileStore.getState().error).toBe(NOT_A_PROJECT_TEXT);
+    });
+
+    it.each(['blank', 'agent'] as const)('%s: a foreign main.yaml is left alone, with the error set', async (type) => {
+      const fs = new InMemoryFileSystem('Raced');
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      const foreign = 'name: someone-elses\n';
+      fs.seed({ 'archcanvas/main.yaml': foreign });
+
+      await useFileStore.getState().completeOnboarding(type);
+
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
+      expect(useFileStore.getState().status).toBe('error');
+      expect(useFileStore.getState().error).toBe(NOT_A_PROJECT_TEXT);
+    });
+
+    it('template: replaces a marked, empty-canvas main.yaml as before', async () => {
+      const fs = new InMemoryFileSystem('Empty');
+      fs.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Empty\n' });
+      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      const template = (await import('@/core/templates/loader')).getTemplateById('microservices')!;
+
+      await useFileStore.getState().completeOnboarding('template', template);
+
+      expect(useFileStore.getState().status).toBe('loaded');
+      expect((useFileStore.getState().project?.root.data.nodes ?? []).length).toBeGreaterThan(0);
     });
 
     it("'agent' writes a blank main.yaml when none exists", async () => {
@@ -243,16 +296,17 @@ describe('fileStore — onboarding', () => {
     it("'agent' loads an existing main.yaml without rewriting it", async () => {
       const fs = new InMemoryFileSystem('AgentExisting');
       const content = yamlOf({
+        apiVersion: 'archcanvas/v1',
         project: { name: 'AgentExisting' },
         nodes: [{ id: 'agent-made', type: 'compute/service' }],
       });
-      fs.seed({ '.archcanvas/main.yaml': content });
+      fs.seed({ 'archcanvas/main.yaml': content });
       useFileStore.setState({ fs, status: 'needs_onboarding' });
 
       await useFileStore.getState().completeOnboarding('agent');
 
       expect(useFileStore.getState().status).toBe('loaded');
-      expect(await fs.readFile('.archcanvas/main.yaml')).toBe(content);
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(content);
       const ids = (useFileStore.getState().project?.root.data.nodes ?? []).map((n) => n.id);
       expect(ids).toContain('agent-made');
     });
@@ -261,13 +315,13 @@ describe('fileStore — onboarding', () => {
       for (const [label, empty] of [['empty', ''], ['whitespace-only', '\n']] as const) {
         it(`'${type}' writes a blank canvas over an ${label} main.yaml`, async () => {
           const fs = new InMemoryFileSystem('EmptyMain');
-          fs.seed({ '.archcanvas/main.yaml': empty });
+          fs.seed({ 'archcanvas/main.yaml': empty });
           useFileStore.setState({ fs, status: 'needs_onboarding' });
 
           await useFileStore.getState().completeOnboarding(type);
 
           expect(useFileStore.getState().status).toBe('loaded');
-          const content = await fs.readFile('.archcanvas/main.yaml');
+          const content = await fs.readFile('archcanvas/main.yaml');
           expect(content.trim()).not.toBe('');
           expect(useFileStore.getState().project?.root.data.project?.name).toBe('EmptyMain');
           expect(useFileStore.getState().project?.root.data.nodes ?? []).toHaveLength(0);
@@ -278,15 +332,16 @@ describe('fileStore — onboarding', () => {
     it("'blank' never overwrites an existing main.yaml", async () => {
       const fs = new InMemoryFileSystem('BlankExisting');
       const content = yamlOf({
+        apiVersion: 'archcanvas/v1',
         project: { name: 'BlankExisting' },
         nodes: [{ id: 'agent-made', type: 'compute/service' }],
       });
-      fs.seed({ '.archcanvas/main.yaml': content });
+      fs.seed({ 'archcanvas/main.yaml': content });
       useFileStore.setState({ fs, status: 'needs_onboarding' });
 
       await useFileStore.getState().completeOnboarding('blank');
 
-      expect(await fs.readFile('.archcanvas/main.yaml')).toBe(content);
+      expect(await fs.readFile('archcanvas/main.yaml')).toBe(content);
       const ids = (useFileStore.getState().project?.root.data.nodes ?? []).map((n) => n.id);
       expect(ids).toContain('agent-made');
     });
@@ -302,29 +357,29 @@ describe('fileStore — onboarding', () => {
       expect(useFileStore.getState().status).toBe('loaded');
     });
 
-    it('creates .archcanvas directory if it does not exist', async () => {
+    it('creates archcanvas directory if it does not exist', async () => {
       const fs = new InMemoryFileSystem('NewDir');
       useFileStore.setState({ fs, status: 'needs_onboarding' });
 
       await useFileStore.getState().completeOnboarding('blank');
 
       // Verify main.yaml was created (which means mkdir was called)
-      const exists = await fs.exists('.archcanvas/main.yaml');
+      const exists = await fs.exists('archcanvas/main.yaml');
       expect(exists).toBe(true);
     });
 
-    it('does not create .archcanvas/.gitignore', async () => {
+    it('does not create archcanvas/.gitignore', async () => {
       const fs = new InMemoryFileSystem('NewDir');
       useFileStore.setState({ fs, status: 'needs_onboarding' });
 
       await useFileStore.getState().completeOnboarding('blank');
 
-      expect(await fs.exists('.archcanvas/.gitignore')).toBe(false);
+      expect(await fs.exists('archcanvas/.gitignore')).toBe(false);
     });
 
-    it('does not fail if .archcanvas already exists', async () => {
+    it('does not fail if archcanvas already exists', async () => {
       const fs = new InMemoryFileSystem('ExistingDir');
-      fs.seed({ '.archcanvas/other.yaml': 'id: other' });
+      fs.seed({ 'archcanvas/other.yaml': 'id: other' });
       useFileStore.setState({ fs, status: 'needs_onboarding' });
 
       await useFileStore.getState().completeOnboarding('blank');

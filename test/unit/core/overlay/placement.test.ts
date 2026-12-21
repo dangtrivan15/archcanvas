@@ -15,7 +15,7 @@ const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
 
 async function runContained(files: Record<string, Record<string, unknown>>) {
   const fs = new InMemoryFileSystem();
-  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`.archcanvas/${p}`, y(d)])));
+  fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, y(d)])));
   const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
@@ -169,7 +169,7 @@ describe('resolvePlacements: from containment', () => {
 
   it('findings carry the canvas file and the node address, and no deployment', async () => {
     const r = await runContained(mainOf([zn('a', { contains: ['api'] }), zn('b', { contains: ['api'] }), svc('api')]));
-    expect(r.findings[0]).toMatchObject({ source: 'integrity', file: '.archcanvas/main.yaml', address: 'main:api' });
+    expect(r.findings[0]).toMatchObject({ source: 'integrity', file: 'archcanvas/main.yaml', address: 'main:api' });
     expect(r.findings[0]).not.toHaveProperty('deployment');
   });
 });
@@ -178,13 +178,13 @@ describe('resolvePlacements: a canvas that failed to load', () => {
   it('does not warn that its ref node is unplaced', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': y(
+      'archcanvas/main.yaml': y(
         mainOf(
           [zn('z', { trust: 'low', contains: ['api'] }), svc('api'), { id: 'svc', ref: 'svc.yaml' }, svc('lone')],
           { trustLevels: ['low'] },
         )['main.yaml'],
       ),
-      '.archcanvas/svc.yaml': 'nodes: [unclosed',
+      'archcanvas/svc.yaml': 'nodes: [unclosed',
     });
     const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);

@@ -3,7 +3,7 @@ import { test } from './helpers/offlineRegistry';
 import { openMemoryProject } from './helpers/memoryProject';
 import { label } from './helpers/zoneProject';
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = 'archcanvas/main.yaml';
 
 // Both zones sit at a stale spot, and dmz draws an edge to its own member.
 const FIXTURE = `apiVersion: v1

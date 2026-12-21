@@ -3,12 +3,12 @@ import { test } from './helpers/offlineRegistry';
 import { openMemoryProject, memoryFiles } from './helpers/memoryProject';
 
 /**
- * A project's own NodeDefs (`.archcanvas/nodedefs/`) load after the project opens, and again
+ * A project's own NodeDefs (`archcanvas/nodedefs/`) load after the project opens, and again
  * whenever the NodeDef watcher sees one change. Nodes of those types are drawn with them
  * either way, from a single open.
  */
 
-const TYPE_FILE = '.archcanvas/nodedefs/local-queue.yaml';
+const TYPE_FILE = 'archcanvas/nodedefs/local-queue.yaml';
 
 const queueType = (shape: string, displayName: string) => `kind: NodeDef
 apiVersion: v1
@@ -39,7 +39,7 @@ const node = (page: Page) => canvas(page).locator('.react-flow__node[data-id="q"
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-  await openMemoryProject(page, { [TYPE_FILE]: queueType('pipe', 'Queue'), '.archcanvas/main.yaml': MAIN }, 'local-types');
+  await openMemoryProject(page, { [TYPE_FILE]: queueType('pipe', 'Queue'), 'archcanvas/main.yaml': MAIN }, 'local-types');
 });
 
 test("a node of the project's own type is drawn with it on the first open", { tag: '@view' }, async ({ page }) => {

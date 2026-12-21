@@ -19,8 +19,8 @@ const service = (id: string) => ({ id, type: 'compute/service' });
 /** The project navigation reads: the root holds `api` and a ref to `svc`, which holds `svcNodes` nodes. */
 function setProject(svcNodes: number, extendsName?: string) {
   const canvases = new Map([
-    [ROOT_CANVAS_KEY, { filePath: '.archcanvas/main.yaml', data: { nodes: [service('api'), { id: 'svc', ref: 'svc.yaml' }] } }],
-    ['svc', { filePath: '.archcanvas/svc.yaml', data: { nodes: Array.from({ length: svcNodes }, (_, i) => service(`n${i}`)) } }],
+    [ROOT_CANVAS_KEY, { filePath: 'archcanvas/main.yaml', data: { nodes: [service('api'), { id: 'svc', ref: 'svc.yaml' }] } }],
+    ['svc', { filePath: 'archcanvas/svc.yaml', data: { nodes: Array.from({ length: svcNodes }, (_, i) => service(`n${i}`)) } }],
   ]);
   useFileStore.setState({ project: { canvases, extends: extendsName } as unknown as ResolvedProject });
 }

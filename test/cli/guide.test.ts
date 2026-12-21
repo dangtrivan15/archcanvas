@@ -77,7 +77,7 @@ describe('guide', () => {
   it('describes projects: entries as git pins', () => {
     expect(GUIDE_MARKDOWN).toContain('link-project-invalid');
     expect(GUIDE_MARKDOWN).toContain('archcanvas update');
-    expect(GUIDE_MARKDOWN).toContain('.archcanvas/vendor/');
+    expect(GUIDE_MARKDOWN).toContain('archcanvas/vendor/');
     expect(GUIDE_MARKDOWN).toContain('https://github.com/acme/');
     expect(GUIDE_MARKDOWN).toContain('GH_TOKEN');
     expect(GUIDE_MARKDOWN).not.toContain('CLI is read-only');

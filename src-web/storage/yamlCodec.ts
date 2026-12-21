@@ -1,4 +1,5 @@
 import { yamlErrorsText } from './errorText';
+import { PROJECT_API_VERSION } from '../core/projectFolder';
 import { LineCounter, Parser, parseDocument, stringify } from 'yaml';
 import type { z } from 'zod/v4';
 import {
@@ -22,7 +23,7 @@ export class ParseError extends Error {
   }
 }
 
-export const SUPPORTED_CANVAS_VERSIONS: readonly string[] = ['v1'];
+export const SUPPORTED_CANVAS_VERSIONS: readonly string[] = ['v1', PROJECT_API_VERSION];
 
 /** A canvas with no `apiVersion` is v0 (the pre-versioning format). */
 export function canvasVersionOf(raw: unknown): 'v0' | 'v1' | { unsupported: string } {

@@ -3,7 +3,7 @@ import { fakeGitHub } from '../helpers/fakeGitHub';
 import { REV, test } from './helpers/githubRoute';
 
 // The base and the extending project mirror test/fixtures/format-v1/extends/{base,local}.
-const BASE = `apiVersion: v1
+const BASE = `apiVersion: archcanvas/v1
 project:
   name: Base
 nodes:
@@ -29,7 +29,7 @@ edges:
     label: artifacts
 `;
 
-const LOCAL = `apiVersion: v1
+const LOCAL = `apiVersion: archcanvas/v1
 extends: app
 projects: { app: { git: https://github.com/fixtures/extends, rev: ${REV}, path: base } }
 nodes:
@@ -69,7 +69,7 @@ async function open(page: Page, withBase: boolean) {
         },
         readFileBytes: async (p: string) => new TextEncoder().encode(files.get(p) ?? ''),
         writeFile: async (p: string, c: string) => { files.set(p, c); },
-        exists: async (p: string) => p === '.archcanvas' || files.has(p),
+        exists: async (p: string) => p === 'archcanvas' || files.has(p),
         mkdir: async () => {},
         listFiles: async () => [...files.keys()],
         listFilesRecursive: async () => [...files.keys()],
@@ -82,10 +82,10 @@ async function open(page: Page, withBase: boolean) {
         // Makes the real opener treat this as a web project; ../base is outside it.
         getRootHandle: () => ({ name }),
       });
-      const files = new Map<string, string>([['.archcanvas/main.yaml', local!]]);
+      const files = new Map<string, string>([['archcanvas/main.yaml', local!]]);
       w.__files__ = files;
       if (injectBase) {
-        const baseFiles = new Map<string, string>([['.archcanvas/main.yaml', base!]]);
+        const baseFiles = new Map<string, string>([['archcanvas/main.yaml', base!]]);
         w.__baseFiles__ = baseFiles;
         const baseFs = makeFs('base', baseFiles);
         w.__archcanvas_baseStore__.getState().setOpenerOverride(async () => baseFs);
@@ -101,7 +101,7 @@ async function open(page: Page, withBase: boolean) {
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 const disk = (page: Page) =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  page.evaluate(() => (window as any).__files__.get('.archcanvas/main.yaml') as string);
+  page.evaluate(() => (window as any).__files__.get('archcanvas/main.yaml') as string);
 const save = (page: Page) =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   page.evaluate(() => (window as any).__archcanvas_fileStore__.getState().save());
@@ -145,7 +145,7 @@ test("editing a base node's field writes only that field to the patch entry on s
   // The rest of the file is untouched.
   expect(saved).toContain('language: Rust');
   expect(saved).not.toContain('agent-runtime');
-  expect(await baseUntouched(page)).toEqual([['.archcanvas/main.yaml', BASE]]);
+  expect(await baseUntouched(page)).toEqual([['archcanvas/main.yaml', BASE]]);
 });
 
 test('deleting a base node writes remove: true; undo restores it', async ({ page }) => {
@@ -162,7 +162,7 @@ test('deleting a base node writes remove: true; undo restores it', async ({ page
   await expect(node(page, 'agent-runtime').locator('.arch-node')).not.toHaveClass(/diff-/);
   await save(page);
   expect(await disk(page)).not.toContain('agent-runtime');
-  expect(await baseUntouched(page)).toEqual([['.archcanvas/main.yaml', BASE]]);
+  expect(await baseUntouched(page)).toEqual([['archcanvas/main.yaml', BASE]]);
 });
 
 test('a node added in this project can be dragged; a base node cannot', async ({ page }) => {

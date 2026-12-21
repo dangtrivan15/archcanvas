@@ -70,7 +70,7 @@ for (const mode of ["light", "dark"] as const) {
       }, mode);
       await page.goto("/");
       await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-      await openMemoryProject(page, { ".archcanvas/main.yaml": NO_NODES }, "frames");
+      await openMemoryProject(page, { "archcanvas/main.yaml": NO_NODES }, "frames");
       await page.evaluate((nodes) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const graphStore = (window as any).__archcanvas_graphStore__;

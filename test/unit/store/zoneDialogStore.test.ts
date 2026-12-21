@@ -18,8 +18,8 @@ const REQ: ZoneDialogRequest = {
 };
 
 function open() {
-  const root: LoadedCanvas = { filePath: '.archcanvas/main.yaml', data: c({ nodes: [{ id: 'sub', ref: 'sub.yaml' }] }) };
-  const sub: LoadedCanvas = { filePath: '.archcanvas/sub.yaml', data: c({ nodes: [] }) };
+  const root: LoadedCanvas = { filePath: 'archcanvas/main.yaml', data: c({ nodes: [{ id: 'sub', ref: 'sub.yaml' }] }) };
+  const sub: LoadedCanvas = { filePath: 'archcanvas/sub.yaml', data: c({ nodes: [] }) };
   useFileStore.setState({
     project: {
       root,
@@ -91,7 +91,7 @@ describe('zoneDialogStore', () => {
   describe('in a project that extends another', () => {
     const base = (name: string) => c({ nodes: [{ id: 'core', type: 'zone/network', displayName: name, contains: ['api'] }, { id: 'api', type: 'compute/service' }] });
     beforeEach(() => {
-      const root: LoadedCanvas = { filePath: '.archcanvas/main.yaml', data: c({ extends: 'core', nodes: [] }) };
+      const root: LoadedCanvas = { filePath: 'archcanvas/main.yaml', data: c({ extends: 'core', nodes: [] }) };
       useFileStore.setState({
         project: { root, canvases: new Map([[ROOT, root]]), byFile: new Map([[root.filePath, root]]), errors: [], extends: 'core' } as never,
         dirtyCanvases: new Set(),

@@ -104,10 +104,10 @@ describe('the canonical form', () => {
 
   it('saveCanvas writes the canonical form for a file loaded with comments', async () => {
     const fs = new InMemoryFileSystem();
-    await fs.writeFile('.archcanvas/main.yaml', fixture('with-comments.yaml'));
+    await fs.writeFile('archcanvas/main.yaml', fixture('with-comments.yaml'));
     const { root } = await loadProject(fs);
     await saveCanvas(fs, root);
-    const written = await fs.readFile('.archcanvas/main.yaml');
+    const written = await fs.readFile('archcanvas/main.yaml');
     expect(written).toBe(serializeCanvas(root.data));
     expect(written).not.toContain('#');
   });
@@ -194,6 +194,10 @@ describe('canvasVersionOf', () => {
     expect(canvasVersionOf({ apiVersion: 'v1' })).toBe('v1');
     expect(canvasVersionOf({ apiVersion: 'v2' })).toEqual({ unsupported: 'v2' });
   });
+  it('archcanvas/v1 is a spelling of v1', () => {
+    expect(canvasVersionOf({ apiVersion: 'archcanvas/v1' })).toBe('v1');
+    expect(() => parseCanvas('apiVersion: archcanvas/v1\nnodes: []\n')).not.toThrow();
+  });
 });
 
 describe('serializeCanvas with PatchCanvas', () => {
@@ -250,11 +254,11 @@ describe('a recursive YAML alias', () => {
   it('in a subsystem file is a file-invalid load issue on that file', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': 'project: { name: P }\nnodes:\n  - { id: s, ref: s.yaml }\n',
-      '.archcanvas/s.yaml': recursive,
+      'archcanvas/main.yaml': 'project: { name: P }\nnodes:\n  - { id: s, ref: s.yaml }\n',
+      'archcanvas/s.yaml': recursive,
     });
     const project = await loadProject(fs);
-    expect(project.errors.map((i) => [i.code, i.file])).toEqual([['file-invalid', '.archcanvas/s.yaml']]);
+    expect(project.errors.map((i) => [i.code, i.file])).toEqual([['file-invalid', 'archcanvas/s.yaml']]);
     expect(project.errors[0].message).not.toContain('call stack');
   });
 });

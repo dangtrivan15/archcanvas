@@ -4,8 +4,8 @@ import type { FileSystem } from '@/platform/fileSystem';
 import { contentHash as h } from '@/storage/contentHash';
 import { createDiskWatcher, type DiskChange, type DiskWatcher } from '@/storage/diskWatcher';
 
-const M = '.archcanvas/main.yaml';
-const S = '.archcanvas/svc-api.yaml';
+const M = 'archcanvas/main.yaml';
+const S = 'archcanvas/svc-api.yaml';
 const CYCLE = 3000 + 500 + 50;
 
 describe('createDiskWatcher', () => {

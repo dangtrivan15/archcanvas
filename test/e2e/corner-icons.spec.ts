@@ -71,9 +71,9 @@ nodes:
 
 const FILES = {
   ...legacyShapeFiles('legacy', ['diamond', 'badge']),
-  '.archcanvas/main.yaml': ROOT,
-  '.archcanvas/pay.yaml': PAY,
-  '.archcanvas/ledger.yaml': LEDGER,
+  'archcanvas/main.yaml': ROOT,
+  'archcanvas/pay.yaml': PAY,
+  'archcanvas/ledger.yaml': LEDGER,
 };
 
 const wrapper = (page: Page, id: string) => page.locator(`[data-testid="main-canvas"] .react-flow__node[data-id="${id}"]`);

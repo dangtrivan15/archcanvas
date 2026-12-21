@@ -15,7 +15,7 @@ import { boxOf, centre, node, type Point } from './helpers/zoneProject';
 // offline registry fixture.
 test.use({ serviceWorkers: 'block', hasTouch: true, isMobile: true, viewport: { width: 834, height: 1194 } });
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = 'archcanvas/main.yaml';
 // Far apart, so the first fit frames them well below the 2x a double-tap can reach.
 const FILES = {
   [MAIN]: `apiVersion: v1
@@ -28,14 +28,14 @@ edges:
   - from: { node: api }
     to: { node: db }
 `,
-  '.archcanvas/pay.yaml': `id: pay
+  'archcanvas/pay.yaml': `id: pay
 type: compute/service
 displayName: Payments
 nodes:
   - { id: gateway, type: compute/service, position: { x: 0, y: 0 } }
   - { id: ledger, ref: ledger.yaml, position: { x: 0, y: 200 } }
 `,
-  '.archcanvas/ledger.yaml': `id: ledger
+  'archcanvas/ledger.yaml': `id: ledger
 type: compute/service
 displayName: Ledger
 nodes:

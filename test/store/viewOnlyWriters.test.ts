@@ -23,7 +23,7 @@ spec:
       protocol: [HTTP]
 `;
 
-const MAIN = 'project:\n  name: P\nnodes:\n  - id: a\n    type: compute/service\n';
+const MAIN = 'apiVersion: archcanvas/v1\nproject:\n  name: P\nnodes:\n  - id: a\n    type: compute/service\n';
 
 function mockStorage(): Storage {
   const m = new Map<string, string>();
@@ -60,10 +60,10 @@ describe('a view-only folder without a project', () => {
   beforeEach(() => { setLocalStorage(mockStorage()); reset(); });
 
   const cases: Record<string, Record<string, string>> = {
-    'no .archcanvas': { 'readme.md': 'x' },
-    'no main.yaml': { '.archcanvas/other.yaml': 'x: 1\n' },
-    'an empty main.yaml': { '.archcanvas/main.yaml': '  \n' },
-    'a main.yaml with no entries': { '.archcanvas/main.yaml': 'project:\n  name: P\nnodes: []\nedges: []\nentities: []\n' },
+    'no archcanvas': { 'readme.md': 'x' },
+    'no main.yaml': { 'archcanvas/other.yaml': 'x: 1\n' },
+    'an empty main.yaml': { 'archcanvas/main.yaml': '  \n' },
+    'a main.yaml with no entries': { 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: P\nnodes: []\nedges: []\nentities: []\n' },
   };
   for (const [name, files] of Object.entries(cases)) {
     it(`ends in an error for ${name}, never onboarding`, async () => {
@@ -94,7 +94,7 @@ describe('writers on a view-only source', () => {
   });
 
   it('save is silent: resolves, no writes, no error', async () => {
-    const { source, writeCount } = await snapshot({ '.archcanvas/main.yaml': MAIN });
+    const { source, writeCount } = await snapshot({ 'archcanvas/main.yaml': MAIN });
     await useFileStore.getState().openProject(source);
     expect(useFileStore.getState().status).toBe('loaded');
     useFileStore.getState().markDirty('__root__');
@@ -104,7 +104,7 @@ describe('writers on a view-only source', () => {
   });
 
   it('saveAll is silent too', async () => {
-    const { source, writeCount } = await snapshot({ '.archcanvas/main.yaml': MAIN });
+    const { source, writeCount } = await snapshot({ 'archcanvas/main.yaml': MAIN });
     await useFileStore.getState().openProject(source);
     useFileStore.getState().markDirty('__root__');
     await useFileStore.getState().saveAll(source.fs);
@@ -128,7 +128,7 @@ describe('watchers follow the source', () => {
   });
 
   it('starts no watcher for an unwatched source', async () => {
-    const { source } = await snapshot({ '.archcanvas/main.yaml': MAIN, '.archcanvas/nodedefs/x.yaml': NODEDEF });
+    const { source } = await snapshot({ 'archcanvas/main.yaml': MAIN, 'archcanvas/nodedefs/x.yaml': NODEDEF });
     const reads = (['readFile', 'stat', 'listFiles', 'exists'] as const).map((m) => vi.spyOn(source.fs, m));
     const timers = vi.getTimerCount();
     await useFileStore.getState().openProject(source);
@@ -140,22 +140,22 @@ describe('watchers follow the source', () => {
   });
 
   it('opening a writable project after a copy restarts both watchers, once each', async () => {
-    const { source } = await snapshot({ '.archcanvas/main.yaml': MAIN });
+    const { source } = await snapshot({ 'archcanvas/main.yaml': MAIN });
     await useFileStore.getState().openProject(source);
     await vi.advanceTimersByTimeAsync(5_000);
     const idle = vi.getTimerCount();
 
     const live = async (name: string) => {
       const mem = new InMemoryFileSystem(name);
-      await mem.writeFile('.archcanvas/main.yaml', MAIN);
-      await mem.writeFile('.archcanvas/nodedefs/x.yaml', NODEDEF);
+      await mem.writeFile('archcanvas/main.yaml', MAIN);
+      await mem.writeFile('archcanvas/nodedefs/x.yaml', NODEDEF);
       const diskPolls = vi.spyOn(mem, 'exists');
       const typePolls = vi.spyOn(mem, 'listFiles');
       return {
         mem,
         // The disk watcher checks main.yaml; the type watcher lists nodedefs/.
-        disk: () => diskPolls.mock.calls.filter(([p]) => p === '.archcanvas/main.yaml').length,
-        types: () => typePolls.mock.calls.filter(([p]) => p === '.archcanvas/nodedefs').length,
+        disk: () => diskPolls.mock.calls.filter(([p]) => p === 'archcanvas/main.yaml').length,
+        types: () => typePolls.mock.calls.filter(([p]) => p === 'archcanvas/nodedefs').length,
       };
     };
 
@@ -181,7 +181,7 @@ describe('watchers follow the source', () => {
     expect(vi.getTimerCount()).toBeLessThanOrEqual(running);
 
     // Back to a copy: both stop, nothing is left running.
-    const { source: copy } = await snapshot({ '.archcanvas/main.yaml': MAIN });
+    const { source: copy } = await snapshot({ 'archcanvas/main.yaml': MAIN });
     await useFileStore.getState().openProject(copy);
     await vi.advanceTimersByTimeAsync(1_000);
     const [bDisk, bTypes] = [b.disk(), b.types()];

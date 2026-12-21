@@ -1,0 +1,13 @@
+apiVersion: archcanvas/v1
+project:
+  name: Base
+nodes:
+  - id: api
+    type: compute/service
+    args: { language: TypeScript }
+  - id: legacy-queue
+    type: messaging/message-queue
+edges:
+  - from: { node: api }
+    to: { node: legacy-queue }
+    protocol: AMQP

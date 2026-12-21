@@ -16,7 +16,7 @@
     "test:unit": "vitest run --project unit",
     "test:e2e": "npm run build && npm run test:e2e-no-bridge",
     "test:e2e-no-bridge": "playwright test --config playwright.config.no-bridge.ts --project=chromium",
-    "test:e2e:webkit": "playwright test --config playwright.config.no-bridge.ts --project=webkit-desktop --project=webkit-ipad",
+    "test:e2e:webkit": "playwright test --config playwright.config.no-bridge.ts --project=webkit-desktop --project=webkit-ipad --project=webkit-desktop-copy --project=webkit-ipad-copy",
     "lint": "eslint src-web/ src-cli/",
     "test:visual": "playwright test --config playwright.config.visual.ts",
     "test:visual-update": "playwright test --config playwright.config.visual.ts --update-snapshots",

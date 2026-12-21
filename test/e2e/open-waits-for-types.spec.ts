@@ -27,7 +27,7 @@ spec:
     - { name: out, direction: outbound, protocol: [HTTP] }
 `;
 
-const mainYaml = (withZone: boolean) => `apiVersion: v1
+const mainYaml = (withZone: boolean) => `apiVersion: archcanvas/v1
 project:
   name: own-types
 nodes:
@@ -69,7 +69,7 @@ async function servePickedFolder(page: Page, main: string, delays: Delays) {
       (window as any).showDirectoryPicker = async () => {
         const opfs = await navigator.storage.getDirectory();
         const root = await opfs.getDirectoryHandle(`own-types-${Math.random().toString(36).slice(2)}`, { create: true });
-        const dir = await root.getDirectoryHandle('.archcanvas', { create: true });
+        const dir = await root.getDirectoryHandle('archcanvas', { create: true });
         await put(dir, 'main.yaml', main);
         await put(await dir.getDirectoryHandle('nodedefs', { create: true }), typeFile, queue);
         return root;

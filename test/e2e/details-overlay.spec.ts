@@ -15,20 +15,20 @@ import { MOVE_TOLERANCE_PX } from '../../src-web/lib/touchGestures';
 
 // Two subsystems: pay on the right, under where the panel opens; orders on the left, clear of it.
 const FILES = {
-  '.archcanvas/main.yaml': `apiVersion: v1
+  'archcanvas/main.yaml': `apiVersion: v1
 project: { name: Dive }
 nodes:
   - { id: api, type: compute/service, displayName: API, position: { x: 0, y: 0 } }
   - { id: pay, ref: pay.yaml, position: { x: 600, y: 0 } }
   - { id: orders, ref: orders.yaml, position: { x: 0, y: 300 } }
 `,
-  '.archcanvas/pay.yaml': `id: pay
+  'archcanvas/pay.yaml': `id: pay
 type: compute/service
 displayName: Payments
 nodes:
   - { id: gateway, type: compute/service, position: { x: 0, y: 0 } }
 `,
-  '.archcanvas/orders.yaml': `id: orders
+  'archcanvas/orders.yaml': `id: orders
 type: compute/service
 displayName: Orders
 nodes:

@@ -1,0 +1,11 @@
+apiVersion: archcanvas/v1
+extends: upstream
+projects:
+  upstream:
+    git: https://github.com/fixtures/linked
+    rev: 0123456789abcdef0123456789abcdef01234567
+    path: upstream
+nodes:
+  - id: extra
+    type: compute/worker
+    add: true

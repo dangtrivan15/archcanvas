@@ -24,7 +24,7 @@ const THREE_IN_A_ROW = project(
 async function open(page: Page, main: string, edgeCount: number) {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
-  await openMemoryProject(page, { '.archcanvas/main.yaml': main }, 'dash');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': main }, 'dash');
   await expect(page.locator('.edge-async')).toHaveCount(edgeCount);
   await waitForViewportToSettle(page);
 }

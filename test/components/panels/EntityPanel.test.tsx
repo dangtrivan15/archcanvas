@@ -87,7 +87,7 @@ function makeProject(opts: {
     edges: opts.rootEdges ?? [],
     entities: opts.rootEntities ?? [],
   };
-  const root = makeCanvas(rootData, '.archcanvas/main.yaml');
+  const root = makeCanvas(rootData, 'archcanvas/main.yaml');
   const canvases = new Map<string, LoadedCanvas>();
   canvases.set(ROOT_CANVAS_KEY, root);
 

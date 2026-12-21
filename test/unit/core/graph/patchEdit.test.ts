@@ -55,7 +55,7 @@ function ctx(patch: Record<string, unknown>, registry?: NodeDefRegistry): PatchC
     canvasId: ROOT,
     baseName: 'core',
     base,
-    own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true },
+    own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true },
   })!;
   return { patch: p, base, combined, registry };
 }
@@ -129,7 +129,7 @@ describe('patchUpdateNode on a base node', () => {
     const zones = ['eu', 'us'];
     const b = c({ nodes: [{ id: 'api', type: 'compute/service', args: { runtime: 'node', zones } }] });
     const p = c({ nodes: [{ id: 'api', args: { runtime: 'go' } }] });
-    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: b, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: b, own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true } })!;
     const out = data(patchUpdateNode({ patch: p, base: b, combined }, 'api', { args: { runtime: 'go', zones, mirror: zones } as never }));
     const written = (out.nodes![0] as unknown as { args: { mirror: string[] } }).args.mirror;
     expect(written).toEqual(['eu', 'us']);
@@ -281,7 +281,7 @@ describe('patchUpdateNode: contains on a base zone', () => {
       canvasId: ROOT,
       baseName: 'core',
       base: zoneBase,
-      own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true },
+      own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true },
     })!;
     return { patch: p, base: zoneBase, combined };
   };
@@ -405,12 +405,12 @@ describe('patch edges', () => {
     const baseCb = c({ ...base, edges: [{ from: { node: 'api' }, to: { node: 'db' }, callback: true }] });
     const mk = (patch: Record<string, unknown>): PatchCtx => {
       const p = c(patch);
-      const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: baseCb, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+      const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: baseCb, own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true } })!;
       return { patch: p, base: baseCb, combined };
     };
     const cleared = data(patchUpdateEdge(mk({}), { from: { node: 'api' }, to: { node: 'db' } }, { callback: undefined }));
     expect(cleared.edges).toEqual([{ from: { node: 'api' }, to: { node: 'db' }, callback: null }]);
-    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: baseCb, own: { data: cleared, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: baseCb, own: { data: cleared, filePath: 'archcanvas/main.yaml', isPatch: true } })!;
     expect(combined.canvas.edges![0].callback).toBeUndefined();
     // A set then clear on a base edge without the flag leaves no entry.
     const c1 = ctx({ edges: [{ ...apiDb, callback: true }] });
@@ -486,7 +486,7 @@ describe('patch edges between the same two nodes that differ by port', () => {
   const p2 = { from: { node: 'api', port: 'p2' }, to: { node: 'db' }, label: 'two' };
   const twoEdges = c({ ...base, edges: [p1, p2] });
   const combine = (p: Canvas) =>
-    composeCanvas({ canvasId: ROOT, baseName: 'core', base: twoEdges, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    composeCanvas({ canvasId: ROOT, baseName: 'core', base: twoEdges, own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true } })!;
   const mk = (patch: Record<string, unknown>): PatchCtx => {
     const p = c(patch);
     return { patch: p, base: twoEdges, combined: combine(p) };
@@ -641,11 +641,11 @@ describe('an edge with a port on one end only, next to one with both ports', () 
   });
   const halfCtx = (): PatchCtx => {
     const patch = c({ edges: [] });
-    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: halfBase, own: { data: patch, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: halfBase, own: { data: patch, filePath: 'archcanvas/main.yaml', isPatch: true } })!;
     return { patch, base: halfBase, combined };
   };
   const shown = (patch: Canvas) =>
-    (composeCanvas({ canvasId: ROOT, baseName: 'core', base: halfBase, own: { data: patch, filePath: '.archcanvas/main.yaml', isPatch: true } })!.canvas.edges ?? [])
+    (composeCanvas({ canvasId: ROOT, baseName: 'core', base: halfBase, own: { data: patch, filePath: 'archcanvas/main.yaml', isPatch: true } })!.canvas.edges ?? [])
       .map((e) => `${e.from.port ?? ''}>${e.to.port ?? ''} ${e.label}`);
   const fromOnly = { from: { node: 'a', port: 'p' }, to: { node: 'b' } };
 
@@ -676,7 +676,7 @@ describe('patchRemoveNode scrubs zone contains', () => {
       canvasId: ROOT,
       baseName: 'core',
       base: zbase,
-      own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true },
+      own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true },
     })!;
     return { patch: p, base: zbase, combined };
   };
@@ -739,7 +739,7 @@ describe('patchRemoveNode scrubs zone contains', () => {
     });
     const mk = (patch: Record<string, unknown>): PatchCtx => {
       const p = c(patch);
-      const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: b0, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+      const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: b0, own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true } })!;
       return { patch: p, base: b0, combined };
     };
     const zone = { id: 'z', type: 'zone/group', add: true };
@@ -775,7 +775,7 @@ describe('patchRemoveNode scrubs zone acceptsFrom and default', () => {
       canvasId: ROOT,
       baseName: 'core',
       base: zbase,
-      own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true },
+      own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true },
     })!;
     return { patch: p, base: zbase, combined };
   };
@@ -840,7 +840,7 @@ describe('patchRemoveNode scrubs zone acceptsFrom and default', () => {
   it('with no base default the key is deleted, not nulled', () => {
     const nb = c({ nodes: [{ id: 'api', type: 'compute/service' }] });
     const p = c({ default: 'a', nodes: [own('a')] });
-    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: nb, own: { data: p, filePath: '.archcanvas/main.yaml', isPatch: true } })!;
+    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: nb, own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true } })!;
     const out = data(patchRemoveNode({ patch: p, base: nb, combined }, 'a'));
     expect('default' in out).toBe(false);
   });

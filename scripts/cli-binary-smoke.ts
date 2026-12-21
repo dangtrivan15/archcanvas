@@ -16,10 +16,10 @@ function exec(args: string[]) {
 }
 
 try {
-  mkdirSync(join(project, '.archcanvas'));
+  mkdirSync(join(project, 'archcanvas'));
   writeFileSync(
-    join(project, '.archcanvas', 'main.yaml'),
-    'project:\n  name: Smoke\nnodes:\n  - id: svc\n    type: compute/service\n',
+    join(project, 'archcanvas', 'main.yaml'),
+    'apiVersion: archcanvas/v1\nproject:\n  name: Smoke\nnodes:\n  - id: svc\n    type: compute/service\n',
   );
 
   const version = exec(['version', '--json']);
@@ -36,7 +36,7 @@ try {
   // commit from GitHub (this script needs network access and runs only at release time).
   const cluster = join(pinned, 'cluster');
   cpSync(resolve(import.meta.dir, '..', 'test/fixtures/format-v1/extends/cluster'), cluster, { recursive: true });
-  const clusterMain = join(cluster, '.archcanvas', 'main.yaml');
+  const clusterMain = join(cluster, 'archcanvas', 'main.yaml');
   const pinLine = /^projects:.*$/m;
   const pin =
     'projects: { app: { git: https://github.com/dangtrivan15/archcanvas, rev: a77092089ae02b7755e2a740624a6d5337b3b873, path: test/fixtures/format-v1/extends/base } }';
@@ -54,13 +54,13 @@ try {
 
   // Symbolic links, checked in the shipped runtime: none is followed, wherever it leads, each is
   // named by validate, and nothing from a linked file is printed.
-  mkdirSync(join(linked, 'project', '.archcanvas'), { recursive: true });
+  mkdirSync(join(linked, 'project', 'archcanvas'), { recursive: true });
   mkdirSync(join(linked, 'outside'));
   writeFileSync(join(linked, 'outside', 'secret.yaml'), 'smoke_secret: must-not-print\n');
-  const canvases = join(linked, 'project', '.archcanvas');
+  const canvases = join(linked, 'project', 'archcanvas');
   writeFileSync(
     join(canvases, 'main.yaml'),
-    'project:\n  name: Links\nnodes:\n  - id: away\n    ref: away.yaml\n  - id: near\n    ref: near.yaml\n',
+    'apiVersion: archcanvas/v1\nproject:\n  name: Links\nnodes:\n  - id: away\n    ref: away.yaml\n  - id: near\n    ref: near.yaml\n',
   );
   symlinkSync('../../outside/secret.yaml', join(canvases, 'away.yaml'));
   writeFileSync(join(canvases, 'real-near.yaml'), 'nodes:\n  - id: db\n    type: data/database\n');
@@ -74,13 +74,13 @@ try {
   assert.deepEqual(
     linkFindings.filter((f) => f.id === 'ref-load-failed').map((f) => f.message).sort(),
     [
-      "Failed to load ref 'away.yaml': .archcanvas/away.yaml is a symbolic link, which ArchCanvas does not follow",
-      "Failed to load ref 'near.yaml': .archcanvas/near.yaml is a symbolic link, which ArchCanvas does not follow",
+      "Failed to load ref 'away.yaml': archcanvas/away.yaml is a symbolic link, which ArchCanvas does not follow",
+      "Failed to load ref 'near.yaml': archcanvas/near.yaml is a symbolic link, which ArchCanvas does not follow",
     ],
   );
   assert.deepEqual(
     linkFindings.filter((f) => f.id === 'symlink-ignored').map((f) => f.file),
-    ['.archcanvas/away.yaml', '.archcanvas/near.yaml'],
+    ['archcanvas/away.yaml', 'archcanvas/near.yaml'],
   );
   for (const canvas of ['away', 'near']) {
     const r = spawnSync(bin, ['resolve', '--canvas', canvas, '--root', root], { encoding: 'utf-8' });

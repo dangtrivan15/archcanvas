@@ -17,7 +17,7 @@ import { duration, ease } from '@/lib/motion';
  * Full-screen gate shown when no project is open (fileStore.fs === null).
  *
  * Provides a single "Open…" action that picks a directory. The system
- * auto-detects new vs existing projects by checking for .archcanvas/main.yaml.
+ * auto-detects new vs existing projects by checking for archcanvas/main.yaml.
  * Without folder access (Safari, Firefox, every iPad browser) it is "Open a folder
  * to view" instead: the folder's project is copied and opened view only.
  *
@@ -191,7 +191,7 @@ export function ProjectGate() {
               </button>
             </Shine>
             <p className="text-xs text-muted-foreground">
-              ArchCanvas copies the project&apos;s <code className="font-mono">.archcanvas</code> files and opens them view only.
+              ArchCanvas copies the project&apos;s <code className="font-mono">archcanvas</code> files and opens them view only.
             </p>
             <p className="text-xs text-muted-foreground">Adding ArchCanvas to the Home Screen keeps copies longer.</p>
           </motion.div>

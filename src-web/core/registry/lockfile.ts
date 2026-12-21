@@ -3,12 +3,13 @@ import { parse, stringify } from 'yaml';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { NodeDefRegistry } from './core';
 import type { NodeDef } from '@/types';
+import { PROJECT_FOLDER, projectPath } from '@/core/projectFolder';
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-const LOCKFILE_PATH = '.archcanvas/registry.lock.yaml';
+const LOCKFILE_PATH = projectPath('registry.lock.yaml');
 const LOCKFILE_VERSION = 1;
 
 const LOCKFILE_HEADER = [
@@ -134,12 +135,12 @@ export async function loadLockfile(
 }
 
 /**
- * Write a lockfile to disk, creating the .archcanvas/ directory if needed.
+ * Write a lockfile to disk, creating the archcanvas/ directory if needed.
  */
 export async function saveLockfile(
   fs: FileSystem,
   data: LockfileData,
 ): Promise<void> {
-  await fs.mkdir('.archcanvas');
+  await fs.mkdir(PROJECT_FOLDER);
   await fs.writeFile(LOCKFILE_PATH, serializeLockfile(data));
 }

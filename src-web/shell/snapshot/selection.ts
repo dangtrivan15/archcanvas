@@ -1,10 +1,11 @@
 // Which picked files make up a project copy. Decided from paths alone; the only files read are main.yaml ones.
 import { parse } from 'yaml';
-import { NO_PROJECT_TEXT } from '../../platform/projectSource';
+import { NO_PROJECT_TEXT, NOT_A_PROJECT_TEXT } from '../../platform/projectSource';
 import { MAX_BYTES, MAX_FILES } from '../../storage/pins/github';
 import { PinError, copyDir, parsePin, type Pin } from '../../storage/pins/pin';
+import { PROJECT_FOLDER, isProjectManifest } from '../../core/projectFolder';
 
-/** `path` is relative to the copy's root and starts with `.archcanvas/`. */
+/** `path` is relative to the copy's root and starts with `archcanvas/`. */
 export interface PickedFile {
   path: string;
   file: File;
@@ -12,9 +13,8 @@ export interface PickedFile {
 
 export type Selection = { ok: true; name: string; files: PickedFile[] } | { ok: false; reason: string };
 
-const PROJECT_DIR = '.archcanvas';
-const MAIN = `${PROJECT_DIR}/main.yaml`;
-const VENDOR = `${PROJECT_DIR}/vendor/`;
+const MAIN = `${PROJECT_FOLDER}/main.yaml`;
+const VENDOR = `${PROJECT_FOLDER}/vendor/`;
 const MB = 1024 * 1024;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -22,7 +22,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * `bytes` as text when they are UTF-8, else null. The app reads `.archcanvas/` only as text. `keepBom` keeps a
+ * `bytes` as text when they are UTF-8, else null. The app reads `archcanvas/` only as text. `keepBom` keeps a
  * leading byte-order mark, so writing the text back gives the same bytes.
  */
 export function utf8Text(bytes: Uint8Array, keepBom = false): string | null {
@@ -61,18 +61,29 @@ function pinsOf(doc: Record<string, unknown> | null): Pin[] {
 
 /**
  * Where the project sits in the pick. `<input webkitdirectory>` paths start with the picked folder's name.
- * `strip` is what is cut off so paths start at `.archcanvas/`: the folder's name for a repo folder,
- * nothing when the `.archcanvas` folder itself was picked.
+ * `strip` is what is cut off so paths start at `archcanvas/`: the folder's name for a repo folder,
+ * nothing when the `archcanvas` folder itself was picked. A candidate counts only when its main.yaml
+ * carries the project marker; a repo folder is tried before the `archcanvas` folder itself, so a repo that is
+ * named `archcanvas` resolves to the repo. `unmarked`: there was a candidate main.yaml, but none with the marker.
  */
-function locate(files: File[]): { folder: string; strip: string } | null {
+async function locate(files: File[]): Promise<{ folder: string; strip: string } | 'unmarked' | null> {
+  let direct: File | undefined;
   let repoFolder: string | undefined;
+  let repoMain: File | undefined;
   for (const file of files) {
     const rel = file.webkitRelativePath ?? '';
-    if (rel === MAIN) return { folder: PROJECT_DIR, strip: '' };
+    if (rel === MAIN) direct = file;
     const slash = rel.indexOf('/');
-    if (repoFolder === undefined && slash > 0 && rel.slice(slash + 1) === MAIN) repoFolder = rel.slice(0, slash);
+    if (repoMain === undefined && slash > 0 && rel.slice(slash + 1) === MAIN) {
+      repoFolder = rel.slice(0, slash);
+      repoMain = file;
+    }
   }
-  return repoFolder === undefined ? null : { folder: repoFolder, strip: `${repoFolder}/` };
+  if (repoMain && repoFolder !== undefined && isProjectManifest(await repoMain.text())) {
+    return { folder: repoFolder, strip: `${repoFolder}/` };
+  }
+  if (direct && isProjectManifest(await direct.text())) return { folder: PROJECT_FOLDER, strip: '' };
+  return repoMain || direct ? 'unmarked' : null;
 }
 
 /** The vendor folders of every pin main.yaml declares, and of each kept base's own pins, transitively. */
@@ -101,14 +112,15 @@ function nameProblem(path: string): string | null {
 }
 
 /**
- * The files to copy from a picked folder: its `.archcanvas/**`, and under `vendor/` only the revisions the
- * project's pins reach. Accepts a folder holding `.archcanvas/main.yaml`, or the `.archcanvas` folder itself.
+ * The files to copy from a picked folder: its `archcanvas/**`, and under `vendor/` only the revisions the
+ * project's pins reach. Accepts a folder holding `archcanvas/main.yaml`, or the `archcanvas` folder itself.
  */
 export async function selectProjectFiles(files: File[]): Promise<Selection> {
-  const at = locate(files);
+  const at = await locate(files);
   if (!at) return { ok: false, reason: NO_PROJECT_TEXT };
+  if (at === 'unmarked') return { ok: false, reason: NOT_A_PROJECT_TEXT };
 
-  const prefix = `${at.strip}${PROJECT_DIR}/`;
+  const prefix = `${at.strip}${PROJECT_FOLDER}/`;
   const byPath = new Map<string, File>();
   for (const file of files) {
     const rel = file.webkitRelativePath ?? '';

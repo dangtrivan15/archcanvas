@@ -364,7 +364,7 @@ describe('loadLockfile', () => {
 
   it('parses valid lockfile from disk', async () => {
     const fs = makeMockFs({
-      '.archcanvas/registry.lock.yaml': validLockfileYaml(),
+      'archcanvas/registry.lock.yaml': validLockfileYaml(),
     });
     const result = await loadLockfile(fs);
     expect(result).not.toBeNull();
@@ -373,7 +373,7 @@ describe('loadLockfile', () => {
 
   it('returns null for corrupt file', async () => {
     const fs = makeMockFs({
-      '.archcanvas/registry.lock.yaml': '{{{invalid',
+      'archcanvas/registry.lock.yaml': '{{{invalid',
     });
     const result = await loadLockfile(fs);
     expect(result).toBeNull();
@@ -389,9 +389,9 @@ describe('saveLockfile', () => {
       entries: {},
     };
     await saveLockfile(fs, data);
-    expect(fs.mkdir).toHaveBeenCalledWith('.archcanvas');
+    expect(fs.mkdir).toHaveBeenCalledWith('archcanvas');
     expect(fs.writeFile).toHaveBeenCalledWith(
-      '.archcanvas/registry.lock.yaml',
+      'archcanvas/registry.lock.yaml',
       expect.stringContaining('lockfileVersion: 1'),
     );
   });

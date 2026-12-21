@@ -20,7 +20,7 @@ const baseRoot = c({
 /** An extending project whose own main.yaml adds one node to a base with two nodes and one edge. */
 function open(status: 'ready' | 'loading') {
   const root = {
-    filePath: '.archcanvas/main.yaml',
+    filePath: 'archcanvas/main.yaml',
     data: c({ nodes: [{ id: 'cache', type: 'data/cache', add: true }] }),
   };
   useFileStore.setState({

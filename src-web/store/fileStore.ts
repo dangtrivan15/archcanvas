@@ -3,7 +3,13 @@ import { filesOnDisk, noteSessionFile, resetSessionFiles } from '../storage/sess
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { ProjectSource } from '../platform/projectSource';
-import { localFolderSource, NO_PROJECT_TEXT, VIEW_ONLY_TEXT } from '../platform/projectSource';
+import {
+  localFolderSource,
+  NO_PROJECT_TEXT,
+  NOT_A_PROJECT_TEXT,
+  PROJECT_FOLDER_PICKED_TEXT,
+  VIEW_ONLY_TEXT,
+} from '../platform/projectSource';
 import { projectWritable } from './editGate';
 import type { FilePicker } from '../platform/filePicker';
 import type { CopyMeta, Selection, SnapshotStore } from '../shell/snapshot';
@@ -27,6 +33,7 @@ import { useBaseStore, declaredBaseEntry, pinIdentity } from './baseStore';
 import { useRegistryStore } from './registryStore';
 import { settleWithin } from '../lib/settleWithin';
 import { loadNodeFonts } from '../lib/nodeFonts';
+import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest, PROJECT_API_VERSION } from '../core/projectFolder';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -259,7 +266,7 @@ interface FileStoreState {
    * Abandon onboarding and return to the ProjectGate. Used when the user
    * opened the wrong folder and wants to pick a different project. Because
    * nothing is written to disk until an onboarding option is chosen, this is
-   * a pure in-memory reset — no `.archcanvas` cleanup is needed.
+   * a pure in-memory reset — no `archcanvas` cleanup is needed.
    */
   cancelOnboarding: () => void;
 }
@@ -278,6 +285,15 @@ function withCanvas(project: ResolvedProject, canvasId: string, next: LoadedCanv
   const byFile = new Map(project.byFile);
   byFile.set(next.filePath, next);
   return { ...project, root: canvasId === ROOT_CANVAS_KEY ? next : project.root, canvases, byFile };
+}
+
+/** A marked `main.yaml` at the top: `fs` is a project's own `archcanvas` folder, not the folder that holds it. */
+async function isProjectFolderItself(fs: FileSystem): Promise<boolean> {
+  try {
+    return (await fs.exists('main.yaml')) && isProjectManifest(await fs.readFile('main.yaml'));
+  } catch {
+    return false;
+  }
 }
 
 /** True when `path` does not exist or holds only whitespace. */
@@ -326,7 +342,7 @@ export function neverWrittenReachableFrom(project: ResolvedProject | null | unde
     const canvas = queue.shift()!;
     for (const node of canvas.data.nodes ?? []) {
       if (!('ref' in node) || typeof node.ref !== 'string') continue;
-      const id = byFile.get(`.archcanvas/${node.ref}`);
+      const id = byFile.get(projectPath(node.ref));
       if (id === undefined || seen.has(id)) continue;
       seen.add(id);
       const child = project.canvases.get(id)!;
@@ -340,7 +356,7 @@ export function neverWrittenReachableFrom(project: ResolvedProject | null | unde
 }
 
 /**
- * How long opening a project waits for its own types (`.archcanvas/nodedefs/`). After that it opens
+ * How long opening a project waits for its own types (`archcanvas/nodedefs/`). After that it opens
  * with the built-ins, and the project's types replace them when they arrive.
  */
 export const TYPE_LOAD_WAIT_MS = 2000;
@@ -431,30 +447,37 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       }
 
       // A folder with no project asks the writer to scaffold one; a source that can't be written has none to offer.
-      // Capabilities are read here, at the moment of use.
-      const noProject = () => {
-        if (source.capabilities.write) set({ source, fs, status: 'needs_onboarding', error: null });
+      // Capabilities are read here, at the moment of use. Onboarding inside a project's own folder would put a
+      // second project in it, so that pick is refused.
+      const noProject = async () => {
+        if (await isProjectFolderItself(fs)) set({ status: 'error', error: PROJECT_FOLDER_PICKED_TEXT });
+        else if (source.capabilities.write) set({ source, fs, status: 'needs_onboarding', error: null });
         else set({ status: 'error', error: NO_PROJECT_TEXT });
       };
 
-      // 1. Check if .archcanvas/ exists
-      const dirExists = await fs.exists('.archcanvas');
+      // 1. Check if archcanvas/ exists
+      const dirExists = await fs.exists(PROJECT_FOLDER);
       if (!dirExists) {
-        noProject();
+        await noProject();
         return;
       }
 
       // 2. Check if main.yaml exists
-      const fileExists = await fs.exists('.archcanvas/main.yaml');
+      const fileExists = await fs.exists(MAIN_PATH);
       if (!fileExists) {
-        noProject();
+        await noProject();
         return;
       }
 
       // 3. Check if main.yaml has content
-      const content = await fs.readFile('.archcanvas/main.yaml');
+      const content = await fs.readFile(MAIN_PATH);
       if (content.trim() === '') {
-        noProject();
+        await noProject();
+        return;
+      }
+      // Someone else's file: onboarding's template path would overwrite it.
+      if (!isProjectManifest(content)) {
+        set({ status: 'error', error: NOT_A_PROJECT_TEXT });
         return;
       }
 
@@ -471,7 +494,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // A root that extends another project is never empty, even with no entries of its own:
       // it may hold only `extends`, `trustLevels` or `default`, and onboarding would overwrite it.
       if (!data.extends && !data.nodes?.length && !data.edges?.length && !data.entities?.length) {
-        noProject();
+        await noProject();
         return;
       }
 
@@ -879,7 +902,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     }
     try {
       const project = await loadProjectFile(fs);
-      // Every file already under `.archcanvas`, loaded or not: a new file must not take one.
+      // Every file already under `archcanvas`, loaded or not: a new file must not take one.
       for (const name of await filesOnDisk(fs)) noteSessionFile(name);
       if (!typesLoaded) await Promise.all([loadOwnTypes(fs), nodeFonts]);
       set({ project, ...(source ? { source } : {}), fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null });
@@ -911,7 +934,7 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
     // Return to the ProjectGate (App renders it whenever fs === null).
     // recentProjects is deliberately preserved so the gate still shows
     // history. No disk cleanup: the misclicked folder was only bound in
-    // memory — .archcanvas is created lazily in completeOnboarding().
+    // memory — archcanvas is created lazily in completeOnboarding().
     set({
       source: null,
       fs: null,
@@ -927,14 +950,21 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
   completeOnboarding: async (type, template) => {
     const { fs } = get();
     if (!fs) return;
-    // Scaffolding writes `.archcanvas/`; a view-only source never gets that far.
+    // Scaffolding writes `archcanvas/`; a view-only source never gets that far.
     if (!projectWritable()) return;
 
     const name = fs.getName();
 
-    // 1. Scaffold .archcanvas/
-    if (!(await fs.exists('.archcanvas'))) {
-      await fs.mkdir('.archcanvas');
+    // 0. Never write over someone else's main.yaml: one without the project
+    // marker that appeared while the wizard was open is not ours to replace.
+    if (!(await isMissingOrEmpty(fs, MAIN_PATH)) && !isProjectManifest(await fs.readFile(MAIN_PATH))) {
+      set({ status: 'error', error: NOT_A_PROJECT_TEXT });
+      return;
+    }
+
+    // 1. Scaffold archcanvas/
+    if (!(await fs.exists(PROJECT_FOLDER))) {
+      await fs.mkdir(PROJECT_FOLDER);
     }
 
     // 2. Write main.yaml
@@ -942,17 +972,18 @@ export const useFileStore = create<FileStoreState>((set, get) => ({
       // Template path: write the template's canvas data as main.yaml
       const { applyTemplate } = await import('../core/templates/apply');
       await applyTemplate(fs, template);
-    } else if (await isMissingOrEmpty(fs, '.archcanvas/main.yaml')) {
+    } else if (await isMissingOrEmpty(fs, MAIN_PATH)) {
       // 'blank' and 'agent' never overwrite a main.yaml that has content
       // (a coding agent may have written one while the wizard was open). A
       // missing or whitespace-only file is what openProject routes to the wizard.
       const mainYaml = serializeCanvas({
+        apiVersion: PROJECT_API_VERSION,
         project: { name, description: '', version: '1.0.0' },
         nodes: [],
         edges: [],
         entities: [],
       });
-      await fs.writeFile('.archcanvas/main.yaml', mainYaml);
+      await fs.writeFile(MAIN_PATH, mainYaml);
     }
 
     // 3. Load the project (bypass onboarding checks — user already chose)

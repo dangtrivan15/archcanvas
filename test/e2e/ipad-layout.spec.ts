@@ -25,7 +25,7 @@ const SIZES = [
   { width: 1366, height: 1024, overlay: false },
 ];
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = 'archcanvas/main.yaml';
 const FILES = {
   [MAIN]: `apiVersion: v1
 project: { name: Tablet }

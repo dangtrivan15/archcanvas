@@ -1,0 +1,8 @@
+{
+  "git": "https://github.com/fixtures/extends",
+  "rev": "0123456789abcdef0123456789abcdef01234567",
+  "path": "base",
+  "files": {
+    "archcanvas/main.yaml": "e124712a947997b404a49100e92b0565dee879c2"
+  }
+}

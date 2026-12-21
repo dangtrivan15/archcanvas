@@ -8,13 +8,13 @@ import { memoryFiles, openMemoryProject } from './helpers/memoryProject';
 const GROUP = resolve(import.meta.dirname, '../fixtures/format-v1/extends');
 const node = (page: import('@playwright/test').Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 
-const MAIN = resolve(GROUP, 'cluster/.archcanvas/main.yaml');
+const MAIN = resolve(GROUP, 'cluster/archcanvas/main.yaml');
 
 test('an extending project opens on its downloaded base and saves intact', async ({ page, github }) => {
   github.serve(fixtureRepos({ extends: GROUP }));
   const original = readFileSync(MAIN, 'utf-8');
   await page.goto('/');
-  await openMemoryProject(page, { '.archcanvas/main.yaml': original }, 'cluster');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': original }, 'cluster');
 
   // The base is downloaded into the folder and its nodes show beside this project's zones.
   await expect(node(page, 'api')).toBeVisible();
@@ -28,7 +28,7 @@ test('an extending project opens on its downloaded base and saves intact', async
     const store = w.__archcanvas_fileStore__;
     store.getState().markDirty('__root__');
     await store.getState().save();
-    return w.__files__.get('.archcanvas/main.yaml') as string;
+    return w.__files__.get('archcanvas/main.yaml') as string;
   });
   expect(saved).toContain('extends: app');
   expect(saved).toContain('git: https://github.com/fixtures/extends');
@@ -37,14 +37,14 @@ test('an extending project opens on its downloaded base and saves intact', async
   expect(saved).toContain('presigned-url');
 
   // Reopen from the saved content: the copy is already there and the base shows again.
-  const copy = Object.keys(await memoryFiles(page)).filter((f) => f.startsWith('.archcanvas/vendor/'));
+  const copy = Object.keys(await memoryFiles(page)).filter((f) => f.startsWith('archcanvas/vendor/'));
   expect(copy.length).toBeGreaterThan(0);
   await page.reload();
-  await openMemoryProject(page, { '.archcanvas/main.yaml': saved }, 'cluster');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': saved }, 'cluster');
   await expect(node(page, 'api')).toBeVisible();
 });
 
-const REMOTE_WORKER = resolve(import.meta.dirname, '../fixtures/format-v1/extends/remote-worker/.archcanvas/main.yaml');
+const REMOTE_WORKER = resolve(import.meta.dirname, '../fixtures/format-v1/extends/remote-worker/archcanvas/main.yaml');
 
 test('a typeless patch entry validates and opens in the detail panel', async ({ page, github }) => {
   // The base is not reachable, so the entry has no type to come from.
@@ -53,7 +53,7 @@ test('a typeless patch entry validates and opens in the detail panel', async ({ 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
 
-  await openMemoryProject(page, { '.archcanvas/main.yaml': readFileSync(REMOTE_WORKER, 'utf-8') }, 'remote-worker');
+  await openMemoryProject(page, { 'archcanvas/main.yaml': readFileSync(REMOTE_WORKER, 'utf-8') }, 'remote-worker');
 
   await expect(page.getByRole('status').filter({ hasText: 'fixtures/extends is private or doesn\'t exist' })).toBeVisible();
 

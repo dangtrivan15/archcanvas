@@ -9,7 +9,7 @@ const entry = { git: 'https://github.com/fixtures/proj', rev: REV };
 
 function setup() {
   const fake = fakeGitHub([
-    { owner: 'fixtures', repo: 'proj', commits: { [REV]: { '.archcanvas/main.yaml': 'name: svc\n' } } },
+    { owner: 'fixtures', repo: 'proj', commits: { [REV]: { 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nname: svc\n' } } },
   ]);
   const root = new InMemoryFileSystem('opened');
   const open = createPinOpener(root, { fetch: fake.fetch, tokenFor: async () => undefined });

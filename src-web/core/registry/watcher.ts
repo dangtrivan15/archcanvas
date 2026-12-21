@@ -1,6 +1,7 @@
 import type { FileSystem } from '@/platform/fileSystem';
+import { projectPath } from '@/core/projectFolder';
 
-const NODEDEFS_DIR = '.archcanvas/nodedefs';
+const NODEDEFS_DIR = projectPath('nodedefs');
 const POLL_INTERVAL = 3000;
 const DEBOUNCE_MS = 500;
 
@@ -36,7 +37,7 @@ function simpleHash(str: string): number {
 }
 
 /**
- * Watch .archcanvas/nodedefs/ for changes and trigger registry reload.
+ * Watch archcanvas/nodedefs/ for changes and trigger registry reload.
  * Content-aware polling: the browser has no native file watcher.
  */
 export function createNodeDefWatcher(

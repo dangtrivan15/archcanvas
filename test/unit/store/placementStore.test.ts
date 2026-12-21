@@ -207,7 +207,8 @@ describe('pushed spots are written with the next position write', () => {
     useDiskSyncStore.setState({ readOnly: new Map() });
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': serializeCanvas({
+      'archcanvas/main.yaml': serializeCanvas({
+        apiVersion: 'archcanvas/v1',
         project: { name: 'Pushes' },
         nodes: [
           { id: 'a', type: 'compute/service', position: { x: 0, y: 0 } },

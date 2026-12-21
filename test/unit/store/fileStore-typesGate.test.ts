@@ -8,7 +8,7 @@ import { memorySource } from '@/platform/projectSource';
 // Opening a project includes its own types: the project shows ('loaded') once they are loaded,
 // or once TYPE_LOAD_WAIT_MS has passed, so nothing draws the project's nodes with built-ins only.
 
-const TYPE_FILE = '.archcanvas/nodedefs/local-queue.yaml';
+const TYPE_FILE = 'archcanvas/nodedefs/local-queue.yaml';
 const QUEUE = `kind: NodeDef
 apiVersion: v1
 metadata:
@@ -21,7 +21,7 @@ metadata:
   shape: pipe
 spec: {}
 `;
-const MAIN = `apiVersion: v1
+const MAIN = `apiVersion: archcanvas/v1
 project:
   name: own-types
 nodes:
@@ -36,7 +36,7 @@ class HeldFs extends InMemoryFileSystem {
 
   constructor(name: string) {
     super(name);
-    this.seed({ '.archcanvas/main.yaml': MAIN, [TYPE_FILE]: QUEUE });
+    this.seed({ 'archcanvas/main.yaml': MAIN, [TYPE_FILE]: QUEUE });
   }
 
   /** Holds the next reads (or writes) of `path`. `reached` resolves once one is waiting; `release` lets them through. */
@@ -75,7 +75,7 @@ class HeldFs extends InMemoryFileSystem {
   }
 
   async listFiles(path: string): Promise<string[]> {
-    if (this.listFailure && path === '.archcanvas/nodedefs') throw this.listFailure;
+    if (this.listFailure && path === 'archcanvas/nodedefs') throw this.listFailure;
     return super.listFiles(path);
   }
 }
@@ -116,7 +116,7 @@ describe('opening a project waits for its own types', () => {
 
   it('waits for the types to be shown, not for the lockfile written after them', async () => {
     const fs = new HeldFs('app');
-    const write = fs.hold('.archcanvas/registry.lock.yaml', 'write');
+    const write = fs.hold('archcanvas/registry.lock.yaml', 'write');
     let opened = false;
 
     const open = useFileStore.getState().openProject(memorySource(fs)).then(() => (opened = true));
@@ -128,7 +128,7 @@ describe('opening a project waits for its own types', () => {
     expect(resolvesQueue()).toBe(true);
     write.release();
     await open;
-    await vi.waitFor(async () => expect(await fs.exists('.archcanvas/registry.lock.yaml')).toBe(true));
+    await vi.waitFor(async () => expect(await fs.exists('archcanvas/registry.lock.yaml')).toBe(true));
   });
 
   it('opens with the built-ins once the limit passes, and the types follow when they arrive', async () => {

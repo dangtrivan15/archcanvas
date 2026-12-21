@@ -14,6 +14,7 @@ enablePatches();
 function makeMainYaml() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return serializeCanvas({
+    apiVersion: 'archcanvas/v1',
     project: { name: 'HistoryTest' },
     nodes: [{ id: 'node-a', type: 'compute/service', displayName: 'Node A' }],
   } as any);
@@ -29,7 +30,7 @@ async function setupStores() {
   useHistoryStore.getState().clear();
 
   const fs = new InMemoryFileSystem();
-  fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
+  fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
 
   await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();

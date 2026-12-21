@@ -187,7 +187,7 @@ export function NodeDefDetailView() {
             <DialogTitle>Uninstall {key}?</DialogTitle>
             <DialogDescription>
               The file{' '}
-              <span className="font-mono text-xs">.archcanvas/nodedefs/{nodedef.namespace}-{nodedef.name}.yaml</span>{' '}
+              <span className="font-mono text-xs">archcanvas/nodedefs/{nodedef.namespace}-{nodedef.name}.yaml</span>{' '}
               will be removed and the lockfile entry cleared.
               {collidesWithBuiltin && (
                 <>

@@ -1,0 +1,28 @@
+apiVersion: archcanvas/v1
+extends: core
+projects:
+  core: { git: https://github.com/fixtures/extends-append, rev: 0123456789abcdef0123456789abcdef01234567, path: core }
+project:
+  name: Cloud
+codeRefs: { append: [src/cloud.go] }
+nodes:
+  - id: api
+    codeRefs: { append: [src/cloud-api.go] }
+  - id: private
+    contains: { append: [cache] }
+    enforcedBy:
+      append:
+        - kind: waf
+          decision: docs/waf.md
+  - id: cache
+    type: data/cache
+    add: true
+edges:
+  - from: { node: api }
+    to: { node: db }
+    entities: { append: [Invoice] }
+entities:
+  - name: Order
+    codeRefs: { append: [src/cloud-order.go] }
+  - name: Invoice
+    add: true

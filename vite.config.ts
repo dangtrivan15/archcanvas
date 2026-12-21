@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { themeFlashPlugin } from "./src-web/core/theme/viteFlashPlugin";
+import { PROJECT_FOLDER } from "./src-web/core/projectFolder";
 import path from "path";
 import fs from "fs";
 
@@ -116,6 +117,20 @@ function precacheManifest(): Plugin {
   };
 }
 
+/** Folders at the repo root the dev server doesn't watch: tests, docs, scratch space and the repo's own project. */
+const UNWATCHED = ["test", "docs", "bak", "tmp", "scripts", "playwright-report", "test-results", PROJECT_FOLDER];
+
+/**
+ * True for a path in one of `root`'s UNWATCHED folders. The watcher matches globs against absolute
+ * paths, so a glob such as `**\/archcanvas/**` would also match a checkout that is itself named
+ * `archcanvas` and stop every reload; each folder is anchored to the root instead. The watcher hands
+ * over paths with forward slashes on every platform.
+ */
+export function unwatched(root: string): (file: string) => boolean {
+  const dirs = UNWATCHED.map((name) => path.join(root, name).split(path.sep).join("/"));
+  return (file) => dirs.some((dir) => file === dir || file.startsWith(`${dir}/`));
+}
+
 export default defineConfig({
   plugins: [serverGuard(), themeFlashPlugin(), react(), tailwindcss(), precacheManifest()],
   resolve: {
@@ -127,17 +142,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     watch: {
-      ignored: [
-        "**/test/**",
-        "**/docs/**",
-        "**/bak/**",
-        "**/tmp/**",
-        "**/scripts/**",
-        "**/playwright-report/**",
-        "**/test-results/**",
-        "**/.archcanvas",
-        "**/.archcanvas/**"
-      ],
+      ignored: [unwatched(__dirname)],
     },
   },
 });

@@ -5,6 +5,7 @@ import { firstLine, reasonOf } from './errorText';
 import { contentHash } from './contentHash';
 import { isFlatYamlName } from '../core/refName';
 import { ParseError, parseCanvas, serializeCanvas, type ParseErrorCode } from './yamlCodec';
+import { MAIN_PATH, projectPath } from '../core/projectFolder';
 
 export interface LoadedCanvas {
   filePath: string;
@@ -88,9 +89,9 @@ const REASON_BY_CODE: Record<ParseErrorCode, ProjectLoadReason> = {
 
 
 export const ROOT_CANVAS_KEY = '__root__';
-export const MAIN_CANVAS_FILE = '.archcanvas/main.yaml';
+export const MAIN_CANVAS_FILE = MAIN_PATH;
 
-/** Reads and parses `.archcanvas/main.yaml`; throws ProjectLoadError when it can't. */
+/** Reads and parses `archcanvas/main.yaml`; throws ProjectLoadError when it can't. */
 export async function loadRootCanvas<T>(fs: FileSystem, schema: z.ZodType<T>): Promise<CanvasFile<T>> {
   const mainPath = MAIN_CANVAS_FILE;
   let mainContent: string;
@@ -111,7 +112,7 @@ export async function loadRootCanvas<T>(fs: FileSystem, schema: z.ZodType<T>): P
 }
 
 /**
- * Reads and parses `.archcanvas/<ref>`. A read failure is `ref-load-failed` on `referrer`
+ * Reads and parses `archcanvas/<ref>`. A read failure is `ref-load-failed` on `referrer`
  * (the canvas that names the file); a parse failure is reported on the file itself.
  */
 export async function loadCanvasFile<T>(
@@ -126,12 +127,12 @@ export async function loadCanvasFile<T>(
         code: 'ref-invalid',
         severity: 'error',
         file: referrer,
-        message: `Ref '${ref}' must be a file name ending in .yaml inside .archcanvas/ (no folders).`,
+        message: `Ref '${ref}' must be a file name ending in .yaml inside archcanvas/ (no folders).`,
         target: ref,
       },
     };
   }
-  const filePath = `.archcanvas/${ref}`;
+  const filePath = projectPath(ref);
   let content: string;
   try {
     content = await fs.readFile(filePath);
@@ -186,7 +187,7 @@ export async function loadProject(
   return { root, canvases, byFile, errors, ...(extendsName ? { extends: extendsName } : {}) };
 }
 
-/** '.archcanvas/svc-orders.yaml' -> 'svc-orders' */
+/** 'archcanvas/svc-orders.yaml' -> 'svc-orders' */
 export function canvasNameOf(filePath: string): string {
   return filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.yaml$/, '');
 }
@@ -208,7 +209,7 @@ async function resolveRefs(
     if (!('ref' in node) || !node.ref) continue;
 
     const ref = node.ref;
-    const filePath = `.archcanvas/${ref}`;
+    const filePath = projectPath(ref);
 
     // True cycle: this file is an ancestor in the current DFS path
     if (ancestors.has(filePath)) {
@@ -297,7 +298,7 @@ export function validateCrossScopeRefs(
         }
 
         // The ref node's own file, not its id: ids repeat across parents.
-        const targetFile = `.archcanvas/${refNode.ref}`;
+        const targetFile = projectPath(refNode.ref);
         // A file that failed to load already has its own issue; don't cascade.
         if (failed.has(targetFile)) continue;
         const targetCanvas = byFile.get(targetFile);

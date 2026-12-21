@@ -16,11 +16,11 @@ import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStor
 
 const OLD = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
-const FILES = { '.archcanvas/main.yaml': 'project:\n  name: Core\n' };
-const MAIN = '.archcanvas/main.yaml';
+const FILES = { 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Core\n' };
+const MAIN = 'archcanvas/main.yaml';
 
 const mainText = (rev: string) =>
-  `apiVersion: v1\nextends: core\nprojects:\n  core:\n    git: https://github.com/fixtures/core\n    rev: ${rev}\n`;
+  `apiVersion: archcanvas/v1\nextends: core\nprojects:\n  core:\n    git: https://github.com/fixtures/core\n    rev: ${rev}\n`;
 
 async function open(rev: string, dirty = false) {
   const fs = new InMemoryFileSystem('app');
@@ -178,7 +178,7 @@ describe('base commands', () => {
       expect(useBaseStore.getState().status).toBe('ready');
       expect(await fs.readFile(MAIN)).toBe(mainText(HEAD));
       const headDownloads = fake.requests.filter((r) => r.startsWith(`GET https://raw.githubusercontent.com/fixtures/core/${HEAD}/`));
-      expect(headDownloads).toEqual([`GET https://raw.githubusercontent.com/fixtures/core/${HEAD}/.archcanvas/main.yaml`]);
+      expect(headDownloads).toEqual([`GET https://raw.githubusercontent.com/fixtures/core/${HEAD}/archcanvas/main.yaml`]);
       expect(downloading).toContain(true);
       expect(usePinActionStore.getState().error).toBeNull();
     } finally {

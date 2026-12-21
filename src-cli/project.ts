@@ -1,5 +1,5 @@
 import { mergeBaseTiers } from '@/core/registry/inherited';
-import { existsSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { NodeDef } from '@/types';
@@ -17,30 +17,78 @@ import { CliError } from './output';
 import type { GlobalOptions } from './args';
 import type { CliIo } from './run';
 import { cliToken, ghAuthTokenFromCli } from './token';
+import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest } from '@/core/projectFolder';
 
-const PROJECT_DIR = '.archcanvas';
+type FileState = 'absent' | 'link' | 'unmarked' | 'project';
 
-function hasProjectDir(dir: string): boolean {
-  const p = join(dir, PROJECT_DIR);
-  return existsSync(p) && statSync(p).isDirectory();
+/** A file's state by `lstat`, never following a link: absent (or not a regular file), a link, or with/without the identity line. */
+function fileState(file: string): FileState {
+  try {
+    const stat = lstatSync(file);
+    if (stat.isSymbolicLink()) return 'link';
+    if (!stat.isFile()) return 'absent';
+    return isProjectManifest(readFileSync(file, 'utf8')) ? 'project' : 'unmarked';
+  } catch {
+    return 'absent';
+  }
 }
 
-/** Nearest folder upward from `cwd` containing `.archcanvas/`, or the explicit `--root`. */
+/** The state of `<dir>/archcanvas/main.yaml`, and the path it is about: a linked `archcanvas/` folder is the link. */
+function manifestAt(dir: string): { state: FileState; path: string } {
+  const folder = join(dir, PROJECT_FOLDER);
+  try {
+    if (lstatSync(folder).isSymbolicLink()) return { state: 'link', path: folder };
+  } catch {
+    return { state: 'absent', path: folder };
+  }
+  const main = join(dir, MAIN_PATH);
+  return { state: fileState(main), path: main };
+}
+
+const noMarker = (what: string, dir: string) =>
+  `${what} at ${dir} has no "apiVersion: ${PROJECT_API_VERSION}" line`;
+
+/**
+ * Why a walk for a project passed over `dir`, as text to append to its not-found message, or '' when
+ * `dir` holds no link and no unmarked `archcanvas/main.yaml`.
+ */
+export function passedOverHint(dir: string): string {
+  const { state, path } = manifestAt(dir);
+  if (state === 'link') return `; passed over ${path}: a symbolic link`;
+  if (state === 'unmarked') return `; passed over ${path}: it has no "apiVersion: ${PROJECT_API_VERSION}" line`;
+  return '';
+}
+
+/**
+ * Nearest folder upward from `cwd` whose `archcanvas/main.yaml` carries the identity line, or the explicit `--root`.
+ * A link is never followed. Named by `--root`, it is accepted so the loader can say it is a link; in the walk it is passed over.
+ */
 export function findRoot(cwd: string, explicit?: string): string {
   if (explicit !== undefined) {
-    let dir = resolve(cwd, explicit);
-    if (basename(dir) === PROJECT_DIR) dir = dirname(dir);
-    if (!hasProjectDir(dir)) {
-      throw new CliError('project-not-found', `No ${PROJECT_DIR}/ folder found at ${dir}`);
+    const dir = resolve(cwd, explicit);
+    const { state } = manifestAt(dir);
+    if (state === 'project' || state === 'link') return dir;
+    if (basename(dir) === PROJECT_FOLDER && state === 'absent') {
+      const inside = fileState(join(dir, 'main.yaml'));
+      if (inside === 'project') return dirname(dir);
+      if (inside === 'unmarked') throw new CliError('project-not-found', noMarker('main.yaml', dir));
+      if (inside === 'link') {
+        throw new CliError('project-not-found', `main.yaml at ${dir} is a symbolic link, which ArchCanvas does not follow`);
+      }
     }
-    return dir;
+    throw new CliError(
+      'project-not-found',
+      state === 'unmarked' ? noMarker(MAIN_PATH, dir) : `No ArchCanvas project found at ${dir}`,
+    );
   }
   let dir = resolve(cwd);
+  let hints = '';
   for (;;) {
-    if (hasProjectDir(dir)) return dir;
+    if (manifestAt(dir).state === 'project') return dir;
+    hints += passedOverHint(dir);
     const parent = dirname(dir);
     if (parent === dir) {
-      throw new CliError('project-not-found', `No ${PROJECT_DIR}/ folder found in ${resolve(cwd)} or any parent`);
+      throw new CliError('project-not-found', `No ArchCanvas project found in ${resolve(cwd)} or any parent${hints}`);
     }
     dir = parent;
   }
@@ -136,7 +184,7 @@ async function inheritedTypes(base: FileSystem): Promise<{ defs: Map<string, Nod
 
 /**
  * Resolves the project and its `extends` chain once, then builds the registry from that chain (no store).
- * Pinned projects are read from their copies under `.archcanvas/vendor/`, downloaded first when a copy
+ * Pinned projects are read from their copies under `archcanvas/vendor/`, downloaded first when a copy
  * is missing or changed. A `main.yaml` that cannot load becomes `project-unloadable`; a base that cannot
  * be downloaded, is declared wrongly or cannot load, or loops becomes `base-unreachable`,
  * `base-unloadable` or `extends-cycle`.

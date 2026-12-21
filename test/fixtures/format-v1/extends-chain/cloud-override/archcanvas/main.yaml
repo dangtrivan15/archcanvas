@@ -1,0 +1,10 @@
+apiVersion: archcanvas/v1
+extends: core
+projects:
+  core: { git: https://github.com/fixtures/extends-chain, rev: 0123456789abcdef0123456789abcdef01234567, path: core }
+project:
+  name: Cloud Override
+nodes:
+  - id: books
+    type: acme/ledger
+    add: true

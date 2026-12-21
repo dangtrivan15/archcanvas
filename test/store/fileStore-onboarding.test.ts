@@ -28,13 +28,13 @@ function resetStore() {
   });
 }
 
-describe('onboarding: .archcanvas is created only after a choice (invariant)', () => {
+describe('onboarding: archcanvas is created only after a choice (invariant)', () => {
   beforeEach(() => {
     setLocalStorage(createMockStorage());
     resetStore();
   });
 
-  it('opening an empty folder shows the wizard WITHOUT creating .archcanvas', async () => {
+  it('opening an empty folder shows the wizard WITHOUT creating archcanvas', async () => {
     const fs = new InMemoryFileSystem('EmptyProject');
 
     await useFileStore.getState().openProject(memorySource(fs));
@@ -42,10 +42,10 @@ describe('onboarding: .archcanvas is created only after a choice (invariant)', (
     // The wizard route is driven by this status.
     expect(useFileStore.getState().status).toBe('needs_onboarding');
     // Guardrail: nothing must be written to disk before a choice is made.
-    expect(await fs.exists('.archcanvas')).toBe(false);
+    expect(await fs.exists('archcanvas')).toBe(false);
   });
 
-  it('cancelling onboarding returns to the gate and leaves no .archcanvas', async () => {
+  it('cancelling onboarding returns to the gate and leaves no archcanvas', async () => {
     const fs = new InMemoryFileSystem('EmptyProject');
     await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().status).toBe('needs_onboarding');
@@ -58,7 +58,7 @@ describe('onboarding: .archcanvas is created only after a choice (invariant)', (
     expect(useFileStore.getState().projectPath).toBeNull();
     expect(useFileStore.getState().project).toBeNull();
     // Still no folder — the misclicked project was never materialized.
-    expect(await fs.exists('.archcanvas')).toBe(false);
+    expect(await fs.exists('archcanvas')).toBe(false);
   });
 
   it('cancelling preserves recentProjects so the gate still shows history', () => {
@@ -71,17 +71,17 @@ describe('onboarding: .archcanvas is created only after a choice (invariant)', (
     expect(useFileStore.getState().recentProjects).toHaveLength(1);
   });
 
-  it('positive control: choosing Blank Canvas DOES create .archcanvas', async () => {
+  it('positive control: choosing Blank Canvas DOES create archcanvas', async () => {
     const fs = new InMemoryFileSystem('EmptyProject');
     await useFileStore.getState().openProject(memorySource(fs));
-    expect(await fs.exists('.archcanvas')).toBe(false);
+    expect(await fs.exists('archcanvas')).toBe(false);
 
     await useFileStore.getState().completeOnboarding('blank');
 
     // Creation is bound to the choice — folder exists once, and only once,
     // an onboarding option is selected.
     expect(useFileStore.getState().status).toBe('loaded');
-    expect(await fs.exists('.archcanvas')).toBe(true);
-    expect(await fs.exists('.archcanvas/main.yaml')).toBe(true);
+    expect(await fs.exists('archcanvas')).toBe(true);
+    expect(await fs.exists('archcanvas/main.yaml')).toBe(true);
   });
 });

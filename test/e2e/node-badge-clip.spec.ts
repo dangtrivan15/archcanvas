@@ -248,8 +248,8 @@ test.describe('Clip-path outlines: badges and handles are drawn whole', { tag: '
       page,
       {
         ...SHAPE_FILES,
-        '.archcanvas/nodedefs/legacy-pennant.yaml': CUSTOM_NODEDEF,
-        '.archcanvas/main.yaml': NO_NODES,
+        'archcanvas/nodedefs/legacy-pennant.yaml': CUSTOM_NODEDEF,
+        'archcanvas/main.yaml': NO_NODES,
       },
       'badge-clip',
     );

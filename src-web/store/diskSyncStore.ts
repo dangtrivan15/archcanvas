@@ -4,6 +4,7 @@ import { Canvas, PatchCanvas } from '../types';
 import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY, type LoadIssue, type LoadedCanvas } from '../storage/fileResolver';
 import { ParseError, parseCanvas, type ParsedCanvas } from '../storage/yamlCodec';
 import { contentHash } from '../storage/contentHash';
+import { PROJECT_API_VERSION, isProjectManifest } from '../core/projectFolder';
 import type { FileSystem } from '../platform/fileSystem';
 import { firstLine, reasonOf } from '../storage/errorText';
 import type { DiskChange } from '../storage/diskWatcher';
@@ -78,6 +79,20 @@ function parseOnDisk(content: string): ParsedCanvas {
   return project?.extends
     ? (parseCanvas(content, PatchCanvas) as unknown as ParsedCanvas)
     : parseCanvas(content, Canvas);
+}
+
+/**
+ * A root without the identity line: an edit dropped it, or another tool's file took main.yaml's place. It is
+ * never loaded, and never saved over, which would leave a file the CLI and the next open don't take for a project.
+ */
+function unmarkedRoot(content: string): LoadIssue | undefined {
+  if (isProjectManifest(content)) return undefined;
+  return {
+    code: 'file-invalid',
+    severity: 'error',
+    file: MAIN_CANVAS_FILE,
+    message: `it has no "apiVersion: ${PROJECT_API_VERSION}" line`,
+  };
 }
 
 function unreadable(filePath: string, err: unknown): LoadIssue {
@@ -291,10 +306,10 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
   function rootIssue(content: string): LoadIssue | undefined {
     try {
       if (!parseCanvas(content, PatchCanvas).data.extends) parseCanvas(content, Canvas);
-      return undefined;
     } catch (err) {
       return unreadable(MAIN_CANVAS_FILE, err);
     }
+    return unmarkedRoot(content);
   }
 
   /** Reload the project through the open path; a root that can't load makes it read-only instead. */
@@ -370,6 +385,11 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
       parsed = parseOnDisk(change.content);
     } catch (err) {
       setReadOnly(canvasId, unreadable(change.path, err));
+      return;
+    }
+    const unmarked = canvasId === ROOT_CANVAS_KEY ? unmarkedRoot(change.content) : undefined;
+    if (unmarked) {
+      setReadOnly(canvasId, unmarked);
       return;
     }
 
@@ -481,6 +501,11 @@ export const useDiskSyncStore = create<DiskSyncState>((set, get) => {
           parseOnDisk(disk.content);
         } catch (err) {
           setReadOnly(canvasId, unreadable(filePath, err));
+          return 'read-only';
+        }
+        const unmarked = canvasId === ROOT_CANVAS_KEY ? unmarkedRoot(disk.content) : undefined;
+        if (unmarked) {
+          setReadOnly(canvasId, unmarked);
           return 'read-only';
         }
       }

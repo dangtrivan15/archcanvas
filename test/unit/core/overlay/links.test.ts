@@ -30,8 +30,8 @@ const PIN = { git: 'https://github.com/acme/core', rev: REV, path: 'services/cor
 async function indexOf(main: Record<string, unknown>, extra: Record<string, Record<string, unknown>> = {}) {
   const fs = new InMemoryFileSystem();
   fs.seed({
-    '.archcanvas/main.yaml': y({ project: { name: 'Down' }, ...main }),
-    ...Object.fromEntries(Object.entries(extra).map(([p, d]) => [`.archcanvas/${p}`, y(d)])),
+    'archcanvas/main.yaml': y({ project: { name: 'Down' }, ...main }),
+    ...Object.fromEntries(Object.entries(extra).map(([p, d]) => [`archcanvas/${p}`, y(d)])),
   });
   return buildProjectIndex(await loadProject(fs));
 }
@@ -44,7 +44,7 @@ function linked(files: Record<string, string>) {
     const files_ = files[p.name];
     if (files_ === undefined) throw new Error('no project found there');
     const fs = new InMemoryFileSystem();
-    if (files_ !== '') fs.seed({ '.archcanvas/main.yaml': files_ });
+    if (files_ !== '') fs.seed({ 'archcanvas/main.yaml': files_ });
     const orig = fs.readFile.bind(fs);
     fs.readFile = async (path: string) => {
       reads.push(`${p.name}:${path}`);
@@ -87,7 +87,7 @@ describe('checkLinks', () => {
         severity,
         source: 'integrity',
         address: 'main:stand',
-        file: '.archcanvas/main.yaml',
+        file: 'archcanvas/main.yaml',
       });
     }
   });
@@ -150,7 +150,7 @@ describe('checkLinks', () => {
   it('a numeric rev is link-project-invalid (error), and the other links are still checked', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
-      '.archcanvas/main.yaml': stringify({
+      'archcanvas/main.yaml': stringify({
         project: { name: 'Down' },
         projects: { core: { git: 'https://github.com/acme/core', rev: 1234567 }, up: { path: '../core' } },
         nodes: [
@@ -212,7 +212,7 @@ describe('checkLinks', () => {
     const l = linked(FILES);
     const { links } = await checkLinks(index, opts(l.openProject));
     expect(links.map((r) => r.status)).toEqual(['ok', 'link-target-missing']);
-    expect(l.reads).toEqual(['core:.archcanvas/main.yaml']);
+    expect(l.reads).toEqual(['core:archcanvas/main.yaml']);
     expect(l.opened).toHaveLength(1);
   });
 
@@ -314,7 +314,7 @@ describe('checkLinks — extending targets and chains', () => {
   // orphan exists only in memory; its base is pinned to a folder the fixture repository does not have.
   const orphanMain = `apiVersion: v1\nextends: nowhere\nprojects:\n  nowhere: ${pinYaml('linked', 'nowhere')}\n`;
   const open: ProjectOpener = async (p) =>
-    p.name === 'orphan' ? (() => { const f = new InMemoryFileSystem('orphan'); f.seed({ '.archcanvas/main.yaml': orphanMain }); return f as FileSystem; })() : fixtureOpener(p);
+    p.name === 'orphan' ? (() => { const f = new InMemoryFileSystem('orphan'); f.seed({ 'archcanvas/main.yaml': orphanMain }); return f as FileSystem; })() : fixtureOpener(p);
 
   it.each([
     ['an own top-level node', 'extra', 'ok'],
@@ -339,8 +339,8 @@ describe('checkLinks — extending targets and chains', () => {
       f.seed(files);
       return f as FileSystem;
     };
-    const baseFs = mk({ '.archcanvas/main.yaml': y({ project: { name: 'B' }, projects: { core: { path: '../core' } }, nodes: [] }) }, 'b');
-    const selfFs = mk({ '.archcanvas/main.yaml': 'apiVersion: v1\nextends: b\nprojects:\n  b:\n    path: ../b\n' }, 's');
+    const baseFs = mk({ 'archcanvas/main.yaml': y({ project: { name: 'B' }, projects: { core: { path: '../core' } }, nodes: [] }) }, 'b');
+    const selfFs = mk({ 'archcanvas/main.yaml': 'apiVersion: v1\nextends: b\nprojects:\n  b:\n    path: ../b\n' }, 's');
     const l = linked(FILES);
     const index = await indexOf({ projects: PROJECTS, nodes: [node('stand', link('core', 'worker'))] });
     const { links } = await checkLinks(
@@ -365,9 +365,9 @@ describe('checkLinks — extending targets and chains', () => {
     };
     const baseEntry = { git: 'https://github.com/acme/platform', path: 'services/core' };
     const selfEntry = { git: 'https://github.com/acme/core', rev: REV };
-    const baseFs = mk({ '.archcanvas/main.yaml': y({ project: { name: 'B' }, projects: { core: baseEntry }, nodes: [] }) }, 'b');
+    const baseFs = mk({ 'archcanvas/main.yaml': y({ project: { name: 'B' }, projects: { core: baseEntry }, nodes: [] }) }, 'b');
     const selfFs = mk(
-      { '.archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'b', projects: { b: { path: '../b' }, core: selfEntry } }) },
+      { 'archcanvas/main.yaml': y({ apiVersion: 'v1', extends: 'b', projects: { b: { path: '../b' }, core: selfEntry } }) },
       's',
     );
     const l = linked(FILES);

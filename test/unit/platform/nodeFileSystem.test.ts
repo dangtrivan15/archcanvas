@@ -25,13 +25,13 @@ describe('NodeFileSystem', () => {
     });
 
     it('reads a file in a nested directory', async () => {
-      await mkdir(join(tempDir, '.archcanvas'), { recursive: true });
+      await mkdir(join(tempDir, 'archcanvas'), { recursive: true });
       await writeFile(
-        join(tempDir, '.archcanvas', 'main.yaml'),
+        join(tempDir, 'archcanvas', 'main.yaml'),
         'root: true',
         'utf-8',
       );
-      const content = await fs.readFile('.archcanvas/main.yaml');
+      const content = await fs.readFile('archcanvas/main.yaml');
       expect(content).toBe('root: true');
     });
 
@@ -100,15 +100,15 @@ describe('NodeFileSystem', () => {
 
   describe('listFiles', () => {
     it('lists files in a directory', async () => {
-      await mkdir(join(tempDir, '.archcanvas'), { recursive: true });
-      await writeFile(join(tempDir, '.archcanvas', 'main.yaml'), 'a', 'utf-8');
+      await mkdir(join(tempDir, 'archcanvas'), { recursive: true });
+      await writeFile(join(tempDir, 'archcanvas', 'main.yaml'), 'a', 'utf-8');
       await writeFile(
-        join(tempDir, '.archcanvas', 'svc-api.yaml'),
+        join(tempDir, 'archcanvas', 'svc-api.yaml'),
         'b',
         'utf-8',
       );
 
-      const files = await fs.listFiles('.archcanvas');
+      const files = await fs.listFiles('archcanvas');
       expect(files).toContain('main.yaml');
       expect(files).toContain('svc-api.yaml');
       expect(files).toHaveLength(2);

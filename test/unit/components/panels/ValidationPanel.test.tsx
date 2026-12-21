@@ -46,7 +46,7 @@ describe('ValidationPanel', () => {
       ranAt: 0,
       summary: { error: 0, critical: 0, warning: 1, info: 0, total: 1 },
       findings: [
-        { ruleId: 'nodedef-copy-outdated', severity: 'warning', title: 'Nodedef copy outdated', message: 'old.yaml is an older copy', canvasId: '__root__', file: '.archcanvas/nodedefs/old.yaml', source: 'integrity' },
+        { ruleId: 'nodedef-copy-outdated', severity: 'warning', title: 'Nodedef copy outdated', message: 'old.yaml is an older copy', canvasId: '__root__', file: 'archcanvas/nodedefs/old.yaml', source: 'integrity' },
       ],
     });
     render(<ValidationPanel />);
@@ -177,16 +177,16 @@ describe('ValidationPanel: Combined view section', () => {
   it('lists base issues under the base name and own load issues with message and file', () => {
     extendWith(
       {},
-      [{ code: 'ref-load-failed', severity: 'error', file: '.archcanvas/main.yaml', message: 'cannot read', target: '.archcanvas/db.yaml' }],
-      [{ code: 'parse-error' as never, severity: 'error', file: '.archcanvas/x.yaml', message: 'bad yaml', project: 'core' }],
+      [{ code: 'ref-load-failed', severity: 'error', file: 'archcanvas/main.yaml', message: 'cannot read', target: 'archcanvas/db.yaml' }],
+      [{ code: 'parse-error' as never, severity: 'error', file: 'archcanvas/x.yaml', message: 'bad yaml', project: 'core' }],
     );
     render(<ValidationPanel />);
     const rows = screen.getAllByTestId('combined-issue').map((r) => r.textContent ?? '');
-    expect(rows.some((t) => t.includes('core') && t.includes('bad yaml') && t.includes('.archcanvas/x.yaml'))).toBe(true);
+    expect(rows.some((t) => t.includes('core') && t.includes('bad yaml') && t.includes('archcanvas/x.yaml'))).toBe(true);
     const own = rows.find((t) => t.includes('cannot read'))!;
     expect(own).toContain('Cloud');
-    expect(own).toContain('.archcanvas/main.yaml');
-    expect(own).toContain('.archcanvas/db.yaml');
+    expect(own).toContain('archcanvas/main.yaml');
+    expect(own).toContain('archcanvas/db.yaml');
   });
 
   it('renders the Combined view section once, however many findings there are', () => {
@@ -215,8 +215,8 @@ describe('ValidationPanel: Combined view section', () => {
       {},
       [],
       [
-        { code: 'patch-target-missing', severity: 'warning', file: '.archcanvas/x.yaml', message: 'stale entry', project: 'core' },
-        { code: 'ref-load-failed', severity: 'error', file: '.archcanvas/y.yaml', message: 'cannot read', project: 'core' },
+        { code: 'patch-target-missing', severity: 'warning', file: 'archcanvas/x.yaml', message: 'stale entry', project: 'core' },
+        { code: 'ref-load-failed', severity: 'error', file: 'archcanvas/y.yaml', message: 'cannot read', project: 'core' },
       ],
     );
     render(<ValidationPanel />);

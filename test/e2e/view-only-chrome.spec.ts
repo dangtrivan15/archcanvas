@@ -4,7 +4,7 @@ import { openViewOnlyMemoryProject, VIEW_ONLY_DETAIL } from './helpers/memoryPro
 import { boxOf, centre, drag, node } from './helpers/zoneProject';
 import { waitForViewportToSettle } from './e2e-helpers';
 
-const MAIN = '.archcanvas/main.yaml';
+const MAIN = 'archcanvas/main.yaml';
 const FILES = {
   [MAIN]: `apiVersion: v1
 project: { name: Copy }

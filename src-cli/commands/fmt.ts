@@ -7,6 +7,9 @@ import { Canvas, PatchCanvas } from '@/types';
 import { CliError, EXIT } from '../output';
 import { commentAdvice } from '@/core/overlay/yamlComments';
 import type { CommandSpec } from '../run';
+import { PROJECT_FOLDER } from '@/core/projectFolder';
+
+const VENDOR_DIR = new RegExp(`[\\\\/]${PROJECT_FOLDER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\\\/]vendor[\\\\/]`);
 
 /** Load issues that mean an existing file could not be read as a canvas; `ref-load-failed` names it as `target`. */
 const UNLOADABLE: ReadonlySet<string> = new Set(['file-unparseable', 'file-invalid', 'version-unsupported', 'ref-load-failed']);
@@ -74,8 +77,8 @@ export const fmtCommand: CommandSpec = {
   positionals: { min: 0, max: 0 },
   async run(ctx) {
     const root = ctx.root();
-    if (/[\\/]\.archcanvas[\\/]vendor[\\/]/.test(root)) {
-      throw new CliError('usage', `${root} is a downloaded copy under .archcanvas/vendor/, which is never edited; run fmt in your own project`);
+    if (VENDOR_DIR.test(root)) {
+      throw new CliError('usage', `${root} is a downloaded copy under archcanvas/vendor/, which is never edited; run fmt in your own project`);
     }
     const fs = new NodeFileSystem(root);
     let project: ResolvedProject;

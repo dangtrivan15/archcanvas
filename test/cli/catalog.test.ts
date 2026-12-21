@@ -1,5 +1,6 @@
+import { writeProjectFile } from '../helpers/marked';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run, type CliIo } from '../../src-cli/run';
@@ -9,8 +10,8 @@ let tmp: string;
 
 beforeEach(() => {
   tmp = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-catalog-')));
-  mkdirSync(join(tmp, '.archcanvas'));
-  writeFileSync(join(tmp, '.archcanvas', 'main.yaml'), 'project:\n  name: T\nnodes: []\n');
+  mkdirSync(join(tmp, 'archcanvas'));
+  writeProjectFile(join(tmp, 'archcanvas', 'main.yaml'), 'project:\n  name: T\nnodes: []\n');
 });
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -41,9 +42,9 @@ describe('catalog', () => {
   });
 
   it('a project-local override reports source project', async () => {
-    mkdirSync(join(tmp, '.archcanvas', 'nodedefs'));
-    writeFileSync(
-      join(tmp, '.archcanvas', 'nodedefs', 'service.yaml'),
+    mkdirSync(join(tmp, 'archcanvas', 'nodedefs'));
+    writeProjectFile(
+      join(tmp, 'archcanvas', 'nodedefs', 'service.yaml'),
       [
         'kind: NodeDef',
         'apiVersion: v1',
@@ -69,9 +70,9 @@ describe('catalog', () => {
 
   it('an older downloaded official copy loses to a newer built-in and reports builtin', async () => {
     const builtin = loadBuiltins().get('security/auth-provider')!;
-    mkdirSync(join(tmp, '.archcanvas', 'nodedefs'), { recursive: true });
-    writeFileSync(
-      join(tmp, '.archcanvas', 'nodedefs', 'auth-provider.yaml'),
+    mkdirSync(join(tmp, 'archcanvas', 'nodedefs'), { recursive: true });
+    writeProjectFile(
+      join(tmp, 'archcanvas', 'nodedefs', 'auth-provider.yaml'),
       [
         'kind: NodeDef',
         'apiVersion: v1',
@@ -87,8 +88,8 @@ describe('catalog', () => {
         '',
       ].join('\n'),
     );
-    writeFileSync(
-      join(tmp, '.archcanvas', 'registry.lock.yaml'),
+    writeProjectFile(
+      join(tmp, 'archcanvas', 'registry.lock.yaml'),
       'lockfileVersion: 1\nresolvedAt: "2026-01-01T00:00:00.000Z"\nentries:\n  security/auth-provider:\n    version: 1.0.0\n    source: remote-official\n',
     );
     const { doc } = await catalogJson();
