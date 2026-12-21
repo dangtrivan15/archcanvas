@@ -1,6 +1,6 @@
 // The only file that knows the old project folder name. Delete it, its test, and its
 // registration in run.ts together when no project is left to move.
-import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest } from '@/core/projectFolder';
 import { CliError, EXIT } from '../output';
@@ -35,36 +35,82 @@ function hasNewProject(dir: string): boolean {
   }
 }
 
-/** The folder to migrate, or `'migrated'` when the nearest project is already in the new layout. */
-function locate(cwd: string, explicit: string | undefined): string | 'migrated' {
-  const check = (dir: string) => (hasOldProject(dir) ? dir : hasNewProject(dir) ? ('migrated' as const) : undefined);
+interface Located {
+  root: string;
+  /** True when the project at `root` already has the new layout. */
+  migrated: boolean;
+}
+
+/** The folder to migrate, or the folder whose project is already in the new layout. */
+function locate(cwd: string, explicit: string | undefined): Located {
+  const passedOver: string[] = [];
+  const check = (dir: string): Located | undefined => {
+    if (entry(join(dir, OLD_FOLDER)) === 'link') passedOver.push(join(dir, OLD_FOLDER));
+    if (hasOldProject(dir)) return { root: dir, migrated: false };
+    if (hasNewProject(dir)) return { root: dir, migrated: true };
+    return undefined;
+  };
+  const hint = () => passedOver.map((p) => `; passed over ${p}: a symbolic link`).join('');
   if (explicit !== undefined) {
     const dir = resolve(cwd, explicit);
     const found = check(dir);
-    if (found) return found === 'migrated' ? 'migrated' : dir;
-    throw new CliError('project-not-found', `No ArchCanvas project to migrate at ${dir}`);
+    if (found) return found;
+    throw new CliError('project-not-found', `No ArchCanvas project to migrate at ${dir}${hint()}`);
   }
   let dir = resolve(cwd);
   for (;;) {
     const found = check(dir);
-    if (found) return found === 'migrated' ? 'migrated' : dir;
+    if (found) return found;
     const parent = dirname(dir);
-    if (parent === dir) throw new CliError('project-not-found', `No ArchCanvas project to migrate in ${resolve(cwd)} or any parent`);
+    if (parent === dir) {
+      throw new CliError('project-not-found', `No ArchCanvas project to migrate in ${resolve(cwd)} or any parent${hint()}`);
+    }
     dir = parent;
   }
 }
 
-/** Puts the identity line in `main.yaml`: replaces a column-0 `apiVersion:` line, else adds one first. Line endings and a BOM stay. */
+/** Where the identity line goes in a file that has none: after leading `%` directives and a `---` line, else first. */
+function insertionLine(lines: string[]): number {
+  let i = 0;
+  while (i < lines.length && lines[i].startsWith('%')) i++;
+  for (let j = i; j < lines.length; j++) {
+    if (/^---[ \t]*(#.*)?\r?\n?$/.test(lines[j])) return j + 1;
+    if (!/^[ \t]*(#.*)?\r?\n?$/.test(lines[j])) break;
+  }
+  return i;
+}
+
+/**
+ * Puts the identity line in `main.yaml`: replaces a column-0 `apiVersion:` line, else adds one after any
+ * leading directives and `---`. Line endings and a BOM stay. Applying it again gives the same text.
+ */
 export function markManifest(text: string): string {
-  const bom = text.startsWith('﻿') ? '﻿' : '';
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
   const body = text.slice(bom.length);
   const eol = /\r?\n/.exec(body)?.[0] ?? '\n';
   const lines = body.split(/(?<=\n)/);
   const at = lines.findIndex((l) => l.startsWith('apiVersion:'));
-  if (at < 0) return `${bom}${MARKER}${eol}${body}`;
-  const end = /\r?\n$/.exec(lines[at])?.[0] ?? '';
-  lines[at] = `${MARKER}${end}`;
+  if (at >= 0) {
+    lines[at] = `${MARKER}${/\r?\n$/.exec(lines[at])?.[0] ?? ''}`;
+  } else {
+    const k = insertionLine(lines);
+    // A last line with no break needs one before the marker follows it.
+    if (k > 0 && !/\n$/.test(lines[k - 1])) lines[k - 1] += eol;
+    lines.splice(k, 0, `${MARKER}${eol}`);
+  }
   return bom + lines.join('');
+}
+
+/** Replaces `file` with `text` through a temp file beside it, so the file is never empty or partly written. */
+function replaceFile(file: string, text: string): void {
+  const tmp = `${file}.migrate-${process.pid}`;
+  try {
+    writeFileSync(tmp, text, { mode: statSync(file).mode });
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 export interface MigrateResult {
@@ -79,19 +125,19 @@ export const migrateCommand: CommandSpec = {
   flags: [],
   positionals: { min: 0, max: 0 },
   async run(ctx) {
-    const found = locate(ctx.io.cwd, ctx.args.global.root);
-    if (found === 'migrated') {
-      const root = resolve(ctx.io.cwd, ctx.args.global.root ?? '.');
+    const { root, migrated } = locate(ctx.io.cwd, ctx.args.global.root);
+    if (migrated) {
       return { result: { root, renamed: false, vendorRemoved: false }, text: 'Already migrated.', exitCode: EXIT.OK };
     }
-    const root = found;
     const target = join(root, PROJECT_FOLDER);
     if (entry(target) !== 'absent') {
       throw new CliError('usage', `${target} already exists; move it aside, then run migrate again. Nothing was changed`);
     }
+    // The edit comes first and gives the same text when repeated, so a run that fails before the
+    // move leaves the old folder in place and can simply be run again.
+    const oldMain = join(root, OLD_FOLDER, 'main.yaml');
+    replaceFile(oldMain, markManifest(readFileSync(oldMain, 'utf8')));
     renameSync(join(root, OLD_FOLDER), target);
-    const main = join(root, MAIN_PATH);
-    writeFileSync(main, markManifest(readFileSync(main, 'utf8')));
     const vendor = join(target, 'vendor');
     const vendorRemoved = entry(vendor) !== 'absent';
     rmSync(vendor, { recursive: true, force: true });

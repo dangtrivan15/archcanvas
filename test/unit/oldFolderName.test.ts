@@ -16,10 +16,12 @@ function files(dir: string): string[] {
 
 describe('the old project folder name', () => {
   it('appears only in the migrate command', () => {
-    const hits = ['src-web', 'src-cli']
+    const seen = ['src-web', 'src-cli']
       .flatMap((d) => files(join(ROOT, d)))
-      .map((f) => relative(ROOT, f).split('\\').join('/'))
-      .filter((f) => f !== ALLOWED && OLD_NAME.test(readFileSync(join(ROOT, f), 'utf8')));
-    expect(hits).toEqual([]);
+      .map((f) => relative(ROOT, f).split('\\').join('/'));
+    // The walk sees real files, and the pattern matches the one file that may hold the name.
+    expect(seen).toContain(ALLOWED);
+    expect(OLD_NAME.test(readFileSync(join(ROOT, ALLOWED), 'utf8'))).toBe(true);
+    expect(seen.filter((f) => f !== ALLOWED && OLD_NAME.test(readFileSync(join(ROOT, f), 'utf8')))).toEqual([]);
   });
 });

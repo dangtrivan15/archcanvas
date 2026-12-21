@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { run } from '../../src-cli/run';
@@ -8,7 +8,14 @@ import { cliIo } from '../helpers/fixturePins';
 const OLD = '.archcanvas';
 const dirs: string[] = [];
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) {
+    try {
+      chmodSync(join(d, OLD), 0o755);
+    } catch {
+      // the folder is not there, or was never locked
+    }
+    rmSync(d, { recursive: true, force: true });
+  }
 });
 
 function project(files: Record<string, string>): string {
@@ -111,5 +118,48 @@ describe('archcanvas migrate', () => {
     const i = cliIo(root);
     expect(await run(['migrate', '--root', root], i)).toBe(2);
     expect(existsSync(join(root, 'archcanvas'))).toBe(false);
+  });
+
+  it('inserts the marker after a leading --- and any directives, so the file stays one document', async () => {
+    const root = project({ [`${OLD}/main.yaml`]: '%YAML 1.2\n---\nproject:\n  name: x\n' });
+    expect(await run(['migrate', '--root', root], cliIo(root))).toBe(0);
+    expect(read(root, 'archcanvas/main.yaml')).toBe(`%YAML 1.2\n---\n${MARKER}\nproject:\n  name: x\n`);
+  });
+
+  it('inserts after --- and keeps a BOM and CRLF', async () => {
+    const root = project({ [`${OLD}/main.yaml`]: '\uFEFF---\r\nproject:\r\n  name: x\r\n' });
+    expect(await run(['migrate', '--root', root], cliIo(root))).toBe(0);
+    expect(read(root, 'archcanvas/main.yaml')).toBe(`\uFEFF---\r\n${MARKER}\r\nproject:\r\n  name: x\r\n`);
+  });
+
+  it('a failed edit leaves the old folder in place, and once the cause is gone a re-run succeeds', async () => {
+    const root = project({ [`${OLD}/main.yaml`]: 'apiVersion: v1\nproject:\n  name: x\n' });
+    chmodSync(join(root, OLD), 0o555);
+    const failed = cliIo(root);
+    const code = await run(['migrate', '--root', root], failed);
+    if (process.getuid?.() === 0) return; // root ignores permission bits, so nothing fails
+    expect(code).toBe(2);
+    expect(read(root, `${OLD}/main.yaml`)).toBe('apiVersion: v1\nproject:\n  name: x\n');
+    expect(existsSync(join(root, 'archcanvas'))).toBe(false);
+    expect(existsSync(join(root, OLD))).toBe(true);
+    chmodSync(join(root, OLD), 0o755);
+    expect(await run(['migrate', '--root', root], cliIo(root))).toBe(0);
+    expect(read(root, 'archcanvas/main.yaml')).toBe(`${MARKER}\nproject:\n  name: x\n`);
+    expect(existsSync(join(root, OLD))).toBe(false);
+  });
+
+  it('reports the project folder as root when "Already migrated." is found by walking up', async () => {
+    const root = project({ 'archcanvas/main.yaml': `${MARKER}\nproject:\n  name: x\n`, 'src/a.ts': '' });
+    const i = cliIo(join(root, 'src'));
+    expect(await run(['migrate', '--json'], i)).toBe(0);
+    expect(JSON.parse(i.out.join('')).result).toEqual({ root, renamed: false, vendorRemoved: false });
+  });
+
+  it('names a linked old folder it passed over when nothing else is found', async () => {
+    const root = project({ 'real/main.yaml': 'project:\n  name: x\n' });
+    symlinkSync(join(root, 'real'), join(root, OLD));
+    const i = cliIo(root);
+    expect(await run(['migrate'], i)).toBe(2);
+    expect(i.err.join('')).toContain(`passed over ${join(root, OLD)}: a symbolic link`);
   });
 });
