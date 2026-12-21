@@ -106,6 +106,28 @@ describe('archcanvas migrate', () => {
     expect(JSON.parse(i.out.join('')).error.code).toBe('project-not-found');
   });
 
+  describe('a folder renamed by hand, whose main.yaml has no marker', () => {
+    const UNMARKED = 'project:\n  name: x\n';
+    const hint = (root: string) =>
+      `; passed over ${join(root, 'archcanvas/main.yaml')}: it has no "apiVersion: archcanvas/v1" line`;
+
+    it('names the file when walking up, and leaves it unmarked', async () => {
+      const root = project({ 'archcanvas/main.yaml': UNMARKED, 'src/a.ts': '' });
+      const i = cliIo(join(root, 'src'));
+      expect(await run(['migrate'], i)).toBe(2);
+      expect(i.err.join('')).toContain(hint(root));
+      expect(read(root, 'archcanvas/main.yaml')).toBe(UNMARKED);
+    });
+
+    it('names the file at --root, and leaves it unmarked', async () => {
+      const root = project({ 'archcanvas/main.yaml': UNMARKED });
+      const i = cliIo(root);
+      expect(await run(['migrate', '--root', root], i)).toBe(2);
+      expect(i.err.join('')).toContain(hint(root));
+      expect(read(root, 'archcanvas/main.yaml')).toBe(UNMARKED);
+    });
+  });
+
   it('runs upward from a subfolder', async () => {
     const root = project({ [`${OLD}/main.yaml`]: 'project:\n  name: x\n', 'src/a.ts': '' });
     expect(await run(['migrate'], cliIo(join(root, 'src')))).toBe(0);

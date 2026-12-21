@@ -117,12 +117,15 @@ export const readMain = (page: Page): Promise<string> =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   page.evaluate((p) => (window as any).__files__.get(p) as string, MAIN);
 
-/** Writes the project's main file the way an editor outside the app would; the app's watcher picks it up. */
+/**
+ * Writes the project's main file the way an editor outside the app would; the app's watcher picks it up.
+ * The file keeps the project's identity line, as the one it opened with has it.
+ */
 export const writeMain = (page: Page, content: string) =>
   page.evaluate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ([p, c]) => void (window as any).__files__.set(p, c),
-    [MAIN, content] as const,
+    [MAIN, withMarker(content)] as const,
   );
 
 export const zoneDialog = (page: Page) => page.getByRole('alertdialog', { name: 'Change zone membership?' });

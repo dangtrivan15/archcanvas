@@ -21,6 +21,8 @@ describe('isProjectManifest', () => {
     'apiVersion: archcanvas/v1\nproject:\n  name: x\n',
     "apiVersion: 'archcanvas/v1'\n",
     'apiVersion: "archcanvas/v1"  # marker\n',
+    'apiVersion: archcanvas/v1 # marker\n',
+    'apiVersion:\tarchcanvas/v1\t\n',
     '\uFEFFapiVersion: archcanvas/v1\r\nnodes: [\n',
     'project:\n  name: x\napiVersion: archcanvas/v1\n',
   ])('accepts %j', (text) => {
@@ -31,6 +33,10 @@ describe('isProjectManifest', () => {
     'project:\n  apiVersion: archcanvas/v1\n',
     'apiVersion: archcanvas/v10\n',
     'apiVersion: archcanvas/v1x\n',
+    // Not YAML's `key: value`: no space after the colon, or a `#` that starts no comment.
+    'apiVersion:archcanvas/v1\n',
+    'apiVersion: archcanvas/v1#x\n',
+    'apiVersion: "archcanvas/v1"#x\n',
     '',
   ])('rejects %j', (text) => {
     expect(isProjectManifest(text)).toBe(false)

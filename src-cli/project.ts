@@ -33,18 +33,31 @@ function fileState(file: string): FileState {
   }
 }
 
-/** The state of `<dir>/archcanvas/main.yaml`; a linked `archcanvas/` folder is a link too. */
-function manifestState(dir: string): FileState {
+/** The state of `<dir>/archcanvas/main.yaml`, and the path it is about: a linked `archcanvas/` folder is the link. */
+function manifestAt(dir: string): { state: FileState; path: string } {
+  const folder = join(dir, PROJECT_FOLDER);
   try {
-    if (lstatSync(join(dir, PROJECT_FOLDER)).isSymbolicLink()) return 'link';
+    if (lstatSync(folder).isSymbolicLink()) return { state: 'link', path: folder };
   } catch {
-    return 'absent';
+    return { state: 'absent', path: folder };
   }
-  return fileState(join(dir, MAIN_PATH));
+  const main = join(dir, MAIN_PATH);
+  return { state: fileState(main), path: main };
 }
 
 const noMarker = (what: string, dir: string) =>
   `${what} at ${dir} has no "apiVersion: ${PROJECT_API_VERSION}" line`;
+
+/**
+ * Why a walk for a project passed over `dir`, as text to append to its not-found message, or '' when
+ * `dir` holds no link and no unmarked `archcanvas/main.yaml`.
+ */
+export function passedOverHint(dir: string): string {
+  const { state, path } = manifestAt(dir);
+  if (state === 'link') return `; passed over ${path}: a symbolic link`;
+  if (state === 'unmarked') return `; passed over ${path}: it has no "apiVersion: ${PROJECT_API_VERSION}" line`;
+  return '';
+}
 
 /**
  * Nearest folder upward from `cwd` whose `archcanvas/main.yaml` carries the identity line, or the explicit `--root`.
@@ -53,7 +66,7 @@ const noMarker = (what: string, dir: string) =>
 export function findRoot(cwd: string, explicit?: string): string {
   if (explicit !== undefined) {
     const dir = resolve(cwd, explicit);
-    const state = manifestState(dir);
+    const { state } = manifestAt(dir);
     if (state === 'project' || state === 'link') return dir;
     if (basename(dir) === PROJECT_FOLDER && state === 'absent') {
       const inside = fileState(join(dir, 'main.yaml'));
@@ -69,15 +82,13 @@ export function findRoot(cwd: string, explicit?: string): string {
     );
   }
   let dir = resolve(cwd);
-  const passedOver: string[] = [];
+  let hints = '';
   for (;;) {
-    const state = manifestState(dir);
-    if (state === 'project') return dir;
-    if (state === 'link') passedOver.push(join(dir, PROJECT_FOLDER));
+    if (manifestAt(dir).state === 'project') return dir;
+    hints += passedOverHint(dir);
     const parent = dirname(dir);
     if (parent === dir) {
-      const hint = passedOver.map((p) => `; passed over ${p}: a symbolic link`).join('');
-      throw new CliError('project-not-found', `No ArchCanvas project found in ${resolve(cwd)} or any parent${hint}`);
+      throw new CliError('project-not-found', `No ArchCanvas project found in ${resolve(cwd)} or any parent${hints}`);
     }
     dir = parent;
   }

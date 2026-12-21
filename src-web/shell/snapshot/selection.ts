@@ -1,6 +1,6 @@
 // Which picked files make up a project copy. Decided from paths alone; the only files read are main.yaml ones.
 import { parse } from 'yaml';
-import { NO_PROJECT_TEXT } from '../../platform/projectSource';
+import { NO_PROJECT_TEXT, NOT_A_PROJECT_TEXT } from '../../platform/projectSource';
 import { MAX_BYTES, MAX_FILES } from '../../storage/pins/github';
 import { PinError, copyDir, parsePin, type Pin } from '../../storage/pins/pin';
 import { PROJECT_FOLDER, isProjectManifest } from '../../core/projectFolder';
@@ -64,9 +64,9 @@ function pinsOf(doc: Record<string, unknown> | null): Pin[] {
  * `strip` is what is cut off so paths start at `archcanvas/`: the folder's name for a repo folder,
  * nothing when the `archcanvas` folder itself was picked. A candidate counts only when its main.yaml
  * carries the project marker; a repo folder is tried before the `archcanvas` folder itself, so a repo that is
- * named `archcanvas` resolves to the repo.
+ * named `archcanvas` resolves to the repo. `unmarked`: there was a candidate main.yaml, but none with the marker.
  */
-async function locate(files: File[]): Promise<{ folder: string; strip: string } | null> {
+async function locate(files: File[]): Promise<{ folder: string; strip: string } | 'unmarked' | null> {
   let direct: File | undefined;
   let repoFolder: string | undefined;
   let repoMain: File | undefined;
@@ -83,7 +83,7 @@ async function locate(files: File[]): Promise<{ folder: string; strip: string } 
     return { folder: repoFolder, strip: `${repoFolder}/` };
   }
   if (direct && isProjectManifest(await direct.text())) return { folder: PROJECT_FOLDER, strip: '' };
-  return null;
+  return repoMain || direct ? 'unmarked' : null;
 }
 
 /** The vendor folders of every pin main.yaml declares, and of each kept base's own pins, transitively. */
@@ -118,6 +118,7 @@ function nameProblem(path: string): string | null {
 export async function selectProjectFiles(files: File[]): Promise<Selection> {
   const at = await locate(files);
   if (!at) return { ok: false, reason: NO_PROJECT_TEXT };
+  if (at === 'unmarked') return { ok: false, reason: NOT_A_PROJECT_TEXT };
 
   const prefix = `${at.strip}${PROJECT_FOLDER}/`;
   const byPath = new Map<string, File>();

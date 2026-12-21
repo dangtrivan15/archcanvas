@@ -5,6 +5,7 @@ import { chmodSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, wr
 import { dirname, join, resolve } from 'node:path';
 import { MAIN_PATH, PROJECT_API_VERSION, PROJECT_FOLDER, isProjectManifest } from '@/core/projectFolder';
 import { CliError, EXIT } from '../output';
+import { passedOverHint } from '../project';
 import type { CommandSpec } from '../run';
 
 const OLD_FOLDER = '.archcanvas';
@@ -44,14 +45,16 @@ interface Located {
 
 /** The folder to migrate, or the folder whose project is already in the new layout. */
 function locate(cwd: string, explicit: string | undefined): Located {
-  const passedOver: string[] = [];
+  const hints: string[] = [];
   const check = (dir: string): Located | undefined => {
-    if (entry(join(dir, OLD_FOLDER)) === 'link') passedOver.push(join(dir, OLD_FOLDER));
+    if (entry(join(dir, OLD_FOLDER)) === 'link') hints.push(`; passed over ${join(dir, OLD_FOLDER)}: a symbolic link`);
     if (hasOldProject(dir)) return { root: dir, migrated: false };
     if (hasNewProject(dir)) return { root: dir, migrated: true };
+    // A folder renamed by hand without the identity line is named, never marked: migrate edits only what it moves.
+    hints.push(passedOverHint(dir));
     return undefined;
   };
-  const hint = () => passedOver.map((p) => `; passed over ${p}: a symbolic link`).join('');
+  const hint = () => hints.join('');
   if (explicit !== undefined) {
     const dir = resolve(cwd, explicit);
     const found = check(dir);

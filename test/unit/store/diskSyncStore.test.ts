@@ -377,6 +377,69 @@ describe('diskSyncStore', () => {
     expect(sync().readOnly.get(ROOT_CANVAS_KEY)!.code).toBe('file-invalid');
   });
 
+  describe('a main.yaml that lost its identity line', () => {
+    const unmark = (text: string) => text.replace(/^apiVersion: archcanvas\/v1\n/m, '');
+    const unmarked = () => unmark(mainWith({ id: 'cache', type: 'data/cache' }));
+    const missingLine = { code: 'file-invalid', file: M, message: expect.stringContaining('"apiVersion: archcanvas/v1"') };
+
+    it('found by a poll, makes the root read-only, naming the line, and loads nothing', async () => {
+      expect(unmarked()).not.toContain('apiVersion');
+      fs.seed({ [M]: unmarked() });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject(missingLine);
+      expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('cache');
+    });
+
+    it('with unsaved edits, is read-only rather than a conflict, and is never saved over', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: unmarked() });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject(missingLine);
+      expect(sync().conflicts.size).toBe(0);
+      await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow(/^Cannot save /);
+      expect(await fs.readFile(M)).toBe(unmarked());
+    });
+
+    it('found by a save before any poll, is read-only, not a conflict to overwrite', async () => {
+      graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
+      fs.seed({ [M]: unmarked() });
+      await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow(/^Cannot save /);
+      expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject(missingLine);
+      expect(sync().conflicts.size).toBe(0);
+      expect(await fs.readFile(M)).toBe(unmarked());
+    });
+
+    it('in a change that would reload the whole project, reloads nothing', async () => {
+      const original = file().loadProject;
+      const spy = vi.fn(async () => {});
+      useFileStore.setState({ loadProject: spy });
+      try {
+        const extending = `${unmarked()}extends: base\n`;
+        fs.seed({ [M]: extending });
+        await sync().applyBatch([{ path: M, content: extending }]);
+        expect(spy).not.toHaveBeenCalled();
+        expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject(missingLine);
+      } finally {
+        useFileStore.setState({ loadProject: original });
+      }
+    });
+
+    it('clears on the next poll that finds the line again', async () => {
+      fs.seed({ [M]: unmarked() });
+      await sync().applyBatch([await change(M)]);
+      fs.seed({ [M]: mainWith({ id: 'cache', type: 'data/cache' }) });
+      await sync().applyBatch([await change(M)]);
+      expect(sync().readOnly.size).toBe(0);
+      expect(nodeIds(ROOT_CANVAS_KEY)).toContain('cache');
+    });
+
+    it('a subsystem file needs no such line', async () => {
+      fs.seed({ [S]: svcYaml('Renamed') });
+      await sync().applyBatch([await change(S)]);
+      expect(sync().readOnly.size).toBe(0);
+    });
+  });
+
   it('read-only wins over a pending conflict', async () => {
     graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
     fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
@@ -1002,7 +1065,7 @@ describe('diskSyncStore', () => {
       it('a fixed root then reloads the whole project', async () => {
         ext.seed({ [M]: dropped });
         await sync().applyBatch([{ path: M, content: dropped }]);
-        const fixed = 'apiVersion: v1\nproject:\n  name: Plain\nnodes:\n  - id: api\n    type: compute/service\n';
+        const fixed = 'apiVersion: archcanvas/v1\nproject:\n  name: Plain\nnodes:\n  - id: api\n    type: compute/service\n';
         ext.seed({ [M]: fixed });
         await sync().applyBatch([{ path: M, content: fixed }]);
         expect(file().status).toBe('loaded');

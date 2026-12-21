@@ -79,6 +79,16 @@ describe('findRoot', () => {
     symlinkSync(join(t, 'real.yaml'), join(t, 'svc/archcanvas/main.yaml'));
     const e = failure(() => findRoot(join(t, 'svc')));
     expect(e.code).toBe('project-not-found');
+    expect(e.message).toContain(`passed over ${join(t, 'svc/archcanvas/main.yaml')}: a symbolic link`);
+  });
+
+  it('the walk names an unmarked main.yaml it passed over, as after renaming the folder by hand', () => {
+    const t = tree({ 'repo/archcanvas/main.yaml': 'project:\n  name: x\n', 'repo/src/a.ts': '' });
+    const e = failure(() => findRoot(join(t, 'repo/src')));
+    expect(e.code).toBe('project-not-found');
+    expect(e.message).toContain(
+      `; passed over ${join(t, 'repo/archcanvas/main.yaml')}: it has no "apiVersion: archcanvas/v1" line`,
+    );
   });
 
   it('the walk reports a skipped linked archcanvas/', () => {

@@ -127,7 +127,7 @@ describe('vendorBases', () => {
     expect(fake.requests.length).toBe(before);
   });
 
-  it('a saved base whose .complete marker did not arrive is downloaded again', async () => {
+  it('a saved base whose complete.json did not arrive is downloaded again', async () => {
     const copy = copyWith(extendsPlatform);
     await vendorBases(copy, ensure);
     await copy.deleteFile(`${copyOf('platform', AAA)}/${MARKER}`);

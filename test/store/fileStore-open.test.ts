@@ -14,7 +14,14 @@ import { useUiStore } from '@/store/uiStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { localFolderSource, memorySource, NO_PROJECT_TEXT, NOT_A_PROJECT_TEXT, snapshotSource } from '@/platform/projectSource';
+import {
+  localFolderSource,
+  memorySource,
+  NO_PROJECT_TEXT,
+  NOT_A_PROJECT_TEXT,
+  PROJECT_FOLDER_PICKED_TEXT,
+  snapshotSource,
+} from '@/platform/projectSource';
 import {
   createSnapshotStore,
   memorySnapshotRoot,
@@ -162,6 +169,43 @@ describe('fileStore.open()', () => {
     it('loads a marked main.yaml with nodes', async () => {
       await useFileStore.getState().openProject(memorySource(createSeededFs('Marked')));
       expect(useFileStore.getState().status).toBe('loaded');
+    });
+
+    describe("the project's own archcanvas folder, picked by mistake", () => {
+      const inner = () => {
+        const fs = new InMemoryFileSystem('archcanvas');
+        fs.seed({
+          'main.yaml': yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Shop' }, nodes: [{ id: 'a', type: 'compute/service' }] }),
+          'svc.yaml': 'nodes: []\n',
+        });
+        return fs;
+      };
+
+      it('is refused, naming the folder to open, and nothing is written', async () => {
+        const fs = inner();
+        const before = fs.getAll();
+        const writes = vi.spyOn(fs, 'writeFile');
+        const mkdirs = vi.spyOn(fs, 'mkdir');
+        await useFileStore.getState().openProject(localFolderSource(fs));
+        const s = useFileStore.getState();
+        expect(s.status).toBe('error');
+        expect(s.error).toBe(PROJECT_FOLDER_PICKED_TEXT);
+        expect(writes).not.toHaveBeenCalled();
+        expect(mkdirs).not.toHaveBeenCalled();
+        expect(fs.getAll()).toEqual(before);
+      });
+
+      it('gives a read-only source the same message', async () => {
+        await useFileStore.getState().openProject(snapshotSource(inner(), 'archcanvas', 'copied'));
+        expect(useFileStore.getState().error).toBe(PROJECT_FOLDER_PICKED_TEXT);
+      });
+
+      it('a main.yaml without the marker at the top of a folder is not taken for one', async () => {
+        const fs = new InMemoryFileSystem('Deploy');
+        fs.seed({ 'main.yaml': FOREIGN });
+        await useFileStore.getState().openProject(localFolderSource(fs));
+        expect(useFileStore.getState().status).toBe('needs_onboarding');
+      });
     });
   });
 

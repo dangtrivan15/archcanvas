@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { stringify } from 'yaml';
 import { selectProjectFiles, type Selection } from '@/shell/snapshot';
-import { NO_PROJECT_TEXT } from '@/platform/projectSource';
+import { NO_PROJECT_TEXT, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
 import { MAX_BYTES, MAX_FILES } from '@/storage/pins/github';
 import { fileAt, pick, watchedFile } from './pickedFiles';
 
@@ -44,10 +44,10 @@ describe('selectProjectFiles', () => {
     expect(paths(sel)).toEqual(['archcanvas/main.yaml', 'archcanvas/nodedefs/x.yaml']);
   });
 
-  it('refuses a repo pick whose main.yaml has no project marker', async () => {
+  it('refuses a pick whose main.yaml has no project marker, saying the line is missing', async () => {
     const foreign = 'apiVersion: v1\nkind: ConfigMap\n';
-    expect(reason(await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': foreign })))).toBe(NO_PROJECT_TEXT);
-    expect(reason(await selectProjectFiles(pick({ 'archcanvas/main.yaml': foreign })))).toBe(NO_PROJECT_TEXT);
+    expect(reason(await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': foreign })))).toBe(NOT_A_PROJECT_TEXT);
+    expect(reason(await selectProjectFiles(pick({ 'archcanvas/main.yaml': foreign })))).toBe(NOT_A_PROJECT_TEXT);
   });
 
   it('accepts a marked repo pick', async () => {
@@ -95,8 +95,8 @@ describe('selectProjectFiles', () => {
 
   it('refuses a main.yaml that is not UTF-8 text', async () => {
     // The marker line reads fine; a stray 0xff after it is not UTF-8.
-    const utf16 = new Uint8Array([...new TextEncoder().encode(`${MARK}# `), 0xff, 0xfe]);
-    const why = reason(await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': utf16 })));
+    const notUtf8 = new Uint8Array([...new TextEncoder().encode(`${MARK}# `), 0xff, 0xfe]);
+    const why = reason(await selectProjectFiles(pick({ 'repo/archcanvas/main.yaml': notUtf8 })));
     expect(why).toContain('archcanvas/main.yaml');
     expect(why).toContain('UTF-8');
   });
@@ -149,7 +149,7 @@ describe('selectProjectFiles', () => {
     ]);
   });
 
-  it('keeps a vendored base whose .complete marker did not arrive', async () => {
+  it('keeps a vendored base whose complete.json did not arrive', async () => {
     const main = stringify({ apiVersion: 'archcanvas/v1', extends: 'platform', projects: { platform: pinTo('platform', AAA) } });
     const sel = await selectProjectFiles(
       pick({
