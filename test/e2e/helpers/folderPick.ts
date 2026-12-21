@@ -1,10 +1,5 @@
 import { expect, type Page } from '@playwright/test';
 
-// The engine leaves every name that starts with a dot out of a folder pick, so a project's
-// `archcanvas/` never reaches the page.
-export const DOT_FOLDERS_LEFT_OUT =
-  'WebKit drops dot-folders from folder picks (seen on a real iPad, 2026-12-20); runs once the project folder has no leading dot';
-
 /** Linux WebKit is not Safari; the checks that need Apple's engine skip there and run on macOS. */
 export const webkitOffMac = (browserName: string) => browserName === 'webkit' && process.platform !== 'darwin';
 export const NEEDS_APPLE_WEBKIT =

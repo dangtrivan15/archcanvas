@@ -1,9 +1,8 @@
 import { expect, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DOT_FOLDERS_LEFT_OUT, NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
-import { test as base } from './helpers/offlineRegistry';
+import { NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
+import { test } from './helpers/webkitStorage';
 import { openUnmarkedMemoryProject } from './helpers/memoryProject';
 import { node } from './helpers/zoneProject';
 
@@ -15,39 +14,6 @@ import { node } from './helpers/zoneProject';
  * The picker is the browser's own file chooser for `<input type="file" webkitdirectory>`; Playwright
  * answers it with a folder on disk.
  */
-
-/**
- * Playwright's WebKit gives a page no private storage in its default contexts, which keep nothing on
- * disk: `navigator.storage.getDirectory()` rejects with UnknownError. A persistent context has it, as
- * Safari outside Private Browsing does, so on WebKit each test runs in a new one with the project's
- * device settings.
- */
-const test = base.extend({
-  context: async (
-    { context, browserName, playwright, launchOptions, headless, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL, serviceWorkers },
-    use,
-  ) => {
-    if (browserName !== 'webkit') {
-      await use(context);
-      return;
-    }
-    const profile = await mkdtemp(path.join(os.tmpdir(), 'archcanvas-webkit-'));
-    const persistent = await playwright.webkit.launchPersistentContext(profile, {
-      ...launchOptions,
-      headless,
-      viewport,
-      userAgent,
-      deviceScaleFactor,
-      isMobile,
-      hasTouch,
-      baseURL,
-      serviceWorkers,
-    });
-    await use(persistent);
-    await persistent.close();
-    await rm(profile, { recursive: true, force: true });
-  },
-});
 
 const FIXTURE = 'test/fixtures/copy-project';
 const NO_PROJECT_TEXT = 'This folder has no ArchCanvas project.';
@@ -122,9 +88,6 @@ const storedCopies = (page: Page) =>
   });
 
 test.describe('view-only copies @view', () => {
-  // Decided from the worker's browser, before any fixture runs.
-  test.skip(({ browserName }) => browserName === 'webkit', DOT_FOLDERS_LEFT_OUT);
-
   test('a picked folder opens view only, and after a reload Recent reopens it with no pick', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByText("ArchCanvas copies the project's archcanvas files and opens them view only.")).toBeVisible();

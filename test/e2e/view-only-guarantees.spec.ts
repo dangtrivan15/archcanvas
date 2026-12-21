@@ -1,9 +1,10 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { cpSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { DOT_FOLDERS_LEFT_OUT, pickFolder } from './helpers/folderPick';
+import { pickFolder } from './helpers/folderPick';
 import { openViewOnlyMemoryProject, projectFilesIn } from './helpers/memoryProject';
-import { REGISTRY_HOST, test } from './helpers/offlineRegistry';
+import { REGISTRY_HOST } from './helpers/offlineRegistry';
+import { test } from './helpers/webkitStorage';
 import { boxOf, centre, node } from './helpers/zoneProject';
 import { waitForViewportToSettle } from './e2e-helpers';
 
@@ -142,8 +143,6 @@ function fixtureFiles(drop: string[] = []): Record<string, string> {
 /** How the fixture reaches the app. */
 interface Opening {
   title: string;
-  runsOn(browserName: string): boolean;
-  skipReason: string;
   /** Opens the fixture, less the paths in `drop`, view only. */
   open(page: Page, guard: NetworkGuard, testInfo: TestInfo, drop?: string[]): Promise<void>;
   /** Whether a pick copies the folder first: a base not in the folder is then looked for on GitHub. */
@@ -152,8 +151,6 @@ interface Opening {
 
 const throughTheCopyFlow: Opening = {
   title: 'a picked copy',
-  runsOn: (browserName) => browserName !== 'webkit',
-  skipReason: DOT_FOLDERS_LEFT_OUT,
   picks: true,
   async open(page, _guard, testInfo, drop = []) {
     const folder = drop.length === 0 ? FIXTURE : fixtureWithout(testInfo, drop);
@@ -162,11 +159,9 @@ const throughTheCopyFlow: Opening = {
   },
 };
 
-/** The same files, on WebKit, whose folder picks leave out `archcanvas/`. */
+/** The same files handed in as memory, the way a host that supplies ArchCanvas its files does. */
 const fromMemory: Opening = {
   title: 'the same files opened from memory',
-  runsOn: (browserName) => browserName === 'webkit',
-  skipReason: 'Chromium opens the fixture through the copy flow',
   picks: false,
   async open(page, guard, _testInfo, drop = []) {
     guard.opening();
@@ -307,9 +302,6 @@ async function expectOwnPartsOnly(page: Page, touch: boolean) {
 
 for (const via of [throughTheCopyFlow, fromMemory]) {
   test.describe(`view-only guarantees, ${via.title} @view`, () => {
-    // Decided from the worker's browser, before any fixture runs.
-    test.skip(({ browserName }) => !via.runsOn(browserName), via.skipReason);
-
     test.beforeEach(async ({ context }) => {
       // A browser without folder access, which every iPad browser is: Open makes a view-only copy.
       await context.addInitScript(() => {
