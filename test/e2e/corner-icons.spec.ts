@@ -4,6 +4,7 @@ import { gotoApp, waitForViewportToSettle } from './e2e-helpers';
 import { openMemoryProject } from './helpers/memoryProject';
 import { legacyShapeFiles } from './helpers/legacyShapes';
 import { drag } from './helpers/zoneProject';
+import { NEEDS_APPLE_WEBKIT, webkitOffMac } from './helpers/folderPick';
 
 /**
  * A node with notes, code references or nodes inside shows one "…" in its corner at rest. Pointed
@@ -107,7 +108,9 @@ const geometry = (node: Locator) =>
 /** Moves the pointer onto the empty canvas, off every node. */
 const pointAway = (page: Page) => page.mouse.move(5, 5);
 
-test.describe('Corner icons', () => {
+test.describe('Corner icons', { tag: '@view' }, () => {
+  test.skip(({ hasTouch }) => hasTouch, 'Pointing shows the icons only where the pointer can hover; the touch block below covers touch screens');
+
   test.beforeEach(async ({ page }) => {
     await gotoApp(page);
     await openMemoryProject(page, FILES, 'icons');
@@ -126,7 +129,8 @@ test.describe('Corner icons', () => {
     await expect(nodeOf(page, 'plain').locator('.arch-node-badges')).toHaveCount(0);
   });
 
-  test('pointing at a node shows its icons in place of the "…", at the same width, and pointing away hides them', async ({ page }) => {
+  test('pointing at a node shows its icons in place of the "…", at the same width, and pointing away hides them', async ({ page, browserName }) => {
+    test.skip(webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
     const dlq = nodeOf(page, 'dlq');
     const rest = await geometry(dlq);
 
@@ -155,7 +159,8 @@ test.describe('Corner icons', () => {
     await expect(more(db)).toBeHidden();
   });
 
-  test('a long name runs up to the "…" at rest, and fades out where the open icons cover it', async ({ page }) => {
+  test('a long name runs up to the "…" at rest, and fades out where the open icons cover it', async ({ page, browserName }) => {
+    test.skip(webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
     const dlq = nodeOf(page, 'dlq');
     const rest = await geometry(dlq);
     // At rest the name is whole, 6px clear of the "…", and nothing hides any of it.
@@ -386,7 +391,7 @@ test.describe('Corner icons', () => {
   });
 });
 
-test.describe('Corner icons on a touch screen', () => {
+test.describe('Corner icons on a touch screen', { tag: '@view' }, () => {
   test.use({ hasTouch: true, isMobile: true });
 
   test.beforeEach(async ({ page }) => {

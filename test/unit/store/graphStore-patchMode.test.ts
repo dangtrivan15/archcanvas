@@ -10,6 +10,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { isPatchCanvas } from '@/storage/patchCanvases';
 import type { Node } from '@/types';
+import { memorySource } from '@/platform/projectSource';
 
 enablePatches();
 
@@ -39,7 +40,7 @@ async function open(files: Record<string, string>) {
   useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
   const fs = new InMemoryFileSystem('p');
   fs.seed(files);
-  await useFileStore.getState().openProject(fs);
+  await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();
   expect(useFileStore.getState().status).toBe('loaded');
   return fs;

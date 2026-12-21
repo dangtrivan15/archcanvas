@@ -13,6 +13,7 @@ import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolv
 import { buildProjectModel, validateProject, engineWarningId } from '@/core/overlay';
 import { useFileStore } from '@/store/fileStore';
 import { fixtureOpener } from '../../../helpers/fixturePins';
+import { memorySource } from '@/platform/projectSource';
 
 const FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1');
 const { registry } = createRegistry(loadBuiltins(), new Map());
@@ -695,7 +696,7 @@ describe('file-unreferenced', () => {
       '.archcanvas/settings.yaml': settings,
     });
 
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
 
     expect(useFileStore.getState().status).toBe('loaded');
     expect(await fs.readFile('.archcanvas/settings.yaml')).toBe(settings);

@@ -11,6 +11,7 @@ import { useGraphStore } from '@/store/graphStore';
 import type { Canvas } from '@/types';
 import type { GitProvider } from '@/platform/git';
 import { readGitBaseline } from '@/core/diff/gitBaseline';
+import { memorySource } from '@/platform/projectSource';
 
 const M = '.archcanvas/main.yaml';
 const api = { id: 'api', type: 'compute/service' };
@@ -31,7 +32,7 @@ describe('the git overlay on an extending project', () => {
     app = new InMemoryFileSystem('app');
     app.seed({ [M]: y({ apiVersion: 'v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: ownNodes }) });
     useBaseStore.getState().setOpenerOverride(opener ?? (async () => core));
-    await useFileStore.getState().openProject(app);
+    await useFileStore.getState().openProject(memorySource(app));
   }
   const head = (nodes: unknown[]) =>
     new Map<string, Canvas>([[ROOT_CANVAS_KEY, { nodes, edges: [], entities: [] } as unknown as Canvas]]);
@@ -120,10 +121,10 @@ describe('the diff views when another project opens', () => {
   afterEach(() => useDiffStore.getState().clear());
 
   it('opening another project turns the git overlay off', async () => {
-    await useFileStore.getState().openProject(plain('one'));
+    await useFileStore.getState().openProject(memorySource(plain('one')));
     showing('HEAD');
     expect(useDiffStore.getState().enabled).toBe(true);
-    await useFileStore.getState().openProject(plain('two'));
+    await useFileStore.getState().openProject(memorySource(plain('two')));
     const d = useDiffStore.getState();
     expect(d.enabled).toBe(false);
     expect(d.baselineOwn.size).toBe(0);
@@ -131,7 +132,7 @@ describe('the diff views when another project opens', () => {
   });
 
   it('loading another project ends a Compare', async () => {
-    await useFileStore.getState().openProject(plain('one'));
+    await useFileStore.getState().openProject(memorySource(plain('one')));
     showing('disk');
     await useFileStore.getState().loadProject(plain('two'));
     const d = useDiffStore.getState();
@@ -142,7 +143,7 @@ describe('the diff views when another project opens', () => {
 
   it('a reload of the same project keeps the overlay', async () => {
     const one = plain('one');
-    await useFileStore.getState().openProject(one);
+    await useFileStore.getState().openProject(memorySource(one));
     showing('HEAD');
     await useFileStore.getState().loadProject(one);
     expect(useDiffStore.getState().enabled).toBe(true);

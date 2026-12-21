@@ -7,6 +7,7 @@ import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { memorySource } from '@/platform/projectSource';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -54,7 +55,7 @@ describe("StatusBar: files that can't be loaded", () => {
       [M]: yamlOf({ project: { name: 'Test' }, nodes: [{ id: 'svc-api', ref: 'svc-api.yaml' }] }),
       [S]: yamlOf({ id: 'svc-api', type: 'compute/service' }),
     });
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
   });
 
   afterEach(() => useDiskSyncStore.getState().reset());
@@ -75,7 +76,7 @@ describe("StatusBar: files that can't be loaded", () => {
 
   it('counts a subsystem whose file was broken at open', async () => {
     fs.seed({ [S]: 'nodes: [' });
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     render(<StatusBar />);
     expect(indicator()!.textContent).toBe("1 file can't be loaded");
   });

@@ -8,6 +8,7 @@ import { useNavigationStore } from '@/store/navigationStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { memorySource } from '@/platform/projectSource';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -34,7 +35,7 @@ describe('UnavailableCanvas', () => {
   async function open(files: Record<string, string>) {
     fs = new InMemoryFileSystem('Test');
     fs.seed(files);
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
   }
 
   beforeEach(() => {

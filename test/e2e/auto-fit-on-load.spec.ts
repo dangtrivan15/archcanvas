@@ -11,7 +11,7 @@ import { gotoApp } from "./e2e-helpers";
 // ---------------------------------------------------------------------------
 
 test.describe("auto-fit on load", () => {
-  test("fits nodes into viewport when project loads with existing nodes", async ({
+  test("fits nodes into viewport when project loads with existing nodes", { tag: '@view' }, async ({
     page,
   }) => {
     await gotoApp(page);
@@ -129,7 +129,7 @@ test.describe("auto-fit on load", () => {
     expect(afterTransform).toBe(beforeTransform);
   });
 
-  test("empty project does not crash on load", async ({ page }) => {
+  test("empty project does not crash on load", { tag: '@view' }, async ({ page }) => {
     await gotoApp(page);
 
     // An empty project has no nodes — the canvas should render without errors
@@ -139,7 +139,7 @@ test.describe("auto-fit on load", () => {
     await expect(page.getByTestId("main-canvas")).toBeVisible();
   });
 
-  test("auto-fit fires again after project reload (Canvas remount)", async ({
+  test("auto-fit fires again after project reload (Canvas remount)", { tag: '@view' }, async ({
     page,
   }) => {
     await gotoApp(page);

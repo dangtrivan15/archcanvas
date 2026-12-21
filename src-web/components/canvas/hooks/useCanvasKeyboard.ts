@@ -4,6 +4,7 @@ import { useCanvasStore } from '@/store/canvasStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useToolStore } from '@/store/toolStore';
 import { useFileStore } from '@/store/fileStore';
+import { projectWritable } from '@/store/editGate';
 import { listNodes } from '@/core/graph/query';
 
 interface KeyboardOptions {
@@ -39,6 +40,15 @@ export function isFormControl(el: Element | null): boolean {
   return !(el.closest('[role="menubar"]') && el.getAttribute('aria-expanded') !== 'true');
 }
 
+/** Undo, redo, cut, paste, duplicate, delete, Add Node (N) and auto layout. */
+function isEditKey(e: KeyboardEvent, mod: boolean): boolean {
+  const key = e.key.toLowerCase();
+  if (e.key === 'Delete' || e.key === 'Backspace') return true;
+  if (mod) return key === 'z' || key === 'x' || key === 'v' || key === 'd' || (e.shiftKey && key === 'l');
+  // Every bare N or Shift+N, whatever the handler below does with it, so the two can't drift apart.
+  return key === 'n';
+}
+
 export function useCanvasKeyboard(options?: KeyboardOptions) {
   const { onOpenPalette, onAutoLayout, onGoUp } = options ?? {};
 
@@ -59,6 +69,13 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
         isFormControl(el) &&
         (!mod || isTextEntry(el) || e.key === 'Delete' || e.key === 'Backspace' || e.key === 'Escape')
       ) {
+        return;
+      }
+
+      // A view-only project has no edit shortcuts. The engine refuses the edit anyway; this keeps the
+      // keys from even trying (and from doing the browser's own thing with ⌘D).
+      if (!projectWritable() && isEditKey(e, mod)) {
+        e.preventDefault();
         return;
       }
 

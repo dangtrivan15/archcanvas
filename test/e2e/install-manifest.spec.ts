@@ -4,6 +4,7 @@ import { test } from './helpers/offlineRegistry';
 // The default headless shell never evaluates installability (it reports no
 // errors even with the manifest missing), so this file runs in full Chromium.
 test.use({ channel: 'chromium' });
+test.skip(({ browserName }) => browserName !== 'chromium', 'Chrome-only: installability is read over the Chrome DevTools protocol');
 
 test.describe('web app install', () => {
   test('the page links a web app manifest', async ({ page, request }) => {

@@ -9,7 +9,9 @@
   --_node-bg: var(--node-instance-bg, var(--color-node-bg));
   --_node-border: var(--node-instance-border, var(--color-node-border));
   background-color: var(--_node-bg);
-  border: 1.5px solid var(--_node-border);
+  /* Node borders are whole px. Chromium draws 1.5px as 1px, and so does WebKit inside an
+     exported SVG, while WebKit's canvas keeps 1.5px: the export would not match the canvas. */
+  border: 1px solid var(--_node-border);
   border-radius: 6px;
   padding: 8px 12px;
   min-width: var(--node-min-width-sm, 120px);
@@ -92,7 +94,7 @@
   left: -1.5px;
   right: -1.5px;
   height: 10px;
-  border-width: 1.5px;
+  border-width: 1px;
   border-style: solid;
   border-color: inherit;
   border-radius: 50%;
@@ -134,7 +136,7 @@
   bottom: -1.5px;
   right: -1.5px;
   width: 20px;
-  border-width: 1.5px;
+  border-width: 1px;
   border-style: solid;
   border-color: inherit;
   background: inherit;
@@ -283,7 +285,7 @@
 
 .node-shape-cloud {
   border-radius: 50px;
-  border: 1.5px solid var(--node-instance-border, var(--color-node-border));
+  border: 1px solid var(--node-instance-border, var(--color-node-border));
   padding: 10px 20px;
 }
 
@@ -314,8 +316,8 @@
   left: -1.5px;
   right: -1.5px;
   height: 14px;
-  border-left: 1.5px solid var(--color-node-border);
-  border-right: 1.5px solid var(--color-node-border);
+  border-left: 1px solid var(--color-node-border);
+  border-right: 1px solid var(--color-node-border);
   clip-path: none;
   /* Wavy bottom: approximate with two ellipses */
   border-bottom: none;

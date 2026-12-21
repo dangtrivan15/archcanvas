@@ -8,6 +8,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { resetSessionFiles } from '@/storage/sessionFiles';
 import { watchProjectFiles } from '@/store/diskSyncWatch';
+import { memorySource } from '@/platform/projectSource';
 
 enablePatches();
 
@@ -30,7 +31,7 @@ async function setupStores() {
   });
   const fs = new InMemoryFileSystem();
   fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
-  await useFileStore.getState().openProject(fs);
+  await useFileStore.getState().openProject(memorySource(fs));
   await useRegistryStore.getState().initialize();
   return fs;
 }
@@ -167,7 +168,7 @@ describe('graphStore.createSubsystem in a plain project with files on disk', () 
     resetSessionFiles();
     fs = new InMemoryFileSystem();
     fs.seed({ '.archcanvas/main.yaml': makeMainYaml(), '.archcanvas/stray.yaml': STRAY });
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     await useRegistryStore.getState().initialize();
   });
 
@@ -190,7 +191,7 @@ describe('graphStore.createSubsystem in a plain project with files on disk', () 
     expect(useFileStore.getState().getCanvas('stray')!.filePath).toBe('.archcanvas/stray-2.yaml');
     await useFileStore.getState().saveAll(fs);
     expect(useFileStore.getState().error).toBeNull();
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().project!.errors).toEqual([]);
     expect(useFileStore.getState().getCanvas('stray')!.data.type).toBe('compute/service');
     expect(fs.getAll()['.archcanvas/stray.yaml']).toBe(STRAY);
@@ -205,7 +206,7 @@ describe('a file an agent adds under .archcanvas after the project opened', () =
     try {
       const fs = new InMemoryFileSystem();
       fs.seed({ '.archcanvas/main.yaml': makeMainYaml() });
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       await useRegistryStore.getState().initialize();
       // Referenced by nothing yet, so only a listing of the folder can know the name is taken.
       await fs.writeFile('.archcanvas/late.yaml', 'type: compute/service\n');

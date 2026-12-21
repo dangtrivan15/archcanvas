@@ -1,4 +1,6 @@
 export interface FileSystem {
+  /** Set on file systems that reject writes; see `isWritable`. */
+  readonly readOnly?: true;
   getName(): string;
   /** Return the absolute filesystem path to the project root, or null if unavailable (Web/InMemory). */
   getPath(): string | null;
@@ -17,4 +19,9 @@ export interface FileSystem {
   listFilesRecursive(path: string, ignore?: string[]): Promise<string[]>;
   /** Delete a file at `path`. Throws if the file does not exist. */
   deleteFile(path: string): Promise<void>;
+}
+
+/** False for a read-only file system. The one place writability is decided. */
+export function isWritable(fs: FileSystem): boolean {
+  return fs.readOnly !== true;
 }

@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/store/authStore';
+import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 import { isKeycloakConfigured } from '@/core/auth/config';
 import { Button } from '@/components/ui/Button';
 import { createUrlLauncher } from '@/platform/urlLauncher';
@@ -12,6 +13,7 @@ import { UNKNOWN_USERNAME } from '@/core/auth/oauthFlow';
  */
 export function AuthStatusSection() {
   const { isAuthenticated, isSigningIn, username, error, startSignIn, signOut } = useAuthStore();
+  const online = useConnectivityStore((s) => s.online);
 
   if (!isKeycloakConfigured()) return null;
 
@@ -50,14 +52,15 @@ export function AuthStatusSection() {
             {error ? (
               <span className="text-destructive">{error}</span>
             ) : (
-              'Sign in to publish NodeDefs to the community registry'
+              online ? 'Sign in to publish NodeDefs to the community registry' : NEEDS_CONNECTION
             )}
           </span>
           <Button
             size="sm"
             variant="outline"
             className="h-6 px-2 text-xs"
-            disabled={isSigningIn}
+            disabled={isSigningIn || !online}
+            title={online ? undefined : NEEDS_CONNECTION}
             onClick={() => { void startSignIn(); }}
           >
             {isSigningIn ? 'Signing in…' : 'Sign in with GitHub'}

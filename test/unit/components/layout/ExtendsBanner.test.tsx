@@ -56,6 +56,18 @@ describe('ExtendsBanner', () => {
     rerender(<ExtendsBanner />);
   });
 
+  it('not-saved shows the warning text with no retry button', () => {
+    useFileStore.setState({ extendsBase: 'core' });
+    render(<ExtendsBanner />);
+    act(() => setBase({ status: 'not-saved', failureKind: 'not-saved' }));
+    const banner = screen.getByRole('status');
+    expect(banner.textContent).toBe(
+      "The base project core wasn't saved with this copy. Showing this project's own parts.",
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(banner.className).toContain('bg-warning');
+  });
+
   it('ready renders no banner (the status bar shows extends core)', () => {
     useFileStore.setState({ extendsBase: 'core' });
     setBase({ status: 'ready' });

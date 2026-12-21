@@ -177,7 +177,8 @@ export async function openExtending(page: Page, local = LOCAL_ZONES, base = BASE
       w.__files__ = files;
       const baseFs = makeFs('base', new Map<string, string>([['.archcanvas/main.yaml', base]]));
       w.__archcanvas_baseStore__.getState().setOpenerOverride(async () => baseFs);
-      await w.__archcanvas_fileStore__.getState().openProject(makeFs('local', files));
+      const asSource = (f: { getName(): string }) => ({ kind: 'memory', fs: f, capabilities: { write: true, watch: true }, name: f.getName() });
+      await w.__archcanvas_fileStore__.getState().openProject(asSource(makeFs('local', files)));
     },
     [local, base] as const,
   );

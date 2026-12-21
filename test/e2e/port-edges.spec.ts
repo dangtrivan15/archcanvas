@@ -1,20 +1,24 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { gotoApp } from './e2e-helpers';
+import { screenMatrix } from './helpers/svgScreen';
 
 const HTTP = "a#http-out→b#http-in";
 const GRPC = "a#grpc-out→b#grpc-in";
 
 /** A point a third of the way along the edge's drawn path, in page coordinates. */
 async function pointOn(page: Page, edgeId: string): Promise<{ x: number; y: number }> {
-  return page.evaluate((id) => {
-    const group = [...document.querySelectorAll('.react-flow__edge')].find((g) => g.getAttribute('data-id') === id);
-    const path = group?.querySelector('path.edge-interaction-zone') as SVGPathElement | null;
-    if (!path) throw new Error(`no edge ${id}`);
-    const p = path.getPointAtLength(path.getTotalLength() / 3);
-    const m = path.getScreenCTM()!;
-    return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
-  }, edgeId);
+  return page.evaluate(
+    ([id, screenMatrixOf]) => {
+      const group = [...document.querySelectorAll('.react-flow__edge')].find((g) => g.getAttribute('data-id') === id);
+      const path = group?.querySelector('path.edge-interaction-zone') as SVGPathElement | null;
+      if (!path) throw new Error(`no edge ${id}`);
+      const p = path.getPointAtLength(path.getTotalLength() / 3);
+      const m = screenMatrixOf(path);
+      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+    },
+    [edgeId, await screenMatrix(page)] as const,
+  );
 }
 
 test.describe('Two edges between the same nodes that differ by port', () => {

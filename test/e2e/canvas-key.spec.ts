@@ -18,7 +18,7 @@ async function boxOf(locator: Locator): Promise<Box> {
   return box;
 }
 
-test('the Key button opens the Key beside the zoom controls', async ({ page }) => {
+test('the Key button opens the Key beside the zoom controls', { tag: '@view' }, async ({ page }) => {
   await gotoApp(page);
   await expect(canvasKey(page)).toBeHidden();
 
@@ -34,7 +34,7 @@ test('the Key button opens the Key beside the zoom controls', async ({ page }) =
   expect(Math.abs(key.y + key.height - (controls.y + controls.height))).toBeLessThanOrEqual(1);
 });
 
-test('it appears at full opacity on the first frame', async ({ page }) => {
+test('it appears at full opacity on the first frame', { tag: '@view' }, async ({ page }) => {
   await gotoApp(page);
   await keyButton(page).click();
   // Read once, without retrying: a panel that fades or slides in is part-way there right after the click.
@@ -45,7 +45,7 @@ test('it appears at full opacity on the first frame', async ({ page }) => {
   expect(style).toEqual({ opacity: '1', transform: 'none' });
 });
 
-test('it lists the outlines, the cloud mark and the colors', async ({ page }) => {
+test('it lists the outlines, the cloud mark and the colors', { tag: '@view' }, async ({ page }) => {
   await gotoApp(page);
   await keyButton(page).click();
   const key = canvasKey(page);
@@ -81,7 +81,7 @@ test('it lists the outlines, the cloud mark and the colors', async ({ page }) =>
 
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
 for (const mode of ['light', 'dark'] as const) {
-  test(`the Zones rows draw the heavy and the thin frame line (${mode})`, async ({ page }) => {
+  test(`the Zones rows draw the heavy and the thin frame line (${mode})`, { tag: '@view' }, async ({ page }) => {
     await page.addInitScript((m) => {
       localStorage.setItem('archcanvas:theme', JSON.stringify({ palette: 'rose-pine', mode: m, uiScale: 100 }));
     }, mode);
@@ -105,7 +105,7 @@ for (const mode of ['light', 'dark'] as const) {
   });
 }
 
-test('Escape closes it, and a second click closes it', async ({ page }) => {
+test('Escape closes it, and a second click closes it', { tag: '@view' }, async ({ page }) => {
   await gotoApp(page);
 
   await keyButton(page).click();
@@ -119,7 +119,7 @@ test('Escape closes it, and a second click closes it', async ({ page }) => {
   await expect(canvasKey(page)).toBeHidden();
 });
 
-test('Escape with a node selected closes only the Key first', async ({ page }) => {
+test('Escape with a node selected closes only the Key first', { tag: '@view' }, async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
   const main = [
@@ -150,7 +150,7 @@ test('Escape with a node selected closes only the Key first', async ({ page }) =
   await expect(node).not.toHaveClass(/selected/);
 });
 
-test('on a short canvas the Key stays inside it', async ({ page }) => {
+test('on a short canvas the Key stays inside it', { tag: '@view' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await gotoApp(page);
   await keyButton(page).click();

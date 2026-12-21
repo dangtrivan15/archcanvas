@@ -13,6 +13,8 @@ export interface EnsureDeps {
   onDownload?(pin: Pin): void;
   /** An edited or damaged copy is being replaced. */
   onNotice?(message: string): void;
+  /** False: only a verified copy is used; a missing or damaged one throws `not-saved` with no request and no write. Default true. */
+  mayDownload?: boolean;
 }
 
 /** Inside the copy: written last, so a copy that has it was fully downloaded. JSON `{ git, rev, path, files }`. */
@@ -117,6 +119,9 @@ export async function ensurePin(rootFs: FileSystem, pin: Pin, deps: EnsureDeps):
 
   const verdict = await verify(rootFs, pin, dir);
   if (verdict === 'verified') return view();
+  if (deps.mayDownload === false) {
+    throw new PinError('not-saved', `${label}: the base project is not saved with this copy`);
+  }
   if (verdict === 'damaged') {
     deps.onNotice?.(`${label}: the downloaded copy was changed or incomplete, so it was downloaded again`);
   }

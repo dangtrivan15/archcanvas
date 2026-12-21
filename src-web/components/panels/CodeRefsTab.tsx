@@ -6,6 +6,7 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { duration, ease } from '@/lib/motion';
 import { isAppend, listEntries, withEntries, type Appendable } from '@/types';
 import { AppendCaption } from './AppendCaption';
+import { useProjectWritable } from '@/store/editGate';
 
 interface Props {
   /** The field as the file holds it; in a patch file it may be `{ append: [...] }`. */
@@ -16,6 +17,7 @@ interface Props {
 
 export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
   const prefersReduced = useReducedMotion();
+  const writable = useProjectWritable();
   const [showInput, setShowInput] = useState(false);
   const [value, setValue] = useState('');
   const codeRefs = listEntries(field);
@@ -67,19 +69,21 @@ export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
               title="Copy path"
             />
 
-            <button
-              onClick={() => deleteRef(i)}
-              className="hidden group-hover:inline text-muted-foreground hover:text-destructive px-0.5"
-              title="Remove"
-            >
-              &times;
-            </button>
+            {writable && (
+              <button
+                onClick={() => deleteRef(i)}
+                className="hidden group-hover:inline text-muted-foreground hover:text-destructive px-0.5"
+                title="Remove"
+              >
+                &times;
+              </button>
+            )}
           </motion.div>
         ))}
       </AnimatePresence>
 
       <AnimatePresence>
-        {showInput && (
+        {writable && showInput && (
           <motion.div
             key="add-ref-input"
             initial={prefersReduced ? false : { opacity: 0, y: -4 }}
@@ -115,7 +119,7 @@ export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
         )}
       </AnimatePresence>
 
-      {!showInput && (
+      {writable && !showInput && (
         <button
           onClick={() => setShowInput(true)}
           className="text-xs text-primary hover:underline mt-1"

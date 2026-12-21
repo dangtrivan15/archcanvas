@@ -41,13 +41,15 @@ export function EdgeRenderer({
   const [isHovered, setIsHovered] = useState(false);
 
   // Async edges flow while hovered or selected (EdgeRenderer.css); off-screen ones are paused (offscreenPause.ts).
+  // Only those are watched: the check runs on every frame the viewport moves.
   const pathRef = useRef<SVGPathElement>(null);
+  const mayFlow = styleCategory === 'async' && (isSelected || isHovered);
   useEffect(() => {
     const el = pathRef.current;
-    if (!el || styleCategory !== 'async') return;
+    if (!el || !mayFlow) return;
     observe(el);
     return () => unobserve(el);
-  }, [styleCategory]);
+  }, [mayFlow]);
 
   const classNames = [
     'react-flow__edge-path',

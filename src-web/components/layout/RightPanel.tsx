@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, X } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useFileStore } from '@/store/fileStore';
@@ -17,18 +17,11 @@ import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
 import { RegistryPanel } from '@/components/registry/RegistryPanel';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
+import { isFormControl } from '@/components/canvas/hooks/useCanvasKeyboard';
+import { OVERLAY_SLIDE_EASING, OVERLAY_SLIDE_MS, overlayPassThroughMs } from '@/lib/overlayTiming';
 
 export function RightPanel() {
   const rightPanelCollapsed = useUiStore((s) => s.rightPanelCollapsed);
-  const rightPanelMode = useUiStore((s) => s.rightPanelMode);
-  const currentCanvasId = useNavigationStore((s) => s.currentCanvasId);
-  const selectedNodeIds = useCanvasStore((s) => s.selectedNodeIds);
-  const selectedEdgeKeys = useCanvasStore((s) => s.selectedEdgeKeys);
-  const canvas = useFileStore((s) => s.getCanvas(currentCanvasId));
-  // The registry, not the store's stable `resolve`: a reload of the project's types replaces it,
-  // and the panel must then show the selected node's type as it now is.
-  const registry = useRegistryStore((s) => s.registry);
-  const combined = useCombined(currentCanvasId);
 
   if (rightPanelCollapsed) {
     return (
@@ -41,6 +34,103 @@ export function RightPanel() {
       </button>
     );
   }
+
+  return <RightPanelContent />;
+}
+
+/** The selection, as a key that changes only when what is selected does. */
+const selectionKey = (s: { selectedNodeIds: Set<string>; selectedEdgeKeys: Set<string> }) =>
+  [...[...s.selectedNodeIds].map((id) => `n:${id}`), ...[...s.selectedEdgeKeys].map((key) => `e:${key}`)].sort().join('\n');
+
+/**
+ * The details panel over the canvas, below OVERLAY_BREAKPOINT_PX. It opens when something is
+ * selected, as the panel beside the canvas shows it, except in focus mode, and goes when the
+ * selection is cleared, its close button is tapped or Escape is pressed in it. Closed, it leaves the
+ * canvas free to pan.
+ */
+export function RightPanelOverlay() {
+  const open = useUiStore((s) => s.rightOverlayOpen);
+  const selection = useCanvasStore(selectionKey);
+  const shownFor = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const ui = useUiStore.getState();
+    if (shownFor.current === null) {
+      // The window just became narrower than the breakpoint, or a project opened in a narrow one:
+      // open if asked to already, or if the panel beside the canvas would be open and showing something.
+      const showing = selection !== '' || ui.rightPanelMode !== 'details';
+      ui.setRightOverlayOpen(ui.rightOverlayOpen || (!ui.rightPanelCollapsed && showing));
+    } else if (selection !== shownFor.current) {
+      if (selection !== '') {
+        if (!ui.focusMode) ui.setRightOverlayOpen(true);
+      } else if (ui.rightPanelMode === 'details') ui.setRightOverlayOpen(false);
+    }
+    shownFor.current = selection;
+  }, [selection]);
+
+  return open ? <DetailsOverlay /> : null;
+}
+
+/** Closes the panel over the canvas. Focus goes to the canvas, not to the page with the panel's controls. */
+function closeOverlay() {
+  document.querySelector<HTMLElement>('[data-testid="main-canvas"]')?.focus({ preventScroll: true });
+  useUiStore.getState().setRightOverlayOpen(false);
+}
+
+/**
+ * The open panel. Each time it opens it slides in from the canvas's right edge, and passes pointer
+ * input through to the canvas until it has settled, so the second half of a double-tap or
+ * double-click still reaches the node it covers (overlayTiming.ts). Reduced motion drops the slide only.
+ */
+function DetailsOverlay() {
+  const [settling, setSettling] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettling(false), overlayPassThroughMs());
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <aside
+      data-testid="details-overlay"
+      aria-label="Details"
+      className="details-overlay"
+      data-settling={settling || undefined}
+      style={{ animationDuration: `${OVERLAY_SLIDE_MS}ms`, animationTimingFunction: OVERLAY_SLIDE_EASING }}
+      onKeyDown={(e) => {
+        // An Escape a menu or a field in the panel took is theirs.
+        if (e.key !== 'Escape' || e.defaultPrevented || isFormControl(e.target as Element)) return;
+        e.preventDefault();
+        closeOverlay();
+      }}
+    >
+      <div className="flex shrink-0 justify-end border-b border-border">
+        <button
+          type="button"
+          aria-label="Close details"
+          className="flex size-11 items-center justify-center text-muted-foreground pressable-icon hover:bg-accent hover:text-accent-foreground"
+          onClick={closeOverlay}
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <RightPanelContent />
+      </div>
+    </aside>
+  );
+}
+
+/** What the details panel shows, beside the canvas or over it. */
+function RightPanelContent() {
+  const rightPanelMode = useUiStore((s) => s.rightPanelMode);
+  const currentCanvasId = useNavigationStore((s) => s.currentCanvasId);
+  const selectedNodeIds = useCanvasStore((s) => s.selectedNodeIds);
+  const selectedEdgeKeys = useCanvasStore((s) => s.selectedEdgeKeys);
+  const canvas = useFileStore((s) => s.getCanvas(currentCanvasId));
+  // The registry, not the store's stable `resolve`: a reload of the project's types replaces it,
+  // and the panel must then show the selected node's type as it now is.
+  const registry = useRegistryStore((s) => s.registry);
+  const combined = useCombined(currentCanvasId);
 
   if (rightPanelMode === 'entities') {
     return <EntityPanel />;

@@ -13,6 +13,8 @@ import type { ResolvedProject } from '../../storage/fileResolver';
 import { isAppend, listEntries, withEntries, type Entity } from '../../types/schema';
 import { AppendCaption } from './AppendCaption';
 import { useDraft } from './useDraft';
+import { ReadOnlyValue } from './ReadOnlyValue';
+import { useProjectWritable } from '../../store/editGate';
 import type { EntityUsage } from '../../core/entity/resolver';
 import { duration, ease, entrance, withReducedMotion } from '@/lib/motion';
 
@@ -121,6 +123,7 @@ function EntityRow({
   onToggle: () => void;
 }) {
   const prefersReduced = useReducedMotion();
+  const writable = useProjectWritable();
   const [isEditing, setIsEditing] = useState(false);
   const editDescription = useDraft(entity.description ?? '');
   const codeRefs = listEntries(entity.codeRefs);
@@ -193,7 +196,7 @@ function EntityRow({
         >
           <div className="px-3 pb-2 space-y-2">
             {/* Action buttons */}
-            <div className="flex gap-1 justify-end">
+            {writable && <div className="flex gap-1 justify-end">
               <button
                 onClick={handleEdit}
                 className="text-xs text-muted-foreground hover:text-primary px-1"
@@ -208,10 +211,10 @@ function EntityRow({
               >
                 Delete
               </button>
-            </div>
+            </div>}
 
             {/* Delete confirmation */}
-            {confirmDelete && (
+            {writable && confirmDelete && (
               <div className="bg-destructive/10 rounded p-2 space-y-1">
                 <p className="text-xs text-destructive">Delete &ldquo;{entity.name}&rdquo;?</p>
                 <div className="flex gap-2">
@@ -237,7 +240,7 @@ function EntityRow({
             )}
 
             {/* Edit mode */}
-            {isEditing ? (
+            {writable && isEditing ? (
               <div className="space-y-2">
                 <div>
                   <span className="text-xs font-medium text-muted-foreground">Name</span>
@@ -280,7 +283,7 @@ function EntityRow({
               </div>
             ) : (
               <>
-                {entity.description && (
+                {writable && entity.description && (
                   <motion.p
                     initial={prefersReduced ? false : { opacity: 0 }}
                     animate={{ opacity: 1 }}
@@ -289,6 +292,12 @@ function EntityRow({
                   >
                     {entity.description}
                   </motion.p>
+                )}
+                {!writable && (
+                  <div>
+                    <span className="text-xs font-medium text-muted-foreground">Description</span>
+                    <ReadOnlyValue value={entity.description} multiline empty="No description" />
+                  </div>
                 )}
                 {codeRefs.length > 0 && (
                   <div>
@@ -346,6 +355,7 @@ export function EntityPanel() {
   }, [entities, filter]);
 
   const prefersReduced = useReducedMotion();
+  const writable = useProjectWritable();
 
   if (!project) {
     return <div className="p-4 text-sm text-muted-foreground">No project loaded</div>;
@@ -356,22 +366,25 @@ export function EntityPanel() {
       <div className="p-3 border-b border-border">
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold">Entities</h3>
-          <button
-            onClick={() => setShowCreateForm(true)}
-            className="text-xs text-primary hover:underline"
-          >
-            + New Entity
-          </button>
+          {writable && (
+            <button
+              onClick={() => setShowCreateForm(true)}
+              className="text-xs text-primary hover:underline"
+            >
+              + New Entity
+            </button>
+          )}
         </div>
         <input
           type="text"
+          data-role="entity-filter"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter entities..."
           className="w-full px-2 py-1 text-sm border border-input rounded bg-background"
         />
       </div>
-      {showCreateForm && (
+      {writable && showCreateForm && (
         <CreateEntityForm
           canvasId={currentCanvasId}
           onClose={() => setShowCreateForm(false)}

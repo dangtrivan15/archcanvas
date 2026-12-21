@@ -13,7 +13,9 @@ export type PinErrorKind =
   | 'rate-limited'
   | 'integrity'
   | 'network'
-  | 'write-failed';
+  | 'write-failed'
+  /** A view-only session found the base's vendored copy missing or damaged, and never downloads. */
+  | 'not-saved';
 
 export class PinError extends Error {
   constructor(

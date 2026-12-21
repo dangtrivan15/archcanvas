@@ -6,6 +6,8 @@ import { ChevronDown } from 'lucide-react';
 import { refusalText } from './refusalText';
 import { useGraphStore } from '@/store/graphStore';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useProjectWritable } from '@/store/editGate';
+import { ReadOnlyValue } from './ReadOnlyValue';
 
 // Border, placeholder and focus ring come from the form-control base style in index.css.
 const controlClass = 'rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground';
@@ -18,6 +20,7 @@ interface Props {
 
 export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
   const args = node.args ?? {};
+  const writable = useProjectWritable();
 
   const [refusal, setRefusal] = useState<string | undefined>();
 
@@ -43,11 +46,15 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
         {Object.entries(args).map(([key, val]) => (
           <div key={key} className="flex items-center gap-2 text-xs">
             <span className="font-mono text-muted-foreground w-24 truncate">{key}</span>
-            <input
-              value={String(val ?? '')}
-              onChange={(e) => updateArg(key, e.target.value)}
-              className={`flex-1 ${controlClass}`}
-            />
+            {writable ? (
+              <input
+                value={String(val ?? '')}
+                onChange={(e) => updateArg(key, e.target.value)}
+                className={`flex-1 ${controlClass}`}
+              />
+            ) : (
+              <ReadOnlyValue value={val} />
+            )}
           </div>
         ))}
       </div>
@@ -70,7 +77,11 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
             {arg.name}
             {arg.required ? <span className="text-destructive ml-0.5">*</span> : ''}
           </label>
-          {renderArgInput(arg, args[arg.name], (val) => updateArg(arg.name, val))}
+          {writable ? (
+            renderArgInput(arg, args[arg.name], (val) => updateArg(arg.name, val))
+          ) : (
+            <ReadOnlyValue value={args[arg.name] ?? arg.default} />
+          )}
           {arg.description && (
             <p className="text-muted-foreground mt-0.5">{arg.description}</p>
           )}

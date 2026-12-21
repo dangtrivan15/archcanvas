@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { parse } from 'yaml';
 import { test } from './helpers/githubRoute';
 import { waitForViewportToSettle } from './e2e-helpers';
+import { waitUntilDialogTakesEscape } from './helpers/dialog';
 import {
   ZONES,
   boxOf,
@@ -59,8 +60,7 @@ test('Cancel and Escape put the node back and leave the canvas clean', async ({ 
     if (close === 'Cancel') {
       await zoneDialog(page).getByRole('button', { name: 'Cancel' }).click();
     } else {
-      // Radix drops Escape until one re-render after the dialog mounts; the page is idle only after it (export.spec.ts).
-      await page.evaluate(() => new Promise((resolve) => requestIdleCallback(() => resolve(null))));
+      await waitUntilDialogTakesEscape(page, zoneDialog(page));
       await page.keyboard.press('Escape');
     }
 

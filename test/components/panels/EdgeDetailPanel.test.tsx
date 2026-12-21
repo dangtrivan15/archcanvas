@@ -23,16 +23,16 @@ const canvasEntities = [
 ];
 
 const patchMode = { on: false };
-vi.mock('@/store/fileStore', () => ({
-  useFileStore: {
-    getState: () => ({
-      project: patchMode.on ? {} : null,
-      getCanvas: () => ({
-        data: { nodes: [], edges: [], entities: canvasEntities },
-      }),
+vi.mock('@/store/fileStore', () => {
+  const state = () => ({
+    project: patchMode.on ? {} : null,
+    source: null,
+    getCanvas: () => ({
+      data: { nodes: [], edges: [], entities: canvasEntities },
     }),
-  },
-}));
+  });
+  return { useFileStore: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state }) };
+});
 vi.mock('@/storage/patchCanvases', () => ({
   isPatchCanvas: () => patchMode.on,
 }));

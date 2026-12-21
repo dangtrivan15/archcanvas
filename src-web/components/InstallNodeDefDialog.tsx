@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { useUiStore } from '@/store/uiStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useFileStore } from '@/store/fileStore';
+import { useRegistryActionBlock } from '@/store/connectivityStore';
 
 export function InstallNodeDefDialog() {
   const open = useUiStore((s) => s.showInstallNodeDefDialog);
@@ -20,6 +21,7 @@ export function InstallNodeDefDialog() {
   const builtinKeys = useRegistryStore((s) => s.builtinKeys);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const blocked = useRegistryActionBlock();
 
   const collidesWithBuiltin = !!summary && builtinKeys.has(`${summary.namespace}/${summary.name}`);
 
@@ -41,7 +43,7 @@ export function InstallNodeDefDialog() {
   }, [open]);
 
   async function handleConfirm() {
-    if (!fs || !displaySummary) return;
+    if (!fs || !displaySummary || blocked) return;
     setInstalling(true);
     setError(null);
     try {
@@ -115,6 +117,12 @@ export function InstallNodeDefDialog() {
           </p>
         )}
 
+        {blocked && (
+          <p className="text-xs text-muted-foreground" data-testid="install-blocked-reason">
+            {blocked}
+          </p>
+        )}
+
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={close} disabled={installing}>
             Cancel
@@ -123,7 +131,7 @@ export function InstallNodeDefDialog() {
             data-testid="install-nodedef-confirm"
             size="sm"
             onClick={handleConfirm}
-            disabled={installing || !fs}
+            disabled={installing || !fs || !!blocked}
           >
             {installing
               ? 'Installing…'

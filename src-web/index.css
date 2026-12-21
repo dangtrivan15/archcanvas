@@ -234,6 +234,71 @@ body.dragging * {
   user-select: none !important;
 }
 
+/* A long-press on the canvas opens its context menu (Canvas.tsx), so iOS neither shows its
+   callout nor starts selecting text there. Nodes and edge labels select no text anyway. */
+.react-flow {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* A finger needs about 44px (Apple's 44 pt is 44 CSS px). On touch screens the toolbar, menubar,
+   panel-tab and zoom buttons take taps out to 44px across without changing the layout, as the
+   node corner icons do (nodeShapes.css): an invisible ::after reaches past the button, as far as
+   its neighbours leave room. The toolbar's 36px buttons are 4px apart: each reaches 4px up and
+   down, and the lower of two takes the gap between them. The zoom buttons touch, so they reach
+   out sideways only. */
+@media (pointer: coarse) {
+  :is(.toolbar-button, [data-slot="menubar-trigger"], [data-slot="tabs-trigger"], .react-flow__controls-button) {
+    position: relative;
+  }
+
+  :is(.toolbar-button, [data-slot="menubar-trigger"], [data-slot="tabs-trigger"])::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc(50% - 22px));
+  }
+
+  .react-flow__controls-button::after {
+    content: '';
+    position: absolute;
+    inset: 0 min(0px, calc(50% - 22px));
+  }
+}
+
+/* The details panel over the canvas, in windows narrower than OVERLAY_BREAKPOINT_PX (uiStore.ts):
+   along the canvas's right edge, above the canvas's own controls and below menus and dialogs. */
+.details-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100% - 3rem));
+  border-left: 1px solid var(--color-border);
+  background-color: var(--color-background);
+  box-shadow: -8px 0 24px -12px rgb(0 0 0 / 0.25);
+  /* Its time and curve are set where it opens, from overlayTiming.ts. */
+  animation-name: details-overlay-in;
+}
+
+/* Until it has settled, taps and clicks go through it to the canvas (overlayTiming.ts). */
+.details-overlay[data-settling] {
+  pointer-events: none;
+}
+
+@keyframes details-overlay-in {
+  from { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .details-overlay {
+    animation-name: none;
+  }
+}
+
 /* ReactFlow draws a box over a box selection, above the nodes, to drag the group from
    anywhere inside it. It would catch the clicks meant for the selected nodes' corner
    icons, so clicks go through it; dragging any selected node still moves the group. */

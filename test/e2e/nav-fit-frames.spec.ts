@@ -32,7 +32,7 @@ const boxes = (page: Page) =>
     return { canvas: { left: cv.left, top: cv.top, right: cv.right, bottom: cv.bottom }, z1: r('z1') };
   });
 
-test('entering a subsystem frames its zone frames, as Fit View does', async ({ page }) => {
+test('entering a subsystem frames its zone frames, as Fit View does', { tag: '@view' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);

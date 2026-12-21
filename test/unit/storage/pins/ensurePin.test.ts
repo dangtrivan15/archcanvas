@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
+import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { fakeGitHub, type FakeGitHub } from '../../../helpers/fakeGitHub';
 
 const REV = 'a'.repeat(40);
@@ -253,5 +254,57 @@ describe('ensurePin', () => {
     await ensurePin(root, pin, { ...deps, tokenFor });
     expect(owners).toEqual(['fixtures']);
     expect(await root.readFile(copy('.archcanvas/main.yaml'))).toBe(MAIN);
+  });
+});
+
+describe('ensurePin verify-only', () => {
+  let root: InMemoryFileSystem;
+  let fake: FakeGitHub;
+  let deps: EnsureDeps;
+  let writes: string[];
+  const copy = (p: string) => `${copyDir(pin)}/${p}`;
+
+  beforeEach(() => {
+    root = new InMemoryFileSystem('opened');
+    fake = fakeGitHub([{ owner: 'fixtures', repo: 'proj', commits: { [REV]: FILES } }]);
+    deps = { fetch: fake.fetch, tokenFor: async () => undefined };
+    writes = [];
+    const write = root.writeFile.bind(root);
+    root.writeFile = async (path, content) => {
+      writes.push(path);
+      return write(path, content);
+    };
+  });
+
+  it('returns the view of an intact copy without a request or a write', async () => {
+    await ensurePin(root, pin, deps);
+    const requests = fake.requests.length;
+    writes.length = 0;
+    const fs = await ensurePin(readOnlyFileSystem(root), pin, { ...deps, mayDownload: false });
+    expect(await fs.readFile('.archcanvas/main.yaml')).toBe(MAIN);
+    expect(fake.requests.length).toBe(requests);
+    expect(writes).toEqual([]);
+  });
+
+  it('an absent copy is not-saved, with no request and no write', async () => {
+    const err = await rejection(ensurePin(readOnlyFileSystem(root), pin, { ...deps, mayDownload: false }));
+    expect(err.kind).toBe('not-saved');
+    expect(fake.requests.length).toBe(0);
+    expect(writes).toEqual([]);
+  });
+
+  it('a damaged copy is not-saved, with no request, no write and no notice', async () => {
+    await ensurePin(root, pin, deps);
+    await root.writeFile(copy('.archcanvas/main.yaml'), 'name: edited\n');
+    const requests = fake.requests.length;
+    writes.length = 0;
+    const notices: string[] = [];
+    const err = await rejection(
+      ensurePin(readOnlyFileSystem(root), pin, { ...deps, mayDownload: false, onNotice: (m) => notices.push(m) }),
+    );
+    expect(err.kind).toBe('not-saved');
+    expect(fake.requests.length).toBe(requests);
+    expect(writes).toEqual([]);
+    expect(notices).toEqual([]);
   });
 });

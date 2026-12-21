@@ -1,5 +1,7 @@
 import { useRegistryStore, computeEffectiveUpdateCount } from '@/store/registryStore';
 import { useUiStore } from '@/store/uiStore';
+import { projectWritable } from '@/store/editGate';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 
 /**
  * Registry › Check for Updates: opens the registry dialog, runs the check, and says what it found
@@ -8,6 +10,12 @@ import { useUiStore } from '@/store/uiStore';
 export async function checkForUpdatesFromMenu(): Promise<void> {
   const ui = useUiStore.getState();
   ui.openRegistryStatusDialog();
+
+  // A view-only project makes no requests, so no check runs; say so rather than "no updates".
+  if (!projectWritable()) {
+    ui.setNotification({ type: 'error', message: VIEW_ONLY_TEXT });
+    return;
+  }
 
   const installed = useRegistryStore.getState().remoteInstalledVersions.size;
   if (installed === 0) {

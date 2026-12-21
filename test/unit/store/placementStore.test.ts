@@ -26,6 +26,7 @@ import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { memorySource } from '@/platform/projectSource';
 
 enablePatches();
 
@@ -215,7 +216,7 @@ describe('pushed spots are written with the next position write', () => {
         ],
       } as never),
     });
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     await useRegistryStore.getState().initialize();
     usePlacementStore.getState().setDisplayed(id, new Map([['c', { x: 50, y: 50 }]]));
     usePlacementStore.getState().setPushed(id, new Map([['b', { x: 300, y: 10 }]]));

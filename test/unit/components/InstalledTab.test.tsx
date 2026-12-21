@@ -1,7 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { InstalledTab } from '@/components/registry/InstalledTab';
 import type { FileSystem } from '@/platform/fileSystem';
+import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 
 // ---------------------------------------------------------------------------
 // Icon mocks
@@ -42,8 +44,8 @@ vi.mock('@/components/ui/context-menu', () => ({
   ContextMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ContextMenuTrigger: ({ children }: { children: React.ReactNode; asChild?: boolean }) => <div>{children}</div>,
   ContextMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  ContextMenuItem: ({ children, onSelect }: { children: React.ReactNode; onSelect?: () => void }) =>
-    <div data-testid="context-menu-item" onClick={onSelect}>{children}</div>,
+  ContextMenuItem: ({ children, onSelect, disabled }: { children: React.ReactNode; onSelect?: () => void; disabled?: boolean }) =>
+    <div data-testid="context-menu-item" aria-disabled={disabled || undefined} onClick={disabled ? undefined : onSelect}>{children}</div>,
 }));
 
 // ---------------------------------------------------------------------------
@@ -104,12 +106,14 @@ vi.mock('@/store/uiStore', () => ({
 // Minimal FileSystem stand-in: InstalledTab only forwards `fs` to store
 // actions (which are themselves mocked here), so the three methods it may
 // touch are enough. Cast because we deliberately omit the rest of the interface.
+let mockSource: unknown = null;
 const mockFs = { exists: vi.fn(), readFile: vi.fn(), writeFile: vi.fn() } as unknown as FileSystem;
 vi.mock('@/store/fileStore', () => ({
   useFileStore: vi.fn((selector) =>
     selector({
       fs: mockFs,
       projectPath: '/test/project',
+      source: mockSource,
     }),
   ),
 }));
@@ -324,7 +328,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
     expect(mockApplyUpdate).toHaveBeenCalledWith(mockFs, 'acme', 'widget');
     // Restore the default mock implementation
     vi.mocked(useFileStore).mockImplementation((selector) =>
-      selector({ fs: mockFs, projectPath: '/test/project' } as Parameters<typeof selector>[0]),
+      selector({ fs: mockFs, projectPath: '/test/project', source: mockSource } as Parameters<typeof selector>[0]),
     );
   });
 
@@ -373,5 +377,92 @@ describe('InstalledTab — community-installed with update affordances', () => {
     render(<InstalledTab />);
     fireEvent.click(screen.getByTestId(`uninstall-btn-${communityKey}`));
     expect(screen.getByTestId('uninstall-confirm-dialog').textContent).toMatch(/built-in/i);
+  });
+});
+
+describe('InstalledTab — offline and view only', () => {
+  const key = 'acme/widget';
+  const publish = () => screen.getByText(/Publish to Registry/).closest('[data-testid="context-menu-item"]')!;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    keycloakConfigured = true;
+    authState = { isAuthenticated: true, username: 'acme' };
+    uiState = { notification: null, clearNotification: vi.fn() };
+    mockSource = null;
+    useConnectivityStore.setState({ online: true });
+    registryState = {
+      builtinCount: 2,
+      projectLocalCount: 1,
+      projectLocalKeys: new Set<string>(['mine/local']),
+      remoteInstalledCount: 1,
+      remoteInstalledKeys: new Set<string>([key]),
+      overrides: [],
+      loadErrors: [],
+      registry: { list: () => [makeRemoteDef('acme', 'widget', '1.0.0'), makeRemoteDef('mine', 'local')] },
+      lockfile: { lockfileVersion: 1, generatedAt: '2026-01-01T00:00:00.000Z', entries: { [key]: { version: '1.0.0', source: 'remote' } } },
+      availableUpdates: new Map<string, string>([[key, '1.1.0']]),
+      pinnedVersions: new Map<string, string>(),
+      applyUpdate: mockApplyUpdate,
+      dismissUpdate: mockDismissUpdate,
+      uninstallRemoteNodeDef: mockUninstallRemoteNodeDef,
+      builtinKeys: new Set<string>(),
+    };
+  });
+  afterEach(() => {
+    mockSource = null;
+    useConnectivityStore.setState({ online: true });
+  });
+
+  it('online and writable: Update, Uninstall and Publish are enabled and carry no reason', () => {
+    render(<InstalledTab />);
+    expect((screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId(`uninstall-btn-${key}`) as HTMLButtonElement).disabled).toBe(false);
+    expect(publish().getAttribute('aria-disabled')).toBeNull();
+    expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
+  });
+
+  it('offline: Update and Publish are disabled with "Needs a connection" and do nothing; Uninstall, which needs no connection, stays', () => {
+    useConnectivityStore.setState({ online: false });
+    render(<InstalledTab />);
+    const update = screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement;
+    expect(update.disabled).toBe(true);
+    expect(update.title).toBe(NEEDS_CONNECTION);
+    fireEvent.click(update);
+    expect(mockApplyUpdate).not.toHaveBeenCalled();
+    expect(publish().getAttribute('aria-disabled')).toBe('true');
+    expect(publish().textContent).toContain(NEEDS_CONNECTION);
+    expect((screen.getByTestId(`uninstall-btn-${key}`) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('back online: they are enabled again without a reload', () => {
+    useConnectivityStore.setState({ online: false });
+    render(<InstalledTab />);
+    expect((screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => useConnectivityStore.setState({ online: true }));
+    expect((screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(publish().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('view-only: Update, Uninstall and Publish are disabled with "This project is view only."', () => {
+    mockSource = { capabilities: { write: false } };
+    render(<InstalledTab />);
+    const update = screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement;
+    expect(update.disabled).toBe(true);
+    expect(update.title).toBe(VIEW_ONLY_TEXT);
+    const uninstall = screen.getByTestId(`uninstall-btn-${key}`) as HTMLButtonElement;
+    expect(uninstall.disabled).toBe(true);
+    expect(uninstall.title).toBe(VIEW_ONLY_TEXT);
+    expect(publish().textContent).toContain(VIEW_ONLY_TEXT);
+    expect(publish().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('view-only and offline: view only wins, since coming back online does not help', () => {
+    mockSource = { capabilities: { write: false } };
+    useConnectivityStore.setState({ online: false });
+    render(<InstalledTab />);
+    expect((screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement).title).toBe(VIEW_ONLY_TEXT);
+    expect(publish().textContent).toContain(VIEW_ONLY_TEXT);
+    expect(publish().textContent).not.toContain(NEEDS_CONNECTION);
   });
 });

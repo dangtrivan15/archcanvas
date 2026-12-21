@@ -31,6 +31,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { placementKey, type PlacementInput } from '@/core/layout/placement';
 import { useCanvasRenderer } from '@/components/canvas/hooks/useCanvasRenderer';
+import { memorySource } from '@/platform/projectSource';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,7 +47,7 @@ async function seedAndOpen(
     seeded[path] = yamlOf(data);
   }
   fs.seed(seeded);
-  await useFileStore.getState().openProject(fs);
+  await useFileStore.getState().openProject(memorySource(fs));
 }
 
 describe('useCanvasRenderer', () => {

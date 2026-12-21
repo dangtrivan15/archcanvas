@@ -1,7 +1,8 @@
 import { useFileStore } from '@/store/fileStore';
+import { useProjectWritable } from '@/store/editGate';
 import { useUiStore } from '@/store/uiStore';
 import { useCombinedIssues } from '@/store/combinedIssues';
-import { declaredBaseEntry } from '@/store/baseStore';
+import { declaredBaseEntry, useBaseStore } from '@/store/baseStore';
 import { parsePin, parsePinTarget } from '@/storage/pins/pin';
 import { updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -32,7 +33,10 @@ export function ExtendsIndicator() {
   const errors = issues.filter((i) => i.severity === 'error').length;
   const warnings = issues.length - errors;
   const openValidationPanel = useUiStore((s) => s.openValidationPanel);
-  const { label, isPin } = usePinLabel();
+  const { label: pinLabel, isPin } = usePinLabel();
+  const writable = useProjectWritable();
+  const notSaved = useBaseStore((s) => s.status === 'not-saved');
+  const label = notSaved ? `${pinLabel} (not saved with this copy)` : pinLabel;
 
   return (
     <>
@@ -48,7 +52,9 @@ export function ExtendsIndicator() {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top">
-            <DropdownMenuItem onSelect={() => void updatePinnedProject(base)}>Update to latest</DropdownMenuItem>
+            {writable && (
+              <DropdownMenuItem onSelect={() => void updatePinnedProject(base)}>Update to latest</DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => viewBaseOnGitHub()}>View on GitHub</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

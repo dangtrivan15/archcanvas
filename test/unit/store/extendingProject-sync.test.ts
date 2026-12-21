@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { memorySource } from '@/platform/projectSource';
 
 const { stringify } = await import('yaml');
 const { InMemoryFileSystem } = await import('@/platform/inMemoryFileSystem');
@@ -40,7 +41,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
       if ((entry as { path?: string }).path !== 'core') throw new Error('no project found there');
       return core;
     });
-    await file().openProject(app);
+    await file().openProject(memorySource(app));
     await vi.waitFor(() => expect(base().status).toBe('ready'));
   }
 
@@ -136,7 +137,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
 
   it('Overwrite of the root also writes a referenced canvas that was never written', async () => {
     app = mem('app', { [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db] }) });
-    await file().openProject(app);
+    await file().openProject(memorySource(app));
     file().registerCanvas('fresh', '.archcanvas/fresh.yaml', { nodes: [], edges: [], entities: [] } as never);
     useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'fresh', ref: 'fresh.yaml' } as never);
     app.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
@@ -151,7 +152,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
     const fresh = { nodes: [], edges: [], entities: [] } as never;
     async function conflictOnRoot() {
       app = mem('app', { [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db] }) });
-      await file().openProject(app);
+      await file().openProject(memorySource(app));
       return async () => {
         useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' } as never);
         app.seed({ [M]: y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [db, { id: 'theirs', type: 'data/cache' }] }) });

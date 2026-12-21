@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { memorySource } from '@/platform/projectSource';
 
 
 function yamlOf(data: Record<string, unknown>): string {
@@ -29,7 +30,7 @@ describe('fileStore.registerCanvas', () => {
       fs: null,
     });
     const fs = createSeededFs();
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
   });
 
   it('registers a new canvas and returns ok', () => {

@@ -2,6 +2,8 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { waitForViewportToSettle } from './e2e-helpers';
 import { openMemoryProject } from './helpers/memoryProject';
+import { screenMatrix } from './helpers/svgScreen';
+import { fingersDown, fingersMove, fingersUp } from './helpers/touch';
 
 // The dash on an async edge flows only on the edge being looked at (hovered or selected): a
 // flowing dash repaints every frame, and one on screen costs as much as many. Even then it is
@@ -37,17 +39,21 @@ const dash = (page: Page, edgeId: string) =>
   }, edgeId);
 const FLOWING = { name: 'dash-flow', state: 'running' };
 const STILL = { name: 'none', state: 'running' };
+const PAUSED = { name: 'dash-flow', state: 'paused' };
 
 /** A point a third of the way along the edge's drawn path, in page coordinates. */
 async function pointOn(page: Page, edgeId: string): Promise<{ x: number; y: number }> {
-  return page.evaluate((id) => {
-    const group = [...document.querySelectorAll('.react-flow__edge')].find((g) => g.getAttribute('data-id') === id);
-    const path = group?.querySelector('path.edge-interaction-zone') as SVGPathElement | null;
-    if (!path) throw new Error(`no edge ${id}`);
-    const p = path.getPointAtLength(path.getTotalLength() / 3);
-    const m = path.getScreenCTM()!;
-    return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
-  }, edgeId);
+  return page.evaluate(
+    ([id, screenMatrixOf]) => {
+      const group = [...document.querySelectorAll('.react-flow__edge')].find((g) => g.getAttribute('data-id') === id);
+      const path = group?.querySelector('path.edge-interaction-zone') as SVGPathElement | null;
+      if (!path) throw new Error(`no edge ${id}`);
+      const p = path.getPointAtLength(path.getTotalLength() / 3);
+      const m = screenMatrixOf(path);
+      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+    },
+    [edgeId, await screenMatrix(page)] as const,
+  );
 }
 
 /** An empty spot on the pane, below the row of nodes. */
@@ -69,7 +75,7 @@ async function select(page: Page, edgeId: string) {
   await expect(canvas(page)).not.toHaveAttribute('data-viewport-moving');
 }
 
-test.describe('Async edge dash', () => {
+test.describe('Async edge dash', { tag: '@view' }, () => {
   test('is still at rest and flows only on the edge that is hovered or selected', async ({ page }) => {
     await open(page, THREE_IN_A_ROW, 2);
     expect(await dash(page, 'n0→n1')).toEqual(STILL);
@@ -99,15 +105,24 @@ test.describe('Async edge dash', () => {
     await expect.poll(() => dash(page, 'n1→n2')).toEqual(STILL);
   });
 
-  test('pauses while the viewport moves and runs again once it stops', async ({ page }) => {
+  test('pauses while the viewport moves and runs again once it stops', async ({ page, hasTouch }) => {
     await open(page, THREE_IN_A_ROW, 2);
     const edge = 'n0→n1';
     await select(page, edge);
     expect(await dash(page, edge)).toEqual(FLOWING);
 
-    // One wheel event pans the canvas (panOnScroll).
-    await page.mouse.wheel(0, 120);
-    expect(await dash(page, edge)).toEqual({ name: 'dash-flow', state: 'paused' });
+    if (hasTouch) {
+      // A finger dragged across the empty canvas pans it; it is still on the screen here.
+      const from = await emptyPane(page);
+      await fingersDown(page, [from]);
+      await fingersMove(page, [{ x: from.x - 60, y: from.y - 40 }]);
+      expect(await dash(page, edge)).toEqual(PAUSED);
+      await fingersUp(page);
+    } else {
+      // One wheel event pans the canvas (panOnScroll).
+      await page.mouse.wheel(0, 120);
+      expect(await dash(page, edge)).toEqual(PAUSED);
+    }
 
     await page.waitForTimeout(600);
     expect(await dash(page, edge)).toEqual(FLOWING);
@@ -170,7 +185,7 @@ test.describe('Async edge dash', () => {
     });
   });
 
-  test('pauses a selected edge once it is outside the canvas', async ({ page }) => {
+  test('pauses a selected edge once it is outside the canvas', async ({ page, hasTouch }) => {
     // One edge by a corner, one far away from it.
     const main = project(
       [node('a', 0, 0), node('b', 260, 0), node('c', 900, 500), node('d', 1160, 500)],
@@ -187,24 +202,32 @@ test.describe('Async edge dash', () => {
     await fit();
     await expect.poll(() => dash(page, 'c→d')).toEqual(FLOWING);
 
-    // Zoom in to 2x around node a (Ctrl+wheel is a pinch zoom).
+    // Zoom in to 2x around node a: a pinch, with two fingers or as Ctrl+wheel (a trackpad's pinch).
     const a = (await page.locator('.react-flow__node[data-id="a"]').boundingBox())!;
-    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
     const scale = () =>
       page.evaluate(() => {
         const t = (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform;
         return Number(/scale\(([^)]+)\)/.exec(t)?.[1]);
       });
-    await page.keyboard.down('Control');
-    for (let i = 0; i < 20 && (await scale()) < 2; i++) await page.mouse.wheel(0, -100);
-    await page.keyboard.up('Control');
+    if (hasTouch) {
+      // On the empty canvas just below a: a finger on the node would drag it.
+      const at = { x: a.x + a.width / 2, y: a.y + a.height + 30 };
+      await fingersDown(page, [{ x: at.x - 20, y: at.y }, { x: at.x + 20, y: at.y }]);
+      await fingersMove(page, [{ x: at.x - 120, y: at.y }, { x: at.x + 120, y: at.y }]);
+      await fingersUp(page);
+    } else {
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.keyboard.down('Control');
+      for (let i = 0; i < 20 && (await scale()) < 2; i++) await page.mouse.wheel(0, -100);
+      await page.keyboard.up('Control');
+    }
     expect(await scale()).toBeGreaterThanOrEqual(2);
     await waitForViewportToSettle(page);
 
     const far = page.locator('[id="c→d"]');
     await expect(far).toHaveClass(/edge-selected/);
     await expect(far).toHaveAttribute('data-offscreen');
-    expect(await dash(page, 'c→d')).toEqual({ name: 'dash-flow', state: 'paused' });
+    expect(await dash(page, 'c→d')).toEqual(PAUSED);
 
     await expect(page.locator('[id="a→b"]')).not.toHaveAttribute('data-offscreen');
   });

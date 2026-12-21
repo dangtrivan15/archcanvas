@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import type { RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import type { NodeDef } from '@/types';
@@ -11,6 +12,9 @@ export const SIDEBAR_WIDTH_PRESETS: Record<SidebarWidthPreset, { defaultSize: st
   standard: { defaultSize: '26%', minSize: '220px' },
   wide:     { defaultSize: '35%', minSize: '300px' },
 };
+
+/** Below this window width the details panel opens over the canvas instead of beside it. */
+export const OVERLAY_BREAKPOINT_PX = 1100;
 
 const SIDEBAR_WIDTH_STORAGE_KEY = 'archcanvas:sidebar-width';
 const SIDEBAR_WIDTH_OPTIONS: SidebarWidthPreset[] = ['narrow', 'standard', 'wide'];
@@ -89,6 +93,11 @@ interface UiState {
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   openRightPanel: () => void;
+  /** The window is narrower than OVERLAY_BREAKPOINT_PX, so the details panel opens over the canvas. Kept by watchWindowWidth. */
+  rightPanelOverlay: boolean;
+  /** Whether the details panel is open over the canvas, in overlay mode. */
+  rightOverlayOpen: boolean;
+  setRightOverlayOpen: (open: boolean) => void;
   sidebarWidthPreset: SidebarWidthPreset;
   setSidebarWidthPreset: (preset: SidebarWidthPreset) => void;
   cycleSidebarWidth: (direction?: 'forward' | 'backward') => void;
@@ -139,6 +148,15 @@ interface UiState {
 let leftPanelRef: RefObject<PanelImperativeHandle | null> | null = null;
 let rightPanelRef: RefObject<PanelImperativeHandle | null> | null = null;
 
+/**
+ * Folds the toolbar away. It can fold only while `leftPanelCollapsed` says so (App.tsx), and the
+ * panel library takes in a panel's new constraints as it renders, so that render happens first.
+ */
+function foldLeftPanel(handle: PanelImperativeHandle): void {
+  flushSync(() => useUiStore.setState({ leftPanelCollapsed: true }));
+  handle.collapse();
+}
+
 const initialPanelLayout = loadPanelLayout();
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -154,12 +172,20 @@ export const useUiStore = create<UiState>((set, get) => ({
     const handle = leftPanelRef?.current;
     if (!handle) return;
     const wasCollapsed = handle.isCollapsed();
-    if (wasCollapsed) handle.expand(); else handle.collapse();
-    set({ leftPanelCollapsed: !wasCollapsed });
+    if (wasCollapsed) {
+      handle.expand();
+      set({ leftPanelCollapsed: false });
+    } else {
+      foldLeftPanel(handle);
+    }
     persistPanelLayout({ leftCollapsed: !wasCollapsed });
   },
 
   toggleRightPanel: () => {
+    if (get().rightPanelOverlay) {
+      set({ rightOverlayOpen: !get().rightOverlayOpen });
+      return;
+    }
     const handle = rightPanelRef?.current;
     if (!handle) return;
     const wasCollapsed = handle.isCollapsed();
@@ -169,9 +195,17 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   openRightPanel: () => {
+    if (get().rightPanelOverlay) {
+      set({ rightOverlayOpen: true });
+      return;
+    }
     rightPanelRef?.current?.expand();
     set({ rightPanelCollapsed: false });
   },
+
+  rightPanelOverlay: false,
+  rightOverlayOpen: false,
+  setRightOverlayOpen: (open) => set({ rightOverlayOpen: open }),
 
   sidebarWidthPreset: loadSidebarWidthPreset(),
 
@@ -224,7 +258,7 @@ export const useUiStore = create<UiState>((set, get) => ({
         const leftHandle = leftPanelRef?.current;
         const rightHandle = rightPanelRef?.current;
         if (leftHandle) {
-          if (snapshot.leftWasCollapsed) leftHandle.collapse(); else leftHandle.expand();
+          if (snapshot.leftWasCollapsed) foldLeftPanel(leftHandle); else leftHandle.expand();
         }
         if (rightHandle) {
           if (snapshot.rightWasCollapsed) rightHandle.collapse(); else rightHandle.expand();
@@ -243,12 +277,14 @@ export const useUiStore = create<UiState>((set, get) => ({
       const leftHandle = leftPanelRef?.current;
       const rightHandle = rightPanelRef?.current;
       const leftWasCollapsed = leftHandle?.isCollapsed() ?? false;
-      const rightWasCollapsed = rightHandle?.isCollapsed() ?? false;
+      // In overlay mode the details panel is not in the group: its fold is the user's last choice.
+      const rightWasCollapsed = rightHandle?.isCollapsed() ?? get().rightPanelCollapsed;
       set({
         focusMode: true,
         preFocusPanelState: { leftWasCollapsed, rightWasCollapsed },
+        rightOverlayOpen: false,
       });
-      if (leftHandle && !leftWasCollapsed) leftHandle.collapse();
+      if (leftHandle && !leftWasCollapsed) foldLeftPanel(leftHandle);
       if (rightHandle && !rightWasCollapsed) rightHandle.collapse();
       set({ leftPanelCollapsed: true, rightPanelCollapsed: true });
     }
@@ -322,6 +358,33 @@ export const useUiStore = create<UiState>((set, get) => ({
 // Expose for E2E tests
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (window as any).__archcanvas_uiStore__ = useUiStore;
+
+/**
+ * Keeps `rightPanelOverlay` to the window's width, from now until the returned function is called.
+ *
+ * Crossing the breakpoint adds the details panel to the panel group or takes it out. The group
+ * lays out a set of panels as it last had it, or from the panels' default sizes when it never had
+ * it, so the panels the user folded are folded again once it has. The panel over the canvas
+ * decides afresh whether to open (RightPanelOverlay).
+ */
+export function watchWindowWidth(): () => void {
+  const overlayNow = () => window.innerWidth < OVERLAY_BREAKPOINT_PX;
+  useUiStore.setState({ rightPanelOverlay: overlayNow() });
+  const onResize = () => {
+    const overlay = overlayNow();
+    if (overlay === useUiStore.getState().rightPanelOverlay) return;
+    flushSync(() => useUiStore.setState({ rightPanelOverlay: overlay, rightOverlayOpen: false }));
+    const { leftPanelCollapsed, rightPanelCollapsed } = useUiStore.getState();
+    const left = leftPanelRef?.current;
+    if (left && leftPanelCollapsed) left.collapse();
+    const right = rightPanelRef?.current;
+    if (right && right.isCollapsed() !== rightPanelCollapsed) {
+      if (rightPanelCollapsed) right.collapse(); else right.expand();
+    }
+  };
+  window.addEventListener('resize', onResize);
+  return () => window.removeEventListener('resize', onResize);
+}
 
 // For testing: allow resetting module-level refs
 export function _resetPanelRefs() {

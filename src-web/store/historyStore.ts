@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { applyPatches, enablePatches, type Patch } from 'immer';
 import { useFileStore } from './fileStore';
-import { useDiskSyncStore } from './diskSyncStore';
+import { canEdit } from './editGate';
 
 enablePatches();
 
@@ -30,9 +30,9 @@ function getVersion(canvasId: string): number {
   return canvasVersions.get(canvasId) ?? 0;
 }
 
-/** A canvas whose file on disk can't be read refuses edits, undo and redo included. */
+/** A view-only project, or a canvas whose file on disk can't be read, refuses edits, undo and redo included. */
 function isReadOnly(canvasId: string): boolean {
-  return useDiskSyncStore.getState().readOnly.has(canvasId);
+  return !canEdit(canvasId).ok;
 }
 
 function checkSavePoint(canvasId: string): void {

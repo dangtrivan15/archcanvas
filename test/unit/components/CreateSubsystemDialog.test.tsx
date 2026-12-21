@@ -7,6 +7,7 @@ import { useNavigationStore } from '@/store/navigationStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { memorySource } from '@/platform/projectSource';
 
 const type = (id: string, value: string) =>
   fireEvent.change(screen.getByTestId(id), { target: { value } });
@@ -16,7 +17,7 @@ describe('CreateSubsystemDialog file name', () => {
     useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
     const fs = new InMemoryFileSystem();
     fs.seed({ '.archcanvas/main.yaml': serializeCanvas({ project: { name: 'T' }, nodes: [{ id: 'node-a', type: 'compute/service' }], edges: [] } as never) });
-    await useFileStore.getState().openProject(fs);
+    await useFileStore.getState().openProject(memorySource(fs));
     await useRegistryStore.getState().initialize();
     useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY });
   });

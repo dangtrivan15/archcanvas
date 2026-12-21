@@ -1,4 +1,5 @@
 import type { EngineResult } from '@/core/graph/types';
+import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 
 /** One plain sentence on why the engine refused a zone write; its own message for a code with no sentence here. */
 export function writeRefusalText(result: EngineResult): string | undefined {
@@ -11,6 +12,8 @@ export function writeRefusalText(result: EngineResult): string | undefined {
       return 'This zone comes from the base project, so its members can only be added to here, not replaced.';
     case 'CANVAS_READ_ONLY':
       return 'This canvas is read-only.';
+    case 'PROJECT_VIEW_ONLY':
+      return VIEW_ONLY_TEXT;
     default:
       return 'message' in error && typeof error.message === 'string' ? error.message : error.code;
   }

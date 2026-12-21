@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
+import { isWritable } from '../platform/fileSystem';
+import { VIEW_ONLY_TEXT } from '../platform/projectSource';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import { loadBuiltins, loadProjectLocal, createRegistry } from '@/core/registry';
@@ -131,6 +133,11 @@ function extractOverrideKeys(warnings: string[]): string[] {
     .filter((k): k is string => k !== null);
 }
 
+/** Refuses a write to a view-only project before anything is tried. */
+function requireWritable(fs: FileSystem): void {
+  if (!isWritable(fs)) throw new Error(VIEW_ONLY_TEXT);
+}
+
 export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   registry: null,
   status: 'idle',
@@ -183,6 +190,10 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   initialize: async (fs?: FileSystem, onPublished?: () => void) => {
     const load = ++typeLoads;
     registryFs = fs;
+    // A view-only project is a pure read: no writes, no requests, and no poll left over from the
+    // start-up call that ran before any project was open. Read at call time, never cached.
+    const writable = !fs || isWritable(fs);
+    if (!writable) get().disposeRemoteStatus();
     set({ status: 'loading' });
     lastTiers = null;
     try {
@@ -218,7 +229,8 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
         // written after the types are published: opening waits for them, not for the write.
         if (!lockfile && fs) {
           lockfile = generateLockfile(own.registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), remoteOfficialNodeDefs);
-          lockfileToWrite = lockfile;
+          // A view-only project keeps the generated lockfile in memory only.
+          if (writable) lockfileToWrite = lockfile;
         }
 
         const inherited = get().inherited;
@@ -273,6 +285,9 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
       // Another project has been opened since: this one's follow-up work would act on a closed project.
       if (registryFs !== fs) return;
 
+      // View-only: no update check, official sync, status fetch or poll.
+      if (!writable) return;
+
       if (remoteInstalled.size > 0) {
         // Fire-and-forget; errors are silent per spec
         get().checkForUpdates().catch(() => {});
@@ -324,7 +339,8 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
       );
       // A newer load (another reload, or another project's open) has published: its result stands.
       if (!mayPublish(load, fs)) return;
-      await saveLockfile(fs, lockfile);
+      // A view-only project's lockfile stays the one in memory.
+      if (isWritable(fs)) await saveLockfile(fs, lockfile);
       if (!mayPublish(load, fs)) return;
 
       // Step 4: Final registry with lockfile for resolveVersioned()
@@ -374,12 +390,14 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   },
 
   installRemoteNodeDef: async (fs: FileSystem, summary: RemoteNodeDefRef) => {
+    requireWritable(fs);
     await downloadAndInstallNodeDef(fs, summary);
     await get().reloadProjectLocal(fs);
     get().checkForUpdates().catch(() => {});
   },
 
   uninstallRemoteNodeDef: async (fs: FileSystem, namespace: string, name: string) => {
+    requireWritable(fs);
     const filename = `${namespace}-${name}.yaml`;
     // Path is relative to the FileSystem root (resolved by the platform layer).
     const filePath = `.archcanvas/nodedefs/${filename}`;
@@ -412,6 +430,8 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   },
 
   checkForUpdates: async (signal?: AbortSignal) => {
+    // A view-only project makes no requests, whoever asks (the menu included).
+    if (registryFs && !isWritable(registryFs)) return;
     const { remoteInstalledVersions } = get();
     if (remoteInstalledVersions.size === 0) return;
     set({ updatesCheckStatus: 'checking' });
@@ -426,6 +446,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   },
 
   applyUpdate: async (fs: FileSystem, namespace: string, name: string) => {
+    requireWritable(fs);
     const key = `${namespace}/${name}`;
     const latestVersion = get().availableUpdates.get(key);
     if (!latestVersion) return;
@@ -448,6 +469,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   },
 
   syncOfficialNodeDefs: async (fs: FileSystem, signal?: AbortSignal) => {
+    requireWritable(fs);
     const changed = await syncOfficialNodeDefsFn(fs, get().lockfile, signal);
     if (changed) {
       await get().reloadProjectLocal(fs);

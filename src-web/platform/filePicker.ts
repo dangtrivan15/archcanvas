@@ -1,19 +1,20 @@
-import type { FileSystem } from './fileSystem';
+import type { ProjectSource } from './projectSource';
+import { localFolderSource } from './projectSource';
 
 /**
  * Abstraction for directory picker dialogs.
- * Returns a FileSystem bound to the chosen directory, or null if the user cancelled;
+ * Returns a ProjectSource bound to the chosen directory, or null if the user cancelled;
  * any other failure is thrown.
  */
 export interface FilePicker {
-  pickDirectory(): Promise<FileSystem | null>;
+  pickDirectory(): Promise<ProjectSource | null>;
 }
 
 /**
  * Web implementation — uses the File System Access API's showDirectoryPicker().
  */
 class WebFilePicker implements FilePicker {
-  async pickDirectory(): Promise<FileSystem | null> {
+  async pickDirectory(): Promise<ProjectSource | null> {
     let handle: FileSystemDirectoryHandle;
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,7 +26,7 @@ class WebFilePicker implements FilePicker {
     }
     // Loaded on demand: after a release a page opened earlier can't load it (see appUpdate.ts).
     const { WebFileSystem } = await import('./webFileSystem');
-    return new WebFileSystem(handle);
+    return localFolderSource(new WebFileSystem(handle));
   }
 }
 

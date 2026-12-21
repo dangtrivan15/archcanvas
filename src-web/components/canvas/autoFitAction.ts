@@ -106,7 +106,7 @@ export function shouldRefitForCombined(prev: BaseStatus, next: BaseStatus, saved
  * settles without arriving.
  */
 export function mountedWithNodesAfter(mounted: boolean, countedOnlyForBase: boolean, status: BaseStatus): boolean {
-  if (countedOnlyForBase && (status === 'failed' || status === 'needs-cli')) return false;
+  if (countedOnlyForBase && (status === 'failed' || status === 'needs-cli' || status === 'not-saved')) return false;
   return mounted;
 }
 

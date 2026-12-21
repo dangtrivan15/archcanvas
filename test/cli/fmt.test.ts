@@ -8,6 +8,7 @@ import { parseCanvas, serializeCanvas } from '@/storage/yamlCodec';
 import { PatchCanvas } from '@/types';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { useFileStore } from '@/store/fileStore';
+import { memorySource } from '@/platform/projectSource';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -139,7 +140,7 @@ describe('archcanvas fmt', () => {
 
       const viaApp = project(files);
       const fs = new NodeFileSystem(viaApp);
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
       for (const id of useFileStore.getState().project!.canvases.keys()) useFileStore.getState().markDirty(id);
       await useFileStore.getState().saveAll(fs);
 

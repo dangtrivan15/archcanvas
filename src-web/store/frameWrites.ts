@@ -12,7 +12,7 @@ import { viewportDuration } from '@/lib/motion';
 import { getReactFlowInstance } from '@/lib/reactFlowRef';
 import { useCanvasStore } from './canvasStore';
 import { getCombined, viewOf } from './combinedCanvas';
-import { useDiskSyncStore } from './diskSyncStore';
+import { canEdit } from './editGate';
 import { getFrameModel } from './frameModel';
 import { useFileStore } from './fileStore';
 import { ensureOwnPatch, useGraphStore } from './graphStore';
@@ -366,7 +366,7 @@ export async function createInFrames(canvasId: string, nodes: Node[], edges: Edg
   const model = getFrameModel(canvasId);
   // A read-only canvas refuses the create anyway; asking first would only promise a write.
   const landing =
-    model && !useDiskSyncStore.getState().readOnly.has(canvasId)
+    model && canEdit(canvasId).ok
       ? landingZones(canvasId, model, nodes)
       : new Map<string, string>();
   let choice: ZoneDialogAnswer | undefined;

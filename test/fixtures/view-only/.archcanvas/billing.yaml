@@ -1,0 +1,17 @@
+apiVersion: v1
+id: billing
+type: compute/service
+displayName: Billing
+nodes:
+  - id: invoicer
+    type: compute/worker
+    displayName: Invoicer
+    args: { language: Go }
+  - id: audit
+    type: acme/audit-log
+    displayName: Audit Trail
+    args: { retention: 90 days }
+edges:
+  - from: { node: invoicer }
+    to: { node: audit }
+    protocol: HTTPS

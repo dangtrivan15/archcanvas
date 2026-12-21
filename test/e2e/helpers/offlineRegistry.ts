@@ -1,6 +1,6 @@
 import { test as base } from '@playwright/test';
 
-const REGISTRY_HOST = /^https:\/\/registry\.archcanvas\.dev\//;
+export const REGISTRY_HOST = /^https:\/\/registry\.archcanvas\.dev\//;
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',

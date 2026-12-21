@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useEffectEvent, useRef } from 'react';
 import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, useUpdateNodeInternals, applyNodeChanges } from "@xyflow/react";
 import type { Node as RFNode, Edge as RFEdge, FitViewOptions, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
 import { useCanvasRenderer } from "./hooks/useCanvasRenderer";
@@ -35,7 +35,7 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
-import { useDiskSyncStore } from "@/store/diskSyncStore";
+import { canEdit, useProjectWritable } from "@/store/editGate";
 import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
@@ -49,6 +49,8 @@ import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
+import { attachTouchGestures } from '@/lib/touchGestures';
+import { noteCanvasPointer } from '@/lib/overlayTiming';
 import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState, selectionChanges, withSelection } from './mapCanvasData';
 import { MULTI_SELECT_KEYS, isMultiSelectClick } from './multiSelect';
 import { badgeKindAt } from '../nodes/badges';
@@ -78,6 +80,18 @@ const idsWhere = (nodes: RFNode<CanvasNodeData>[], test: (n: RFNode<CanvasNodeDa
   new Set(nodes.filter(test).map((n) => n.id));
 const isFrameNode = (n: RFNode<CanvasNodeData>) => n.type === FRAME_NODE_TYPE;
 
+/** What a point on the canvas is over: a node, an edge, the empty pane, or neither (a control, an overlay). */
+type CanvasItem = { kind: 'node' | 'edge'; id: string } | { kind: 'pane' };
+
+function canvasItemAt(root: HTMLElement, at: Element | null): CanvasItem | null {
+  const flow = root.querySelector('.react-flow');
+  if (!at || !flow || at.closest('.react-flow') !== flow) return null;
+  const item = at.closest('.react-flow__node, .react-flow__edge');
+  const id = item?.getAttribute('data-id');
+  if (item && id) return { kind: item.classList.contains('react-flow__node') ? 'node' : 'edge', id };
+  return at.classList.contains('react-flow__pane') ? { kind: 'pane' } : null;
+}
+
 /** `nodes` with each id in `held` at its held spot; the array itself when every one is already there. */
 function placeAt(nodes: RFNode<CanvasNodeData>[], held: ReadonlyMap<string, Point>): RFNode<CanvasNodeData>[] {
   let moved = false;
@@ -94,6 +108,7 @@ export function Canvas() {
   const { nodes: storeNodes, edges, placementPending, autoPlacedCount } = useCanvasRenderer();
   const { diveIn, goUp } = useCanvasNavigation();
   const toolMode = useToolStore((s) => s.mode);
+  const writable = useProjectWritable();
 
   // ---------------------------------------------------------------------------
   // Local node state for smooth dragging.
@@ -179,7 +194,7 @@ export function Canvas() {
       const model = getFrameModel(canvasId);
       // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
       // first would only promise a move that can't be made.
-      if (!model || useDiskSyncStore.getState().readOnly.has(canvasId)) return commit(dragged);
+      if (!model || !canEdit(canvasId).ok) return commit(dragged);
       const outcome = dropOutcome(canvasId, model, dragged);
       if (outcome.refused) return restore();
       if (outcome.changes.length === 0) return commit(outcome.positions);
@@ -665,6 +680,11 @@ export function Canvas() {
     const badge = isMultiSelectClick(event) || strayClick ? null : badgeKindAt(event.target);
     if (!badge) {
       onNodeClick(event, node);
+      // Below the breakpoint, the node still selected brings back the details its user closed.
+      const ui = useUiStore.getState();
+      if (ui.rightPanelOverlay && !ui.focusMode && useCanvasStore.getState().selectedNodeIds.has(node.id)) {
+        ui.setRightOverlayOpen(true);
+      }
       return;
     }
     if (badge === 'children') {
@@ -679,34 +699,40 @@ export function Canvas() {
     if (hasNodeType((node.data as CanvasNodeData).node)) ui.setDetailPanelTab(badge);
   }, [onNodeClick, diveIn]);
 
-  const onNodeDoubleClick = useCallback((_: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
-    if (gestureCanvasRef.current !== useNavigationStore.getState().currentCanvasId) return;
-    const nodeData = node.data as CanvasNodeData;
-    if (nodeData.isRef) {
-      diveIn(node.id, node.position);
-    }
+  // A double-click, or a double-tap, on a node with children dives into it.
+  const diveIntoRef = useCallback((node: RFNode<CanvasNodeData>) => {
+    if ((node.data as CanvasNodeData).isRef) diveIn(node.id, node.position);
   }, [diveIn]);
 
+  const onNodeDoubleClick = useCallback((_: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
+    if (gestureCanvasRef.current !== useNavigationStore.getState().currentCanvasId) return;
+    diveIntoRef(node);
+  }, [diveIntoRef]);
+
   // Stands in for ReactFlow's double-click zoom (switched off below), whose
-  // fixed 250 ms d3 tween ignores reduced motion (R6). Same gesture: x2 around
-  // the cursor, x0.5 with Shift, on this canvas's empty pane only.
-  const onPaneDoubleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    const target = e.target as Element;
-    // Not a node, edge or control, nor the pane of a subsystem preview inside a node.
-    if (!target.classList.contains('react-flow__pane') || target.closest('.react-flow') !== e.currentTarget) return;
-    if (e.ctrlKey) return; // d3-zoom's filter skips Ctrl-double-click as well
+  // fixed 250 ms d3 tween ignores reduced motion (R6): `factor` around a point on the pane.
+  const zoomAt = useCallback((pane: Element, clientX: number, clientY: number, factor: number) => {
     const { minZoom, maxZoom } = rfStore.getState();
-    const rect = target.getBoundingClientRect();
+    const rect = pane.getBoundingClientRect();
     const next = zoomAroundPoint(
       reactFlow.getViewport(),
-      { x: e.clientX - rect.left, y: e.clientY - rect.top },
-      e.shiftKey ? 0.5 : 2,
+      { x: clientX - rect.left, y: clientY - rect.top },
+      factor,
       { minZoom, maxZoom },
     );
     // 'linear' keeps the point under the cursor in place for the whole tween;
     // the default path lets it drift and come back.
     void reactFlow.setViewport(next, { duration: viewportDuration(250), interpolate: 'linear' });
   }, [reactFlow, rfStore]);
+
+  // Same gesture as ReactFlow's: x2 around the cursor, x0.5 with Shift, on this canvas's empty pane only.
+  const onPaneDoubleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as Element;
+    // Not a node, edge or control, nor the pane of a subsystem preview inside a node.
+    if (!target.classList.contains('react-flow__pane') || target.closest('.react-flow') !== e.currentTarget) return;
+    if (e.ctrlKey) return; // d3-zoom's filter skips Ctrl-double-click as well
+    zoomAt(target, e.clientX, e.clientY, e.shiftKey ? 0.5 : 2);
+  }, [zoomAt]);
 
   // -------------------------------------------------------------------------
   // Context menu state
@@ -739,7 +765,7 @@ export function Canvas() {
   }, []);
 
   const onNodeContextMenu = useCallback(
-    (e: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
+    (e: React.MouseEvent | MouseEvent, node: RFNode<CanvasNodeData>) => {
       e.preventDefault();
       useCanvasStore.getState().selectNodes([node.id]);
       const nodeData = node.data as CanvasNodeData;
@@ -752,13 +778,61 @@ export function Canvas() {
   );
 
   const onEdgeContextMenu = useCallback(
-    (e: React.MouseEvent, edge: RFEdge<CanvasEdgeData>) => {
+    (e: React.MouseEvent | MouseEvent, edge: RFEdge<CanvasEdgeData>) => {
       e.preventDefault();
       const edgeData = edge.data as CanvasEdgeData;
       setContextMenu({ target: { kind: 'edge', edgeData }, x: e.clientX, y: e.clientY });
     },
     [],
   );
+
+  // -------------------------------------------------------------------------
+  // Touch: a finger reaches what a mouse does. A long-press opens the context menu of what is
+  // under the finger, where it is. A double-tap dives or zooms as a double-click does, for
+  // browsers that send no dblclick for one; where they do, the detector stands down.
+  // -------------------------------------------------------------------------
+  const onLongPress = useEffectEvent((e: PointerEvent) => {
+    const root = canvasRootRef.current;
+    const item = root && canvasItemAt(root, document.elementFromPoint(e.clientX, e.clientY));
+    if (item?.kind === 'pane') {
+      onPaneContextMenu(e);
+    } else if (item?.kind === 'node') {
+      const node = reactFlow.getNode(item.id) as RFNode<CanvasNodeData> | undefined;
+      if (node) onNodeContextMenu(e, node);
+    } else if (item?.kind === 'edge') {
+      const edge = reactFlow.getEdge(item.id) as RFEdge<CanvasEdgeData> | undefined;
+      if (edge) onEdgeContextMenu(e, edge);
+    }
+  });
+
+  // The detector pairs only two taps on one node of the canvas shown as each went down, or on one
+  // element elsewhere, so both were on this canvas: that stands in for the guard a double-click gets
+  // from the canvas its first press began on (gestureCanvasRef).
+  const onDoubleTap = useEffectEvent((e: PointerEvent) => {
+    const root = canvasRootRef.current;
+    const target = e.target as Element;
+    const item = root && canvasItemAt(root, target);
+    if (item?.kind === 'pane') {
+      zoomAt(target, e.clientX, e.clientY, 2);
+    } else if (item?.kind === 'node') {
+      const node = reactFlow.getNode(item.id) as RFNode<CanvasNodeData> | undefined;
+      if (node) diveIntoRef(node);
+    }
+  });
+
+  useEffect(() => {
+    const root = canvasRootRef.current;
+    if (!root) return;
+    return attachTouchGestures(root, {
+      onLongPress: (e) => onLongPress(e),
+      onDoubleTap: (e) => onDoubleTap(e),
+      // Two taps on one node pair wherever on it they land: its icon, then its name.
+      tapTarget: (target) => {
+        const item = target instanceof Element ? canvasItemAt(root, target) : null;
+        return item?.kind === 'node' ? `${useNavigationStore.getState().currentCanvasId}\n${item.id}` : target;
+      },
+    });
+  }, []);
 
   // -------------------------------------------------------------------------
   // Menu action handlers
@@ -824,6 +898,8 @@ export function Canvas() {
       className={`relative h-full w-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring zoom-tier-${zoomTier}`}
       onClickCapture={stopEmptyControlsFit}
       onMouseDownCapture={onMouseDownCapture}
+      // What selects a node decides how long the details panel, opening over the canvas, lets input through.
+      onPointerDownCapture={(e) => noteCanvasPointer(e.pointerType)}
     >
       <Breadcrumb />
       <UnavailableCanvas />
@@ -847,15 +923,16 @@ export function Canvas() {
         // key, a Shift-press on a node that moves a pixel would start a box and lose the click.
         multiSelectionKeyCode={MULTI_SELECT_KEYS}
         selectionKeyCode={null}
-        panOnDrag={toolMode === 'pan' ? true : [1, 2]}
+        // A view-only project can't move, connect or box-select anything, so every drag pans (one finger or the mouse).
+        panOnDrag={!writable || toolMode === 'pan' ? true : [1, 2]}
         panOnScroll
         zoomOnScroll={false}
         zoomOnPinch
         zoomOnDoubleClick={false}
         onDoubleClick={onPaneDoubleClick}
-        nodesDraggable={toolMode === 'select'}
-        nodesConnectable={toolMode === 'select'}
-        selectionOnDrag={toolMode === 'select'}
+        nodesDraggable={writable && toolMode === 'select'}
+        nodesConnectable={writable && toolMode === 'select'}
+        selectionOnDrag={writable && toolMode === 'select'}
         onNodesChange={onNodesChange}
         onSelectionChange={onSelectionChange}
         onMoveStart={onMoveStart}

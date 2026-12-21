@@ -6,6 +6,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useBaseStore } from '@/store/baseStore';
 import { useCanvasStore } from '@/store/canvasStore';
+import { memorySource } from '@/platform/projectSource';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,7 +29,7 @@ async function seedMultiCanvas(): Promise<void> {
       displayName: 'API Service',
     }),
   });
-  await useFileStore.getState().openProject(fs);
+  await useFileStore.getState().openProject(memorySource(fs));
 }
 
 describe('navigationStore', () => {
@@ -113,7 +114,7 @@ describe('navigationStore', () => {
           ],
         }),
       });
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       useNavigationStore.getState().diveIn('ghost');
 
@@ -135,7 +136,7 @@ describe('navigationStore', () => {
           // no displayName
         }),
       });
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       useNavigationStore.getState().diveIn('worker');
 
@@ -251,7 +252,7 @@ describe('navigationStore', () => {
           nodes: [{ id: 'handler', type: 'compute/function' }],
         }),
       });
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       useNavigationStore.getState().diveIn('svc-api');
 
@@ -280,7 +281,7 @@ describe('navigationStore', () => {
           nodes: [{ id: 'handler', type: 'compute/function' }],
         }),
       });
-      await useFileStore.getState().openProject(fs);
+      await useFileStore.getState().openProject(memorySource(fs));
 
       useNavigationStore.getState().diveIn('svc-api');
       expect(useNavigationStore.getState().parentEdges).toHaveLength(1);

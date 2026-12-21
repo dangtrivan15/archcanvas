@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { useFileStore, setFilePicker } from '@/store/fileStore';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { useFileStore, setFilePicker, setSnapshotStore, type RecentProject } from '@/store/fileStore';
+import { createSnapshotStore, memorySnapshotRoot, selectProjectFiles, type CopyMeta } from '@/shell/snapshot';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { clockTime } from '@/lib/relativeTime';
+import { pick } from '../shell/snapshot/pickedFiles';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { getHandle, removeHandle, requestHandlePermission } from '@/platform/handleStore';
 import { useUiStore } from '@/store/uiStore';
@@ -17,6 +21,7 @@ vi.mock('@/platform/webFileSystem', () => ({
   WebFileSystem: class MockWebFileSystem {
     handle: unknown;
     constructor(handle: unknown) { this.handle = handle; }
+    getName() { return 'proj'; }
   },
 }));
 
@@ -33,7 +38,11 @@ const originalPickerDescriptor = Object.getOwnPropertyDescriptor(
   'showDirectoryPicker',
 );
 
+// Tests replace actions with spies; each test starts from the real ones.
+const initialState = useFileStore.getState();
+
 beforeEach(() => {
+  useFileStore.setState(initialState, true);
   useFileStore.setState({
     project: null,
     dirtyCanvases: new Set(),
@@ -163,7 +172,7 @@ describe('ProjectGate', () => {
     expect(mockGetHandle).toHaveBeenCalledWith('open:abc');
     expect(vi.mocked(removeHandle)).toHaveBeenCalledWith('open:abc');
     expect(mockRequestPermission).toHaveBeenCalledWith(handle);
-    expect(openPickedFolder.mock.calls[0][0].handle).toBe(handle);
+    expect(openPickedFolder.mock.calls[0][0].fs.handle).toBe(handle);
     expect(window.location.search).toBe('');
   });
 
@@ -222,7 +231,7 @@ describe('ProjectGate', () => {
     await waitFor(() => expect(openProjectMock).toHaveBeenCalledTimes(1));
     expect(mockGetHandle).toHaveBeenCalledWith('my-key');
     expect(mockRequestPermission).toHaveBeenCalledWith(handle);
-    expect(openProjectMock.mock.calls[0][0].handle).toBe(handle);
+    expect(openProjectMock.mock.calls[0][0].fs.handle).toBe(handle);
   });
 
   it('reports a missing handle for ?recent=<key>', async () => {
@@ -258,22 +267,235 @@ describe('ProjectGate', () => {
   // Browser-support gate
   // -------------------------------------------------------------------------
 
-  describe('browser-support gate', () => {
-    it('shows the unsupported panel and hides Open when the File System Access API is missing', () => {
-      // Simulate a non-Chromium browser (Safari/Firefox/mobile) with no picker.
+  describe('without folder access (Safari, Firefox, every iPad browser)', () => {
+    // A local time, so "today" is the viewer's day.
+    const NOW = new Date(2026, 11, 20, 14, 5, 50).getTime();
+    const copyEntry = (copyId: string, copiedAt: number, name = 'Shop'): RecentProject => ({
+      name,
+      path: `copy:${copyId}`,
+      kind: 'copy',
+      copyId,
+      copiedAt,
+      lastOpened: new Date(copiedAt).toISOString(),
+    });
+
+    /** A copy entry's "view only · copied …" line, whose time is kept on one line in its own span. */
+    const label = (text: string) => screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === text);
+
+    beforeEach(() => {
+      // A browser with no folder picker (Safari, Firefox, iPad).
       delete (window as any).showDirectoryPicker;
+      vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('shows "Open a folder to view", what it does, and the Home Screen note', () => {
+      render(<ProjectGate />);
+
+      expect(screen.getByRole('button', { name: 'Open a folder to view' })).toBeInTheDocument();
+      expect(
+        screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === "ArchCanvas copies the project's .archcanvas files and opens them view only."),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Adding ArchCanvas to the Home Screen keeps copies longer.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^open…/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/isn't supported/)).not.toBeInTheDocument();
+    });
+
+    it('Open a folder to view opens the hidden folder input', () => {
+      const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+      const { container } = render(<ProjectGate />);
+      const input = container.querySelector('input[type="file"][webkitdirectory][multiple]') as HTMLInputElement;
+      expect(input).not.toBeNull();
+      expect(input.hidden).toBe(true);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open a folder to view' }));
+
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(click.mock.contexts[0]).toBe(input);
+    });
+
+    it('the folder chosen in the input is copied, and the input is ready for the same folder again', () => {
+      const pickCopy = vi.fn().mockResolvedValue(undefined);
+      useFileStore.setState({ pickCopy } as any);
+      const { container } = render(<ProjectGate />);
+      const input = container.querySelector('input[webkitdirectory]') as HTMLInputElement;
+      const files = [new File(['x'], 'main.yaml')];
+      Object.defineProperty(input, 'files', { value: files, configurable: true });
+
+      fireEvent.change(input);
+
+      expect(pickCopy).toHaveBeenCalledWith(files);
+      expect(input.value).toBe('');
+    });
+
+    it('a copy in Recent says when it was copied, opens with no pick, and can be removed', () => {
+      const openCopy = vi.fn().mockResolvedValue(undefined);
+      const removeCopy = vi.fn().mockResolvedValue(undefined);
+      const openRecent = vi.fn();
+      useFileStore.setState({
+        openCopy,
+        removeCopy,
+        openRecent,
+        recentProjects: [copyEntry('c2', NOW - 2 * 3_600_000), copyEntry('c1', NOW - 3 * 86_400_000, 'Docs')],
+      } as any);
 
       render(<ProjectGate />);
 
-      expect(
-        screen.getByText(
-          'ArchCanvas needs a Chromium-based browser (Chrome, Edge, or Brave).',
-        ),
-      ).toBeInTheDocument();
-      expect(screen.queryByRole('link')).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: /open…/i }),
-      ).not.toBeInTheDocument();
+      expect(label('view only · copied 2 h ago')).toBeInTheDocument();
+      expect(label('view only · copied 3 d ago')).toBeInTheDocument();
+      // The exact time is on the entry too.
+      expect(label('view only · copied 2 h ago').closest('button')).toHaveAttribute(
+        'title',
+        `Copied ${new Date(NOW - 2 * 3_600_000).toLocaleString()}`,
+      );
+      fireEvent.click(label('view only · copied 2 h ago'));
+      expect(openCopy).toHaveBeenCalledWith('c2');
+      expect(openRecent).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Docs, copied 3 d ago' }));
+      expect(removeCopy).toHaveBeenCalledWith('c1');
+      expect(openCopy).toHaveBeenCalledTimes(1);
+    });
+
+    it('two copies of one project made within the same minute show their copy times; a copy with its own name keeps "ago"', () => {
+      const first = NOW - 30_000;
+      const second = NOW - 5_000;
+      useFileStore.setState({
+        recentProjects: [copyEntry('c2', second), copyEntry('c1', first), copyEntry('c0', NOW - 2 * 3_600_000, 'Docs')],
+      } as any);
+
+      render(<ProjectGate />);
+
+      const labels = screen.getAllByText((_, el) => el?.tagName === 'SPAN' && /^view only · copied /.test(el.textContent ?? '') && el.children.length === 1).map((el) => el.textContent);
+      expect(labels).toEqual([
+        `view only · copied ${clockTime(second, NOW)}`,
+        `view only · copied ${clockTime(first, NOW)}`,
+        'view only · copied 2 h ago',
+      ]);
+      expect(labels[0]).toMatch(/^view only · copied today \d/);
+      expect(labels[0]).not.toBe(labels[1]);
+      // The remove controls tell them apart the same way.
+      expect(screen.getByRole('button', { name: `Remove Shop, copied ${clockTime(first, NOW)}` })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Remove Shop, copied ${clockTime(second, NOW)}` })).toBeInTheDocument();
+    });
+
+    it('a recent with no kind is a folder, opened as today', () => {
+      (window as any).showDirectoryPicker = () => Promise.resolve();
+      const openRecent = vi.fn();
+      const openCopy = vi.fn();
+      useFileStore.setState({
+        openRecent,
+        openCopy,
+        recentProjects: [{ name: 'Old', path: 'old-folder', lastOpened: '2026-01-01T00:00:00.000Z' }],
+      } as any);
+
+      render(<ProjectGate />);
+      fireEvent.click(screen.getByText('old-folder'));
+
+      expect(openRecent).toHaveBeenCalledWith('old-folder');
+      expect(openCopy).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument();
+    });
+
+    it('the same project picked again asks "Replace the copy of …?" with Replace and Keep both', () => {
+      const resolveReplace = vi.fn().mockResolvedValue(undefined);
+      const existing = { id: 'c1', name: 'Shop', copiedAt: NOW - 2 * 3_600_000, files: 1 };
+      useFileStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
+
+      render(<ProjectGate />);
+
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Replace the copy of Shop?');
+      // Which copy Replace overwrites, by its date.
+      expect(dialog).toHaveTextContent('Replace updates the copy made 2 h ago to the folder you picked.');
+      fireEvent.click(screen.getByRole('button', { name: 'Keep both' }));
+      expect(resolveReplace).toHaveBeenCalledWith('keep-both');
+      expect(resolveReplace).toHaveBeenCalledTimes(1);
+    });
+
+    it('the prompt has a Cancel a tap can reach, focused first', () => {
+      const resolveReplace = vi.fn().mockResolvedValue(undefined);
+      const existing = { id: 'c1', name: 'Shop', copiedAt: NOW, files: 1 };
+      useFileStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
+
+      render(<ProjectGate />);
+      const cancel = screen.getByRole('button', { name: 'Cancel' });
+      expect(cancel).toHaveFocus();
+      fireEvent.click(cancel);
+
+      expect(resolveReplace).toHaveBeenCalledWith('cancel');
+      expect(resolveReplace).toHaveBeenCalledTimes(1);
+    });
+
+    it('tapping Cancel in the prompt changes nothing', async () => {
+      const records = new Map<string, CopyMeta>();
+      const root = new InMemoryFileSystem('origin');
+      const store = createSnapshotStore({
+        root: async () => memorySnapshotRoot(root),
+        meta: {
+          get: async (id) => records.get(id),
+          put: async (m) => void records.set(m.id, { ...m }),
+          delete: async (id) => void records.delete(id),
+          list: async () => [...records.values()],
+        },
+        ensure: { fetch: (() => Promise.reject(new Error('offline'))) as typeof fetch, tokenFor: async () => undefined },
+      });
+      setSnapshotStore(store);
+      const main = 'project: { name: Shop }\nnodes:\n  - { id: api, type: compute/service }\n';
+      const sel = await selectProjectFiles(pick({ 'shop/.archcanvas/main.yaml': main }));
+      if (!sel.ok) throw new Error(sel.reason);
+      const first = await store.create(sel);
+
+      try {
+        render(<ProjectGate />);
+        await act(() =>
+          useFileStore.getState().pickCopy(pick({ 'shop/.archcanvas/main.yaml': `${main}  - { id: db, type: data/database }\n` })),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+        expect(useFileStore.getState().pendingReplace).toBeNull();
+        expect(await store.list()).toEqual([first]);
+        expect(await root.readFile(`snapshots/${first.id}/.archcanvas/main.yaml`)).toBe(main);
+        expect(useFileStore.getState().recentProjects).toEqual([]);
+        expect(useFileStore.getState().project).toBeNull();
+        expect(useFileStore.getState().status).toBe('idle');
+      } finally {
+        setSnapshotStore(null);
+      }
+    });
+
+    it('with several copies, the prompt gives the clock time of the newest, the one Replace refreshes', () => {
+      const newest = { id: 'c2', name: 'Shop', copiedAt: NOW - 5_000, files: 1 };
+      const older = { id: 'c1', name: 'Shop', copiedAt: NOW - 30_000, files: 1 };
+      useFileStore.setState({ pendingReplace: { name: 'Shop', existing: [newest, older] } } as any);
+
+      render(<ProjectGate />);
+
+      expect(screen.getByRole('alertdialog')).toHaveTextContent(
+        `There are 2 copies. Replace updates the newest, made ${clockTime(newest.copiedAt, NOW)}, to the folder you picked.`,
+      );
+    });
+
+    it('Replace in the prompt replaces', () => {
+      const resolveReplace = vi.fn().mockResolvedValue(undefined);
+      const existing = { id: 'c1', name: 'Shop', copiedAt: NOW, files: 1 };
+      useFileStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
+
+      render(<ProjectGate />);
+      fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+
+      expect(resolveReplace).toHaveBeenCalledWith('replace');
+      expect(resolveReplace).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('with folder access (Chrome, Edge, Brave)', () => {
+    it('shows Open… as today, and no copy button', () => {
+      render(<ProjectGate />);
+      expect(screen.getByRole('button', { name: /^open…/i })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Open a folder to view' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Home Screen/)).not.toBeInTheDocument();
     });
   });
 });

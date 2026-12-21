@@ -37,6 +37,8 @@ import type { Node } from '@/types';
 import { listNodes } from '@/core/graph/query';
 import { listAllEntities } from '@/core/entity/resolver';
 import { useFileStore } from '@/store/fileStore';
+import { useProjectWritable } from '@/store/editGate';
+import { NEEDS_CONNECTION, isOnline, useConnectivityStore } from '@/store/connectivityStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useCanvasStore } from '@/store/canvasStore';
@@ -63,6 +65,8 @@ interface PaletteResult {
   icon?: string | LucideIcon;
   shortcut?: string;
   category: string;
+  /** Listed, but can't be chosen; the subtitle says why. */
+  disabled?: boolean;
 }
 
 interface PaletteProvider {
@@ -79,6 +83,19 @@ const PREFIX_ACTIONS = '>';
 const PREFIX_NODES = '@';
 const PREFIX_ENTITIES = '#';
 const PREFIX_ADD = '+';
+
+/** Commands that change the project, which a view-only project doesn't list. */
+const EDIT_ACTION_IDS = new Set([
+  'action:save',
+  'action:new-from-template',
+  'action:undo',
+  'action:redo',
+  'action:delete-selection',
+  'action:create-subsystem',
+  'action:auto-layout',
+]);
+const isEditResult = (id: string) =>
+  EDIT_ACTION_IDS.has(id) || id.startsWith('action:update-pin:') || id.startsWith('nodetype:') || id.startsWith('community:');
 
 // Action ids that belong to the git-diff surface. Filtered out of rendered
 // results (not just the underlying action list) whenever diffStore.available
@@ -144,6 +161,7 @@ interface ActionDef {
   icon: LucideIcon;
   shortcut?: string;
   category: string;
+  disabled?: boolean;
   execute: () => void;
 }
 
@@ -231,15 +249,17 @@ const toolActions: ActionDef[] = [
 
 /** Actions on the git pins of the opened project. */
 function pinActions(): ActionDef[] {
+  const online = isOnline();
   const project = useFileStore.getState().project;
   const category = 'Base project';
   return [
     ...ownPins().map(({ name }): ActionDef => ({
       id: `action:update-pin:${name}`,
       title: `Update pinned project (${name})`,
-      subtitle: 'Move the pin to the latest commit',
+      subtitle: online ? 'Move the pin to the latest commit' : NEEDS_CONNECTION,
       icon: RefreshCw,
       category,
+      disabled: !online,
       execute: () => void updatePinnedProject(name),
     })),
     ...(project?.extends
@@ -415,6 +435,8 @@ interface CommandPaletteProps {
 export function CommandPalette({ open, onClose, initialInput = '', mode = 'default', onSelectSubsystemType }: CommandPaletteProps) {
   const [inputValue, setInputValue] = useState('');
   const diffAvailable = useDiffStore((s) => s.available);
+  const writable = useProjectWritable();
+  const online = useConnectivityStore((s) => s.online);
 
   // Remote search state
   const [remoteResults, setRemoteResults] = useState<PaletteResult[]>([]);
@@ -442,7 +464,8 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, pinProvider);
 
   // In subsystem mode, only show NodeTypeProvider (user picks a type for the subsystem)
-  const providers = mode === 'subsystem' ? [NodeTypeProvider] : resolvedProviders;
+  // Adding a node (a node type, a subsystem) is an edit, so a view-only project has none to offer.
+  const providers = !writable && mode === 'subsystem' ? [] : mode === 'subsystem' ? [NodeTypeProvider] : resolvedProviders;
 
   // Guard: only search community registry in node-type contexts.
   // providers.includes(NodeTypeProvider) is the only reliable guard because
@@ -450,6 +473,8 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   // checking query.replace(/^[>@#+]/, '') would always be a no-op.
   const shouldSearchRemote =
     open &&
+    writable &&
+    online &&
     providers.includes(NodeTypeProvider) &&
     query.trim().length >= 2;
 
@@ -508,7 +533,9 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   const groups: { provider: PaletteProvider; results: PaletteResult[] }[] = providers.map(
     (p) => ({
       provider: p,
-      results: p.search(query).filter((r) => diffAvailable || !GIT_DIFF_ACTION_IDS.has(r.id)),
+      results: p
+        .search(query)
+        .filter((r) => (diffAvailable || !GIT_DIFF_ACTION_IDS.has(r.id)) && (writable || !isEditResult(r.id))),
     }),
   ).filter((g) => g.results.length > 0);
 
@@ -517,6 +544,21 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
 
   // Add community results as a synthetic group after local results
   const allGroups = [...groups];
+  // Offline the community search doesn't run; say so where its results would be.
+  if (!online && open && writable && providers.includes(NodeTypeProvider) && query.trim().length >= 2) {
+    const offlineRow: PaletteResult = {
+      id: 'community:needs-connection',
+      title: 'Community registry',
+      subtitle: NEEDS_CONNECTION,
+      icon: Package,
+      category: 'Community',
+      disabled: true,
+    };
+    allGroups.push({
+      provider: { category: 'Community', search: () => [offlineRow], onSelect: () => {} },
+      results: [offlineRow],
+    });
+  }
   if (activeRemoteResults.length > 0) {
     allGroups.push({
       provider: { category: 'Community', search: () => activeRemoteResults, onSelect: () => {} },
@@ -526,6 +568,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
 
   const handleSelect = useCallback(
     (provider: PaletteProvider, result: PaletteResult) => {
+      if (result.disabled) return;
       // Intercept community results — open install confirmation dialog
       if (result.id.startsWith('community:')) {
         const key = result.id.replace(/^community:/, '');
@@ -599,8 +642,9 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
                 <Command.Item
                   key={result.id}
                   value={result.id}
+                  disabled={result.disabled}
                   onSelect={() => handleSelect(provider, result)}
-                  className="flex h-8 cursor-pointer items-center gap-2.5 rounded px-2 text-sm text-popover-foreground aria-selected:bg-accent aria-selected:text-accent-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground hover:bg-accent/50"
+                  className="flex h-8 cursor-pointer items-center gap-2.5 rounded px-2 text-sm text-popover-foreground aria-selected:bg-accent aria-selected:text-accent-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground hover:bg-accent/50 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-60"
                 >
                   {typeof result.icon === 'string' ? (
                     // Node-type icons render exactly as on the canvas node (emoji and letter glyphs included).
