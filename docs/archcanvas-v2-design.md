@@ -62,7 +62,7 @@ The Mac desktop app (Tauri) shipped until v0.24.0 and was retired on 2026-12-09:
 
 | Principle | Meaning |
 |-----------|---------|
-| **YAML is truth** | Human-readable files in `.archcanvas/`, committed to git alongside source code. |
+| **YAML is truth** | Human-readable files in `archcanvas/`, committed to git alongside source code. |
 | **Closed-source app, open format** | The file format is open (YAML). The app and ecosystem are the product. |
 | **Nodes are everything** | Every architectural concept is a node. Infrastructure, services, databases, queues — all nodes. Edges are just arrows between ports. |
 | **Nestable by default** | Any node can contain child nodes. A canvas IS a node. Systems contain subsystems recursively. |
@@ -92,13 +92,15 @@ This keeps the conceptual surface small and easy to explain to users.
 
 ```
 project-root/
-  .archcanvas/
+  archcanvas/
     main.yaml                        ← root canvas (entrypoint)
     svc-order-service.yaml           ← subsystem canvas (diveable)
     svc-user-service.yaml            ← subsystem canvas (diveable)
     nodedefs/                        ← project-local custom NodeDef types
       my-custom-node.yaml
 ```
+
+**What makes a folder a project.** `archcanvas/main.yaml` has the line `apiVersion: archcanvas/v1` at column 0 (quotes and a trailing `# comment` are allowed). The folder name alone proves nothing, since other tools use `archcanvas/main.yaml` too: without the line the file is someone else's, so the app neither opens it nor onboards over it, and the CLI does not take the folder for a project. Only `main.yaml` carries the line; the other canvases keep `apiVersion: v1`. The folder has no leading dot so that iPad and Safari folder picks hand it over. A project still in the old folder (`archcanvas/` with a leading dot) is moved once with `archcanvas migrate`, the only code that knows the old name.
 
 ### Core Rule: One File Per Canvas
 
@@ -119,6 +121,8 @@ This maps 1:1 to the user experience: each file = one zoom level.
 ### Root Canvas File (`main.yaml`)
 
 ```yaml
+apiVersion: archcanvas/v1            # marks the folder as a project (only in main.yaml)
+
 # Project metadata (only in main.yaml)
 project:
   name: E-commerce Platform
@@ -268,7 +272,7 @@ The reference is resolved at load time, and an unresolvable one is reported rath
 
 ### Versioning and Unknown Fields
 
-Canvases carry `apiVersion: v1`; a file without it is read as v0 and is still valid. Layout files carry `kind` and `apiVersion`. The version changes only for breaking changes. New optional fields are added without a bump.
+Canvases carry `apiVersion: v1`; a file without it is read as v0 and is still valid. The root `main.yaml` carries `apiVersion: archcanvas/v1` instead, which also marks the folder as a project (see [File Structure](#file-structure)). Layout files carry `kind` and `apiVersion`. The version changes only for breaking changes. New optional fields are added without a bump.
 
 That policy only works if readers never destroy what they don't understand, so the format has an **unknown-field guarantee**: a reader preserves every field it doesn't recognise, at any level, through load and save. The alternative (strict schemas that drop or reject extras) would make every additive change a breaking one, and would let an older app silently delete data an agent or newer tool wrote. The cost is that **apps older than v1 strip unknown fields on save**, since they predate the guarantee; that is called out in the release notes. A file with an unsupported `apiVersion` is skipped with a finding rather than half-read.
 
@@ -285,11 +289,11 @@ The canvas says what exists and what talks to what. Some facts about a design ch
 **A project may extend one other project.** Its canvases are then **patches** over that project's canvases. A product is built in layers, and each layer holds what is true for everything built on top of it:
 
 ```
-core            .archcanvas/main.yaml                    the base design
+core            archcanvas/main.yaml                    the base design
    ▲ extends
-cloud           .archcanvas/main.yaml   extends: core    + its own components; enriches core's nodes
+cloud           archcanvas/main.yaml   extends: core    + its own components; enriches core's nodes
    ▲ extends
-installation    .archcanvas/main.yaml   extends: cloud   + zones, trust, URLs, installation-only nodes
+installation    archcanvas/main.yaml   extends: cloud   + zones, trust, URLs, installation-only nodes
 ```
 
 An installation is simply a project that extends the design it installs, and several installations of one design are several small projects, kept beside the design or in an infrastructure repository. The **resolved view** is the canvases with every patch applied down the whole chain; validation and the CLI analyse it.
@@ -318,13 +322,13 @@ The app shows the resolved view and saves edits as patch entries in this project
 
 ### Project Links
 
-A project that builds on another can stand in for one of its top-level nodes with `link: { project, node }` on an inline node, resolved through a `projects:` map in `main.yaml`. Each `projects:` entry is a git pin: `git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>` and an optional `path:` folder inside the repo. The app and the CLI download the pinned commit's `.archcanvas/` into the opened project's git-ignored `.archcanvas/vendor/`; `archcanvas update <name>` moves a pin to the default branch head, and private repos need a token, which only the CLI uses (`GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token`). The web app never holds one, because page scripts and extensions could read any token it kept: for a private repo it reads the verified copy the CLI downloaded. The stand-in is an ordinary node of the local project (it can be placed and connected), and only top-level nodes of the linked project are addressable. Linking is shallow on purpose: following links into nested subsystems would make one project's validity depend on another's internals. An unreachable linked project is information by default and an error under `--require-projects`, because a pinned project can be temporarily unreachable (offline, no token) while CI should insist on it.
+A project that builds on another can stand in for one of its top-level nodes with `link: { project, node }` on an inline node, resolved through a `projects:` map in `main.yaml`. Each `projects:` entry is a git pin: `git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>` and an optional `path:` folder inside the repo. The app and the CLI download the pinned commit's `archcanvas/` into the opened project's git-ignored `archcanvas/vendor/`; `archcanvas update <name>` moves a pin to the default branch head, and private repos need a token, which only the CLI uses (`GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token`). The web app never holds one, because page scripts and extensions could read any token it kept: for a private repo it reads the verified copy the CLI downloaded. The stand-in is an ordinary node of the local project (it can be placed and connected), and only top-level nodes of the linked project are addressable. Linking is shallow on purpose: following links into nested subsystems would make one project's validity depend on another's internals. An unreachable linked project is information by default and an error under `--require-projects`, because a pinned project can be temporarily unreachable (offline, no token) while CI should insist on it.
 
 Links and `extends` share the `projects:` table but do different jobs, so both stay. `extends` is inheritance: one parent, whose whole design you take and patch, internals included. `link` is composition: another project's top-level node as a black box, any number of times. A project can extend `core` and still link to an outside service's map. A link into a project that extends another resolves against that project's resolved root.
 
 ### The Headless CLI
 
-`archcanvas` is a command-line tool for agents and CI, compiled to a single binary. Agents edit the YAML, and the tool says whether the result is sound. It writes design files in two commands only: `update` moves a pin's `rev` in `main.yaml` with a layout-preserving text edit, and `fmt` rewrites the project's canvas files in the one form the app saves, never changing data (a file with YAML comments, which that form cannot hold, is left as it is). So the files have one form whichever tool writes them, and the git history stays the record of change. Downloaded projects go to `.archcanvas/vendor/`, which is git-ignored.
+`archcanvas` is a command-line tool for agents and CI, compiled to a single binary. Agents edit the YAML, and the tool says whether the result is sound. Apart from the one-time `migrate`, which moves a project from the old folder (`archcanvas/` with a leading dot) to `archcanvas/` and marks its `main.yaml`, it writes design files in two commands only: `update` moves a pin's `rev` in `main.yaml` with a layout-preserving text edit, and `fmt` rewrites the project's canvas files in the one form the app saves, never changing data (a file with YAML comments, which that form cannot hold, is left as it is). So the files have one form whichever tool writes them, and the git history stays the record of change. Downloaded projects go to `archcanvas/vendor/`, which is git-ignored.
 
 | Command | Purpose |
 |---------|---------|
@@ -490,7 +494,7 @@ Ships with the app. Covers the most common architecture components:
 Three layers, loaded in priority order:
 
 ```
-1. Project-local (.archcanvas/nodedefs/)   ← highest priority (team overrides)
+1. Project-local (archcanvas/nodedefs/)    ← highest priority (team overrides)
 2. Built-in (ships with app)               ← always available
 3. Remote registry (network)               ← community-shared, fetched on demand
 ```
@@ -498,7 +502,7 @@ Three layers, loaded in priority order:
 #### Project-Local NodeDefs
 
 ```
-.archcanvas/
+archcanvas/
   nodedefs/
     my-custom-node.yaml
     internal-service.yaml
@@ -520,7 +524,7 @@ User workflow:
 1. Search "kubernetes" in command palette
 2. App queries remote registry
 3. Results: `kubernetes/pod`, `kubernetes/deployment`, `kubernetes/ingress`
-4. User installs → downloaded to `.archcanvas/nodedefs/` and cached
+4. User installs → downloaded to `archcanvas/nodedefs/` and cached
 5. Available in the project from now on
 
 Registry hosting, governance, and publishing are deferred to v2.
@@ -667,11 +671,11 @@ Some modules from the current v1 codebase may be stable enough to reuse in the r
 
 ### M5: The Combined View in the App
 
-When a project has `extends`, the app loads the base chain from the pinned commits' verified copies in `.archcanvas/vendor/` (it downloads a public repository itself; the CLI downloads a private one, because the web app holds no GitHub token) and shows the resolved canvases instead of the raw patch files. Base nodes keep their types and cannot be dragged; what this project added or changed is marked with the visual-diff styling, and removed base nodes appear as faded ghosts. Combined data is derived, never stored: `fileStore` keeps exactly what each file holds, so saving writes only this project's patch entries (targeted edits, `remove: true` for deleted base nodes) and the base is never written. A pinned commit never changes, so the base is not watched; moving the pin (Update) reloads it. While the base is not ready (downloading, private and not yet downloaded by the CLI, or failed), the app shows only this project's files and a banner explains why.
+When a project has `extends`, the app loads the base chain from the pinned commits' verified copies in `archcanvas/vendor/` (it downloads a public repository itself; the CLI downloads a private one, because the web app holds no GitHub token) and shows the resolved canvases instead of the raw patch files. Base nodes keep their types and cannot be dragged; what this project added or changed is marked with the visual-diff styling, and removed base nodes appear as faded ghosts. Combined data is derived, never stored: `fileStore` keeps exactly what each file holds, so saving writes only this project's patch entries (targeted edits, `remove: true` for deleted base nodes) and the base is never written. A pinned commit never changes, so the base is not watched; moving the pin (Update) reloads it. While the base is not ready (downloading, private and not yet downloaded by the CLI, or failed), the app shows only this project's files and a banner explains why.
 
 ## 7. AI Integration
 
-> The in-app AI was removed on 2026-12-03; the `.archcanvas/` files are the only integration point, and the app watches and reloads them.
+> The in-app AI was removed on 2026-12-03; the `archcanvas/` files are the only integration point, and the app watches and reloads them.
 
 ---
 
@@ -682,21 +686,28 @@ When a project has `extends`, the app loads the base chain from the pinned commi
 ```
 Open project directory
   │
-  ├─ .archcanvas/ exists with populated main.yaml?
+  ├─ archcanvas/main.yaml has content but no apiVersion: archcanvas/v1 line?
+  │    → Refuse: another tool's file; nothing is written
+  │
+  ├─ archcanvas/main.yaml marked and populated (nodes, edges, entities or extends)?
   │    → Load and render the canvas
   │
-  ├─ .archcanvas/ exists but main.yaml is empty?
-  │    → Show onboarding wizard
-  │
-  └─ No .archcanvas/ folder?
-       → Show onboarding wizard (nothing is written until the user chooses)
+  └─ No archcanvas/ folder, or main.yaml missing, empty or with an empty canvas?
+       ├─ A marked main.yaml at the top of the picked folder (a project's own archcanvas/)?
+       │    → Refuse: open the folder that contains it; nothing is written
+       ├─ The folder can be written?
+       │    → Show onboarding wizard (nothing is written until the user chooses)
+       └─ A view-only copy?
+            → "This folder has no ArchCanvas project."
 ```
+
+While a project is open, a `main.yaml` that loses the line on disk makes the root read-only, as an unparseable one does, until the line is back.
 
 ### Onboarding Wizard
 
 A short guided flow with one question, "How should we initialize?". It asks nothing about the project; the name is the folder's.
 
-- **Option A**: "Set up with your agent" — the app shows a prompt (including the format guide) to copy into any coding agent, which maps the codebase into `.archcanvas/*.yaml`. "Open canvas" creates `.archcanvas/main.yaml` (a blank canvas named after the project folder) only if it is missing or empty, then opens the canvas; the app watches the files and the canvas updates as the agent writes
+- **Option A**: "Set up with your agent" — the app shows a prompt (including the format guide) to copy into any coding agent, which maps the codebase into `archcanvas/*.yaml`. "Open canvas" creates `archcanvas/main.yaml` (a blank canvas named after the project folder) only if it is missing or empty, then opens the canvas; the app watches the files and the canvas updates as the agent writes
 - **Option B**: "Blank Canvas" — the same blank `main.yaml`, written only if missing or empty
 - **Option C**: "Start from Template" (microservices starter, monolith, etc.) — writes the template as `main.yaml`
 
@@ -772,9 +783,9 @@ New categories are added by registering new providers, not by modifying the pale
 | Feature | Description |
 |---------|-------------|
 | Nestable canvas | Dive-in / go-up between scope levels |
-| YAML file format | `.archcanvas/` folder, one file per canvas, flat directory |
+| YAML file format | `archcanvas/` folder, one file per canvas, flat directory |
 | Built-in NodeDefs | ~40 types across 9 namespaces |
-| Project-local NodeDefs | Custom types in `.archcanvas/nodedefs/` |
+| Project-local NodeDefs | Custom types in `archcanvas/nodedefs/` |
 | Agent integration | `archcanvas` CLI plus file watching and reload |
 | Onboarding wizard | Guided init: set up with your agent, blank canvas or template |
 | Command palette | Unified Cmd+K with pluggable providers |
@@ -791,7 +802,7 @@ New categories are added by registering new providers, not by modifying the pale
 | **Visual git diff** | Parse YAML diffs → highlight added/removed/modified nodes on canvas. Killer feature for PR reviews. |
 | **Remote NodeDef registry** | HTTP API for community-shared NodeDefs. Search, install, publish. |
 | **Templates** | Starter architectures for onboarding Option C. |
-| **Resolved view in the app (extending projects)** | Show an extending project as its resolved view: base nodes drawn inside their zones; what the project added or changed marked with the visual-diff engine, compared against the base; and editing the patches. The base is a pinned project, downloaded from GitHub into the opened folder's `.archcanvas/vendor/`. See [Extending Projects](#extending-projects-patches-and-zones). |
+| **Resolved view in the app (extending projects)** | Show an extending project as its resolved view: base nodes drawn inside their zones; what the project added or changed marked with the visual-diff engine, compared against the base; and editing the patches. The base is a pinned project, downloaded from GitHub into the opened folder's `archcanvas/vendor/`. See [Extending Projects](#extending-projects-patches-and-zones). |
 
 ### v3+ — Long-Term Roadmap
 

@@ -1,10 +1,14 @@
-// Goes with src-cli/commands/migrate.ts: delete this constant, its one use below and the
+// These three go with src-cli/commands/migrate.ts: delete them, their uses below and the
 // `archcanvas migrate` line in the command list when the command goes.
+/** Added to the sentence on the files the CLI edits. */
+const MIGRATE_EDITS = `, and the one-time \`migrate\` moves a project from the old folder (section 11) to \`archcanvas/\` and marks its \`main.yaml\``;
+/** Follows `fmt` where `update` is called the only other command that writes a project file. */
+const MIGRATE_ALSO = ` and the one-time \`migrate\``;
 const MIGRATE_GUIDE = `- \`migrate\`: a one-time move for a project that still has the old folder (\`archcanvas/\` with a leading dot). It moves it to \`archcanvas/\`, puts \`apiVersion: archcanvas/v1\` first in its \`main.yaml\`, and deletes \`archcanvas/vendor/\`. Like \`update\` and \`fmt\`, it reads no resolved view; it needs no network and is the only command that works on the old folder, and it writes \`main.yaml\` and moves the folder. It refuses when \`archcanvas/\` already exists, and prints "Already migrated." when the project is already in the new layout. If it fails before the move, run it again. Result: \`{ root, renamed, vendorRemoved }\`.`;
 
 export const GUIDE_MARKDOWN = `# ArchCanvas format guide for AI agents
 
-ArchCanvas keeps a software architecture as YAML files under \`archcanvas/\`. You edit those files directly. The \`archcanvas\` CLI checks your work and describes what exists. It never edits your design files, except that \`update\` moves a pin's \`rev\` in \`main.yaml\` and \`fmt\` rewrites them in the form the app saves; downloaded projects go to \`archcanvas/vendor/\`.
+ArchCanvas keeps a software architecture as YAML files under \`archcanvas/\`. You edit those files directly. The \`archcanvas\` CLI checks your work and describes what exists. It never edits your design files, except that \`update\` moves a pin's \`rev\` in \`main.yaml\` and \`fmt\` rewrites them in the form the app saves${MIGRATE_EDITS}; downloaded projects go to \`archcanvas/vendor/\`.
 
 The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix findings, repeat. Run \`archcanvas catalog\` before choosing node types.
 
@@ -499,13 +503,13 @@ Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the re
 - \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. \`content\` keeps \`apiVersion\` as written in the file (\`archcanvas/v1\` for the root). Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
 - \`fmt\`: \`{ formatted, unchanged, left: [{ file, reason, lines?, message? }] }\`. \`formatted\` lists the files it rewrote and \`unchanged\` counts the ones already in form. \`reason\` is \`comments\` (with \`lines\`), \`would-change\` (YAML the canonical form would change), or \`unloadable\` (with the load error as \`message\`).
 
-- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`fmt\`, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
+- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`fmt\`${MIGRATE_ALSO}, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
 
 ${MIGRATE_GUIDE}
 
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.
-- \`--root\` defaults to the nearest folder upward containing \`archcanvas/\`.
+- \`--root\` defaults to the nearest folder upward with an ArchCanvas project: one whose \`archcanvas/main.yaml\` has the \`apiVersion: archcanvas/v1\` line.
 - Exit codes: \`0\` nothing at or above the threshold (default \`error\`); \`1\` findings at or above it; \`2\` cannot evaluate (usage error, no marked \`main.yaml\`, an unparseable or invalid \`main.yaml\`, or a base that cannot be used).
 - With \`--json\`, stdout is one document:
 
