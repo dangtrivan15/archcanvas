@@ -265,8 +265,11 @@ export const migrateCommand: CommandSpec = {
     try {
       two = await migrateDefaultZone(ctx, root);
     } catch (e) {
-      // Step 1 stays done; the error says so, so the move is never lost from the output.
-      if (e instanceof CliError && lines.length > 0) throw new CliError(e.code, `${lines.join('\n')}\n${e.message}`);
+      // Step 1 is already done on disk, so any step 2 failure is reported after step 1's lines.
+      if (lines.length > 0) {
+        const code = typeof (e as { code?: unknown }).code === 'string' ? (e as { code: string }).code : 'internal';
+        throw new CliError(code, `${lines.join('\n')}\n${e instanceof Error ? e.message : String(e)}`);
+      }
       throw e;
     }
     if (!two) {

@@ -422,6 +422,18 @@ describe('archcanvas migrate', () => {
         expect(out).toContain('wrote nothing');
       });
 
+      it('a main.yaml that does not parse after the folder move: the output still reports the move', async () => {
+        const dir = project({ [`ext/${OLD}/main.yaml`]: 'apiVersion: v1\ndefault: host\nnodes: [unclosed\n' });
+        const root = join(dir, 'ext');
+        const io = cliIo(root, folderGitHub({}));
+        const code = await run(['migrate', '--root', root], io);
+        expect(code).not.toBe(0);
+        expect(existsSync(join(root, OLD))).toBe(false);
+        const out = io.out.join('') + io.err.join('');
+        expect(out).toContain('Moved the project');
+        expect(out).toContain('Invalid YAML');
+      });
+
       it('an unreadable base writes nothing and says to run migrate again', async () => {
         const dir = project({ 'ext/archcanvas/main.yaml': own('') });
         const root = join(dir, 'ext');
