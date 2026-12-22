@@ -24,7 +24,6 @@ export const zonesCommand: CommandSpec = {
     const result = {
       extends: extendsChain,
       trustLevels: tree.trustLevels,
-      ...(tree.defaultPath !== undefined ? { default: tree.defaultPath } : {}),
       zones,
     };
 
@@ -32,7 +31,6 @@ export const zonesCommand: CommandSpec = {
     const head = [
       ...(extendsChain.length > 0 ? [`extends: ${extendsChain.join(', ')}`] : []),
       ...(tree.trustLevels.length > 0 ? [`trust levels: ${tree.trustLevels.join(', ')}`] : []),
-      ...(tree.defaultPath !== undefined ? [`default: ${tree.defaultPath}`] : []),
     ];
     return {
       result,

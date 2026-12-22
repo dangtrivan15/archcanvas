@@ -2,7 +2,6 @@ apiVersion: archcanvas/v1
 extends: app
 projects: { app: { git: https://github.com/fixtures/extends, rev: 0123456789abcdef0123456789abcdef01234567, path: base } }
 trustLevels: [untrusted, platform]
-default: provider
 nodes:
   - id: provider
     type: zone/environment

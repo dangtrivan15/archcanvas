@@ -18,8 +18,10 @@ export interface Placement {
 /**
  * Decides the zone of every node from containment. A zone's location is the
  * zone itself, with trust from `trustZoneOf`; `via` is 'contained' when
- * another zone holds it and 'unplaced' for a top-level zone. Any other node takes its innermost container, else the
- * default zone, else is unplaced.
+ * another zone holds it and 'unplaced' for a top-level zone. Any other node is
+ * contained (a zone on its canvas lists it, innermost wins), inherited (its canvas's
+ * ref node sits in a zone), or unplaced. When the project uses trust, a node with no
+ * trust zone above its placement warns `node-unplaced`.
  */
 export function resolvePlacements(
   index: ProjectIndex,
@@ -88,13 +90,19 @@ export function resolvePlacements(
         const ref = appliedRef(entry.canvas, z, new Set()) ?? z.address;
         placements.set(address, inZone(z.path, `inherited:${ref}`));
       }
+      if (tree.usesTrust && tree.trustZoneOf(z.path) === undefined && !index.inFailedCanvas(address)) {
+        findings.push(
+          integrityFinding(
+            'node-unplaced',
+            'warning',
+            `Node '${address}' is in no trust zone; list it, or a zone that holds it, in a trusted zone's contains`,
+            loc,
+          ),
+        );
+      }
       continue;
     }
 
-    if (tree.defaultPath !== undefined) {
-      placements.set(address, inZone(tree.defaultPath, 'default'));
-      continue;
-    }
     placements.set(address, { via: 'unplaced' });
     // A ref node whose canvas failed most likely lost its placement with it.
     if (tree.usesTrust && !index.inFailedCanvas(address)) {

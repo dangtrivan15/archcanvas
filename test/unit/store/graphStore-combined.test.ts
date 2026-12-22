@@ -282,10 +282,9 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
     expect(patchData()).toEqual(after);
   });
 
-  it('delete two own zones named by acceptsFrom and a root default is one undo step, Undo and Redo exact', () => {
+  it('delete two own zones named by acceptsFrom is one undo step, Undo and Redo exact', () => {
     const zbase = c({ nodes: [{ id: 'z', type: 'zone/group', trust: 'low' }] });
     const before = c({
-      default: 'a',
       nodes: [
         { id: 'a', add: true, type: 'zone/group', trust: 'x' },
         { id: 'b', add: true, type: 'zone/group', trust: 'y' },
@@ -303,7 +302,6 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
     const after = patchData();
     expect(after).toEqual(c({ nodes: [{ id: 'z', acceptsFrom: [] }, { id: 'w', add: true, type: 'zone/group', trust: 'w', acceptsFrom: ['z'] }] }));
     expect(shownNode('z').acceptsFrom).toEqual([]);
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.default).toBeUndefined();
     expect(useHistoryStore.getState().undoStack.length).toBe(depth + 1);
 
     useHistoryStore.getState().undo();
@@ -472,7 +470,6 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
 
 describe('deleting own nodes while the base is not ready', () => {
   const zoneBase = c({
-    default: 'y',
     nodes: [
       { id: 'y', type: 'compute/service' },
       { id: 'bz', type: 'zone/trust-zone', contains: ['y'] },
@@ -481,7 +478,6 @@ describe('deleting own nodes while the base is not ready', () => {
   });
   const patch = () =>
     c({
-      default: 'mz',
       nodes: [
         { id: 'mz', add: true, type: 'zone/trust-zone', contains: ['m1'] },
         { id: 'm1', add: true, type: 'compute/service' },
@@ -503,23 +499,22 @@ describe('deleting own nodes while the base is not ready', () => {
     open(patch());
     loadBase(status);
     for (const id of ['mz', 'm1']) expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, id).ok).toBe(true);
-    const written = patchData() as unknown as { default?: unknown; edges?: unknown; nodes: { id: string }[] };
+    const written = patchData() as unknown as { edges?: unknown; nodes: { id: string }[] };
     loadBase('ready');
-    const canvas = getCombined(ROOT_CANVAS_KEY)!.canvas as unknown as { default?: string; nodes: Record<string, unknown>[] };
+    const canvas = getCombined(ROOT_CANVAS_KEY)!.canvas as unknown as { nodes: Record<string, unknown>[] };
     const node = (id: string) => canvas.nodes.find((n) => n.id === id)!;
-    return { written, resolved: { default: canvas.default, bzAcceptsFrom: node('bz').acceptsFrom, svcContains: node('svc').contains, bzContains: node('bz').contains } };
+    return { written, resolved: { bzAcceptsFrom: node('bz').acceptsFrom, svcContains: node('svc').contains, bzContains: node('bz').contains } };
   }
 
-  it('resolves as it does with the base ready: closed acceptsFrom, still a zone, no default', () => {
+  it('resolves as it does with the base ready: closed acceptsFrom, still a zone', () => {
     const ready = run('ready');
     const failed = run('failed');
-    expect(ready.resolved).toEqual({ default: undefined, bzAcceptsFrom: [], svcContains: [], bzContains: ['y'] });
+    expect(ready.resolved).toEqual({ bzAcceptsFrom: [], svcContains: [], bzContains: ['y'] });
     expect(failed.resolved).toEqual(ready.resolved);
   });
 
-  it('writes no empty entry and no edges key, and clears the default with null', () => {
+  it('writes no empty entry and and no edges key', () => {
     const { written } = run('failed');
-    expect(written.default).toBeNull();
     expect('edges' in written).toBe(false);
     expect(written.nodes.map((n) => n.id)).toEqual(['bz', 'svc']);
     expect(written.nodes).toEqual([

@@ -148,14 +148,14 @@ describe('a patch that removes a base zone', () => {
   const zoned = (own: string) => {
     const main = readFileSync(join(tmp, 'core', 'archcanvas', 'main.yaml'), 'utf8').replace(
       'nodes:\n',
-      'default: gone\nnodes:\n  - id: gone\n    type: zone/network\n    trust: low\n  - id: keeper\n    type: zone/network\n    trust: high\n    acceptsFrom: [gone]\n',
+      'nodes:\n  - id: gone\n    type: zone/network\n    trust: low\n  - id: keeper\n    type: zone/network\n    trust: high\n    acceptsFrom: [gone]\n',
     );
     writeProjectFile(join(tmp, 'core', 'archcanvas', 'main.yaml'), main);
     const cloud = readFileSync(join(tmp, 'cloud', 'archcanvas', 'main.yaml'), 'utf8').replace('nodes:\n', `nodes:\n${own}`);
     writeProjectFile(join(tmp, 'cloud', 'archcanvas', 'main.yaml'), cloud);
   };
 
-  it('validate gives no zone-unknown for an acceptsFrom or a default that named it', async () => {
+  it('validate gives no zone-unknown for an acceptsFrom that named it', async () => {
     zoned('  - id: gone\n    remove: true\n');
     const { doc } = await json('validate', ['--root', join(tmp, 'cloud')], tmp, editedChain());
     expect(doc.result.findings.map((f: any) => f.id)).not.toContain('zone-unknown');

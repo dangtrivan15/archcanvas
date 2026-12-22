@@ -52,9 +52,9 @@ describe('zones', () => {
     expect(doc).toMatchSnapshot();
   });
 
-  it('remote-worker reports its default zone', async () => {
+  it('remote-worker lists its zones and no default', async () => {
     const { doc } = await json(['zones', '--root', fixture('remote-worker')]);
-    expect(doc.result.default).toBe('provider');
+    expect(doc.result.default).toBeUndefined();
     expect(doc).toMatchSnapshot();
   });
 

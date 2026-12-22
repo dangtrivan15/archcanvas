@@ -149,15 +149,8 @@ export function buildFrameModel(project: ResolvedProject, canvasId: string): Fra
     return outside;
   };
 
-  if (canvasId === ROOT_CANVAS_KEY) {
-    const z = tree.defaultPath === undefined ? undefined : tree.byPath.get(tree.defaultPath);
-    if (z) {
-      model.outside = outsideOf(z);
-      // The label explains nodes on screen, so it shows only while one of them is in `default`.
-      const defaulted = nodes.some((n) => placements.get(addressOf(n.id))?.via === 'default');
-      if (defaulted) model.label = { kind: 'outside-frames', ...model.outside };
-    }
-  } else {
+  // The root has no zone outside its frames; a subsystem canvas sits in the zone holding its ref node.
+  if (canvasId !== ROOT_CANVAS_KEY) {
     const parents = index.canvases.get(canvas)?.parents ?? [];
     const p = parents.find((e) => e.refNodeId === canvasId) ?? parents[0];
     const path = p && placements.get(`${p.canvas}:${p.refNodeId}`)?.zone;

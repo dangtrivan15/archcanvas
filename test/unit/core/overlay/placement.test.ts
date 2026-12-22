@@ -89,12 +89,6 @@ const containedCases: CCase[] = [
     ids: [],
   },
   {
-    name: 'default',
-    files: mainOf([zn('d', { contains: [] }), svc('api')], { default: 'd' }),
-    expect: { 'main:api': { zone: 'd', via: 'default' } },
-    ids: [],
-  },
-  {
     name: 'unplaced warns when trust is in use',
     files: mainOf([zn('z', { trust: 'low', contains: ['api'] }), svc('api'), svc('loose')], { trustLevels: ['low'] }),
     expect: { 'main:loose': { via: 'unplaced' }, 'main:api': { zone: 'z', trustZone: 'z', trust: 'low', via: 'contained' } },
@@ -135,15 +129,6 @@ const containedCases: CCase[] = [
     ids: [],
   },
   {
-    name: 'a trustless top-level zone under the default picks up the default trust',
-    files: mainOf(
-      [zn('d', { trust: 'low' }), zn('free', { contains: ['api'] }), svc('api')],
-      { default: 'd', trustLevels: ['low'] },
-    ),
-    expect: { 'main:api': { zone: 'd/free', trustZone: 'd', trust: 'low', via: 'contained' } },
-    ids: [],
-  },
-  {
     name: 'zones are placed as themselves and get no findings',
     files: mainOf([zn('outer', { contains: ['inner'] }), zn('inner', { trust: 'low' })], { trustLevels: ['low'] }),
     expect: {
@@ -171,6 +156,32 @@ describe('resolvePlacements: from containment', () => {
     const r = await runContained(mainOf([zn('a', { contains: ['api'] }), zn('b', { contains: ['api'] }), svc('api')]));
     expect(r.findings[0]).toMatchObject({ source: 'integrity', file: 'archcanvas/main.yaml', address: 'main:api' });
     expect(r.findings[0]).not.toHaveProperty('deployment');
+  });
+});
+
+describe('resolvePlacements: no catch-all', () => {
+  it('a root default key is ignored', async () => {
+    const r = await runContained(mainOf([zn('host', { trust: 'op' }), svc('api')], { default: 'host', trustLevels: ['op'] }));
+    expect(r.placements.get('main:api')).toEqual({ via: 'unplaced' });
+    expect(r.ids).toEqual(['node-unplaced']);
+  });
+
+  it('a trustless top-level zone stays top-level', async () => {
+    const r = await runContained(
+      mainOf([zn('rack', { contains: ['api'] }), zn('host', { trust: 'op' }), svc('api')], { trustLevels: ['op'] }),
+    );
+    expect(r.placements.get('main:api')).toEqual({ zone: 'rack', via: 'contained' });
+    const unplaced = r.findings.filter((f) => f.ruleId === 'node-unplaced');
+    expect(unplaced).toHaveLength(1);
+    expect(unplaced[0].message).toBe(
+      "Node 'main:api' is in no trust zone; list it, or a zone that holds it, in a trusted zone's contains",
+    );
+    expect(r.findings.some((f) => f.address === 'main:rack')).toBe(false);
+  });
+
+  it('no trust in the project, no warning', async () => {
+    const r = await runContained(mainOf([zn('rack', { contains: ['api'] }), zn('host'), svc('api')]));
+    expect(r.findings).toEqual([]);
   });
 });
 

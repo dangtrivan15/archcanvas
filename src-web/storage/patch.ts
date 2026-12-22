@@ -488,7 +488,6 @@ export function applyPatch(
   const { entry: patchRoot, kept } = expandAppends(baseRoot, without(patch, ...STRUCTURAL), APPEND_FIELDS.canvas);
   const canvas = mergePatch(baseRoot, patchRoot) as Canvas;
   setOwner(prov.rootPathFields, 'codeRefs', own(patchRoot, 'codeRefs'), kept.get('codeRefs'), ctx.project);
-  if (canvas.default !== undefined && gone.has(canvas.default)) delete canvas.default;
   if (base.nodes !== undefined || nodes.length > 0) canvas.nodes = nodes;
   if (base.edges !== undefined || edges.length > 0) canvas.edges = edges;
   if (base.entities !== undefined || entities.length > 0) canvas.entities = entities;

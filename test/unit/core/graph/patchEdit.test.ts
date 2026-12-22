@@ -735,7 +735,6 @@ describe('patchRemoveNode scrubs zone contains', () => {
         { id: 'inner', type: 'zone/group' },
         { id: 'outer', type: 'zone/group' },
       ],
-      default: 'inner',
     });
     const mk = (patch: Record<string, unknown>): PatchCtx => {
       const p = c(patch);
@@ -748,10 +747,6 @@ describe('patchRemoveNode scrubs zone contains', () => {
       nodes: [{ ...zone, contains: ['web', 'worker'] }, { id: 'inner', contains: { append: ['web'] } }],
     }), 'web'));
     expect(lists.nodes).toEqual([{ ...zone, contains: ['worker'] }, { id: 'inner', contains: [] }, { id: 'web', remove: true }]);
-    // The patch's default naming the removed base zone is cleared (null: it also clears the base's).
-    const named = data(patchRemoveNode(mk({ default: 'outer' }), 'outer'));
-    expect(named.default).toBeNull();
-    expect(named.nodes).toEqual([{ id: 'outer', remove: true }]);
   });
 
   it('removing a base node needs no contains write', () => {
@@ -760,14 +755,13 @@ describe('patchRemoveNode scrubs zone contains', () => {
   });
 });
 
-describe('patchRemoveNode scrubs zone acceptsFrom and default', () => {
+describe('patchRemoveNode scrubs zone acceptsFrom', () => {
   const zbase = c({
     nodes: [
       { id: 'api', type: 'compute/service' },
       { id: 'edge', type: 'zone/group', trust: 'low', acceptsFrom: ['inner'] },
       { id: 'inner', type: 'zone/group', trust: 'high' },
     ],
-    default: 'edge',
   });
   const zctx = (patch: Record<string, unknown>): PatchCtx => {
     const p = c(patch);
@@ -823,26 +817,15 @@ describe('patchRemoveNode scrubs zone acceptsFrom and default', () => {
     expect(out.nodes).toEqual([{ ...own('z'), acceptsFrom: ['inner'] }]);
   });
 
-  it('a patch root default naming the deleted own zone is written as null: the resolved view has no default', () => {
+  it('removing a zone leaves an unknown default key untouched', () => {
     const start = c({ default: 'a', nodes: [own('a')] });
     const out = data(patchRemoveNode(zctx(start as never), 'a'));
-    expect(out.default).toBeNull();
+    expect((out as { default?: unknown }).default).toBe('a');
     expect(out.nodes).toEqual([]);
-    expect(reshow(out).default).toBeUndefined();
-    // Undo restores the zone and the patch's default.
+    // Undo restores the zone.
     const r = patchRemoveNode(zctx(start as never), 'a');
     if (!r.ok) throw new Error('expected ok');
     expect(applyPatches(r.data, r.inversePatches)).toEqual(start);
-    const other = data(patchRemoveNode(zctx({ default: 'inner', nodes: [own('a')] }), 'a'));
-    expect(other.default).toBe('inner');
-  });
-
-  it('with no base default the key is deleted, not nulled', () => {
-    const nb = c({ nodes: [{ id: 'api', type: 'compute/service' }] });
-    const p = c({ default: 'a', nodes: [own('a')] });
-    const combined = composeCanvas({ canvasId: ROOT, baseName: 'core', base: nb, own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true } })!;
-    const out = data(patchRemoveNode({ patch: p, base: nb, combined }, 'a'));
-    expect('default' in out).toBe(false);
   });
 
   it('removing a base zone writes only the removal; its refs are dropped on resolve', () => {
