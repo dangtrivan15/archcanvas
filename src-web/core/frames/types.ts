@@ -12,7 +12,7 @@ export interface FrameZone {
   trust?: string;             // its own level, when setsTrust
   effectiveTrust?: string;    // nearest level at or above it (trustZoneOf), possibly from another canvas
 }
-export interface ZoneLabel { kind: 'in-zone' | 'outside-frames'; zoneName: string; trust?: string }
+export interface ZoneLabel { kind: 'in-zone'; zoneName: string; trust?: string }
 /** A zone a node belongs to without any frame on this canvas listing it. */
 export interface OutsideZone { zoneName: string; trust?: string }
 export interface FrameModel {
@@ -22,12 +22,11 @@ export interface FrameModel {
   conflicts: ReadonlySet<string>;
   /**
    * The canvas chrome label for implied membership: "In zone" on a subsystem canvas whose ref node
-   * sits in a zone, "Outside frames" on the root while some root node falls to its `default` zone.
+   * sits in a zone. Unset on the root.
    */
   label?: ZoneLabel;
   /**
-   * The zone a node outside every frame belongs to: the root's `default` zone (whether or not a
-   * node is in it now), or on a subsystem canvas the zone its ref node sits in. What the move
+   * On a subsystem canvas, the zone its ref node sits in; unset on the root. What the move
    * dialog names for "outside every frame". Absent when such a node is in no zone at all.
    */
   outside?: OutsideZone;

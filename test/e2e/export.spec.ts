@@ -627,17 +627,15 @@ ${NODES.map(({ id, shape, x, y }) => `  - id: ${id}
 /*  line, heavy in the strong frame colour for a zone that sets        */
 /*  `trust`, thin in the faint one otherwise. The export must paint    */
 /*  both lines as the canvas does, and leave out the chrome label      */
-/*  ("Outside frames: …") beside the breadcrumb.                       */
+/*  ("In zone: …") beside the breadcrumb.                              */
 /* ------------------------------------------------------------------ */
 
 test.describe('Export Rendering (zone frames)', { tag: '@view' }, () => {
   test.skip(({ browserName }) => webkitOffMac(browserName), NEEDS_APPLE_WEBKIT);
-  // `payments` is nested, so no trustless zone sits at the top level under `default`.
-  // `cli` is listed by no zone, so the "Outside frames" label shows.
+  // `cli` is listed by no zone, so it sits in none and no zone label shows.
   const FRAMES_PROJECT = `apiVersion: v1
 project: { name: frames }
 trustLevels: [internal]
-default: cluster
 nodes:
   - { id: cluster, type: zone/cluster, displayName: Cluster, trust: internal, contains: [api, payments], position: { x: 0, y: 0 } }
   - { id: payments, type: zone/vendor, displayName: Payments vendor, contains: [stripe], position: { x: 300, y: 60 } }
@@ -683,7 +681,7 @@ nodes:
       const canvas = page.getByTestId('main-canvas');
       await expect(canvas.locator('.react-flow__node[data-id="cluster"] .zone-frame-trust')).toBeVisible();
       await expect(canvas.locator('.react-flow__node[data-id="payments"] .zone-frame-group')).toBeVisible();
-      await expect(page.getByText(/Outside frames/).first()).toBeVisible();
+      await expect(page.getByTestId('zone-context-label')).toHaveCount(0);
       await page.mouse.move(1, 1);
       await waitForViewportToSettle(page);
 

@@ -149,7 +149,9 @@ describe('buildFrameModel', () => {
     expect(m.frames.get('vendor')!.parent).toBeUndefined();
     expect(m.outside).toBeUndefined();
     expect(m.label).toBeUndefined();
-    expect((await modelOf(TRUST)).outside).toBeUndefined();
+    const framedRoot = await modelOf(TRUST);
+    expect(framedRoot.outside).toBeUndefined();
+    expect(framedRoot.label).toBeUndefined();
   });
 
   it("outside: on a subsystem canvas, the ref node's zone, as the in-zone label names it", async () => {

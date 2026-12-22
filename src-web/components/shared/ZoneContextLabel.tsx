@@ -3,8 +3,7 @@ import { useFrameModel } from '@/store/frameModel';
 import type { ZoneLabel } from '@/core/frames/types';
 
 function textOf(label: ZoneLabel): string {
-  const head = label.kind === 'in-zone' ? 'In zone' : 'Outside frames';
-  return `${head}: ${label.zoneName}${label.trust ? ` · trust: ${label.trust}` : ''}`;
+  return `In zone: ${label.zoneName}${label.trust ? ` · trust: ${label.trust}` : ''}`;
 }
 
 /** Membership no frame can show. Chrome outside the ReactFlow viewport, so an export never includes it. */

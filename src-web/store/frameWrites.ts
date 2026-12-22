@@ -121,8 +121,7 @@ export function describeChanges(
     const n = nodes.get(id);
     return (n && 'displayName' in n && n.displayName) || id;
   };
-  // Outside every frame a node is still in a zone when the canvas has one for it (the root's
-  // `default`, or the zone round this subsystem).
+  // Outside every frame a node is still in a zone on a subsystem canvas whose ref node sits in one.
   const zoneName = (id: string | undefined) =>
     id === undefined ? (model.outside?.zoneName ?? 'No zone') : (model.frames.get(id)?.displayName ?? id);
   const trustIn = (id: string | undefined) =>
