@@ -364,9 +364,8 @@ describe('applyPatch entities and root', () => {
   it('trustLevels replaces, extends is dropped, unknown root fields merge', () => {
     const b = base();
     (b as any).custom = { x: 1, y: 2 };
-    const r = run({ extends: '../base', trustLevels: ['only'], default: 'z', custom: { y: null, z: 3 } } as any, b);
+    const r = run({ extends: '../base', trustLevels: ['only'], custom: { y: null, z: 3 } } as any, b);
     expect(r.canvas.trustLevels).toEqual(['only']);
-    expect(r.canvas.default).toBe('z');
     expect((r.canvas as any).custom).toEqual({ x: 1, z: 3 });
     expect('extends' in r.canvas).toBe(false);
   });
@@ -633,34 +632,28 @@ describe('applyPatch { append }', () => {
     expect(nodeOf(later, 'z').contains).toEqual(['a']);
   });
 
-  it('a removed base zone leaves no acceptsFrom entry and no default naming it', () => {
+  it('a removed base zone leaves no acceptsFrom entry naming it', () => {
     const b = appendBase();
-    (b as { default?: string }).default = 'y';
     const r = apply({ nodes: [{ id: 'y', remove: true }] }, b);
     expect(r.issues).toEqual([]);
     expect(nodeOf(r, 'z').acceptsFrom).toEqual([]);
     expect(nodeOf(r, 'sub').acceptsFrom).toEqual([]);
-    expect('default' in r.canvas).toBe(false);
     expect(nodeOf(r, 'z').trust).toBe('high');
   });
 
-  it('a patch default naming another zone survives a removal; an appended acceptsFrom id is dropped too', () => {
+  it('an appended acceptsFrom id naming a removed node is dropped', () => {
     const b = appendBase();
-    (b as { default?: string }).default = 'y';
-    const r = apply({ default: 'z', nodes: [{ id: 'b', remove: true }, { id: 'a', remove: true }, { id: 'sub', acceptsFrom: { append: ['b'] } }, { id: 'y', remove: true }] }, b);
-    expect(r.canvas.default).toBe('z');
+    const r = apply({ nodes: [{ id: 'b', remove: true }, { id: 'a', remove: true }, { id: 'sub', acceptsFrom: { append: ['b'] } }, { id: 'y', remove: true }] }, b);
     expect(nodeOf(r, 'sub').acceptsFrom).toEqual([]);
   });
 
-  it('an id the patch removes and adds back keeps its references (default, acceptsFrom, contains)', () => {
+  it('an id the patch removes and adds back keeps its references (acceptsFrom, contains)', () => {
     const b = appendBase();
-    (b as { default?: string }).default = 'y';
     (b.nodes as any[]).push(node('in', { type: 'zone/group', trust: 'low', acceptsFrom: ['y'], contains: ['y'] }));
     const r = apply({ nodes: [{ id: 'y', remove: true }, { id: 'y', type: 'zone/group', trust: 'high', add: true }] }, b);
     expect(r.issues).toEqual([]);
     expect(nodeOf(r, 'in').acceptsFrom).toEqual(['y']);
     expect(nodeOf(r, 'in').contains).toEqual(['y']);
-    expect(r.canvas.default).toBe('y');
   });
 
   it('append on a field outside the list (an unknown field) merges as an object', () => {

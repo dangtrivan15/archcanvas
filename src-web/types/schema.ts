@@ -308,7 +308,6 @@ export const Canvas = z.looseObject({
   edges: z.array(Edge).optional(),
   extends: z.string().optional(),
   trustLevels: z.array(z.string()).optional(),
-  default: z.string().optional(),
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
 export type Canvas = Omit<KnownKeys<z.infer<typeof Canvas>>, 'notes' | 'project' | 'projects' | 'nodes' | 'entities' | 'edges'> & {

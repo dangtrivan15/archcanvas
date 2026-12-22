@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { openMemoryProject, memoryFiles } from './helpers/memoryProject';
 import { screenMatrix } from './helpers/svgScreen';
+import { drag as dragFrom, zoneDialog } from './helpers/zoneProject';
 
 const MAIN = 'archcanvas/main.yaml';
 
@@ -397,5 +398,34 @@ edges:
       const shapes = new Set(samples.filter((s) => s.id === id).map((s) => `${s.w}x${s.h}`));
       expect([...shapes], `${id} sizes`).toHaveLength(1);
     }
+  });
+});
+
+// An old leftover `default:` key is kept in the file but never read: `worker` is listed by no zone.
+const LISTED = `apiVersion: archcanvas/v1
+project: { name: Listed }
+trustLevels: [op]
+default: host
+nodes:
+  - { id: host, type: zone/host, displayName: Host, trust: op, contains: [api] }
+  - { id: api, type: compute/service, position: { x: 0, y: 60 } }
+  - { id: worker, type: compute/service, position: { x: 600, y: 60 } }
+`;
+
+test.describe('a zone holds only what it lists', () => {
+  test('a zone that lists its nodes is drawn around them, with no Outside frames label', { tag: '@view' }, async ({ page }) => {
+    await openFrames(page, LISTED, ['host', 'api', 'worker']);
+    const host = await flowBox(page, 'host');
+    expectInside(host, await flowBox(page, 'api'), 'api in host');
+    expect(overlaps(host, await flowBox(page, 'worker')), 'worker outside the host frame').toBe(false);
+    await expect(rf(page, 'host').locator('.zone-frame')).toHaveClass(/zone-frame-trust/);
+    await expect(page.getByText('Outside frames')).toHaveCount(0);
+  });
+
+  test('the Move to zone dialog names No zone for a node no zone lists', async ({ page }) => {
+    await openFrames(page, LISTED, ['host', 'api', 'worker']);
+    const frame = await screenBox(page, 'host');
+    await dragFrom(page, centre(await screenBox(page, 'worker')), { x: frame.x + frame.width - 12, y: frame.y + frame.height - 12 });
+    await expect(zoneDialog(page).getByTestId('zone-dialog-row')).toHaveText(['worker: No zone → Host · trust: none → op']);
   });
 });

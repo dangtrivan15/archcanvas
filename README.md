@@ -29,7 +29,7 @@ Most architecture tools weren't built for this world. They produce static diagra
 - 3 edge protocols (sync, async, data flow) with labels and entity annotations
 - Nestable canvases — any node can contain child nodes, creating infinite depth
 - Cross-scope edges connecting nodes across different nesting levels
-- Zones are drawn as frames around the nodes they list in `contains`, nested as the zones nest. A zone that sets `trust` is a trust boundary and gets a heavy line; a zone that only groups gets a thin one. Membership a frame can't show (the root's `default` zone, or the zone a subsystem's ref node sits in) is a label beside the breadcrumb
+- Zones are drawn as frames around the nodes they list in `contains`, nested as the zones nest. A zone that sets `trust` is a trust boundary and gets a heavy line; a zone that only groups gets a thin one. A zone holds exactly what its `contains` lists. Membership a frame can't show (the zone a subsystem's ref node sits in) is an "In zone" label beside the breadcrumb
 - Dragging a node into or out of a frame (or creating, pasting or duplicating one inside a frame) changes the zone's `contains` only after you confirm, as one undo step. A node sitting inside a frame that doesn't list it is shown moved out; nothing is saved until you next move something
 - Nodes without a position are placed automatically (ELK), a zone's members beside the rest of their zone; dragging or Auto Layout (which keeps each zone's members together) saves positions
 - Command palette (`Cmd+K`) with fuzzy search across nodes, actions, types, and entities
@@ -104,7 +104,7 @@ npm run build
 
 ### Command-line Tool
 
-`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml` and `fmt` rewrites them in the form the app saves, and the one-time `migrate` moves a project from the old folder to `archcanvas/` and marks its `main.yaml`. Downloaded projects go to `archcanvas/vendor/`, which it lists in `archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
+`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml` and `fmt` rewrites them in the form the app saves, and the one-time `migrate` moves a project from the old folder to `archcanvas/`, marks its `main.yaml` and turns a root `default:` zone into an explicit `contains` list. Downloaded projects go to `archcanvas/vendor/`, which it lists in `archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
 
 ```bash
 # Requires Bun. Builds dist-cli/archcanvas for this machine
@@ -142,13 +142,13 @@ A project can extend another project: its canvas files are then patches over the
 | `validate` | Check the resolved project; `--fail-on error\|critical\|warning`, `--require-projects`, `--min-severity error\|critical\|warning\|info` (hides lower findings from the list; the summary and exit code still count them) |
 | `catalog` | List node types, including those inherited from a base project (`source: base`) |
 | `guide` | Print the format guide for agents |
-| `zones` | Show the zone tree, trust levels, default zone and `extends` chain |
+| `zones` | Show the zone tree, trust levels and `extends` chain |
 | `crossings` | List derived trust crossings and what enforces them (`--unenforced`) |
 | `placement <address>` | Show the zone a node sits in, and why (text: a header row, then `ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA`) |
 | `resolve` | Print a resolved canvas as YAML (`--canvas <name>`; the root by default) |
 | `update <name>` | Move the `projects:` entry `<name>` to the latest commit of its repo's default branch (adds a missing `rev`); it, `fmt` and the one-time `migrate` are the only commands that write `main.yaml` |
 | `fmt` | Rewrite this project's canvas files in the one form the app saves, so later app saves change only the lines they edit. It never changes data: a file with YAML comments (which that form cannot hold), or with YAML the form would change (a tag, an integer past 2^53, a non-string key), is listed and left as it is; exits 1 when it left a file |
-| `migrate` | One-time: move a project from the old folder (`archcanvas/` with a leading dot) to `archcanvas/`, put `apiVersion: archcanvas/v1` in its `main.yaml` and delete the old `vendor/` copies; prints "Already migrated." when there is nothing to move |
+| `migrate` | One-time: move a project from the old folder (`archcanvas/` with a leading dot) to `archcanvas/`, put `apiVersion: archcanvas/v1` in its `main.yaml` and delete the old `vendor/` copies; also turns a root `default: <zone>` into that zone's explicit `contains` list; prints "Already migrated." when there is nothing to do |
 | `version` | Print the version |
 
 Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--help`.

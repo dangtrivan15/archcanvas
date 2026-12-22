@@ -265,26 +265,17 @@ describe('describeChanges', () => {
     ]);
   });
 
-  it('"no frame" is the canvas label\'s zone when there is one, else "No zone"', () => {
-    const operator = { id: 'operator', type: 'zone/network', displayName: 'Operator', trust: 'internal', position: { x: 1200, y: 0 } };
-    open(Z({ default: 'operator' }, [operator]));
-    expect(describeChanges(ROOT, model(), [{ nodeId: 'web', from: 'public' }])).toEqual([
-      { nodeId: 'web', nodeName: 'Web', fromName: 'Public', toName: 'Operator', trustBefore: 'public', trustAfter: 'internal' },
-    ]);
-
+  it('"no frame" on the root is "No zone"', () => {
     open(Z());
     const [row] = describeChanges(ROOT, model(), [{ nodeId: 'web', from: 'public' }]);
     expect(row.toName).toBe('No zone');
     expect(row.trustAfter).toBeUndefined();
   });
 
-  it('"no frame" names the root default zone even when every root node is framed', () => {
+  it('a node leaving a zone that holds it names that zone as its old one', () => {
     const operator = { id: 'operator', type: 'zone/network', displayName: 'Operator', trust: 'internal', contains: ['loose'] };
-    open(Z({ default: 'operator' }, [operator]));
+    open(Z({}, [operator]));
     expect(model().label).toBeUndefined();
-    expect(describeChanges(ROOT, model(), [{ nodeId: 'web', from: 'public' }])).toEqual([
-      { nodeId: 'web', nodeName: 'Web', fromName: 'Public', toName: 'Operator', trustBefore: 'public', trustAfter: 'internal' },
-    ]);
     expect(describeChanges(ROOT, model(), [{ nodeId: 'loose', from: 'operator', to: 'team' }])[0]).toMatchObject({
       fromName: 'Operator',
       toName: 'Team',

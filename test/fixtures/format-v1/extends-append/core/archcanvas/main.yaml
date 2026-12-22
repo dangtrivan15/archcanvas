@@ -3,7 +3,6 @@ project:
   name: Core
 codeRefs: [src/core.go]
 trustLevels: [public, private]
-default: edge
 nodes:
   - id: web
     type: compute/service

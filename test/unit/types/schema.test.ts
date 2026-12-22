@@ -393,11 +393,10 @@ describe('unknown fields and v1 additions', () => {
 });
 
 describe('extensions fields', () => {
-  it('parses extends, trustLevels and default on Canvas', () => {
-    const c = Canvas.parse({ extends: '../base', trustLevels: ['public', 'internal'], default: 'internal', future: 1 });
+  it('parses extends and trustLevels on Canvas', () => {
+    const c = Canvas.parse({ extends: '../base', trustLevels: ['public', 'internal'], future: 1 });
     expect(c.extends).toBe('../base');
     expect(c.trustLevels).toEqual(['public', 'internal']);
-    expect(c.default).toBe('internal');
     expect((c as Record<string, unknown>).future).toBe(1);
   });
 
@@ -454,7 +453,6 @@ describe('extensions fields reject wrong types', () => {
     expect(bad({ extends: 1 })).toBe(false);
     expect(bad({ trustLevels: 'a' })).toBe(false);
     expect(bad({ trustLevels: [1] })).toBe(false);
-    expect(bad({ default: 5 })).toBe(false);
   });
 
   it.each(['inline', 'ref'] as const)('rejects wrong-typed zone fields on %s nodes', (kind) => {

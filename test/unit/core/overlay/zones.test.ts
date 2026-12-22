@@ -17,7 +17,7 @@ async function zonesOf(files: Record<string, Record<string, unknown>>) {
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, yaml(d)])));
   const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
-  return buildZoneTree(index, view.project.root.data, view.project.root.filePath);
+  return buildZoneTree(index, view.project.root.data);
 }
 
 const svc = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'compute/service', ...extra });
@@ -157,39 +157,17 @@ describe('buildZoneTree: zones from containment', () => {
     expect(tree.byPath.size).toBe(2);
   });
 
-  it('a trustless top-level zone nests under default; a trust zone is never defaulted', async () => {
+  it('a top-level zone without trust has no parent', async () => {
     const { tree, findings } = await zonesOf(
       main(
-        [
-          zone('host', { trust: 'local', contains: ['app'] }),
-          zone('rack', { contains: ['db'] }),
-          zone('dmz', { trust: 'edge' }),
-          svc('app'),
-          svc('db'),
-        ],
-        { trustLevels: ['edge', 'local'], default: 'host' },
+        [zone('host', { trust: 'local', contains: ['app'] }), zone('rack', { contains: ['db'] }), svc('app'), svc('db')],
+        { trustLevels: ['local'] },
       ),
     );
     expect(findings).toEqual([]);
-    expect(tree.byId.get('rack')).toMatchObject({ path: 'host/rack', parentPath: 'host', depth: 1 });
-    expect(tree.byId.get('dmz')!.path).toBe('dmz');
-    expect(tree.byId.get('host')!.path).toBe('host');
-    expect(tree.defaultPath).toBe('host');
-    expect(tree.trustZoneOf('host/rack')!.id).toBe('host');
-  });
-
-  it('default holds nodes when a non-zone node sits outside every trust zone', async () => {
-    const withLoose = await zonesOf(
-      main([zone('host', { trust: 'local' }), svc('loose')], { trustLevels: ['local'], default: 'host' }),
-    );
-    expect(withLoose.tree.byId.get('host')!.holdsNodes).toBe(true);
-    const allPlaced = await zonesOf(
-      main([zone('host', { trust: 'local' }), zone('t', { trust: 'local', contains: ['n'] }), svc('n')], {
-        trustLevels: ['local'],
-        default: 'host',
-      }),
-    );
-    expect(allPlaced.tree.byId.get('host')!.holdsNodes).toBe(false);
+    expect(tree.byId.get('rack')).toMatchObject({ path: 'rack', depth: 0 });
+    expect(tree.byId.get('rack')!.parentPath).toBeUndefined();
+    expect(tree.trustZoneOf('rack')).toBeUndefined();
   });
 
   it('zone-duplicate across canvases: the first wins', async () => {
@@ -222,15 +200,10 @@ describe('buildZoneTree: zones from containment', () => {
     });
   });
 
-  it('zone-unknown for a bad default and for an unknown acceptsFrom', async () => {
-    const { findings } = await zonesOf(
-      main([zone('a', { trust: 'l', acceptsFrom: ['ghost'] })], { trustLevels: ['l'], default: 'nowhere' }),
-    );
-    expect(findings.map((f) => f.ruleId)).toEqual(['zone-unknown', 'zone-unknown']);
-    const dflt = findings.find((f) => f.message.includes('Default'))!;
-    expect(dflt.file).toBe('archcanvas/main.yaml');
-    expect(dflt.canvasId).toBe('__root__');
-    expect(findings.find((f) => f.address === 'main:a')).toBeDefined();
+  it('zone-unknown for an unknown acceptsFrom', async () => {
+    const { findings } = await zonesOf(main([zone('a', { trust: 'l', acceptsFrom: ['ghost'] })], { trustLevels: ['l'] }));
+    expect(findings.map((f) => f.ruleId)).toEqual(['zone-unknown']);
+    expect(findings[0].address).toBe('main:a');
   });
 
   it('trust-level-undeclared', async () => {

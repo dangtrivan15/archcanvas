@@ -45,7 +45,7 @@ export interface ProjectValidation {
 export function buildProjectModel(view: ResolvedView, registry: NodeDefRegistry): ProjectModel {
   const index = buildProjectIndex(view.project);
   const file = MAIN_CANVAS_FILE;
-  const { tree, findings: zoneFindings } = buildZoneTree(index, view.project.root.data, file);
+  const { tree, findings: zoneFindings } = buildZoneTree(index, view.project.root.data);
   const { placements, findings: placementFindings } = resolvePlacements(index, tree);
   const { crossings, findings: crossingFindings } = deriveCrossings(index, tree, placements, registry, file);
   const trustFindings = [

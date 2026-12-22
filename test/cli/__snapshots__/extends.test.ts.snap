@@ -145,7 +145,6 @@ exports[`resolve > remote-worker: the merged root canvas 1`] = `
     "canvas": "main",
     "content": {
       "apiVersion": "archcanvas/v1",
-      "default": "provider",
       "edges": [
         {
           "from": {
@@ -281,12 +280,11 @@ exports[`zones > cluster: chain, trust levels and the zone tree 1`] = `
 }
 `;
 
-exports[`zones > remote-worker reports its default zone 1`] = `
+exports[`zones > remote-worker lists its zones and no default 1`] = `
 {
   "apiVersion": "v1",
   "command": "zones",
   "result": {
-    "default": "provider",
     "extends": [
       "app",
     ],

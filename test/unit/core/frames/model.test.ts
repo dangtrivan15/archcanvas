@@ -137,47 +137,21 @@ describe('buildFrameModel', () => {
     expect((await modelOf(files)).label).toBeUndefined();
   });
 
-  it('default: a trustless top-level zone is not drawn inside it; the root label names it', async () => {
+  it('a trustless top-level zone is drawn top-level, and the root has no outside zone or label', async () => {
     const m = await modelOf(
       main(
         [zone('operator', { displayName: 'Operator', trust: 'internal' }), { id: 'vendor', type: 'zone/vendor', contains: ['auth'] }, svc('auth'), svc('api')],
-        { trustLevels: ['internal'], default: 'operator' },
+        { trustLevels: ['internal'] },
       ),
     );
-    expect(m.frames.get('vendor')).toMatchObject({ depth: 0, members: ['auth'], effectiveTrust: 'internal' });
+    expect(m.frames.get('vendor')).toMatchObject({ depth: 0, members: ['auth'] });
+    expect(m.frames.get('vendor')!.effectiveTrust).toBeUndefined();
     expect(m.frames.get('vendor')!.parent).toBeUndefined();
-    expect(m.frames.get('operator')!.members).toEqual([]);
-    expect(m.label).toEqual({ kind: 'outside-frames', zoneName: 'Operator', trust: 'internal' });
-  });
-
-  it('no outside-frames label when every root node is listed', async () => {
-    const m = await modelOf(
-      main([zone('operator', { trust: 'internal', contains: ['api'] }), svc('api')], { trustLevels: ['internal'], default: 'operator' }),
-    );
+    expect(m.outside).toBeUndefined();
     expect(m.label).toBeUndefined();
-  });
-
-  it('outside: on the root, the default zone even when every node is framed; none without a default', async () => {
-    const framed = await modelOf(
-      main(
-        [
-          zone('operator', { displayName: 'Operator', trust: 'internal' }),
-          zone('edge', { displayName: 'Edge', trust: 'public', contains: ['web'] }),
-          svc('web'),
-        ],
-        { trustLevels: ['public', 'internal'], default: 'operator' },
-      ),
-    );
-    expect(framed.label).toBeUndefined();
-    expect(framed.outside).toEqual({ zoneName: 'Operator', trust: 'internal' });
-
-    const withLoose = await modelOf(
-      main([zone('operator', { displayName: 'Operator', trust: 'internal' }), svc('loose')], { trustLevels: ['internal'], default: 'operator' }),
-    );
-    expect(withLoose.outside).toEqual({ zoneName: 'Operator', trust: 'internal' });
-    expect(withLoose.label).toEqual({ kind: 'outside-frames', zoneName: 'Operator', trust: 'internal' });
-
-    expect((await modelOf(TRUST)).outside).toBeUndefined();
+    const framedRoot = await modelOf(TRUST);
+    expect(framedRoot.outside).toBeUndefined();
+    expect(framedRoot.label).toBeUndefined();
   });
 
   it("outside: on a subsystem canvas, the ref node's zone, as the in-zone label names it", async () => {

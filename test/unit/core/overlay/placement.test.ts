@@ -18,8 +18,7 @@ async function runContained(files: Record<string, Record<string, unknown>>) {
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, y(d)])));
   const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
-  const file = view.project.root.filePath;
-  const { tree } = buildZoneTree(index, view.project.root.data, file);
+  const { tree } = buildZoneTree(index, view.project.root.data);
   const r = resolvePlacements(index, tree);
   return { placements: r.placements, ids: r.findings.map((f) => f.ruleId).sort(), findings: r.findings };
 }
@@ -89,12 +88,6 @@ const containedCases: CCase[] = [
     ids: [],
   },
   {
-    name: 'default',
-    files: mainOf([zn('d', { contains: [] }), svc('api')], { default: 'd' }),
-    expect: { 'main:api': { zone: 'd', via: 'default' } },
-    ids: [],
-  },
-  {
     name: 'unplaced warns when trust is in use',
     files: mainOf([zn('z', { trust: 'low', contains: ['api'] }), svc('api'), svc('loose')], { trustLevels: ['low'] }),
     expect: { 'main:loose': { via: 'unplaced' }, 'main:api': { zone: 'z', trustZone: 'z', trust: 'low', via: 'contained' } },
@@ -135,15 +128,6 @@ const containedCases: CCase[] = [
     ids: [],
   },
   {
-    name: 'a trustless top-level zone under the default picks up the default trust',
-    files: mainOf(
-      [zn('d', { trust: 'low' }), zn('free', { contains: ['api'] }), svc('api')],
-      { default: 'd', trustLevels: ['low'] },
-    ),
-    expect: { 'main:api': { zone: 'd/free', trustZone: 'd', trust: 'low', via: 'contained' } },
-    ids: [],
-  },
-  {
     name: 'zones are placed as themselves and get no findings',
     files: mainOf([zn('outer', { contains: ['inner'] }), zn('inner', { trust: 'low' })], { trustLevels: ['low'] }),
     expect: {
@@ -174,7 +158,65 @@ describe('resolvePlacements: from containment', () => {
   });
 });
 
+describe('resolvePlacements: no catch-all', () => {
+  it('a root default key is ignored', async () => {
+    const r = await runContained(mainOf([zn('host', { trust: 'op' }), svc('api')], { default: 'host', trustLevels: ['op'] }));
+    expect(r.placements.get('main:api')).toEqual({ via: 'unplaced' });
+    expect(r.ids).toEqual(['node-unplaced']);
+  });
+
+  it('a trustless top-level zone stays top-level', async () => {
+    const r = await runContained(
+      mainOf([zn('rack', { contains: ['api'] }), zn('host', { trust: 'op' }), svc('api')], { trustLevels: ['op'] }),
+    );
+    expect(r.placements.get('main:api')).toEqual({ zone: 'rack', via: 'contained' });
+    const unplaced = r.findings.filter((f) => f.ruleId === 'node-unplaced');
+    expect(unplaced).toHaveLength(1);
+    expect(unplaced[0].message).toBe(
+      "Node 'main:api' is in no trust zone; list it, or a zone that holds it, in a trusted zone's contains",
+    );
+    expect(r.findings.some((f) => f.address === 'main:rack')).toBe(false);
+  });
+
+  it('an inherited node whose ref node sits in a trustless zone is in no trust zone', async () => {
+    const r = await runContained({
+      ...mainOf(
+        [zn('rack', { contains: ['svc'] }), { id: 'svc', ref: 'svc.yaml' }, zn('host', { trust: 'op' })],
+        { trustLevels: ['op'] },
+      ),
+      ...subFile,
+    });
+    expect(r.placements.get('svc:worker')).toMatchObject({ zone: 'rack', via: 'inherited:main:svc' });
+    const f = r.findings.find((x) => x.ruleId === 'node-unplaced' && x.address === 'svc:worker');
+    expect(f?.message).toBe("Node 'svc:worker' is in no trust zone; list it, or a zone that holds it, in a trusted zone's contains");
+  });
+
+  it('no trust in the project, no warning', async () => {
+    const r = await runContained(mainOf([zn('rack', { contains: ['api'] }), zn('host'), svc('api')]));
+    expect(r.findings).toEqual([]);
+  });
+});
+
 describe('resolvePlacements: a canvas that failed to load', () => {
+  it('does not say a ref node of a failed canvas is in no trust zone', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      'archcanvas/main.yaml': y(
+        mainOf(
+          [zn('rack', { contains: ['svc'] }), { id: 'svc', ref: 'svc.yaml' }, zn('host', { trust: 'op' })],
+          { trustLevels: ['op'] },
+        )['main.yaml'],
+      ),
+      'archcanvas/svc.yaml': 'nodes: [unclosed',
+    });
+    const view = await loadResolvedProject(fs, null);
+    const index = buildProjectIndex(view.project);
+    const { tree } = buildZoneTree(index, view.project.root.data);
+    const { placements, findings } = resolvePlacements(index, tree);
+    expect(placements.get('main:svc')).toMatchObject({ zone: 'rack', via: 'contained' });
+    expect(findings.filter((f) => f.address === 'main:svc')).toEqual([]);
+  });
+
   it('does not warn that its ref node is unplaced', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
@@ -188,7 +230,7 @@ describe('resolvePlacements: a canvas that failed to load', () => {
     });
     const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
+    const { tree } = buildZoneTree(index, view.project.root.data);
     const { placements, findings } = resolvePlacements(index, tree);
     expect(placements.get('main:api')).toMatchObject({ zone: 'z', via: 'contained' });
     expect(placements.get('main:svc')?.via).toBe('unplaced');

@@ -96,8 +96,7 @@ export function dropFromZoneLists(
 /**
  * `patchFile` says `canvas` is an extending project's patch file edited without its
  * base: what the base lists or sets is unknown, so an emptied `{ append }` stays
- * `{ append: [] }`, a `default` naming the node is written as `null` (it clears
- * the base's default), and an entry that patches a base node becomes `{ id, remove: true }`. A plain canvas passes nothing.
+ * `{ append: [] }`, and an entry that patches a base node becomes `{ id, remove: true }`. A plain canvas passes nothing.
  */
 export function removeNode(
   canvas: Canvas,
@@ -117,10 +116,6 @@ export function removeNode(
       ? (draft.nodes ?? []).map((n) => (n.id === nodeId ? ({ id: nodeId, remove: true } as unknown as typeof n) : n))
       : (draft.nodes ?? []).filter((n) => n.id !== nodeId);
     dropFromZoneLists(draft.nodes, nodeId, undefined, opts.patchFile);
-    if (draft.default === nodeId) {
-      if (opts.patchFile) (draft as { default?: string | null }).default = null;
-      else delete draft.default;
-    }
     const touches = (e: Edge) =>
       e.from.node === nodeId || e.to.node === nodeId ||
       e.from.node.startsWith(`@${nodeId}/`) || e.to.node.startsWith(`@${nodeId}/`);

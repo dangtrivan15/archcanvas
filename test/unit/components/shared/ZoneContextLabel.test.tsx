@@ -30,12 +30,6 @@ describe('ZoneContextLabel', () => {
     expect(shown()!.textContent).toBe('In zone: Cluster');
   });
 
-  it('outside-frames with a trust level', () => {
-    models.set('orders', model({ kind: 'outside-frames', zoneName: 'Operator', trust: 'internal' }));
-    render(<ZoneContextLabel />);
-    expect(shown()!.textContent).toBe('Outside frames: Operator · trust: internal');
-  });
-
   it('renders nothing without a label or a model', () => {
     models.set('orders', model());
     const a = render(<ZoneContextLabel />);

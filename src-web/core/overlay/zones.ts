@@ -19,7 +19,7 @@ export interface ZoneEntry {
   /** '<canvas>:<id>' */
   address: string;
   canvas: string;
-  /** True when a non-zone node sits directly in it, through `contains` or through `default`. */
+  /** True when a non-zone node sits directly in it, through `contains`. */
   holdsNodes: boolean;
 }
 
@@ -29,8 +29,6 @@ export interface ZoneTree {
   byId: Map<string, ZoneEntry>;
   trustLevels: string[];
   usesTrust: boolean;
-  /** Path of the root's `default` zone, when it names a known zone. */
-  defaultPath?: string;
   /** Self first, then each parent up to the top. Empty for an unknown path. */
   ancestorsOrSelf(path: string): ZoneEntry[];
   /** The nearest zone at or above `path` that sets `trust`. */
@@ -65,7 +63,6 @@ function assembleTree(
   byId: Map<string, ZoneEntry>,
   trustLevels: string[],
   containersOf: (address: string) => ZoneEntry[],
-  defaultPath?: string,
 ): ZoneTree {
   const ancestorsOrSelf = (path: string): ZoneEntry[] => {
     const out: ZoneEntry[] = [];
@@ -98,7 +95,6 @@ function assembleTree(
     },
     containersOf,
   };
-  if (defaultPath !== undefined) tree.defaultPath = defaultPath;
   return tree;
 }
 
@@ -110,12 +106,11 @@ const IGNORED_OUTSIDE_ZONE = ['acceptsFrom', 'enforcedBy', 'decision'] as const;
  * node with `contains` or `trust`, on any canvas. A zone nests under the zone
  * that lists it in `contains`; a zone with no container on its canvas nests
  * under the zone containing its subsystem's ref node, walking up the parents.
- * A top-level zone without `trust` nests under the root's `default` zone.
+ * A zone with neither is top-level, with or without `trust`.
  */
 export function buildZoneTree(
   index: ProjectIndex,
   root: Canvas,
-  file: string,
 ): { tree: ZoneTree; findings: ValidationFinding[] } {
   const findings: ValidationFinding[] = [];
   const trustLevels = root.trustLevels ?? [];
@@ -224,18 +219,6 @@ export function buildZoneTree(
     parentOf.set(z, chosen);
   }
 
-  // Rule 4: a top-level zone without trust nests under the default zone.
-  const defaultZone = root.default === undefined ? undefined : byId.get(root.default);
-  if (root.default !== undefined && !defaultZone) {
-    findings.push(integrityFinding('zone-unknown', 'error', `Default zone '${root.default}' does not exist`, { file }));
-  }
-  if (defaultZone) {
-    for (const z of zones.values()) {
-      if (parentOf.has(z) || z === defaultZone || z.trust !== undefined || reaches(defaultZone, z)) continue;
-      parentOf.set(z, defaultZone);
-    }
-  }
-
   // Paths, parents first.
   const byPath = new Map<string, ZoneEntry>();
   const placed = new Set<ZoneEntry>();
@@ -318,25 +301,10 @@ export function buildZoneTree(
     if (holder) holder.holdsNodes = true;
   }
 
-  // A non-zone node with no trust zone above it is caught by the default zone.
-  if (defaultZone && !defaultZone.holdsNodes) {
-    const trustAbove = (z: ZoneEntry | undefined) => {
-      for (let cur = z; cur; cur = parentOf.get(cur)) if (cur.trust !== undefined) return true;
-      return false;
-    };
-    for (const n of index.nodes.values()) {
-      if (zones.has(n.address)) continue;
-      if (!trustAbove(containersOf(n.canvas, n.node.id)[0])) {
-        defaultZone.holdsNodes = true;
-        break;
-      }
-    }
-  }
-
   const containersAt = (address: string): ZoneEntry[] => {
     const n = index.nodes.get(address);
     return n ? containersOf(n.canvas, n.node.id) : [];
   };
-  const tree = assembleTree(byPath, byId, trustLevels, containersAt, defaultZone?.path);
+  const tree = assembleTree(byPath, byId, trustLevels, containersAt);
   return { tree, findings };
 }

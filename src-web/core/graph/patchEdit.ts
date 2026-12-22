@@ -207,17 +207,12 @@ function changeList(
 
 /**
  * Drops `id` from every patch node entry's `contains` and `acceptsFrom` (a plain list
- * or `{ append }`), and clears the patch's root `default` that names it. An `{ append }`
+ * or `{ append }`). An `{ append }`
  * that empties becomes `[]` when the base has no list there (so the node stays a zone
  * and an `acceptsFrom` stays closed), else loses its key. A base entry left with only
  * its id is removed, as `writeEntry` does.
  */
-function scrubZoneRefs(draft: Canvas, nodes: Obj[], id: string, base: Canvas): void {
-  if (draft.default === id) {
-    // `null` clears the base's default; with none there, deleting the key says the same.
-    if (base.default === undefined) delete draft.default;
-    else (draft as { default?: string | null }).default = null;
-  }
+function scrubZoneRefs(nodes: Obj[], id: string, base: Canvas): void {
   const baseHas = (nodeId: string, field: 'contains' | 'acceptsFrom') =>
     (base.nodes ?? []).find((n) => n.id === nodeId)?.[field] != null;
   // A bare list left equal to the base's list is kept on purpose: a bare list in a patch means
@@ -276,7 +271,7 @@ export function patchUpdateNode(ctx: PatchCtx, nodeId: string, updates: InlineNo
 
 /**
  * A base node's entry becomes exactly `{ id, remove: true }`, every edge entry
- * with an end on the node is dropped, and the patch's own zone lists and `default`
+ * with an end on the node is dropped, and the patch's own zone lists
  * forget it, as a delete without the base does (`removeNode` with `patchFile`). The
  * combined canvas drops the base's own edges and list entries for it.
  */
@@ -289,12 +284,12 @@ export function patchRemoveNode(ctx: PatchCtx, nodeId: string): EngineResult {
     if (index === -1) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
     return changeList(ctx, 'nodes', (nodes, draft) => {
       nodes.splice(index, 1);
-      scrubZoneRefs(draft, nodes, nodeId, ctx.base);
+      scrubZoneRefs(nodes, nodeId, ctx.base);
       dropEdgesTouching(draft, nodeId);
     }, []);
   }
   return writeRemoval(ctx, 'nodes', nodeEntryIndex(ctx.patch, nodeId), { id: nodeId, remove: true }, (draft) => {
-    scrubZoneRefs(draft, draft.nodes as unknown as Obj[], nodeId, ctx.base);
+    scrubZoneRefs(draft.nodes as unknown as Obj[], nodeId, ctx.base);
     dropEdgesTouching(draft, nodeId);
   });
 }
