@@ -137,11 +137,17 @@ test.describe('a selection the app changes reaches ReactFlow', () => {
     await expect.poll(() => selectedBy(page)).toEqual(both('b', 'c', 'd'));
   });
 
-  test("a right-click's selection reaches ReactFlow", { tag: '@view' }, async ({ page }) => {
+  test('a right-click opens the menu and leaves the selection as it was', { tag: '@view' }, async ({ page }) => {
     await open(page);
     await boxRoundBAndC(page);
 
     await node(page, 'd').click({ button: 'right' });
+    const properties = page.getByRole('button', { name: /^(Edit|View) Properties$/ });
+    await expect(properties).toBeVisible();
+    await expect.poll(() => selectedBy(page)).toEqual(both('b', 'c'));
+
+    // The menu acts on the node it was opened on, and that selection reaches ReactFlow.
+    await properties.click();
     await expect.poll(() => selectedBy(page)).toEqual(both('d'));
     await expect(page.locator(`${CANVAS} .react-flow__nodesselection-rect`)).toHaveCount(0);
   });

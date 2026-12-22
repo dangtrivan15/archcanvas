@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useEffectEvent, useRef } from 'react';
-import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, useUpdateNodeInternals, applyNodeChanges } from "@xyflow/react";
+import { ReactFlow, Background, BackgroundVariant, Controls, useReactFlow, useStoreApi, useUpdateNodeInternals, applyNodeChanges, getViewportForBounds } from "@xyflow/react";
 import type { Node as RFNode, Edge as RFEdge, FitViewOptions, NodeChange, OnSelectionChangeParams, Viewport } from "@xyflow/react";
 import { useCanvasRenderer } from "./hooks/useCanvasRenderer";
 import { useCanvasKeyboard } from "./hooks/useCanvasKeyboard";
@@ -49,6 +49,7 @@ import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
+import { paneDoubleTap } from './paneDoubleTap';
 import { attachTouchGestures } from '@/lib/touchGestures';
 import { noteCanvasPointer } from '@/lib/overlayTiming';
 import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState, selectionChanges, withSelection } from './mapCanvasData';
@@ -725,14 +726,35 @@ export function Canvas() {
     void reactFlow.setViewport(next, { duration: viewportDuration(250), interpolate: 'linear' });
   }, [reactFlow, rfStore]);
 
-  // Same gesture as ReactFlow's: x2 around the cursor, x0.5 with Shift, on this canvas's empty pane only.
+  // The zoom Fit View would land on, by its own sums: the nodes it frames (measured, not hidden)
+  // and its default padding. Null when there is nothing to frame.
+  const fitZoom = useCallback((): number | null => {
+    const { nodeLookup, width, height, minZoom, maxZoom } = rfStore.getState();
+    const framed = [...nodeLookup.values()].filter((n) => n.measured.width && n.measured.height && !n.hidden);
+    if (framed.length === 0) return null;
+    const bounds = reactFlow.getNodesBounds(framed.map((n) => n.id));
+    return getViewportForBounds(bounds, width, height, minZoom, maxZoom, 0.1).zoom;
+  }, [reactFlow, rfStore]);
+
+  // A double-tap or double-click on the empty pane zooms in x2 around the point, or runs Fit View
+  // once zoomed in past it (paneDoubleTap).
+  const doubleTapPane = useCallback((pane: Element, clientX: number, clientY: number) => {
+    if (paneDoubleTap(reactFlow.getViewport().zoom, fitZoom(), rfStore.getState().maxZoom) === 'fit') {
+      fitNodes({ duration: viewportDuration(300) });
+    } else {
+      zoomAt(pane, clientX, clientY, 2);
+    }
+  }, [fitNodes, fitZoom, reactFlow, rfStore, zoomAt]);
+
+  // On this canvas's empty pane only; Shift zooms out x0.5 instead.
   const onPaneDoubleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as Element;
     // Not a node, edge or control, nor the pane of a subsystem preview inside a node.
     if (!target.classList.contains('react-flow__pane') || target.closest('.react-flow') !== e.currentTarget) return;
     if (e.ctrlKey) return; // d3-zoom's filter skips Ctrl-double-click as well
-    zoomAt(target, e.clientX, e.clientY, e.shiftKey ? 0.5 : 2);
-  }, [zoomAt]);
+    if (e.shiftKey) zoomAt(target, e.clientX, e.clientY, 0.5);
+    else doubleTapPane(target, e.clientX, e.clientY);
+  }, [doubleTapPane, zoomAt]);
 
   // -------------------------------------------------------------------------
   // Context menu state
@@ -767,7 +789,7 @@ export function Canvas() {
   const onNodeContextMenu = useCallback(
     (e: React.MouseEvent | MouseEvent, node: RFNode<CanvasNodeData>) => {
       e.preventDefault();
-      useCanvasStore.getState().selectNodes([node.id]);
+      // The selection stays as it was: each menu action names the node it acts on.
       const nodeData = node.data as CanvasNodeData;
       const target = nodeData.isRef
         ? { kind: 'refNode' as const, nodeId: node.id, nodeData }
@@ -813,7 +835,7 @@ export function Canvas() {
     const target = e.target as Element;
     const item = root && canvasItemAt(root, target);
     if (item?.kind === 'pane') {
-      zoomAt(target, e.clientX, e.clientY, 2);
+      doubleTapPane(target, e.clientX, e.clientY);
     } else if (item?.kind === 'node') {
       const node = reactFlow.getNode(item.id) as RFNode<CanvasNodeData> | undefined;
       if (node) diveIntoRef(node);

@@ -85,21 +85,21 @@ test.describe('UI polish regression tests', () => {
     expect(headerText).not.toContain('compute/service');
   });
 
-  // U1 — Right-click selects node (opens detail panel)
-  test('right-click selects the node', async ({ page }) => {
+  // U1 — Right-click opens the node's menu and leaves the selection alone
+  test('right-click opens the node menu without selecting the node', async ({ page }) => {
     await gotoApp(page);
 
     // Add a node
     await page.keyboard.press('Meta+k');
     await page.getByRole('option', { name: /Service compute\/service/ }).click();
     await page.waitForTimeout(200);
-
-    // Right-click the node
+    await page.keyboard.press('Escape');
     const node = page.locator('.react-flow__node').first();
-    await node.click({ button: 'right' });
+    await expect(node.locator('.arch-node')).not.toHaveClass(/selected/);
 
-    // Context menu should appear
+    await node.click({ button: 'right' });
     await expect(page.getByText('Edit Properties')).toBeVisible();
+    await expect(node.locator('.arch-node')).not.toHaveClass(/selected/);
 
     // Close menu by pressing Escape
     await page.keyboard.press('Escape');
@@ -239,6 +239,36 @@ test.describe('double-click zoom on empty canvas', () => {
     await expect(page.getByRole('button', { name: 'Pan (H)' })).toHaveAttribute('data-active', 'true');
     const panned = await doubleClickPane(page, at);
     expect(panned[panned.length - 1].zoom).toBeCloseTo(start.zoom * 2, 3);
+  });
+
+  test('with nodes on the canvas, a second double-click once zoomed in goes back to Fit View', async ({ page }) => {
+    // A column: Fit View is limited by its height, so the pane's left edge stays empty.
+    const column = `apiVersion: v1
+project: { name: column }
+nodes:
+  - { id: a, type: compute/service, position: { x: 0, y: 0 } }
+  - { id: b, type: compute/service, position: { x: 0, y: 300 } }
+  - { id: c, type: compute/service, position: { x: 0, y: 600 } }
+`;
+    await page.goto('/');
+    await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+    await openMemoryProject(page, { 'archcanvas/main.yaml': column }, 'column');
+    await expect(page.locator('[data-testid="main-canvas"] .react-flow__node').first()).toBeVisible();
+    await waitForViewportToSettle(page);
+    await page.locator('.react-flow__controls-fitview').click();
+    await waitForViewportToSettle(page);
+    const box = (await pane(page).boundingBox())!;
+    const at = { x: 40, y: box.height / 2 };
+    const fitted = await readViewport(page);
+
+    const zoomed = await doubleClickPane(page, at);
+    expect(zoomed[zoomed.length - 1].zoom).toBeCloseTo(fitted.zoom * 2, 3);
+
+    const back = await doubleClickPane(page, at);
+    const end = back[back.length - 1];
+    expect(end.zoom).toBeCloseTo(fitted.zoom, 3);
+    expect(end.x).toBeCloseTo(fitted.x, 0);
+    expect(end.y).toBeCloseTo(fitted.y, 0);
   });
 
   test('double-clicking a node does not zoom the canvas', async ({ page }) => {

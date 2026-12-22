@@ -153,7 +153,7 @@ test.describe('touch @view', () => {
     await openCopy(page);
   });
 
-  test('a long-press on a node opens its menu at the finger, with view items only; a tap outside closes it', async ({ page }) => {
+  test('a long-press on a node opens its menu at the finger, with view items only, and selects nothing; a tap outside closes it', async ({ page }) => {
     const at = centre(await boxOf(page, 'api'));
     const viewProperties = menuItem(page, 'View Properties');
     await longPress(page, at, viewProperties);
@@ -161,7 +161,7 @@ test.describe('touch @view', () => {
     expect(box.x).toBeCloseTo(at.x, 0);
     expect(box.y).toBeCloseTo(at.y, 0);
     await expect(menu(page).getByRole('button')).toHaveText(['View Properties']);
-    await expect(node(page, 'api')).toHaveClass(/\bselected\b/);
+    await expect(node(page, 'api')).not.toHaveClass(/\bselected\b/);
 
     // Still open once the finger is lifted; the next tap anywhere else closes it.
     await expect(viewProperties).toBeVisible();
@@ -230,6 +230,31 @@ test.describe('touch @view', () => {
       await expect(breadcrumb(page)).not.toContainText('Payments');
     });
   }
+
+  test('a second double-tap on the empty canvas, once zoomed in, goes back to the fitted view', async ({ page }) => {
+    const at = await emptySpot(page);
+    const fitted = await viewport(page);
+    await page.touchscreen.tap(at.x, at.y);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect.poll(async () => (await viewport(page)).zoom).toBeCloseTo(fitted.zoom * 2, 3);
+    await waitForViewportToSettle(page);
+
+    await page.touchscreen.tap(at.x, at.y);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect.poll(async () => (await viewport(page)).zoom).toBeCloseTo(fitted.zoom, 3);
+    await waitForViewportToSettle(page);
+    const back = await viewport(page);
+    expect(back.x).toBeCloseTo(fitted.x, 0);
+    expect(back.y).toBeCloseTo(fitted.y, 0);
+  });
+
+  test("the long-press menu's View Properties selects the node it was opened on", async ({ page }) => {
+    const viewProperties = menuItem(page, 'View Properties');
+    await longPress(page, centre(await boxOf(page, 'api')), viewProperties);
+    const item = (await viewProperties.boundingBox())!;
+    await page.touchscreen.tap(item.x + item.width / 2, item.y + item.height / 2);
+    await expect(node(page, 'api')).toHaveClass(/\bselected\b/);
+  });
 
   test('a tap selects a node, and a tap on the empty canvas clears it without zooming', async ({ page }) => {
     const api = centre(await boxOf(page, 'api'));
