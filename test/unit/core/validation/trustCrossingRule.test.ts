@@ -39,7 +39,7 @@ async function treeOf() {
     ].join('\n'),
   });
   const view = await loadResolvedProject(fs, null);
-  return buildZoneTree(buildProjectIndex(view.project), view.project.root.data, view.project.root.filePath).tree;
+  return buildZoneTree(buildProjectIndex(view.project), view.project.root.data).tree;
 }
 
 describe('trustCrossingFindings', () => {

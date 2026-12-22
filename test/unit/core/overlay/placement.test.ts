@@ -18,8 +18,7 @@ async function runContained(files: Record<string, Record<string, unknown>>) {
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, y(d)])));
   const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
-  const file = view.project.root.filePath;
-  const { tree } = buildZoneTree(index, view.project.root.data, file);
+  const { tree } = buildZoneTree(index, view.project.root.data);
   const r = resolvePlacements(index, tree);
   return { placements: r.placements, ids: r.findings.map((f) => f.ruleId).sort(), findings: r.findings };
 }
@@ -199,7 +198,7 @@ describe('resolvePlacements: a canvas that failed to load', () => {
     });
     const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
+    const { tree } = buildZoneTree(index, view.project.root.data);
     const { placements, findings } = resolvePlacements(index, tree);
     expect(placements.get('main:api')).toMatchObject({ zone: 'z', via: 'contained' });
     expect(placements.get('main:svc')?.via).toBe('unplaced');

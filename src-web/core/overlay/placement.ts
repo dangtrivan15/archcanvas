@@ -3,7 +3,7 @@ import type { ValidationFinding } from '@/core/validation/types';
 import type { ProjectIndex } from './projectIndex';
 import type { ZoneEntry, ZoneTree } from './zones';
 
-export type PlacementVia = 'contained' | `inherited:${string}` | 'default' | 'unplaced' | 'conflict';
+export type PlacementVia = 'contained' | `inherited:${string}` | 'unplaced' | 'conflict';
 
 export interface Placement {
   /** Zone path the node is placed in. */

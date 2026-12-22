@@ -32,7 +32,7 @@ async function runR(nodes: unknown[], edges: unknown[] = [], extra: Record<strin
   const view = await loadResolvedProject(fs, null);
   const idx = buildProjectIndex(view.project);
   const file = view.project.root.filePath;
-  const { tree } = buildZoneTree(idx, view.project.root.data, file);
+  const { tree } = buildZoneTree(idx, view.project.root.data);
   const { placements } = resolvePlacements(idx, tree);
   return checkAccessRules(idx, tree, placements, file);
 }

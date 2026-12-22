@@ -17,7 +17,7 @@ async function zonesOf(files: Record<string, Record<string, unknown>>) {
   fs.seed(Object.fromEntries(Object.entries(files).map(([p, d]) => [`archcanvas/${p}`, yaml(d)])));
   const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
-  return buildZoneTree(index, view.project.root.data, view.project.root.filePath);
+  return buildZoneTree(index, view.project.root.data);
 }
 
 const svc = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'compute/service', ...extra });

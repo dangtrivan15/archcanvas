@@ -111,7 +111,6 @@ const IGNORED_OUTSIDE_ZONE = ['acceptsFrom', 'enforcedBy', 'decision'] as const;
 export function buildZoneTree(
   index: ProjectIndex,
   root: Canvas,
-  _file: string,
 ): { tree: ZoneTree; findings: ValidationFinding[] } {
   const findings: ValidationFinding[] = [];
   const trustLevels = root.trustLevels ?? [];

@@ -48,7 +48,7 @@ export function buildFrameModel(project: ResolvedProject, canvasId: string): Fra
   if (!loaded) return { frames: new Map(), order: [], memberOf: new Map(), conflicts: new Set() };
 
   const index = buildProjectIndex(project);
-  const { tree } = buildZoneTree(index, project.root.data, project.root.filePath);
+  const { tree } = buildZoneTree(index, project.root.data);
   const { placements } = resolvePlacements(index, tree);
   const canvas = canvasNameOf(loaded.filePath);
   const nodes = loaded.data.nodes ?? [];

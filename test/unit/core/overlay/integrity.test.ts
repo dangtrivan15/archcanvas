@@ -27,7 +27,7 @@ async function run(
   });
   const view = await loadResolvedProject(fs, null);
   const index = buildProjectIndex(view.project);
-  const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
+  const { tree } = buildZoneTree(index, view.project.root.data);
   return { fs, findings: await checkIntegrity(view, index, tree) };
 }
 
@@ -143,7 +143,7 @@ describe('checkIntegrity: canvas content', () => {
     const spy = vi.spyOn(fs, 'exists');
     const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, view.project.root.filePath);
+    const { tree } = buildZoneTree(index, view.project.root.data);
     const findings = await checkIntegrity(view, index, tree);
     expect(findings.map((f) => f.ruleId)).toEqual(['coderef-outside-root', 'coderef-outside-root', 'coderef-outside-root']);
     expect(spy).not.toHaveBeenCalled();
@@ -223,7 +223,7 @@ describe('checkIntegrity', () => {
     const open: ProjectOpener = async () => base;
     const view = await loadResolvedProject(self, open);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, 'archcanvas/main.yaml');
+    const { tree } = buildZoneTree(index, view.project.root.data);
     return checkIntegrity(view, index, tree);
   }
   const ids = (fs: { ruleId: string; address?: string }[], rule: string) =>
@@ -318,7 +318,7 @@ describe('checkIntegrity', () => {
     const fs = mem('p', { 'archcanvas/main.yaml': ys(baseMain) });
     const view = await loadResolvedProject(fs, null);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, 'archcanvas/main.yaml');
+    const { tree } = buildZoneTree(index, view.project.root.data);
     const f = await checkIntegrity(view, index, tree);
     expect(ids(f, 'coderef-missing').sort()).toEqual(['main:bad', 'main:enr']);
     expect(ids(f, 'decision-missing')).toEqual(['main:zb']);
@@ -378,7 +378,7 @@ describe('checkIntegrity: per-entry owners after { append }', () => {
     const view = await loadResolvedProject(self, async () => base);
     expect(view.issues).toEqual([]);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, 'archcanvas/main.yaml');
+    const { tree } = buildZoneTree(index, view.project.root.data);
     return checkIntegrity(view, index, tree);
   }
   const missing = (f: { ruleId: string; message: string }[]) =>
@@ -420,7 +420,7 @@ describe('checkIntegrity: per-entry owners after { append }', () => {
     const view = await loadResolvedProject(new NodeFileSystem(path.join(dir, 'onprem')), fixtureOpener);
     expect(view.issues).toEqual([]);
     const index = buildProjectIndex(view.project);
-    const { tree } = buildZoneTree(index, view.project.root.data, 'archcanvas/main.yaml');
+    const { tree } = buildZoneTree(index, view.project.root.data);
     expect(missing(await checkIntegrity(view, index, tree))).toEqual([]);
   });
 });
