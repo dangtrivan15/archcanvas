@@ -261,7 +261,14 @@ export const migrateCommand: CommandSpec = {
       );
     }
 
-    const two = await migrateDefaultZone(ctx, root);
+    let two: StepTwo | undefined;
+    try {
+      two = await migrateDefaultZone(ctx, root);
+    } catch (e) {
+      // Step 1 stays done; the error says so, so the move is never lost from the output.
+      if (e instanceof CliError && lines.length > 0) throw new CliError(e.code, `${lines.join('\n')}\n${e.message}`);
+      throw e;
+    }
     if (!two) {
       if (migrated) return { result, text: 'Already migrated.', exitCode: EXIT.OK };
       return { result, text: lines.join('\n'), exitCode: EXIT.OK };
