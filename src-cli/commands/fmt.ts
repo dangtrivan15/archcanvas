@@ -25,7 +25,7 @@ type Left =
  * an unknown tag (a warning) counts as a difference. A replacement character means the
  * file had a byte that is not UTF-8, which reading it already lost.
  */
-function sameData(before: string, after: string): boolean {
+export function sameData(before: string, after: string): boolean {
   if (before.includes('\uFFFD')) return false;
   const read = (text: string) => {
     const doc = parseDocument(text, { intAsBigInt: true });

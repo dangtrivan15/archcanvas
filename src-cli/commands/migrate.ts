@@ -11,6 +11,7 @@ import { Canvas, PatchCanvas, isZoneNode } from '@/types';
 import { CliError, EXIT } from '../output';
 import { openProject, passedOverHint } from '../project';
 import type { CommandContext, CommandOutcome, CommandSpec } from '../run';
+import { sameData } from './fmt';
 
 const OLD_FOLDER = '.archcanvas';
 const MARKER = `apiVersion: ${PROJECT_API_VERSION}`;
@@ -144,6 +145,8 @@ export interface MigrateResult {
   vendorRemoved: boolean;
   defaultZone?: string;
   listed?: string[];
+  /** Set when step 2 left `main.yaml` as it was; `listed` then holds the ids to add by hand. */
+  left?: { reason: 'comments' | 'would-change'; lines?: number[] };
 }
 
 type Raw = Record<string, unknown>;
@@ -164,8 +167,8 @@ interface StepTwo {
   zone: string;
   listed: string[];
   lines: string[];
-  /** True when the file was left as it is (comments), so the run reports findings. */
-  left: boolean;
+  /** Set when the file was left as it is, so the run reports findings. */
+  left?: NonNullable<MigrateResult['left']>;
 }
 
 /** Step 2: this project's own root `default: X` becomes X's explicit list. Undefined when the file has no `default`. */
@@ -192,10 +195,22 @@ async function migrateDefaultZone(ctx: CommandContext, root: string): Promise<St
   const x = nodes.find((n) => n.id === zone);
   const known = x !== undefined && isZoneNode(x);
   const listed = new Set(nodes.flatMap((n) => (isZoneNode(n) ? (n.contains ?? []) : [])));
-  const ids = known ? nodes.filter((n) => !listed.has(n.id) && n.id !== zone && n.trust == null).map((n) => n.id) : [];
+  // Zones that hold X, directly or through other zones: listing one under X would make a cycle.
+  const holders = new Set<string>();
+  for (let more = [zone]; more.length > 0; ) {
+    const id = more.pop() as string;
+    for (const n of nodes) {
+      if (isZoneNode(n) && (n.contains ?? []).includes(id) && !holders.has(n.id)) {
+        holders.add(n.id);
+        more.push(n.id);
+      }
+    }
+  }
+  const ids = known ? nodes.filter((n) => !listed.has(n.id) && n.id !== zone && n.trust == null && !holders.has(n.id)).map((n) => n.id) : [];
 
   const lines: string[] = [];
-  if (!known) lines.push(`default: ${zone} names no zone; removed the line.`);
+  if (parsed.default === null) lines.push('Removed an empty `default:` line.');
+  else if (!known) lines.push(`default: ${zone} names no zone; removed the line.`);
   else if (ids.length === 0) lines.push(`default: ${zone}: every node is already listed; removed the line.`);
   else lines.push(`default: ${zone}: added ${ids.length} node${ids.length === 1 ? '' : 's'} to ${zone}'s contains (${ids.join(', ')}); removed the line.`);
 
@@ -205,10 +220,27 @@ async function migrateDefaultZone(ctx: CommandContext, root: string): Promise<St
     return {
       zone,
       listed: ids,
-      left: true,
+      left: { reason: 'comments', lines: comments },
       lines: [
         `Left ${MAIN_PATH}: it has YAML comments at lines ${comments.join(', ')}, which the rewrite would drop. ` +
           `Move them out, or ${what}remove the \`default: ${zone}\` line by hand, then run migrate again.`,
+      ],
+    };
+  }
+
+  // Like fmt: a file whose data the canonical writer would change (a tag, an integer past 2^53, a
+  // non-string key, a byte that is not UTF-8) is left as it is.
+  const schema = extending ? PatchCanvas : Canvas;
+  if (!sameData(text, serializeCanvas(parseCanvas(text, schema).data as never, schema))) {
+    const what = ids.length > 0 ? `add ${ids.join(', ')} to ${zone}'s contains, and ` : '';
+    return {
+      zone,
+      listed: ids,
+      left: { reason: 'would-change' },
+      lines: [
+        `Left ${MAIN_PATH}: it holds YAML the canonical form would change (a tag, an integer past 2^53, a non-string ` +
+          `or repeated key, or a byte that is not UTF-8). Rewrite that part as plain values, or ${what}remove the ` +
+          `\`default: ${zone}\` line by hand, then run migrate again.`,
       ],
     };
   }
@@ -226,7 +258,7 @@ async function migrateDefaultZone(ctx: CommandContext, root: string): Promise<St
     }
   }
   replaceFile(file, serializeCanvas(parsed as never, extending ? PatchCanvas : Canvas));
-  return { zone, listed: ids, lines, left: false };
+  return { zone, listed: ids, lines };
 }
 
 export const migrateCommand: CommandSpec = {
@@ -277,7 +309,8 @@ export const migrateCommand: CommandSpec = {
       return { result, text: lines.join('\n'), exitCode: EXIT.OK };
     }
     result.defaultZone = two.zone;
-    result.listed = two.left ? [] : two.listed;
+    result.listed = two.listed;
+    if (two.left) result.left = two.left;
     lines.push(...two.lines);
     if (!two.left) lines.push('Run `archcanvas validate`.');
     return { result, text: lines.join('\n'), exitCode: two.left ? EXIT.FINDINGS : EXIT.OK };

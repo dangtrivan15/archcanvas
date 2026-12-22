@@ -513,7 +513,7 @@ describe('deleting own nodes while the base is not ready', () => {
     expect(failed.resolved).toEqual(ready.resolved);
   });
 
-  it('writes no empty entry and and no edges key', () => {
+  it('writes no empty entry and no edges key', () => {
     const { written } = run('failed');
     expect('edges' in written).toBe(false);
     expect(written.nodes.map((n) => n.id)).toEqual(['bz', 'svc']);

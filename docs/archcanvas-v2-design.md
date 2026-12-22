@@ -328,7 +328,7 @@ Links and `extends` share the `projects:` table but do different jobs, so both s
 
 ### The Headless CLI
 
-`archcanvas` is a command-line tool for agents and CI, compiled to a single binary. Agents edit the YAML, and the tool says whether the result is sound. Apart from the one-time `migrate`, which moves a project from the old folder (`archcanvas/` with a leading dot) to `archcanvas/` and marks its `main.yaml`, it writes design files in two commands only: `update` moves a pin's `rev` in `main.yaml` with a layout-preserving text edit, and `fmt` rewrites the project's canvas files in the one form the app saves, never changing data (a file with YAML comments, which that form cannot hold, is left as it is). So the files have one form whichever tool writes them, and the git history stays the record of change. Downloaded projects go to `archcanvas/vendor/`, which is git-ignored.
+`archcanvas` is a command-line tool for agents and CI, compiled to a single binary. Agents edit the YAML, and the tool says whether the result is sound. Apart from the one-time `migrate`, which moves a project from the old folder (`archcanvas/` with a leading dot) to `archcanvas/`, marks its `main.yaml` and turns a root `default:` zone into an explicit `contains` list, it writes design files in two commands only: `update` moves a pin's `rev` in `main.yaml` with a layout-preserving text edit, and `fmt` rewrites the project's canvas files in the one form the app saves, never changing data (a file with YAML comments, which that form cannot hold, is left as it is). So the files have one form whichever tool writes them, and the git history stays the record of change. Downloaded projects go to `archcanvas/vendor/`, which is git-ignored.
 
 | Command | Purpose |
 |---------|---------|

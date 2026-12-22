@@ -320,6 +320,76 @@ describe('archcanvas migrate', () => {
       expect(out).toContain('api');
     });
 
+    it('a default zone inside a trustless top-level zone: that zone is not listed under it (no cycle)', async () => {
+      const root = project({
+        'archcanvas/main.yaml':
+          `${HEAD}trustLevels: [op]\ndefault: host\nnodes:\n` +
+          '  - { id: account, type: zone/host, contains: [host] }\n' +
+          '  - { id: host, type: zone/host, trust: op }\n' +
+          svc('api'),
+      });
+      const { code, doc } = await migrate(root);
+      expect(code).toBe(0);
+      expect(doc.result.listed).toEqual(['api']);
+      expect(parseYaml(root).data.nodes.find((n: any) => n.id === 'host').contains).toEqual(['api']);
+      const io = cliIo(root);
+      await run(['validate', '--root', root, '--json'], io);
+      expect(io.out.join('')).not.toContain('placement-conflict');
+      expect(await place(root, 'main:account')).toBe('account');
+      expect(await place(root, 'main:host')).toBe('account/host');
+      expect(await place(root, 'main:api')).toBe('account/host');
+    });
+
+    it('a default zone held through two trustless zones: neither is listed', async () => {
+      const root = project({
+        'archcanvas/main.yaml':
+          `${HEAD}trustLevels: [op]\ndefault: host\nnodes:\n` +
+          '  - { id: outer, type: zone/host, contains: [mid] }\n' +
+          '  - { id: mid, type: zone/host, contains: [host] }\n' +
+          '  - { id: host, type: zone/host, trust: op }\n' +
+          svc('api'),
+      });
+      const { doc } = await migrate(root);
+      expect(doc.result.listed).toEqual(['api']);
+    });
+
+    it('a default that is null: the empty line goes, with plain wording', async () => {
+      const root = project({ 'archcanvas/main.yaml': `${HEAD}default: null\nnodes:\n${svc('api')}` });
+      const io = cliIo(root);
+      expect(await run(['migrate', '--root', root], io)).toBe(0);
+      const out = io.out.join('');
+      expect(out).toContain('Removed an empty `default:` line');
+      expect(out).not.toContain('names no zone');
+      expect(read(root, 'archcanvas/main.yaml')).not.toContain('default');
+    });
+
+    it('data the canonical form would change: exits 1, file byte-identical, ids printed, JSON says why', async () => {
+      const text =
+        `${HEAD}trustLevels: [op]\ndefault: host\nnodes:\n  - { id: host, type: zone/host, trust: op }\n` +
+        '  - id: api\n    type: compute/service\n    args:\n      1: one\n      quota: 12345678901234567891\n';
+      const root = project({ 'archcanvas/main.yaml': text });
+      const { code, doc } = await migrate(root);
+      expect(code).toBe(1);
+      expect(read(root, 'archcanvas/main.yaml')).toBe(text);
+      expect(doc.result.listed).toEqual(['api']);
+      expect(doc.result.left).toEqual({ reason: 'would-change' });
+      const io = cliIo(root);
+      await run(['migrate', '--root', root], io);
+      const out = io.out.join('') + io.err.join('');
+      expect(out).toContain('api');
+      expect(out).toContain('host');
+    });
+
+    it('comments, JSON: the ids to add stay in listed and left names the lines', async () => {
+      const text = `${HEAD}default: host\nnodes:\n  # note\n  - { id: host, type: zone/host, trust: op }\n${svc('api')}`;
+      const root = project({ 'archcanvas/main.yaml': text });
+      const { code, doc } = await migrate(root);
+      expect(code).toBe(1);
+      expect(doc.result.listed).toEqual(['api']);
+      expect(doc.result.left).toEqual({ reason: 'comments', lines: [6] });
+      expect(read(root, 'archcanvas/main.yaml')).toBe(text);
+    });
+
     it('a default only in a base is not this project\'s to migrate', async () => {
       const base = `${HEAD}default: host\nnodes:\n  - { id: host, type: zone/host, trust: op }\n${svc('api')}`;
       const own = `${MARKER}\nextends: app\nprojects: { app: ${pinYaml('temp', 'base')} }\n`;

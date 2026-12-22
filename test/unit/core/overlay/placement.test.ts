@@ -178,6 +178,19 @@ describe('resolvePlacements: no catch-all', () => {
     expect(r.findings.some((f) => f.address === 'main:rack')).toBe(false);
   });
 
+  it('an inherited node whose ref node sits in a trustless zone is in no trust zone', async () => {
+    const r = await runContained({
+      ...mainOf(
+        [zn('rack', { contains: ['svc'] }), { id: 'svc', ref: 'svc.yaml' }, zn('host', { trust: 'op' })],
+        { trustLevels: ['op'] },
+      ),
+      ...subFile,
+    });
+    expect(r.placements.get('svc:worker')).toMatchObject({ zone: 'rack', via: 'inherited:main:svc' });
+    const f = r.findings.find((x) => x.ruleId === 'node-unplaced' && x.address === 'svc:worker');
+    expect(f?.message).toBe("Node 'svc:worker' is in no trust zone; list it, or a zone that holds it, in a trusted zone's contains");
+  });
+
   it('no trust in the project, no warning', async () => {
     const r = await runContained(mainOf([zn('rack', { contains: ['api'] }), zn('host'), svc('api')]));
     expect(r.findings).toEqual([]);
@@ -185,6 +198,25 @@ describe('resolvePlacements: no catch-all', () => {
 });
 
 describe('resolvePlacements: a canvas that failed to load', () => {
+  it('does not say a ref node of a failed canvas is in no trust zone', async () => {
+    const fs = new InMemoryFileSystem();
+    fs.seed({
+      'archcanvas/main.yaml': y(
+        mainOf(
+          [zn('rack', { contains: ['svc'] }), { id: 'svc', ref: 'svc.yaml' }, zn('host', { trust: 'op' })],
+          { trustLevels: ['op'] },
+        )['main.yaml'],
+      ),
+      'archcanvas/svc.yaml': 'nodes: [unclosed',
+    });
+    const view = await loadResolvedProject(fs, null);
+    const index = buildProjectIndex(view.project);
+    const { tree } = buildZoneTree(index, view.project.root.data);
+    const { placements, findings } = resolvePlacements(index, tree);
+    expect(placements.get('main:svc')).toMatchObject({ zone: 'rack', via: 'contained' });
+    expect(findings.filter((f) => f.address === 'main:svc')).toEqual([]);
+  });
+
   it('does not warn that its ref node is unplaced', async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({
