@@ -138,6 +138,15 @@ describe('guide', () => {
     expect(s6).toContain('availability zone');
   });
 
+  it('the guide describes no catch-all zone', () => {
+    // The `migrate` line tells an old project what the command does with a root `default:`.
+    const outsideMigrate = GUIDE_MARKDOWN.split('\n').filter((line) => !line.startsWith('- `migrate`:')).join('\n');
+    expect(outsideMigrate).not.toMatch(/\bdefault:/);
+    expect(outsideMigrate).not.toMatch(/default zone/i);
+    expect(outsideMigrate).not.toMatch(/via: default|`default`/);
+    expect(GUIDE_MARKDOWN).toContain('in no trust zone');
+  });
+
   it('says how the app draws zones', () => {
     const s6 = GUIDE_MARKDOWN.slice(GUIDE_MARKDOWN.indexOf('## 6.'), GUIDE_MARKDOWN.indexOf('## 7.'));
     for (const s of [

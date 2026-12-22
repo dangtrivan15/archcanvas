@@ -29,7 +29,7 @@ Most architecture tools weren't built for this world. They produce static diagra
 - 3 edge protocols (sync, async, data flow) with labels and entity annotations
 - Nestable canvases — any node can contain child nodes, creating infinite depth
 - Cross-scope edges connecting nodes across different nesting levels
-- Zones are drawn as frames around the nodes they list in `contains`, nested as the zones nest. A zone that sets `trust` is a trust boundary and gets a heavy line; a zone that only groups gets a thin one. Membership a frame can't show (the root's `default` zone, or the zone a subsystem's ref node sits in) is a label beside the breadcrumb
+- Zones are drawn as frames around the nodes they list in `contains`, nested as the zones nest. A zone that sets `trust` is a trust boundary and gets a heavy line; a zone that only groups gets a thin one. A zone holds exactly what its `contains` lists. Membership a frame can't show (the zone a subsystem's ref node sits in) is an "In zone" label beside the breadcrumb
 - Dragging a node into or out of a frame (or creating, pasting or duplicating one inside a frame) changes the zone's `contains` only after you confirm, as one undo step. A node sitting inside a frame that doesn't list it is shown moved out; nothing is saved until you next move something
 - Nodes without a position are placed automatically (ELK), a zone's members beside the rest of their zone; dragging or Auto Layout (which keeps each zone's members together) saves positions
 - Command palette (`Cmd+K`) with fuzzy search across nodes, actions, types, and entities
@@ -142,7 +142,7 @@ A project can extend another project: its canvas files are then patches over the
 | `validate` | Check the resolved project; `--fail-on error\|critical\|warning`, `--require-projects`, `--min-severity error\|critical\|warning\|info` (hides lower findings from the list; the summary and exit code still count them) |
 | `catalog` | List node types, including those inherited from a base project (`source: base`) |
 | `guide` | Print the format guide for agents |
-| `zones` | Show the zone tree, trust levels, default zone and `extends` chain |
+| `zones` | Show the zone tree, trust levels and `extends` chain |
 | `crossings` | List derived trust crossings and what enforces them (`--unenforced`) |
 | `placement <address>` | Show the zone a node sits in, and why (text: a header row, then `ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA`) |
 | `resolve` | Print a resolved canvas as YAML (`--canvas <name>`; the root by default) |

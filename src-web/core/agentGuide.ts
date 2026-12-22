@@ -4,7 +4,7 @@
 const MIGRATE_EDITS = `, and the one-time \`migrate\` moves a project from the old folder (section 11) to \`archcanvas/\` and marks its \`main.yaml\``;
 /** Follows `fmt` where `update` is called the only other command that writes a project file. */
 const MIGRATE_ALSO = ` and the one-time \`migrate\``;
-const MIGRATE_GUIDE = `- \`migrate\`: a one-time move for a project that still has the old folder (\`archcanvas/\` with a leading dot). It moves it to \`archcanvas/\`, puts \`apiVersion: archcanvas/v1\` first in its \`main.yaml\`, and deletes \`archcanvas/vendor/\`. Like \`update\` and \`fmt\`, it reads no resolved view; it needs no network and is the only command that works on the old folder, and it writes \`main.yaml\` and moves the folder. It refuses when \`archcanvas/\` already exists, and prints "Already migrated." when the project is already in the new layout. If it fails before the move, run it again. Result: \`{ root, renamed, vendorRemoved }\`.`;
+const MIGRATE_GUIDE = `- \`migrate\`: a one-time move for a project that still has the old folder (\`archcanvas/\` with a leading dot). It moves it to \`archcanvas/\`, puts \`apiVersion: archcanvas/v1\` first in its \`main.yaml\`, and deletes \`archcanvas/vendor/\`. It also turns a root \`default: <zone>\` into that zone's explicit \`contains\` list: every root node no zone lists (except the zone itself and zones that set \`trust\`), in canvas order, then it removes the \`default:\` line. In an extending project the ids go in through \`contains: { append: [...] }\` on the zone's patch entry. A \`main.yaml\` with YAML comments is left unchanged (exit \`1\`, naming the zone and the ids); a zone name that matches no zone just loses the line. Like \`update\` and \`fmt\`, it reads no resolved view; it needs no network and is the only command that works on the old folder, and it writes \`main.yaml\` and moves the folder. It refuses when \`archcanvas/\` already exists, and prints "Already migrated." when the project is already in the new layout. If it fails before the move, run it again. Result: \`{ root, renamed, vendorRemoved, defaultZone?, listed? }\`.`;
 
 export const GUIDE_MARKDOWN = `# ArchCanvas format guide for AI agents
 
@@ -25,7 +25,7 @@ The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix fin
 
 ~~~
 <repo>/archcanvas/
-  main.yaml            root canvas (required); may carry project:, projects:, extends:, trustLevels: and default:
+  main.yaml            root canvas (required); may carry project:, projects:, extends: and trustLevels:
   api.yaml             subsystem canvases, flat; the file name is the canvas name
   nodedefs/            project-local node types (optional)
   vendor/              downloaded copies of pinned projects (section 7); git-ignored, never edited
@@ -156,23 +156,22 @@ nodes:
 
 \`acceptsFrom\`, \`enforcedBy\` and \`decision\` only mean something on a zone. On a node with neither \`contains\` nor \`trust\` they are ignored, and \`zone-field-ignored\` (warning, one per node, naming the fields) says so. Add \`trust\` or \`contains\` to make the node a zone, or remove the fields.
 
-The root \`main.yaml\` may set two more fields:
-- \`trustLevels: [...]\`, ordered lowest trust first.
-- \`default: <zone id>\`, the zone that catches every node without a trust zone. It must name a zone (\`zone-unknown\`, error).
+The root \`main.yaml\` may set \`trustLevels: [...]\`, ordered lowest trust first. A zone holds exactly what its \`contains\` lists: there is no catch-all zone.
 
 **Zone identity.**
 - Zone ids are unique across the whole project, every canvas included (\`zone-duplicate\`, error; the first definition wins).
-- \`default\` and \`acceptsFrom\` name zones by bare id. An id that names no zone gives \`zone-unknown\` (error).
+- \`acceptsFrom\` names zones by bare id. An id that names no zone gives \`zone-unknown\` (error).
 - A zone's path is the zone ids from the outermost down, joined by \`/\`: \`cluster/tenant\`. Findings and query output use paths.
 - A zone is still an ordinary node, addressed as \`<canvas>:<id>\` (\`main:tenant\`).
 
 **Placement** is derived from containment; you never place nodes one by one. \`archcanvas placement <address>\` shows the result and its \`via\`:
 - A node listed in a zone's \`contains\` sits in that zone (\`via: contained\`). A node listed by a zone and by a zone nested inside it sits in the inner one.
-- A node in a subsystem that no zone on its own canvas lists sits where the subsystem's ref node sits, walking up through the parent canvases (\`via: inherited:<ref address>\`). That needs a zone to hold the ref node, or a ref node above it in the chain. When none does, the node is placed like any other uncontained node: \`default\`, or \`unplaced\` without a default. Being in a subsystem gives no placement of its own.
-- A node that no zone holds goes to \`default\` (\`via: default\`). Without \`default\` it is unplaced (\`via: unplaced\`). When any zone sets \`trust\`, an unplaced node gives \`node-unplaced\` (warning).
+- A node in a subsystem that no zone on its own canvas lists sits where the subsystem's ref node sits, walking up through the parent canvases (\`via: inherited:<ref address>\`). That needs a zone to hold the ref node, or a ref node above it in the chain. When none does, the node is \`unplaced\`, like any other node no zone lists. Being in a subsystem gives no placement of its own.
+- A node that no zone holds is unplaced (\`via: unplaced\`).
+- Whenever any zone sets \`trust\`, \`node-unplaced\` (warning) names a node that has no trust zone. An unplaced node gives \`Node '<address>' is not placed in any zone\`. A node held only by zones without \`trust\` gives \`Node '<address>' is in no trust zone; list it, or a zone that holds it, in a trusted zone's contains\`.
 - If two zones hold the node and neither is inside the other, that is \`placement-conflict\` (error) and \`via: conflict\`. The node's edges are then left out of crossings and access checks. A zone listed by two such zones, or one that ends up containing itself, also gives \`placement-conflict\`.
-- A zone is a place, not something placed. Its own location is itself: \`placement\` reports its own path, with \`via: contained\` when another zone holds it and \`via: unplaced\` when it is top-level. That includes the \`default\` zone: it is a top-level zone, so \`placement\` reports it with \`via: unplaced\` like any other top-level zone, even though it catches the other nodes. A zone never gets \`node-unplaced\`. Edges to or from a zone node start or end in that zone.
-- **Trust zones are never defaulted.** A top-level zone without \`trust\` nests under the default zone instead: with \`default: host\`, a trustless top-level \`rack\` becomes \`host/rack\` and takes \`host\`'s trust. So \`default\` catches every node without a trust zone, including nodes in trustless zones.
+- A zone is a place, not something placed. Its own location is itself: \`placement\` reports its own path, with \`via: contained\` when another zone holds it and \`via: unplaced\` when it is top-level. A zone never gets \`node-unplaced\`. Edges to or from a zone node start or end in that zone.
+- A zone holds only what its \`contains\` lists. A top-level zone without \`trust\` stays a top-level group, and its members are in no trust zone. To give it a trust level, list it in a trusted zone's \`contains\`.
 
 **Crossings** are derived, never written. A node's trust zone is the nearest zone at or above its zone that sets \`trust\`. An edge crosses when its ends have different trust zones. The direction compares positions in \`trustLevels\`: \`up\` (into higher trust), \`down\`, or \`lateral\` (same level). If only one end has a trust zone, the direction is \`unknown\` and the other end gets \`trust-unassigned\` (warning). A level missing from \`trustLevels\` also gives \`unknown\`.
 
@@ -192,7 +191,7 @@ An empty \`enforcedBy: []\` means no enforcement, on a zone and on an edge. The 
 - A zone's own \`position\` is ignored while it has members on its canvas. A zone with no members is drawn as an empty frame at its position.
 - Leave members' positions out, as for any node (section 2). The app places a member that has no position beside its zone's other members. Members far apart make a frame that stretches over everything between them.
 - A node inside a frame that does not list it is shown moved out of the frame. The file keeps its position until someone next moves a node or lays out that canvas in the app.
-- Membership through \`default\`, or inherited from a ref node's zone, is shown as a label, not a frame: "Outside frames: …" on the root canvas, "In zone: …" on a subsystem's canvas. The \`default\` zone draws a frame only around the nodes its \`contains\` lists.
+- A frame is drawn only around listed members. Membership inherited from a ref node's zone is shown as a label, not a frame: "In zone: …" on a subsystem's canvas. A node no zone lists is outside every frame and has no label.
 
 ### Modelling patterns
 
@@ -210,13 +209,13 @@ Nothing else is admitted: not a sibling zone, not a parent zone, and not another
 
 **External services.** Put services you call but do not run in a \`zone/vendor\`, one zone per vendor or group of vendors.
 - Give the vendor zone your lowest trust level (such as \`internet\`). Or nest it, with no trust level of its own, inside your lowest-trust zone so it shares that level.
-- Do not leave a vendor zone at the top level without \`trust\` when the project sets \`default\`: it nests under the default zone and takes that zone's trust.
+- Do not leave a vendor zone at the top level without \`trust\` and unlisted: it stays a top-level group, so its nodes are in no trust zone (\`node-unplaced\`, warning).
 - Outbound calls then derive \`down\` crossings and inbound webhooks derive \`up\` crossings, which is the intended reading.
 - Sibling vendor zones at the same lowest level are separate trust zones. An edge between two of them, or from one to a node in the \`internet\` zone, is a \`lateral\` crossing, and \`trust-crossing-unenforced\` (warning) says so until something guards it. A vendor zone nested without \`trust\` inside \`internet\` shares \`internet\`'s trust zone, so its edges to other members of \`internet\` add no crossings. An edge from it to a vendor zone that has its own \`trust\` is still \`lateral\`.
 
 **Coarse and fine edges.** Every drawn edge is its own crossing. For one path draw either the ref-node edge (\`api\` to \`agent-runtime\`) or the \`@agent-runtime/worker\` edge, not both, or the crossing is reported twice.
 
-**Zones in a base.** Put zones that hold for every installation on the base itself. For example, a product run by a single operator can declare its \`operator\` and \`internet\` zones there. A project that extends the base may patch them like any other content (section 7): add zones; change \`trust\`, \`contains\`, \`acceptsFrom\` or \`enforcedBy\`; or remove them. Weakening is never silent, because the findings are computed on the resolved view: remove a guard and the crossing shows up as unenforced.
+**Zones in a base.** Put zones that hold for every installation on the base itself. For example, a product run by a single operator can declare its \`operator\` and \`internet\` zones there. A project that extends the base may patch them like any other content (section 7): add zones; change \`trust\`, \`contains\`, \`acceptsFrom\` or \`enforcedBy\`; or remove them. To put a node you added into a zone the base declares, patch that zone with \`contains: { append: [<id>] }\`; a plain \`contains\` list replaces the base's. Weakening is never silent, because the findings are computed on the resolved view: remove a guard and the crossing shows up as unenforced.
 
 ### Terms you may know
 
@@ -250,12 +249,12 @@ projects:
     rev: 0123456789abcdef0123456789abcdef01234567
     path: base                     # the folder inside that repo; leave out for the repo root
 trustLevels: [operator]
-default: host
 nodes:
   - id: host                       # add: true says the base has no such node, so this one is new
     type: zone/host
     add: true
     trust: operator
+    contains: [api, agent-runtime, object-store]   # base nodes: a zone holds only what it lists
 ~~~
 
 **Declaring \`extends\`.**
@@ -288,7 +287,7 @@ nodes:
 |---|---|
 | Id is in the base; no \`type\` (or the same one), no \`remove\` | **Enrich.** The entry's fields are merged into the base node. |
 | Id is in the base; a different \`type\` | **Replace.** The type is swapped and the other fields are merged. The new type must be no worse for the node's edges on that canvas: for each edge with a \`protocol\`, if the old type had a port in that direction accepting it, the new type must have one too (\`replace-incompatible\`, error). |
-| Id is in the base; \`remove: true\` | **Remove** the node, every edge touching it, and its id from every \`contains\` and \`acceptsFrom\` list and the \`default\` on that canvas (no finding). A reference from another canvas still gives \`zone-unknown\`. |
+| Id is in the base; \`remove: true\` | **Remove** the node, every edge touching it, and its id from every \`contains\` and \`acceptsFrom\` list on that canvas (no finding). A reference from another canvas still gives \`zone-unknown\`. |
 | Id is in the base; \`add: true\` | \`patch-target-exists\` (error), and the entry is not applied. The base has gained the node since the patch was written. |
 | Id is not in the base; \`add: true\` and a \`type\` or \`ref\` | **Add** a node or subsystem that exists only in this project. With \`ref\` and no \`type\` it adds a subsystem. Without either, \`file-invalid\` (error) and the entry is ignored. |
 | Id is not in the base; no \`add: true\` (an enrichment, a replacement or \`remove: true\`) | \`patch-target-missing\` (error); an entry that is not a removal also says \`; to add it, set add: true\`. The base probably renamed or deleted the node, so the patch has drifted. |
@@ -333,9 +332,9 @@ nodes:
 
 **Entities** are matched by \`name\`: merged, removed with \`remove: true\`, or added with \`add: true\`. A name the base lacks, without \`add: true\`, gives \`patch-target-missing\` (error); \`add: true\` on a name the base has gives \`patch-target-exists\` (error).
 
-**Root fields** (\`project\`, \`projects\`, \`trustLevels\`, \`default\` and the rest) merge by the same rule. For example, an extending project's \`trustLevels\` replaces the base's list.
+**Root fields** (\`project\`, \`projects\`, \`trustLevels\` and the rest) merge by the same rule. For example, an extending project's \`trustLevels\` replaces the base's list.
 
-**Canvas-level fields in a subsystem patch file.** A subsystem patch merges its own canvas-level fields (\`description\`, \`codeRefs\`, \`notes\`, \`args\` and the rest) into the base subsystem's canvas by the same rule as the root fields, including \`{ append }\` for \`codeRefs\` and \`notes\`. Root-only fields (\`project\`, \`projects\`, \`extends\`, \`trustLevels\`, \`default\`) belong only in \`main.yaml\`: \`extends\` elsewhere is \`file-invalid\`, and the others have no effect in a subsystem file.
+**Canvas-level fields in a subsystem patch file.** A subsystem patch merges its own canvas-level fields (\`description\`, \`codeRefs\`, \`notes\`, \`args\` and the rest) into the base subsystem's canvas by the same rule as the root fields, including \`{ append }\` for \`codeRefs\` and \`notes\`. Root-only fields (\`project\`, \`projects\`, \`extends\`, \`trustLevels\`) belong only in \`main.yaml\`: \`extends\` elsewhere is \`file-invalid\`, and the others have no effect in a subsystem file.
 
 **What \`validate\` reports for an extending project.** Findings split by what they describe:
 - **Installation-level findings cover the whole resolved view, inherited content included.** These are the zone, placement, trust and access findings (\`zone-*\`, \`placement-conflict\`, \`node-unplaced\`, \`trust-*\`, \`access-rule-*\`, \`edge-enforcement-unused\`), and the link findings (\`link-*\`). They describe this installation, so an unenforced crossing the base already has also fails this project's CI, because this installation carries the risk. Fix it here, for example by patching \`enforcedBy\` onto the base edge. Links count as installation-level because whether a linked project resolves depends on whether the pinned commit can be downloaded (network, token), not on who wrote the node.
@@ -391,7 +390,6 @@ edges:
 ~~~yaml
 # remote-worker/archcanvas/main.yaml, after the extends: and projects: lines
 trustLevels: [untrusted, platform]
-default: provider
 nodes:
   - id: provider
     type: zone/environment
@@ -426,9 +424,9 @@ edges:
 | Project | Zones (\`archcanvas zones\`) | Crossings (\`archcanvas crossings\`) |
 |---|---|---|
 | \`base\` | none | none |
-| \`local\` | \`host\` (operator), the default | None: every node falls into \`host\`. |
+| \`local\` | \`host\` (operator) | None: \`host\` lists every node. |
 | \`cluster\` | \`cluster\`, \`cluster/platform\`, \`cluster/tenant\` | \`api → agent-runtime\` is \`down\`, enforced by zone \`cluster/tenant\`. \`agent-runtime → object-store\` is \`up\`, enforced by the edge (\`source: edge\`). |
-| \`remote-worker\` | \`customer-host\` (untrusted), \`provider\` (platform, the default) | \`agent-runtime → edge-waf\` is \`up\`, enforced by the \`trust-enforcer\` node. \`api → agent-runtime\` is \`down\` and unenforced, so \`validate\` reports \`trust-crossing-unenforced\` at info. \`edge-waf → object-store\` stays inside \`provider\` and crosses nothing. |
+| \`remote-worker\` | \`customer-host\` (untrusted), \`provider\` (platform) | \`agent-runtime → edge-waf\` is \`up\`, enforced by the \`trust-enforcer\` node. \`api → agent-runtime\` is \`down\` and unenforced, so \`validate\` reports \`trust-crossing-unenforced\` at info. \`edge-waf → object-store\` stays inside \`provider\` and crosses nothing. |
 
 On \`cluster\`, \`archcanvas placement main:agent-runtime --json\` returns this \`result\`:
 
@@ -497,9 +495,9 @@ Global: --root <dir>  --json  --help
 Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the resolved view (section 7). \`fmt\` reads only this project's own files, so it needs no network; it exits \`1\` when it left a file (comments, or a file that does not load), else \`0\`. With \`--json\`, each returns this \`result\`:
 - \`validate\`: \`{ findings, summary }\`, as shown below.
 - \`catalog\`: \`{ types: [{ key, version, displayName, description, tags, args, ports, source, ai? }] }\`.
-- \`zones\`: \`{ extends, trustLevels, default?, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first; \`default\` is a zone path.
+- \`zones\`: \`{ extends, trustLevels, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first.
 - \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, protocol?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
-- \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`default\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name. Without \`--json\` it prints a header row, \`ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA\`, then one row, with \`-\` for an absent value.
+- \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name. Without \`--json\` it prints a header row, \`ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA\`, then one row, with \`-\` for an absent value.
 - \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. \`content\` keeps \`apiVersion\` as written in the file (\`archcanvas/v1\` for the root). Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
 - \`fmt\`: \`{ formatted, unchanged, left: [{ file, reason, lines?, message? }] }\`. \`formatted\` lists the files it rewrote and \`unchanged\` counts the ones already in form. \`reason\` is \`comments\` (with \`lines\`), \`would-change\` (YAML the canonical form would change), or \`unloadable\` (with the load error as \`message\`).
 
