@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createStore } from 'zustand';
-import { createSession } from '@/session';
+import { createSession, type Session } from '@/session';
+import { lazy } from '@/session/session';
 
 // A pass-through spy: every store is still real, and the test can count when one is built.
 vi.mock('zustand', async (importOriginal) => {
@@ -87,5 +88,12 @@ describe('createSession', () => {
   it('ids are unique', () => {
     const ids = new Set(Array.from({ length: 5 }, () => createSession().id));
     expect(ids.size).toBe(5);
+  });
+
+  it('a store that reads itself while being built throws an error naming it', () => {
+    const s = {} as Session;
+    lazy(s, 'tool', () => s.tool);
+
+    expect(() => s.tool).toThrow(/"tool".*while it was being built/);
   });
 });

@@ -75,16 +75,21 @@ describe('validation auto-run', () => {
     subscribeValidationAutoRun(a);
     subscribeValidationAutoRun(b);
 
-    useNavigationStore.setState({ currentCanvasId: 'first' });
+    a.navigation.setState({ currentCanvasId: 'first' });
+    vi.advanceTimersByTime(400);
+    expect(runA).toHaveBeenCalledTimes(1);
+    expect(runB).not.toHaveBeenCalled();
+
+    b.navigation.setState({ currentCanvasId: 'first' });
     vi.advanceTimersByTime(400);
     expect(runA).toHaveBeenCalledTimes(1);
     expect(runB).toHaveBeenCalledTimes(1);
 
     a.dispose();
-    useNavigationStore.setState({ currentCanvasId: 'second' });
+    a.navigation.setState({ currentCanvasId: 'second' });
     vi.advanceTimersByTime(400);
     expect(runA).toHaveBeenCalledTimes(1);
-    expect(runB).toHaveBeenCalledTimes(2);
+    expect(runB).toHaveBeenCalledTimes(1);
   });
 
   it('calling subscribeValidationAutoRun twice for one session returns the same disposer', () => {
@@ -96,6 +101,16 @@ describe('validation auto-run', () => {
 });
 
 describe('zone dialog store', () => {
+  it('ask on a disposed session settles as dismissed at once', async () => {
+    const s = createSession();
+    s.dispose();
+
+    await expect(
+      s.zoneDialog.getState().ask({ kind: 'move', title: 't', rows: [], confirmLabel: 'ok', declineLabel: 'no' }),
+    ).resolves.toBe('dismissed');
+    expect(s.zoneDialog.getState().pending).toBeNull();
+  });
+
   it('a pending zone-dialog ask settles as dismissed when its session is disposed', async () => {
     const s = createSession();
     const answer = s.zoneDialog.getState().ask({

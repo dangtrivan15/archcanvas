@@ -44,28 +44,28 @@ describe('history store', () => {
   it('save points and canvas versions are per session', () => {
     const a = make();
     const b = make();
-    const markClean = vi.fn();
-    // Each session's own file store answers its history; the mock is on both, and a stray read of the default's would miss it.
-    for (const s of [a, b]) {
+    const markCleanA = vi.fn();
+    const markCleanB = vi.fn();
+    // Each session's own file store answers its history; a stray read of the other's would miss it.
+    for (const [s, markClean] of [[a, markCleanA], [b, markCleanB]] as const) {
       s.file.setState({
         markClean,
         getCanvas: () => ({ data: { nodes: [] } }) as never,
         updateCanvasData: () => {},
       });
     }
-    {
-      // Both push one edit to the same canvas id; only a records a save point after it.
-      a.history.getState().pushPatches('c', patch, inverse);
-      a.history.getState().markSavePoint('c');
-      b.history.getState().pushPatches('c', patch, inverse);
+    // Both push one edit to the same canvas id; only a records a save point after it.
+    a.history.getState().pushPatches('c', patch, inverse);
+    a.history.getState().markSavePoint('c');
+    b.history.getState().pushPatches('c', patch, inverse);
 
-      // Undoing in a goes back below its save point: dirty. Undoing in b goes back to its
-      // (default) save point: clean. A shared version map would answer the same for both.
-      a.history.getState().undo();
-      expect(markClean).not.toHaveBeenCalled();
-      b.history.getState().undo();
-      expect(markClean).toHaveBeenCalledWith('c');
-    }
+    // Undoing in a goes back below its save point: dirty. Undoing in b goes back to its
+    // (default) save point: clean, and that reaches b's file store, not a's.
+    a.history.getState().undo();
+    expect(markCleanA).not.toHaveBeenCalled();
+    b.history.getState().undo();
+    expect(markCleanB).toHaveBeenCalledWith('c');
+    expect(markCleanA).not.toHaveBeenCalled();
   });
 });
 
@@ -121,7 +121,11 @@ describe('canvas store', () => {
     expect(b.canvas.getState().writeError).toBeNull();
 
     // One watch per session: a second error on a does not stack a second subscription.
+    const subscribe = vi.spyOn(a.file, 'subscribe');
     a.canvas.getState().setWriteError('again');
+    a.canvas.getState().setWriteError('once more');
+    a.canvas.getState().setWriteError('again');
+    expect(subscribe).not.toHaveBeenCalled();
     b.canvas.getState().setWriteError('again');
     a.dispose();
     touch(a);

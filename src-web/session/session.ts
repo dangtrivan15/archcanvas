@@ -107,14 +107,29 @@ export function createSession(): Session {
   return session;
 }
 
-function lazy<K extends keyof SessionStores>(
+/** Defines a store on `session` that is built on first read. Exported for tests only. */
+export function lazy<K extends keyof SessionStores>(
   session: Session,
   key: K,
   build: () => SessionStores[K],
 ): void {
   let store: SessionStores[K] | undefined;
+  let building = false;
   Object.defineProperty(session, key, {
     enumerable: true,
-    get: () => (store ??= build()),
+    get: () => {
+      if (store) return store;
+      if (building) {
+        throw new Error(
+          `Session store "${key}" read itself while it was being built; a factory must not read another store during construction`,
+        );
+      }
+      building = true;
+      try {
+        return (store = build());
+      } finally {
+        building = false;
+      }
+    },
   });
 }

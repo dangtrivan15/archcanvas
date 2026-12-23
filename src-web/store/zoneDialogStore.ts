@@ -45,6 +45,8 @@ export function createZoneDialogStore(session: Session): StoreApi<ZoneDialogStat
     pending: null,
 
     ask(req) {
+      // The cleanup has already run; a request now would never settle.
+      if (session.disposed) return Promise.resolve('dismissed');
       settle?.('dismissed');
       const canvasId = session.navigation.getState().currentCanvasId;
       const data = session.file.getState().getCanvas(canvasId)?.data;

@@ -457,10 +457,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
       },
 
       async retryPending() {
-        if (retryTimer !== undefined) {
-          clearTimeout(retryTimer);
-          retryTimer = undefined;
-        }
+        clearRetry();
         const fs = session.file.getState().fs;
         if (!fs) return;
         for (const item of [...pending.values()]) {

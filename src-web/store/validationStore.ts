@@ -3,9 +3,6 @@ import type { Session } from '@/session';
 import { defaultSession, sessionStore } from '@/session/bridge';
 import { validateArchitecture, integrityFinding } from '@/core/validation';
 import type { ValidationReport } from '@/core/validation';
-import { useFileStore } from './fileStore';
-import { useNavigationStore } from './navigationStore';
-import { useBaseStore } from './baseStore';
 import { viewOf } from './combinedCanvas';
 import { useRegistryStore } from './registryStore';
 import { projectPath } from '@/core/projectFolder';
@@ -114,18 +111,18 @@ export function subscribeValidationAutoRun(session: Session = defaultSession()):
     }, AUTO_RUN_DEBOUNCE_MS);
   };
 
-  const unsubFile = useFileStore.subscribe((state, prev) => {
+  const unsubFile = session.file.subscribe((state, prev) => {
     if (state.project !== prev.project || state.dirtyCanvases !== prev.dirtyCanvases) {
       scheduleRun();
     }
   });
-  const unsubBase = useBaseStore.subscribe((state, prev) => {
+  const unsubBase = session.base.subscribe((state, prev) => {
     if (state.version !== prev.version || state.status !== prev.status) scheduleRun();
   });
   const unsubRegistry = useRegistryStore.subscribe((state, prev) => {
     if (state.registry !== prev.registry || state.loadWarnings !== prev.loadWarnings) scheduleRun();
   });
-  const unsubNav = useNavigationStore.subscribe((state, prev) => {
+  const unsubNav = session.navigation.subscribe((state, prev) => {
     if (state.currentCanvasId !== prev.currentCanvasId) {
       scheduleRun();
     }
