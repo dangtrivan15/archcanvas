@@ -352,9 +352,12 @@ beforeEach(() => {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderPalette(open = true, onClose = vi.fn(), session?: Session) {
-  const palette = <CommandPalette open={open} onClose={onClose} />;
-  return render(session ? <SessionProvider session={session}>{palette}</SessionProvider> : palette);
+function renderPalette(open = true, onClose = vi.fn(), inSession: Session = session) {
+  return render(
+    <SessionProvider session={inSession}>
+      <CommandPalette open={open} onClose={onClose} />
+    </SessionProvider>,
+  );
 }
 
 function getInput(): HTMLInputElement {
