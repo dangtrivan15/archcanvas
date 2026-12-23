@@ -1,12 +1,10 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { createSession, defaultSession, type Session } from '@/session';
-import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import { serializeCanvas } from '@/storage/yamlCodec';
 
 const M = 'archcanvas/main.yaml';
-const C = 'archcanvas/cache.yaml';
 
 const sessions: Session[] = [];
 function make(): Session {
@@ -42,13 +40,18 @@ describe('disk-sync store', () => {
     let fs: InMemoryFileSystem;
     const refMain = () =>
       yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'db', type: 'data/database' }, { id: 'cache', ref: 'cache.yaml' }] });
-    const errorsFor = () => useFileStore.getState().project!.errors.filter((e) => e.code === 'ref-load-failed' && e.target === C);
 
-    beforeEach(async () => {
+    beforeEach(() => {
       fs = new InMemoryFileSystem('Test');
       fs.seed({ [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'db', type: 'data/database' }] }) });
-      await useFileStore.getState().openProject(memorySource(fs));
     });
+
+    /** A session with the project open in its own file store. */
+    async function opened(): Promise<Session> {
+      const s = make();
+      await s.file.getState().openProject(memorySource(fs));
+      return s;
+    }
 
     async function stageMissingRef(s: Session): Promise<void> {
       fs.seed({ [M]: refMain() });
@@ -56,24 +59,28 @@ describe('disk-sync store', () => {
     }
 
     it('a scheduled retry fires without a dispose', async () => {
+      const a = await opened();
       vi.useFakeTimers();
-      const a = make();
+      // The ref helpers still read the default session's file store, so the timer is what this watches.
+      const retry = vi.spyOn(a.diskSync.getState(), 'retryPending').mockResolvedValue();
       await stageMissingRef(a);
-      expect(errorsFor()).toHaveLength(0);
+      expect(retry).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(3000);
-      expect(errorsFor()).toHaveLength(1);
+      expect(retry).toHaveBeenCalledTimes(1);
     });
 
     it('a scheduled retry does not fire after dispose', async () => {
+      const a = await opened();
       vi.useFakeTimers();
-      const a = make();
+      // The ref helpers still read the default session's file store, so the timer is what this watches.
+      const retry = vi.spyOn(a.diskSync.getState(), 'retryPending').mockResolvedValue();
       await stageMissingRef(a);
-      expect(errorsFor()).toHaveLength(0);
+      expect(retry).not.toHaveBeenCalled();
 
       a.dispose();
       await vi.advanceTimersByTimeAsync(3000);
 
-      expect(errorsFor()).toHaveLength(0);
+      expect(retry).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
     });
   });

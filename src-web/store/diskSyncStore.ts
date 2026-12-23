@@ -8,7 +8,7 @@ import { PROJECT_API_VERSION, isProjectManifest } from '../core/projectFolder';
 import type { FileSystem } from '../platform/fileSystem';
 import { firstLine, reasonOf } from '../storage/errorText';
 import type { DiskChange } from '../storage/diskWatcher';
-import { useFileStore, neverWrittenReachableFrom } from './fileStore';
+import { neverWrittenReachableFrom } from './fileStore';
 import {
   ancestorsOf,
   commitStaged,
@@ -73,8 +73,8 @@ export interface DiskSyncState {
   reset(): void;
 }
 
-function parseOnDisk(content: string): ParsedCanvas {
-  const project = useFileStore.getState().project;
+function parseOnDisk(session: Session, content: string): ParsedCanvas {
+  const project = session.file.getState().project;
   return project?.extends
     ? (parseCanvas(content, PatchCanvas) as unknown as ParsedCanvas)
     : parseCanvas(content, Canvas);
@@ -111,8 +111,8 @@ function without<K, V>(map: Map<K, V>, key: K): Map<K, V> {
 }
 
 /** The loaded canvas whose file is `path`. */
-function canvasAt(path: string): [string, LoadedCanvas] | undefined {
-  const project = useFileStore.getState().project;
+function canvasAt(session: Session, path: string): [string, LoadedCanvas] | undefined {
+  const project = session.file.getState().project;
   if (!project) return undefined;
   for (const entry of project.canvases) {
     if (entry[1].filePath === path) return entry;
@@ -137,7 +137,7 @@ function sameData(a: unknown, b: unknown): boolean {
  * stack is shared by every canvas, so Undo would revert a canvas the user cannot see.
  */
 function reload(session: Session, canvasId: string, parsed: ParsedCanvas, hash: string): void {
-  const file = useFileStore.getState();
+  const file = session.file.getState();
   const old = file.getCanvas(canvasId);
   if (!old) return;
   const [next, patches, inverse] = produceWithPatches(old.data, () => parsed.data);
@@ -196,8 +196,8 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
       if (ended) endDiskCompare();
     };
 
-    const schemaNow = () => (useFileStore.getState().project?.extends ? PatchCanvas : Canvas);
-    const sameProject = (fs: FileSystem) => useFileStore.getState().fs === fs;
+    const schemaNow = () => (session.file.getState().project?.extends ? PatchCanvas : Canvas);
+    const sameProject = (fs: FileSystem) => session.file.getState().fs === fs;
 
     function scheduleRetry(): void {
       if (session.disposed || pending.size === 0 || retryTimer !== undefined) return;
@@ -224,10 +224,10 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
      */
     async function dropUnreferenced(fs: FileSystem, paths: string[]): Promise<void> {
       for (const path of paths) {
-        const found = canvasAt(path);
+        const found = canvasAt(session, path);
         if (!found || referrerOf(path)) continue;
         const [id, canvas] = found;
-        const file = useFileStore.getState();
+        const file = session.file.getState();
         if (file.dirtyCanvases.has(id)) {
           // Never written to disk: the app's own creation, not something a ref dropped.
           if (canvas.diskHash === undefined || get().conflicts.get(id)?.kind === 'deleted') continue;
@@ -245,7 +245,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
 
     /** Bring the loaded canvases in line with the refs of `canvasId`'s current version. */
     async function syncStructure(fs: FileSystem, canvasId: string, before: string[]): Promise<void> {
-      const project = useFileStore.getState().project;
+      const project = session.file.getState().project;
       const canvas = project?.canvases.get(canvasId);
       if (!project || !canvas) return;
       const after = new Set(refNodes(canvas).map((n) => refPath(n.ref)));
@@ -276,7 +276,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
 
     /** An `extends` or `projects` change alters which files the project is made of. */
     async function fullReloadNeeded(fs: FileSystem, change: DiskChange & { content: string }): Promise<boolean> {
-      const project = useFileStore.getState().project;
+      const project = session.file.getState().project;
       if (!project) return false;
       let lenient;
       try {
@@ -292,7 +292,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
         setReadOnly(ROOT_CANVAS_KEY, invalid);
         return true;
       }
-      if (useFileStore.getState().dirtyCanvases.size > 0) {
+      if (session.file.getState().dirtyCanvases.size > 0) {
         setConflict({
           canvasId: ROOT_CANVAS_KEY,
           filePath: change.path,
@@ -324,7 +324,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
         setReadOnly(ROOT_CANVAS_KEY, invalid);
         return;
       }
-      await useFileStore.getState().loadProject(fs);
+      await session.file.getState().loadProject(fs);
       session.history.getState().clear();
       get().reset();
     }
@@ -333,18 +333,18 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
     function unresolvedGone(path: string): void {
       const issue = deletedIssue(path);
       if (!issue || !unresolvedRefPaths().has(path)) return;
-      useFileStore.getState().updateErrors((errors) => [...errors.filter((e) => !isAboutFile(e, path)), issue]);
+      session.file.getState().updateErrors((errors) => [...errors.filter((e) => !isAboutFile(e, path)), issue]);
     }
 
     async function applyOne(change: DiskChange, fs: FileSystem): Promise<void> {
-      const found = canvasAt(change.path);
+      const found = canvasAt(session, change.path);
       if (!found) {
         if (change.content !== null) await loadUnresolved(fs, change.path);
         else unresolvedGone(change.path);
         return;
       }
       const [canvasId, canvas] = found;
-      const file = useFileStore.getState();
+      const file = session.file.getState();
 
       if (change.content === null) {
         if (canvas.diskHash === undefined) {
@@ -387,7 +387,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
 
       let parsed: ParsedCanvas;
       try {
-        parsed = parseOnDisk(change.content);
+        parsed = parseOnDisk(session, change.content);
       } catch (err) {
         setReadOnly(canvasId, unreadable(change.path, err));
         return;
@@ -433,7 +433,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
 
       watchedPaths() {
         const out = new Map<string, string | undefined>();
-        const project = useFileStore.getState().project;
+        const project = session.file.getState().project;
         for (const canvas of project?.canvases.values() ?? []) {
           if (canvas.filePath === '') continue;
           out.set(canvas.filePath, canvas.diskHash);
@@ -445,7 +445,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
       },
 
       async applyBatch(changes, from) {
-        const fs = from ?? useFileStore.getState().fs;
+        const fs = from ?? session.file.getState().fs;
         if (!fs || !sameProject(fs)) return;
         for (const change of changes) {
           if (!sameProject(fs)) return;
@@ -461,7 +461,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
           clearTimeout(retryTimer);
           retryTimer = undefined;
         }
-        const fs = useFileStore.getState().fs;
+        const fs = session.file.getState().fs;
         if (!fs) return;
         for (const item of [...pending.values()]) {
           const holder = unresolvedRefPaths().has(item.path) ? referrerOf(item.path) : undefined;
@@ -482,7 +482,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
       keepMine(canvasId) {
         const conflict = get().conflicts.get(canvasId);
         if (!conflict) return;
-        const file = useFileStore.getState();
+        const file = session.file.getState();
         file.setDiskHash(canvasId, conflict.disk?.hash);
         file.markDirty(canvasId);
         session.history.getState().dropSavePoint(canvasId);
@@ -490,20 +490,20 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
       },
 
       async overwrite(canvasId) {
-        const fs = useFileStore.getState().fs;
+        const fs = session.file.getState().fs;
         if (!fs || !get().conflicts.has(canvasId)) return;
         get().keepMine(canvasId);
-        await useFileStore.getState().saveCanvas(fs, canvasId);
+        await session.file.getState().saveCanvas(fs, canvasId);
         // A ref the saved canvas now names must not point at a file never written.
-        for (const id of neverWrittenReachableFrom(useFileStore.getState().project, canvasId)) {
-          await useFileStore.getState().saveCanvas(fs, id);
+        for (const id of neverWrittenReachableFrom(session.file.getState().project, canvasId)) {
+          await session.file.getState().saveCanvas(fs, id);
         }
       },
 
       raise(canvasId, filePath, disk) {
         if (disk !== null) {
           try {
-            parseOnDisk(disk.content);
+            parseOnDisk(session, disk.content);
           } catch (err) {
             setReadOnly(canvasId, unreadable(filePath, err));
             return 'read-only';
@@ -521,7 +521,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
       async loadFromDisk(canvasId) {
         const conflict = get().conflicts.get(canvasId);
         if (!conflict) return;
-        const fs = useFileStore.getState().fs;
+        const fs = session.file.getState().fs;
         if (!fs) return;
         // There is no root on disk to load, and unloading the root would close the project.
         if (canvasId === ROOT_CANVAS_KEY && conflict.disk === null) return;
@@ -530,10 +530,10 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
           return;
         }
         if (conflict.kind === 'unlinked' || conflict.disk === null) {
-          const gone = useFileStore.getState().getCanvas(canvasId);
+          const gone = session.file.getState().getCanvas(canvasId);
           const children = gone ? refNodes(gone).map((n) => refPath(n.ref)) : [];
           clear(canvasId);
-          useFileStore
+          session.file
             .getState()
             .unloadCanvas(canvasId, conflict.kind === 'unlinked' ? undefined : deletedIssue(conflict.filePath));
           await dropUnreferenced(fs, children);
@@ -542,13 +542,13 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
         }
         let parsed: ParsedCanvas;
         try {
-          parsed = parseOnDisk(conflict.disk.content);
+          parsed = parseOnDisk(session, conflict.disk.content);
         } catch (err) {
           setReadOnly(canvasId, unreadable(conflict.filePath, err));
           return;
         }
         clear(canvasId);
-        const before = refNodes(useFileStore.getState().getCanvas(canvasId) ?? ({ data: {} } as LoadedCanvas)).map((n) => refPath(n.ref));
+        const before = refNodes(session.file.getState().getCanvas(canvasId) ?? ({ data: {} } as LoadedCanvas)).map((n) => refPath(n.ref));
         reload(session, canvasId, parsed, conflict.disk.hash);
         await syncStructure(fs, canvasId, before);
         if (!sameProject(fs)) return;
@@ -558,7 +558,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
 
       compare(canvasId) {
         const conflict = get().conflicts.get(canvasId);
-        const project = useFileStore.getState().project;
+        const project = session.file.getState().project;
         if (!conflict || !project) return;
         const base = new Map<string, Canvas>();
         for (const [id, loaded] of project.canvases) base.set(id, loaded.data);
@@ -566,7 +566,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
           base.delete(canvasId);
         } else {
           try {
-            base.set(canvasId, parseOnDisk(conflict.disk.content).data as Canvas);
+            base.set(canvasId, parseOnDisk(session, conflict.disk.content).data as Canvas);
           } catch (err) {
             // A disk version that doesn't parse makes the canvas read-only, never a conflict.
             console.error('[diskSync] compare: the conflict\'s disk version does not parse', err);

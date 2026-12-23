@@ -12,7 +12,6 @@ import type { NodeDef } from '../types/nodeDefSchema';
 import { loadProjectLocal } from '../core/registry';
 import { loadBuiltins } from '../core/registry/loader';
 import { loadLockfile } from '../core/registry/lockfile';
-import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
@@ -149,7 +148,7 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
 
   return createStore<BaseStoreState>()((set, get) => {
     async function run(showLoading: boolean): Promise<void> {
-      const { fs, project } = useFileStore.getState();
+      const { fs, project } = session.file.getState();
       const extendsName = project?.extends;
       if (!fs || !project || !extendsName) {
         get().reset();

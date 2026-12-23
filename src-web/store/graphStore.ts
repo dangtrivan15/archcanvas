@@ -108,7 +108,7 @@ function created<T extends { add?: boolean }>(canvasId: string, entry: T): T {
  * edits the combined canvas. Otherwise edits go to the file's data as they are.
  */
 function patchCtx(session: Session, canvasId: string, patch: Canvas): PatchCtx | undefined {
-  const project = useFileStore.getState().project;
+  const project = session.file.getState().project;
   if (!project || !isPatchCanvas(project, canvasId)) return undefined;
   const combined = getCombined(canvasId);
   const base = session.base.getState().canvases.get(canvasId);
@@ -155,7 +155,7 @@ export function patchFileName(ref: string, id: string, taken: (name: string) => 
  * not), or by a file this session registered or saved. Case-insensitive.
  */
 function nameTaken(session: Session, withBase = false): (name: string) => boolean {
-  const project = useFileStore.getState().project;
+  const project = session.file.getState().project;
   const taken = new Set(
     [...(withBase ? session.base.getState().baseFiles : []), ...APP_MANAGED_PATHS.filter((p) => !p.endsWith('/'))].map((n) =>
       n.toLowerCase(),
@@ -200,7 +200,7 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
 }
 
 function ensureOwnPatchIn(session: Session, canvasId: string, check?: Check): EngineResult | null {
-  const file = useFileStore.getState();
+  const file = session.file.getState();
   const base = session.base.getState().canvases.get(canvasId);
   const combined = getCombined(canvasId);
   if (!file.project?.extends || !base || !combined || isPatchCanvas(file.project, canvasId)) return null;
@@ -208,8 +208,8 @@ function ensureOwnPatchIn(session: Session, canvasId: string, check?: Check): En
   // Work out the chain first: nothing is written until the whole edit is known to go through.
   const chain: { id: string; ref: string; parent: string }[] = [];
   let cur = canvasId;
-  while (!isPatchCanvas(useFileStore.getState().project!, cur)) {
-    const project = useFileStore.getState().project!;
+  while (!isPatchCanvas(session.file.getState().project!, cur)) {
+    const project = session.file.getState().project!;
     const own = project.canvases.get(cur);
     // A canvas a ref names is a subsystem this project adds: not the base's, so not ours to patch.
     if (own && isReferenced(project, own.filePath)) return null;
@@ -234,16 +234,16 @@ function ensureOwnPatchIn(session: Session, canvasId: string, check?: Check): En
   for (const { id, ref, parent } of chain) {
     const target = resolveCanvas(parent);
     if (target.error) return target.error;
-    const project = useFileStore.getState().project!;
+    const project = session.file.getState().project!;
     const registered = project.canvases.get(id);
     let name: string;
     if (registered) {
       name = registered.filePath.slice(registered.filePath.lastIndexOf('/') + 1);
     } else {
       name = patchFileName(ref, id, nameTaken(session));
-      const reg = useFileStore.getState().registerCanvas(id, projectPath(name), {} as unknown as Canvas);
+      const reg = session.file.getState().registerCanvas(id, projectPath(name), {} as unknown as Canvas);
       if (!reg.ok) return { ok: false, error: reg.error };
-      useFileStore.getState().markClean(id);
+      session.file.getState().markClean(id);
     }
     const [data, patches, inversePatches] = produceWithPatches(target.data, (draft) => {
       const nodes = (draft.nodes ??= []) as unknown as Record<string, unknown>[];
@@ -338,7 +338,7 @@ function refuseMembership(
 
 function applyResult(session: Session, canvasId: string, result: EngineResult): EngineResult {
   if (result.ok) {
-    useFileStore.getState().updateCanvasData(canvasId, result.data);
+    session.file.getState().updateCanvasData(canvasId, result.data);
     session.history.getState().pushPatches(canvasId, result.patches, result.inversePatches);
   }
   return result;
@@ -361,7 +361,7 @@ function withPins(
 
   const pins = session.placement.getState().pinnable(canvasId, resolved.data);
   // In a patch file the base owns the position of an entry that enriches a base node.
-  const project = useFileStore.getState().project;
+  const project = session.file.getState().project;
   if (project) {
     const combined = getCombined(canvasId);
     for (const n of resolved.data.nodes ?? []) {
@@ -380,7 +380,7 @@ function withPins(
   try {
     for (const [nodeId, position] of pins) {
       // Each write replaces the canvas data, so read it again.
-      const current = useFileStore.getState().getCanvas(canvasId)?.data;
+      const current = session.file.getState().getCanvas(canvasId)?.data;
       if (!current) break;
       applyResult(session, canvasId, engineUpdateNodePosition(current, nodeId, position));
     }
@@ -471,7 +471,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
         let last: EngineResult = { ok: true, data: target.data, patches: [], inversePatches: [], warnings: [] };
         for (const [zoneId, contains] of writes) {
           // Each write changes the combined view, so the data and the context are read again.
-          const current = useFileStore.getState().getCanvas(canvasId)!.data;
+          const current = session.file.getState().getCanvas(canvasId)!.data;
           const ctx = patchCtx(session, canvasId, current);
           last = applyResult(session, canvasId, dry(ctx, current)(zoneId, contains));
           if (!last.ok) return last;
@@ -546,7 +546,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
         const fileRefusal = refuseFileName(session, input.fileName);
         if (fileRefusal) return fileRefusal;
         // The bootstrap registers the canvases on the way here: a new subsystem may not take one of their ids.
-        if (useFileStore.getState().project?.canvases.has(input.id) || session.base.getState().canvases.has(input.id)) {
+        if (session.file.getState().project?.canvases.has(input.id) || session.base.getState().canvases.has(input.id)) {
           return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
         }
         return null;
@@ -555,7 +555,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
       const clash = resolved.ctx && patchCheckNewId(resolved.ctx, input.id);
       if (clash) return clash;
       // A subsystem with a base canvas's id would hide that canvas, wherever the base has it.
-      if (useFileStore.getState().project?.extends && session.base.getState().canvases.has(input.id)) {
+      if (session.file.getState().project?.extends && session.base.getState().canvases.has(input.id)) {
         return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
       }
 
@@ -579,7 +579,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
         nodes: [] as Node[],
         edges: [] as Edge[],
       };
-      const regResult = useFileStore.getState().registerCanvas(
+      const regResult = session.file.getState().registerCanvas(
         input.id,
         projectPath(fileName),
         childData,
@@ -597,7 +597,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
 
       // 7. Mark child dirty (for persistence on save)
       if (applied.ok) {
-        useFileStore.getState().markDirty(input.id);
+        session.file.getState().markDirty(input.id);
       }
 
       return applied;

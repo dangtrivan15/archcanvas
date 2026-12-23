@@ -5,7 +5,6 @@ import type { Canvas } from '@/types';
 import type { CanvasDiff, DiffOptions, DiffStatus, ProjectDiff } from '@/core/diff/types';
 import { diffProject } from '@/core/diff/engine';
 import { parseCanvas } from '@/storage/yamlCodec';
-import { useFileStore } from './fileStore';
 import { toCombined } from './combinedCanvas';
 
 // ---------------------------------------------------------------------------
@@ -82,7 +81,7 @@ const DEFAULT_OPTIONS: DiffOptions = {
 };
 
 /** The git-diff overlay state of one open project. */
-export function createDiffStore(_session: Session): StoreApi<DiffStoreState> {
+export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
   return createStore<DiffStoreState>()((set, get) => ({
     enabled: false,
     baseRef: 'HEAD',
@@ -153,7 +152,7 @@ export function createDiffStore(_session: Session): StoreApi<DiffStoreState> {
 
       try {
         // Gather current canvases from fileStore
-        const project = useFileStore.getState().project;
+        const project = session.file.getState().project;
         if (!project) {
           set({ loading: false, error: 'No project loaded' });
           return;
@@ -191,7 +190,7 @@ export function createDiffStore(_session: Session): StoreApi<DiffStoreState> {
 
     recompute: () => {
       const { enabled, baselineOwn, baseRef } = get();
-      if (!enabled || baselineOwn.size === 0 || !useFileStore.getState().project) return;
+      if (!enabled || baselineOwn.size === 0 || !session.file.getState().project) return;
       get().computeFromCanvases(baselineOwn, baseRef);
     },
 

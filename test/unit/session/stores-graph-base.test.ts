@@ -38,9 +38,9 @@ function core(): FileSystem {
   return fs;
 }
 
-/** The file store is still the default session's in this task: it holds an extending project that every session's base load reads. */
-function openedExtending(): void {
-  useFileStore.setState({
+/** Each given session's file store holds an extending project, which that session's base load reads. */
+function openedExtending(...targets: Session[]): void {
+  for (const target of targets) target.file.setState({
     fs: new InMemoryFileSystem('app'),
     status: 'loaded',
     project: {
@@ -74,9 +74,9 @@ function held(): { opener: ProjectOpener; release: () => void; calls: () => numb
 
 describe('base store', () => {
   it('an opener override is per session', async () => {
-    openedExtending();
     const a = make();
     const b = make();
+    openedExtending(a, b);
     const fake = vi.fn(async () => core());
     a.base.getState().setOpenerOverride(fake);
     // b has no override: its load goes through the real pin opener and fails on the undeclared path.
@@ -91,9 +91,9 @@ describe('base store', () => {
   });
 
   it('dispose drops a base load that resolves later', async () => {
-    openedExtending();
     const a = make();
     const b = make();
+    openedExtending(a, b);
     const ha = held();
     const hb = held();
     a.base.getState().setOpenerOverride(ha.opener);
@@ -114,9 +114,9 @@ describe('base store', () => {
   });
 
   it('reset bumps the generation per session', async () => {
-    openedExtending();
     const a = make();
     const b = make();
+    openedExtending(a, b);
     const ha = held();
     const hb = held();
     a.base.getState().setOpenerOverride(ha.opener);
@@ -166,9 +166,9 @@ describe('base load refreshes its own diff', () => {
   const settle = () => new Promise<void>((r) => setTimeout(r, 0));
 
   it('a base load in one session recomputes that session\'s diff only', async () => {
-    openedExtending();
     const a = make();
     const b = make();
+    openedExtending(a, b);
     a.base.getState().setOpenerOverride(async () => core());
     const recomputeA = vi.spyOn(a.diff.getState(), 'recompute');
     const recomputeB = vi.spyOn(b.diff.getState(), 'recompute');
@@ -181,8 +181,8 @@ describe('base load refreshes its own diff', () => {
   });
 
   it('a refresh pending at dispose does not recompute', async () => {
-    openedExtending();
     const a = make();
+    openedExtending(a);
     a.base.getState().setOpenerOverride(async () => core());
     const recomputeA = vi.spyOn(a.diff.getState(), 'recompute');
 

@@ -41,7 +41,7 @@ function edgesByKey(canvasId: string, keys: Set<string>): EdgeRef[] {
 function copySource(session: Session, canvasId: string): Canvas | undefined {
   const combined = getCombined(canvasId);
   if (combined) return withDrawnPositions(session, combined.canvas, canvasId, true);
-  const own = useFileStore.getState().getCanvas(canvasId);
+  const own = session.file.getState().getCanvas(canvasId);
   return own && withDrawnPositions(session, own.data, canvasId);
 }
 
@@ -53,7 +53,7 @@ function copySource(session: Session, canvasId: string): Canvas | undefined {
 function withDrawnPositions(session: Session, canvas: Canvas, canvasId: string, fromCombined = false): Canvas {
   const shown = session.placement.getState().displayed.get(canvasId);
   if (!shown || shown.size === 0) return canvas;
-  const project = useFileStore.getState().project;
+  const project = session.file.getState().project;
   const combined = getCombined(canvasId);
   return {
     ...canvas,
@@ -125,7 +125,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
     if (watching) return;
     watching = true;
     session.own(
-      useFileStore.subscribe((state, prev) => {
+      session.file.subscribe((state, prev) => {
         // `store` is declared below; this only runs after construction.
         if (state.project !== prev.project && store.getState().writeError !== null) {
           store.getState().setWriteError(null);

@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { Patch } from 'immer';
 import { createSession, type Session } from '@/session';
-import { useFileStore } from '@/store/fileStore';
 
 const patch: Patch[] = [{ op: 'replace', path: ['x'], value: 1 }];
 const inverse: Patch[] = [{ op: 'replace', path: ['x'], value: 0 }];
@@ -45,14 +44,16 @@ describe('history store', () => {
   it('save points and canvas versions are per session', () => {
     const a = make();
     const b = make();
-    const original = useFileStore.getState();
     const markClean = vi.fn();
-    useFileStore.setState({
-      markClean,
-      getCanvas: () => ({ data: { nodes: [] } }) as never,
-      updateCanvasData: () => {},
-    });
-    try {
+    // Each session's own file store answers its history; the mock is on both, and a stray read of the default's would miss it.
+    for (const s of [a, b]) {
+      s.file.setState({
+        markClean,
+        getCanvas: () => ({ data: { nodes: [] } }) as never,
+        updateCanvasData: () => {},
+      });
+    }
+    {
       // Both push one edit to the same canvas id; only a records a save point after it.
       a.history.getState().pushPatches('c', patch, inverse);
       a.history.getState().markSavePoint('c');
@@ -64,12 +65,6 @@ describe('history store', () => {
       expect(markClean).not.toHaveBeenCalled();
       b.history.getState().undo();
       expect(markClean).toHaveBeenCalledWith('c');
-    } finally {
-      useFileStore.setState({
-        markClean: original.markClean,
-        getCanvas: original.getCanvas,
-        updateCanvasData: original.updateCanvasData,
-      });
     }
   });
 });
@@ -116,11 +111,12 @@ describe('canvas store', () => {
   it('the project-writes watch is per session and ends with dispose', () => {
     const a = make();
     const b = make();
-    const project = () => useFileStore.getState().project;
+    const touch = (s: Session) => s.file.setState({ project: { ...s.file.getState().project } as never });
 
     a.canvas.getState().setWriteError('refused');
     b.canvas.getState().setWriteError('refused too');
-    useFileStore.setState({ project: { ...project() } as never });
+    touch(a);
+    touch(b);
     expect(a.canvas.getState().writeError).toBeNull();
     expect(b.canvas.getState().writeError).toBeNull();
 
@@ -128,7 +124,8 @@ describe('canvas store', () => {
     a.canvas.getState().setWriteError('again');
     b.canvas.getState().setWriteError('again');
     a.dispose();
-    useFileStore.setState({ project: { ...project() } as never });
+    touch(a);
+    touch(b);
     expect(a.canvas.getState().writeError).toBe('again');
     expect(b.canvas.getState().writeError).toBeNull();
   });

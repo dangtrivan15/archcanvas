@@ -1,6 +1,5 @@
 import { createStore, type StoreApi } from 'zustand';
 import { applyPatches, enablePatches, type Patch } from 'immer';
-import { useFileStore } from './fileStore';
 import { canEdit } from './editGate';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
@@ -41,7 +40,7 @@ export interface HistoryStoreState {
 }
 
 /** The undo and redo history of one open project. */
-export function createHistoryStore(_session: Session): StoreApi<HistoryStoreState> {
+export function createHistoryStore(session: Session): StoreApi<HistoryStoreState> {
   // Batch buffer — not reactive state, purely internal coordination
   let batchBuffer: HistoryEntry[] | null = null;
   // Batches nest: only the outermost commit flushes, so inner operations fold into the outer entry
@@ -61,7 +60,7 @@ export function createHistoryStore(_session: Session): StoreApi<HistoryStoreStat
 
   function checkSavePoint(canvasId: string): void {
     if (getVersion(canvasId) === (savePointVersions.get(canvasId) ?? 0)) {
-      useFileStore.getState().markClean(canvasId);
+      session.file.getState().markClean(canvasId);
     }
   }
 
@@ -132,12 +131,12 @@ export function createHistoryStore(_session: Session): StoreApi<HistoryStoreStat
 
       const entry = undoStack[undoStack.length - 1];
       if (isReadOnly(entry.canvasId)) return;
-      const canvas = useFileStore.getState().getCanvas(entry.canvasId);
+      const canvas = session.file.getState().getCanvas(entry.canvasId);
       if (!canvas) return;
 
       // applyPatches returns a NEW object — does NOT mutate in place
       const patched = applyPatches(canvas.data, entry.inversePatches);
-      useFileStore.getState().updateCanvasData(entry.canvasId, patched);
+      session.file.getState().updateCanvasData(entry.canvasId, patched);
 
       // Decrement per-canvas version and check if we're back at save point
       canvasVersions.set(entry.canvasId, getVersion(entry.canvasId) - 1);
@@ -160,12 +159,12 @@ export function createHistoryStore(_session: Session): StoreApi<HistoryStoreStat
 
       const entry = redoStack[redoStack.length - 1];
       if (isReadOnly(entry.canvasId)) return;
-      const canvas = useFileStore.getState().getCanvas(entry.canvasId);
+      const canvas = session.file.getState().getCanvas(entry.canvasId);
       if (!canvas) return;
 
       // Apply forward patches
       const patched = applyPatches(canvas.data, entry.patches);
-      useFileStore.getState().updateCanvasData(entry.canvasId, patched);
+      session.file.getState().updateCanvasData(entry.canvasId, patched);
 
       // Increment per-canvas version and check if we're back at save point
       canvasVersions.set(entry.canvasId, getVersion(entry.canvasId) + 1);
@@ -189,7 +188,7 @@ export function createHistoryStore(_session: Session): StoreApi<HistoryStoreStat
       canvasVersions.clear();
       savePointVersions.clear();
       // With the entries gone, no reachable version of a dirty canvas matches its file on disk.
-      for (const canvasId of useFileStore.getState().dirtyCanvases) {
+      for (const canvasId of session.file.getState().dirtyCanvases) {
         savePointVersions.set(canvasId, Number.NaN);
       }
       set({

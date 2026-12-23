@@ -2,7 +2,6 @@ import { createStore, type StoreApi } from 'zustand';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
 import { viewOf } from './combinedCanvas';
-import { useFileStore } from './fileStore';
 
 export interface ZoneDialogRow {
   nodeId: string;
@@ -48,20 +47,20 @@ export function createZoneDialogStore(session: Session): StoreApi<ZoneDialogStat
     ask(req) {
       settle?.('dismissed');
       const canvasId = session.navigation.getState().currentCanvasId;
-      const data = useFileStore.getState().getCanvas(canvasId)?.data;
+      const data = session.file.getState().getCanvas(canvasId)?.data;
       // The combined view when the project extends a base: a new one when either side changes.
       const view = viewOf(canvasId);
       // The caller decided what to ask from this canvas as it is now; any change makes the answer meaningless.
       const stale = () =>
         session.navigation.getState().currentCanvasId !== canvasId ||
-        useFileStore.getState().getCanvas(canvasId)?.data !== data ||
+        session.file.getState().getCanvas(canvasId)?.data !== data ||
         viewOf(canvasId) !== view;
 
       return new Promise<ZoneDialogAnswer>((resolve) => {
         const check = () => {
           if (stale()) done('dismissed');
         };
-        const unsubscribe = [useFileStore, session.navigation, session.base].map((store) =>
+        const unsubscribe = [session.file, session.navigation, session.base].map((store) =>
           store.subscribe(check),
         );
         const done = (answer: ZoneDialogAnswer) => {
