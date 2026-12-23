@@ -56,7 +56,7 @@ const flush = () => new Promise((r) => setTimeout(r, 20));
 
 async function load() {
   vi.resetModules();
-  return import('@/platform/serviceWorker');
+  return import('@/shell/serviceWorker');
 }
 
 describe('registerServiceWorker', () => {

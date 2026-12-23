@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { deleteSavedGitHubTokens } from "./platform/githubTokens";
 import { watchForAppUpdates } from "./platform/appUpdate";
-import { registerServiceWorker } from "./platform/serviceWorker";
+import { registerServiceWorker } from "./shell/serviceWorker";
 import { watchWindowControls } from "./platform/windowControls";
 import { defaultSession, SessionProvider } from "./session";
 import { useUiStore } from "./store/uiStore";

@@ -49,7 +49,7 @@ describe('connectivityStore', () => {
     });
     vi.resetModules();
     const { useConnectivityStore } = await import('@/store/connectivityStore');
-    const sw = await import('@/platform/serviceWorker');
+    const sw = await import('@/shell/serviceWorker');
     expect(useConnectivityStore.getState().startedFromCache).toBeNull();
     sw.registerServiceWorker();
     await flush();
