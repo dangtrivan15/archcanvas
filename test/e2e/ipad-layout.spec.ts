@@ -242,6 +242,26 @@ test.describe('iPad layout @view', () => {
     await expectRail(page);
   });
 
+  test('in an iPad window, the top bar starts after the system window controls', async ({ page }) => {
+    // The page can't be put in a Home Screen window here, so the mark the watcher sets is set directly.
+    await page.setViewportSize(PORTRAIT);
+    await openCopy(page);
+    const logo = page.getByRole('img', { name: 'ArchCanvas' }).first();
+    const menus = ['File', 'View'].map((name) => page.getByRole('menuitem', { name, exact: true }));
+    const leftOf = async (l: Locator) => (await rectOf(l)).left;
+    expect(await leftOf(logo)).toBeLessThan(24);
+
+    await page.evaluate(() => document.documentElement.toggleAttribute('data-window-controls', true));
+    expect(await leftOf(logo)).toBeGreaterThanOrEqual(68);
+    for (const menu of menus) expect((await rectOf(menu)).right).toBeLessThanOrEqual(PORTRAIT.width);
+    await menus[0].tap();
+    await expect(page.getByRole('menuitem', { name: /open…/i })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.documentElement.toggleAttribute('data-window-controls', false));
+    expect(await leftOf(logo)).toBeLessThan(24);
+  });
+
   test('what the user folded stays folded through a turn', async ({ page }) => {
     // The details panel folded in an earlier session, and the copy opened in portrait.
     await page.goto('/');

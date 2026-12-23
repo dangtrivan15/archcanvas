@@ -2,6 +2,8 @@
 @import "@xyflow/react/dist/style.css";
 
 @custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
+/* While iPadOS draws a windowed app's controls over the top-left corner (platform/windowControls.ts). */
+@custom-variant window-controls (&:where([data-window-controls] *));
 
 @font-face {
   font-family: 'Inter';
