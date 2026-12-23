@@ -299,9 +299,20 @@ describe('the session write gate', () => {
     beta.writes.length = 0;
     for (const s of [a, b]) s.file.getState().markDirty(ROOT_CANVAS_KEY);
 
-    await a.file.getState().save();
-    expect(copy.writes).toEqual([]);
-    await b.file.getState().save();
+    // The default session is view-only for the test: a save that asked it, not its own session, would refuse B.
+    const dflt = defaultSession().file;
+    const before = dflt.getState().source;
+    try {
+      dflt.setState({ source: copyOf(new Folder('Other')) });
+      await a.file.getState().save();
+      // A asked its own session and tried nothing: no refused write, no error banner.
+      expect(copy.writes).toEqual([]);
+      expect(gateOf(a).refused).toEqual([]);
+      expect(a.file.getState().error).toBeNull();
+      await b.file.getState().save();
+    } finally {
+      dflt.setState({ source: before });
+    }
     expect(beta.writes.length).toBeGreaterThan(0);
     expect(a.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
     expect(b.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
