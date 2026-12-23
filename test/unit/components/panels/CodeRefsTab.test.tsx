@@ -4,12 +4,15 @@ import { CodeRefsTab } from '@/components/panels/CodeRefsTab';
 import type { Session } from '@/session';
 import { createTestSession, renderInSession } from '../../../helpers/session';
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 describe('CodeRefsTab — codeRefs written as { append } in a patch file', () => {
-  let session: Session;
   let mockUpdateNode: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    session = createTestSession();
     mockUpdateNode = vi.fn();
     session.graph.setState({ updateNode: mockUpdateNode } as never);
   });

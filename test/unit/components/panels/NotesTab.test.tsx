@@ -6,12 +6,14 @@ import { createTestSession, renderInSession } from '../../../helpers/session';
 
 // The session's graph store has its actions replaced, to capture what gets saved.
 let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 describe('NotesTab', () => {
   let mockUpdateNode: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    session = createTestSession();
     mockUpdateNode = vi.fn();
     session.graph.setState({ updateNode: mockUpdateNode, updateEdge: vi.fn() } as never);
   });
@@ -91,7 +93,6 @@ describe('NotesTab — notes written as { append } in a patch file', () => {
   const kept = { id: 'n1', author: 'ops', content: 'from the patch' };
 
   beforeEach(() => {
-    session = createTestSession();
     mockUpdateNode = vi.fn();
     session.graph.setState({ updateNode: mockUpdateNode, updateEdge: vi.fn() } as never);
   });

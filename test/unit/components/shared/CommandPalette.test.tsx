@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act } from '@testing-library/react';
 import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 
 // ---------------------------------------------------------------------------
@@ -340,8 +340,8 @@ vi.mock('@/lib/createNodeFromType', () => ({
 // Import AFTER all mocks are registered
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { createNodeFromType } from '@/lib/createNodeFromType';
-import { SessionProvider, type Session } from '@/session';
-import { createTestSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+import { createTestSession, renderInSession } from '../../../helpers/session';
 
 let session: Session;
 beforeEach(() => {
@@ -353,11 +353,7 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 function renderPalette(open = true, onClose = vi.fn(), inSession: Session = session) {
-  return render(
-    <SessionProvider session={inSession}>
-      <CommandPalette open={open} onClose={onClose} />
-    </SessionProvider>,
-  );
+  return renderInSession(<CommandPalette open={open} onClose={onClose} />, inSession);
 }
 
 function getInput(): HTMLInputElement {

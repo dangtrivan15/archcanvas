@@ -38,7 +38,6 @@ function makeMainYaml() {
 }
 
 async function setupStores() {
-  // Reset fileStore
   const fs = await openInSession(session, { 'archcanvas/main.yaml': makeMainYaml() });
   await session.types.getState().initialize();
 

@@ -12,6 +12,9 @@ const matchMediaMock = vi.fn().mockReturnValue({
 vi.stubGlobal('matchMedia', matchMediaMock);
 
 let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const ROOT_CANVAS_KEY = '__root__';
 
@@ -21,8 +24,6 @@ function makeTestCanvas(nodes: Canvas['nodes'] = [], edges: Canvas['edges'] = []
 
 describe('diffStore', () => {
   beforeEach(() => {
-    session = createTestSession();
-
     // Initialize a minimal project in fileStore
     session.file.getState().initializeEmptyProject('Test');
     session.file.getState().updateCanvasData(ROOT_CANVAS_KEY, {
