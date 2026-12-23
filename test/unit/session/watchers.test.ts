@@ -94,3 +94,17 @@ describe('startSessionWatchers', () => {
     expect(spyB).toHaveBeenCalled();
   });
 });
+
+describe('subscribeValidationAutoRun on a disposed session', () => {
+  it('stops at once instead of throwing', async () => {
+    const { subscribeValidationAutoRun } = await import('@/store/validationStore');
+    const s = createSession();
+    s.dispose();
+
+    let stop: (() => void) | undefined;
+    expect(() => {
+      stop = subscribeValidationAutoRun(s);
+    }).not.toThrow();
+    expect(() => stop!()).not.toThrow();
+  });
+});

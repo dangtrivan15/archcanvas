@@ -127,6 +127,7 @@ export function subscribeValidationAutoRun(session: Session): () => void {
     }
   });
 
+  let release: () => void = () => {};
   const stop = () => {
     if (state.unsubscribed) return;
     state.unsubscribed = true;
@@ -142,7 +143,8 @@ export function subscribeValidationAutoRun(session: Session): () => void {
     release();
   };
   state.activeUnsubscribe = stop;
-  const release = session.own(stop);
+  // On a disposed session own() runs stop before it returns, so release is not yet assigned.
+  release = session.own(stop);
   return stop;
 }
 
