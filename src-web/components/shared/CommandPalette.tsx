@@ -51,6 +51,7 @@ import { useValidationStore } from '@/store/validationStore';
 import { toggleDiffOverlay } from '@/core/diff/orchestrator';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
 import { currentSession } from '@/shell/currentSession';
+import { useSession, type Session } from '@/session';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
@@ -250,19 +251,19 @@ const toolActions: ActionDef[] = [
 ];
 
 /** Actions on the git pins of the opened project. */
-function pinActions(): ActionDef[] {
+function pinActions(session: Session): ActionDef[] {
   const online = isOnline();
   const project = useFileStore.getState().project;
   const category = 'Base project';
   return [
-    ...ownPins().map(({ name }): ActionDef => ({
+    ...ownPins(session).map(({ name }): ActionDef => ({
       id: `action:update-pin:${name}`,
       title: `Update pinned project (${name})`,
       subtitle: online ? 'Move the pin to the latest commit' : NEEDS_CONNECTION,
       icon: RefreshCw,
       category,
       disabled: !online,
-      execute: () => void updatePinnedProject(name),
+      execute: () => void updatePinnedProject(session, name),
     })),
     ...(project?.extends
       ? [{
@@ -270,7 +271,7 @@ function pinActions(): ActionDef[] {
           title: `View base project on GitHub (${project.extends})`,
           icon: ExternalLink,
           category,
-          execute: () => viewBaseOnGitHub(),
+          execute: () => viewBaseOnGitHub(session),
         } satisfies ActionDef]
       : []),
   ];
@@ -435,6 +436,7 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({ open, onClose, initialInput = '', mode = 'default', onSelectSubsystemType }: CommandPaletteProps) {
+  const session = useSession();
   const [inputValue, setInputValue] = useState('');
   const diffAvailable = useDiffStore((s) => s.available);
   const writable = useProjectWritable();
@@ -461,7 +463,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose],
   );
 
-  const pinProvider = createActionProvider('Base project', pinActions());
+  const pinProvider = createActionProvider('Base project', pinActions(session));
 
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, pinProvider);
 

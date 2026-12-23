@@ -1,8 +1,4 @@
-import { useFileStore } from '@/store/fileStore';
-import { usePinActionStore } from '@/store/pinActionStore';
-import { useDiskSyncStore } from '@/store/diskSyncStore';
-import { useBaseStore, declaredBaseEntry } from '@/store/baseStore';
-import { projectWritable } from '@/store/editGate';
+import { declaredBaseEntry } from '@/store/baseStore';
 import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 import { PinError, gitHubTreeUrl, parsePin } from '@/storage/pins/pin';
 import { updatePin } from '@/storage/pins/updatePin';
@@ -10,10 +6,11 @@ import type { EnsureDeps } from '@/storage/pins/ensurePin';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { NEEDS_CONNECTION, isOnline } from '@/store/connectivityStore';
 import { reasonOf } from '@/storage/errorText';
+import type { Session } from '@/session/session';
 
 /** The git pins this project declares itself under `projects:` of its own main.yaml. */
-export function ownPins(): { name: string; entry: unknown }[] {
-  const declared = (useFileStore.getState().project?.root?.data as { projects?: Record<string, unknown> | null } | undefined)
+export function ownPins(session: Session): { name: string; entry: unknown }[] {
+  const declared = (session.file.getState().project?.root?.data as { projects?: Record<string, unknown> | null } | undefined)
     ?.projects;
   if (!declared || typeof declared !== 'object') return [];
   return Object.entries(declared)
@@ -26,9 +23,9 @@ const UNSAVED = 'Save your changes first: Update writes main.yaml on disk.';
 /** Update stopped because the project has unsaved edits. */
 class UnsavedEdits extends Error {}
 
-function reportError(err: unknown): void {
+function reportError(session: Session, err: unknown): void {
   const shown = err instanceof UnsavedEdits || (err instanceof Error && err.name === 'PinError');
-  usePinActionStore.getState().setError(shown ? (err as Error).message : reasonOf(err));
+  session.pinAction.getState().setError(shown ? (err as Error).message : reasonOf(err));
 }
 
 /**
@@ -50,21 +47,21 @@ function withCliHint(err: unknown, name: string): unknown {
  * from the rewritten main.yaml, so the base store downloads the new commit and the base follows.
  * Refused while any canvas has unsaved edits, checked again right before main.yaml is written.
  */
-export async function updatePinnedProject(name: string): Promise<void> {
-  const { fs } = useFileStore.getState();
+export async function updatePinnedProject(session: Session, name: string): Promise<void> {
+  const { fs } = session.file.getState();
   if (!fs) return;
-  usePinActionStore.getState().dismiss();
-  if (!projectWritable()) {
-    usePinActionStore.getState().setError(VIEW_ONLY_TEXT);
+  session.pinAction.getState().dismiss();
+  if (!session.canEdit().ok) {
+    session.pinAction.getState().setError(VIEW_ONLY_TEXT);
     return;
   }
   if (!isOnline()) {
-    usePinActionStore.getState().setError(NEEDS_CONNECTION);
+    session.pinAction.getState().setError(NEEDS_CONNECTION);
     return;
   }
-  const unsaved = () => useFileStore.getState().dirtyCanvases.size > 0;
+  const unsaved = () => session.file.getState().dirtyCanvases.size > 0;
   if (unsaved()) {
-    usePinActionStore.getState().setError(UNSAVED);
+    session.pinAction.getState().setError(UNSAVED);
     return;
   }
   const deps: EnsureDeps = {
@@ -81,23 +78,23 @@ export async function updatePinnedProject(name: string): Promise<void> {
     });
     if (result.changed) {
       const content = await fs.readFile(MAIN_CANVAS_FILE);
-      await useDiskSyncStore.getState().applyBatch([{ path: MAIN_CANVAS_FILE, content }], fs);
+      await session.diskSync.getState().applyBatch([{ path: MAIN_CANVAS_FILE, content }], fs);
     } else {
-      await useBaseStore.getState().load();
+      await session.base.getState().load();
     }
   } catch (err) {
-    reportError(err);
+    reportError(session, err);
   }
 }
 
 /** Opens the base project's folder at its pinned commit on GitHub in a new tab. */
-export function viewBaseOnGitHub(): void {
-  const project = useFileStore.getState().project;
+export function viewBaseOnGitHub(session: Session): void {
+  const project = session.file.getState().project;
   if (!project?.extends) return;
   try {
     const pin = parsePin(project.extends, declaredBaseEntry(project));
     window.open(gitHubTreeUrl(pin), '_blank', 'noopener');
   } catch (err) {
-    reportError(err);
+    reportError(session, err);
   }
 }

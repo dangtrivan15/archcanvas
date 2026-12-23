@@ -4,6 +4,7 @@ import { useBaseStore, declaredBaseEntry } from '@/store/baseStore';
 import { asSentence } from '@/storage/errorText';
 import { PinError, parsePin, type PinErrorKind } from '@/storage/pins/pin';
 import { updatePinnedProject } from '@/lib/baseCommands';
+import { useSession } from '@/session';
 
 const BUTTON =
   'ml-2 rounded border border-current px-1.5 py-0.5 font-medium hover:bg-foreground/10 cursor-pointer disabled:cursor-default disabled:opacity-50';
@@ -24,6 +25,7 @@ const RETRYABLE: ReadonlySet<PinErrorKind | undefined> = new Set(['rate-limited'
 
 /** One line per state of the base project of an extending project. */
 export function ExtendsBanner() {
+  const session = useSession();
   const extending = useFileStore((s) => s.extendsBase);
   const status = useBaseStore((s) => s.status);
   const baseName = useBaseStore((s) => s.baseName) ?? extending;
@@ -82,7 +84,7 @@ export function ExtendsBanner() {
         content = (
           <FailedLine name={name} message={message ?? ''}>
             {ownEntryLacksRev(project) && (
-              <button type="button" className={BUTTON} onClick={() => void updatePinnedProject(project!.extends!)}>
+              <button type="button" className={BUTTON} onClick={() => void updatePinnedProject(session, project!.extends!)}>
                 Pin to latest
               </button>
             )}
