@@ -24,6 +24,14 @@ vi.mock('@/store/fileStore', () => ({
   ),
 }));
 
+// The wizard's error banner reads the page's failure; there is none here.
+vi.mock('@/shell/openStore', () => ({
+  useOpenStore: Object.assign(
+    vi.fn((sel: any) => sel({ error: null, errorCard: false })),
+    { getState: () => ({ error: null, errorCard: false }) },
+  ),
+}));
+
 // ---------------------------------------------------------------------------
 // Imports (after mocks)
 // ---------------------------------------------------------------------------

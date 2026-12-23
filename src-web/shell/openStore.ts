@@ -145,7 +145,7 @@ export interface OpenStoreState {
 }
 
 function buildOpenStore(): StoreApi<OpenStoreState> {
-  return createStore<OpenStoreState>()((set, get) => ({
+  const store = createStore<OpenStoreState>()((set, get) => ({
     recentProjects: loadRecentProjects(),
     error: null,
     errorCard: false,
@@ -153,7 +153,8 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     open: async () => {
       const file = currentSession().file;
       // Both failures go: a save that failed is cleared by the next Open, as it always was.
-      if (get().error) set({ error: null, errorCard: false });
+      // The message goes; where the next one shows (`errorCard`) stays until a load starts, as the session's `status` did.
+      if (get().error) set({ error: null });
       if (file.getState().error) file.setState({ error: null });
       // Without folder access, Open… copies a folder to view. The input shows in this call, while the click or
       // key press still allows it; the folder arrives in `pickCopy`.
@@ -181,7 +182,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
           if (!tab) {
             const { removeHandle } = await import('../platform/handleStore');
             await removeHandle(key).catch(() => {});
-            set({ error: 'The browser blocked the new tab. Allow pop-ups for this site, then use Open… again.', errorCard: false });
+            set({ error: 'The browser blocked the new tab. Allow pop-ups for this site, then use Open… again.' });
           }
           return;
         }
@@ -190,7 +191,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         if (useUiStore.getState().appUpdated) return;
         const error = `Couldn't open the folder: ${err instanceof Error ? err.message : String(err)}`;
         // A tab with a project keeps it, and shows the failure in a banner (FileErrorBanner).
-        set({ error, errorCard: file.getState().fs === null });
+        set({ error, errorCard: get().errorCard || file.getState().fs === null });
         return;
       }
 
@@ -229,15 +230,14 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         const handle = await getHandle(path);
         if (!handle) {
           // Handle expired or deleted — remove from recents
-          const recents = get().recentProjects.filter((r) => r.path !== path);
-          persistRecentProjects(recents);
-          set({ recentProjects: recents, error: 'Project no longer accessible. Removed from recents.', errorCard: false });
+          get().removeRecent(path);
+          set({ error: 'Project no longer accessible. Removed from recents.' });
           return;
         }
         // Request permission (requires user gesture from the menu click)
         const perm = await requestHandlePermission(handle);
         if (perm !== 'granted') {
-          set({ error: 'Permission denied. Please try again.', errorCard: false });
+          set({ error: 'Permission denied. Please try again.' });
           return;
         }
         if (hasProject) {
@@ -253,7 +253,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
           await file.getState().openProject(localFolderSource(new WebFileSystem(handle)));
         }
       } catch {
-        set({ error: 'Failed to open recent project.', errorCard: false });
+        set({ error: 'Failed to open recent project.' });
       }
     },
 
@@ -265,6 +265,15 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
 
     dismissError: () => set({ error: null, errorCard: false }),
   }));
+  // One failure line used to serve the page and the project: whatever clears the project's (a load starts or
+  // succeeds, a save succeeds, onboarding is cancelled) clears the page's. Subscribed on first use, not at import.
+  let cleared = currentSession().file.getState().errorsCleared;
+  currentSession().file.subscribe((state) => {
+    if (state.errorsCleared === cleared) return;
+    cleared = state.errorsCleared;
+    store.setState({ error: null, errorCard: false });
+  });
+  return store;
 }
 
 // Built on first use, not at module load: the recent list is read then, so a `setLocalStorage` made

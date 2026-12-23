@@ -70,7 +70,7 @@ describe('fileStore.open()', () => {
       error: null,
       fs: null,
     });
-    useOpenStore.setState({ recentProjects: [] });
+    useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -303,10 +303,10 @@ describe('fileStore.open()', () => {
     });
 
     it('clears the last failure when Open… is used again', async () => {
-      useFileStore.setState({ error: "Couldn't open the folder: earlier" });
+      useOpenStore.setState({ error: "Couldn't open the folder: earlier" });
       setFilePicker(createMockPicker(null));
       await useOpenStore.getState().open();
-      expect(useFileStore.getState().error).toBeNull();
+      expect(useOpenStore.getState().error).toBeNull();
     });
 
     it('keeps its project and reports a failure in a banner, not the start screen', async () => {
@@ -376,7 +376,7 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
       error: null,
       fs: null,
     });
-    useOpenStore.setState({ recentProjects: [] });
+    useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -461,7 +461,7 @@ describe('fileStore.openRecent()', () => {
       error: null,
       fs: null,
     });
-    useOpenStore.setState({ recentProjects: [] });
+    useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -573,7 +573,7 @@ describe('view-only copies', () => {
       fs: null,
       pendingReplace: null,
     });
-    useOpenStore.setState({ recentProjects: [] });
+    useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
     storage = createMockStorage();
     setLocalStorage(storage);
     root = new InMemoryFileSystem('origin');

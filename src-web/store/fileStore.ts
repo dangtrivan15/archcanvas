@@ -95,6 +95,11 @@ export interface FileStoreState {
   dirtyCanvases: Set<string>;
   status: 'idle' | 'loading' | 'loaded' | 'needs_onboarding' | 'error';
   error: string | null;
+  /**
+   * Counts each time the session clears its own `error` (a load starts or succeeds, a save succeeds, onboarding
+   * is cancelled). The page clears what it shows when it changes: one failure line served both, once.
+   */
+  errorsCleared: number;
   /** Where the open project comes from. `fs` is always `source?.fs`. Read `source.capabilities` at the moment of use. */
   source: ProjectSource | null;
   fs: FileSystem | null;
@@ -280,7 +285,7 @@ function reportCopyFailure(session: Session, error: string): void {
 async function copyAndOpen(session: Session, picked: PickedCopy, replaceId: string | null): Promise<void> {
   const { getState, setState } = session.file;
   // The start screen says it's working; an open project stays on screen until the copy opens.
-  if (getState().status !== 'loaded') setState({ status: 'loading', error: null });
+  if (getState().status !== 'loaded') setState({ status: 'loading', error: null, errorsCleared: getState().errorsCleared + 1 });
   let meta: CopyMeta;
   try {
     const store = await snapshotStore();
@@ -300,6 +305,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
     dirtyCanvases: new Set(),
     status: 'idle',
     error: null,
+    errorsCleared: 0,
     source: null,
     fs: null,
     pendingReplace: null,
@@ -317,14 +323,14 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       const canvases = new Map<string, LoadedCanvas>();
       canvases.set(ROOT_CANVAS_KEY, root);
       const byFile = new Map([[root.filePath, root]]);
-      set({ project: { root, canvases, byFile, errors: [] }, status: 'loaded', dirtyCanvases: new Set(), error: null, extendsBase: undefined });
+      set({ project: { root, canvases, byFile, errors: [] }, status: 'loaded', dirtyCanvases: new Set(), error: null, errorsCleared: get().errorsCleared + 1, extendsBase: undefined });
     },
 
     openProject: async (source) => {
       const { fs } = source;
       session.placement.getState().reset();
       session.base.getState().reset();
-      set({ status: 'loading', error: null });
+      set({ status: 'loading', error: null, errorsCleared: get().errorsCleared + 1 });
       try {
         await endDiffViews(session);
         // Auto-set projectPath from fs if available (Node).
@@ -339,7 +345,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         // second project in it, so that pick is refused.
         const noProject = async () => {
           if (await isProjectFolderItself(fs)) set({ status: 'error', error: PROJECT_FOLDER_PICKED_TEXT });
-          else if (source.capabilities.write) set({ source, fs, status: 'needs_onboarding', error: null });
+          else if (source.capabilities.write) set({ source, fs, status: 'needs_onboarding', error: null, errorsCleared: get().errorsCleared + 1 });
           else set({ status: 'error', error: NO_PROJECT_TEXT });
         };
 
@@ -435,7 +441,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
     saveAll: async (fs) => {
       // A view-only project has nothing dirty to save; refusing here keeps `saveCanvas`'s refusal from becoming a banner.
       if (!projectWritable()) return;
-      set({ error: null }); // a save that succeeds clears the last one's failure
+      set({ error: null, errorsCleared: get().errorsCleared + 1 }); // a save that succeeds clears the last one's failure
       const { dirtyCanvases, project } = get();
       const errors: Array<{ canvasId: string; error: string }> = [];
 
@@ -690,7 +696,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         // Every file already under `archcanvas`, loaded or not: a new file must not take one.
         for (const name of await filesOnDisk(fs)) noteSessionFile(name);
         if (!typesLoaded) await Promise.all([loadOwnTypes(session, fs), nodeFonts]);
-        set({ project, ...(source ? { source } : {}), fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null });
+        set({ project, ...(source ? { source } : {}), fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null, errorsCleared: get().errorsCleared + 1 });
 
         // The base loads in the background: the project opens even when the base is slow or unreachable.
         // A reload of the same project keeps a ready base unless `extends` or the base's pin changed
@@ -726,6 +732,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         status: 'idle',
         projectPath: null,
         error: null,
+        errorsCleared: get().errorsCleared + 1,
         project: null,
         extendsBase: undefined,
         dirtyCanvases: new Set(),

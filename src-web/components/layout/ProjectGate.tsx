@@ -32,9 +32,9 @@ import { duration, ease } from '@/lib/motion';
 export function ProjectGate() {
   const status = useFileStore((s) => s.status);
   const sessionError = useFileStore((s) => s.error);
-  const pageCardError = useOpenStore((s) => (s.errorCard ? s.error : null));
-  // The project's own load failure, or the page's failure to reach one.
-  const error = status === 'error' ? sessionError : pageCardError;
+  // The card shows once a failure has put the screen in its error state, and any failure after it: the page's
+  // failure to reach a project, else the project's own load failure.
+  const error = useOpenStore((s) => (s.errorCard || status === 'error' ? s.error : null)) ?? (status === 'error' ? sessionError : null);
   const recentProjects = useOpenStore((s) => s.recentProjects);
   const sharedNames = sharedCopyNames(recentProjects);
   const actionFired = useRef(false);

@@ -7,13 +7,14 @@ const BUTTON =
 
 /**
  * A failed Open, Open Recent or save that left the screen as it was: shown until dismissed or
- * until the next open or save. A failure that puts the start screen in its error state shows
- * there instead (ProjectGate).
+ * until the next open or save. A failure that puts the start screen in its error state, or
+ * arrives while it is in one, shows there instead (ProjectGate).
  */
 export function FileErrorBanner({ className }: { className?: string }) {
   // The page's failure to open a project, else the open project's own (a save, a template). A failure that
   // puts the start screen in its error state, from either, shows there.
-  const pageError = useOpenStore((s) => (s.errorCard ? null : s.error));
+  const status = useFileStore((s) => s.status);
+  const pageError = useOpenStore((s) => (s.errorCard || status === 'error' ? null : s.error));
   const sessionError = useFileStore((s) => (s.status === 'error' ? null : s.error));
   const error = pageError ?? sessionError;
   return (

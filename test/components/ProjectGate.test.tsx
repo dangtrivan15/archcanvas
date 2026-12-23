@@ -191,6 +191,8 @@ describe('ProjectGate', () => {
     await waitFor(() =>
       expect(useOpenStore.getState().error).toBe('The folder to open did not reach this tab. Choose it again with Open….'),
     );
+    expect(useOpenStore.getState().errorCard).toBe(true);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load project');
     expect(openPickedFolder).not.toHaveBeenCalled();
   });
 
@@ -249,6 +251,8 @@ describe('ProjectGate', () => {
     await waitFor(() =>
       expect(useOpenStore.getState().error).toBe('Recent project no longer accessible.'),
     );
+    expect(useOpenStore.getState().errorCard).toBe(true);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load project');
     expect(openProjectMock).not.toHaveBeenCalled();
   });
 
@@ -264,6 +268,8 @@ describe('ProjectGate', () => {
     await waitFor(() =>
       expect(useOpenStore.getState().error).toBe('Permission denied for this project folder.'),
     );
+    expect(useOpenStore.getState().errorCard).toBe(true);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load project');
     expect(openProjectMock).not.toHaveBeenCalled();
   });
 
