@@ -10,9 +10,7 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "@/components/ui/menubar";
-import { useHistoryStore } from "@/store/historyStore";
-import { useCanvasStore } from "@/store/canvasStore";
-import { useNavigationStore } from "@/store/navigationStore";
+import { useSession } from "@/session";
 import { useFileStore } from "@/store/fileStore";
 import { useOpenStore } from "@/shell/openStore";
 import { useUiStore } from "@/store/uiStore";
@@ -24,6 +22,7 @@ import { NEEDS_CONNECTION, useConnectivityStore } from "@/store/connectivityStor
 import { copiedWhen, sharedCopyNames } from "@/lib/relativeTime";
 
 export function TopMenubar() {
+  const session = useSession();
   const projectName = useFileStore((s) => s.project?.root.data.project?.name ?? null);
   const recentProjects = useOpenStore((s) => s.recentProjects);
   const sharedNames = sharedCopyNames(recentProjects);
@@ -90,7 +89,7 @@ export function TopMenubar() {
           {writable && (
             <>
               <MenubarSeparator />
-              <MenubarItem onClick={() => useFileStore.getState().save()}>
+              <MenubarItem onClick={() => session.file.getState().save()}>
                 Save <MenubarShortcut>⌘S</MenubarShortcut>
               </MenubarItem>
             </>
@@ -109,14 +108,14 @@ export function TopMenubar() {
         <MenubarMenu>
           <MenubarTrigger className="text-sm">Edit</MenubarTrigger>
           <MenubarContent>
-            <MenubarItem onClick={() => useHistoryStore.getState().undo()}>
+            <MenubarItem onClick={() => session.history.getState().undo()}>
               Undo <MenubarShortcut>⌘Z</MenubarShortcut>
             </MenubarItem>
-            <MenubarItem onClick={() => useHistoryStore.getState().redo()}>
+            <MenubarItem onClick={() => session.history.getState().redo()}>
               Redo <MenubarShortcut>⇧⌘Z</MenubarShortcut>
             </MenubarItem>
             <MenubarSeparator />
-            <MenubarItem onClick={() => useCanvasStore.getState().deleteSelection(useNavigationStore.getState().currentCanvasId)}>
+            <MenubarItem onClick={() => session.canvas.getState().deleteSelection(session.navigation.getState().currentCanvasId)}>
               Delete <MenubarShortcut>⌫</MenubarShortcut>
             </MenubarItem>
           </MenubarContent>
@@ -177,7 +176,7 @@ export function TopMenubar() {
             Browse Community Registry
           </MenubarItem>
           {writable && (
-            <MenubarItem disabled={!online} onClick={() => void checkForUpdatesFromMenu()}>
+            <MenubarItem disabled={!online} onClick={() => void checkForUpdatesFromMenu(session)}>
               Check for Updates{online ? "" : ` — ${NEEDS_CONNECTION}`}
             </MenubarItem>
           )}

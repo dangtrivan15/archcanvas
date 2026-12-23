@@ -1,5 +1,6 @@
 import { useShallow } from "zustand/react/shallow";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useSession } from "@/session";
 import { useFileStore } from "@/store/fileStore";
 import { useCombined } from "@/store/combinedCanvas";
 import { useNavigationStore } from "@/store/navigationStore";
@@ -34,6 +35,7 @@ const DENSITY_CONFIG: Record<StatusBarDensity, {
 };
 
 export function StatusBar() {
+  const session = useSession();
   const currentCanvasId = useNavigationStore((s) => s.currentCanvasId);
   const breadcrumb = useNavigationStore((s) => s.breadcrumb);
   const dirtyCanvases = useFileStore((s) => s.dirtyCanvases);
@@ -211,7 +213,7 @@ export function StatusBar() {
               transition={{ duration: duration.normal, ease: ease.out }}
               className="rounded bg-destructive/10 px-1.5 py-0.5 text-destructive font-medium cursor-pointer"
               title={writeError}
-              onClick={() => useCanvasStore.getState().setWriteError(null)}
+              onClick={() => session.canvas.getState().setWriteError(null)}
             >
               Not saved
             </motion.button>

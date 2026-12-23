@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { defaultSession } from '@/session';
 import { useRegistryStore } from '@/store/registryStore';
 import { useRegistryStatusStore } from '@/shell/registryService';
 import { useUiStore } from '@/store/uiStore';
@@ -36,7 +37,7 @@ describe('Registry › Check for Updates', () => {
   });
 
   it('opens the dialog and says there is nothing to check when nothing is installed', async () => {
-    await checkForUpdatesFromMenu();
+    await checkForUpdatesFromMenu(defaultSession());
     expect(useUiStore.getState().showRegistryStatusDialog).toBe(true);
     expect(useUiStore.getState().notification).toEqual({
       type: 'success',
@@ -47,14 +48,14 @@ describe('Registry › Check for Updates', () => {
   it('reports how many updates the check found', async () => {
     useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
     registryAnswers([{ namespace: 'acme', name: 't0', latestVersion: '1.1.0' }]);
-    await checkForUpdatesFromMenu();
+    await checkForUpdatesFromMenu(defaultSession());
     expect(useUiStore.getState().notification).toEqual({ type: 'success', message: '1 update available.' });
   });
 
   it('says none were found when the check comes back empty', async () => {
     useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
     registryAnswers([]);
-    await checkForUpdatesFromMenu();
+    await checkForUpdatesFromMenu(defaultSession());
     expect(useUiStore.getState().notification).toEqual({
       type: 'success',
       message: 'No updates found for your 2 community node types.',
@@ -65,7 +66,7 @@ describe('Registry › Check for Updates', () => {
     useRegistryStore.setState({ remoteInstalledVersions: installed(1) } as never);
     useRegistryStatusStore.setState({ remoteStatus: 'online' });
     registryUnreachable();
-    await checkForUpdatesFromMenu();
+    await checkForUpdatesFromMenu(defaultSession());
     expect(useUiStore.getState().notification).toEqual({
       type: 'error',
       message: "Couldn't reach the community registry, so updates weren't checked.",
@@ -76,11 +77,11 @@ describe('Registry › Check for Updates', () => {
     useRegistryStore.setState({ remoteInstalledVersions: installed(1) } as never);
     useRegistryStatusStore.setState({ remoteStatus: 'offline' });
     registryAnswers([{ namespace: 'acme', name: 't0', latestVersion: '2.0.0' }]);
-    await checkForUpdatesFromMenu();
+    await checkForUpdatesFromMenu(defaultSession());
     expect(useUiStore.getState().notification).toEqual({ type: 'success', message: '1 update available.' });
 
     registryAnswers([]);
-    await checkForUpdatesFromMenu();
+    await checkForUpdatesFromMenu(defaultSession());
     expect(useUiStore.getState().notification).toEqual({
       type: 'success',
       message: 'No updates found for your 1 community node type.',
@@ -100,7 +101,7 @@ describe('Registry › Check for Updates', () => {
       ),
     );
 
-    const check = checkForUpdatesFromMenu();
+    const check = checkForUpdatesFromMenu(defaultSession());
     useUiStore.getState().closeRegistryStatusDialog();
     answer();
     await check;
@@ -115,7 +116,7 @@ describe('Registry › Check for Updates', () => {
     useFileStore.setState({ source } as never);
     try {
       useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
-      await checkForUpdatesFromMenu();
+      await checkForUpdatesFromMenu(defaultSession());
       const n = useUiStore.getState().notification;
       expect(n).toEqual({ type: 'error', message: VIEW_ONLY_TEXT });
       expect(n?.message).not.toMatch(/No updates found/);

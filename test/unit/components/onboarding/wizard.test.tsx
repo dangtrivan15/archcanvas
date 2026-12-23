@@ -7,8 +7,8 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 const mockCompleteOnboarding = vi.fn();
 
-vi.mock('@/store/fileStore', () => ({
-  useFileStore: Object.assign(
+vi.mock('@/store/fileStore', () => {
+  const store = Object.assign(
     vi.fn((sel: any) =>
       sel({
         fs: null,
@@ -19,8 +19,9 @@ vi.mock('@/store/fileStore', () => ({
         fs: null,
       }),
     },
-  ),
-}));
+  );
+  return { useFileStore: store, createFileStore: () => store };
+});
 
 // The wizard's error banner reads the page's failure; there is none here.
 vi.mock('@/shell/openStore', () => ({
