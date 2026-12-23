@@ -59,6 +59,12 @@ export interface FileStoreState {
   /** Set when the open project's root says `extends: <name>` (patch mode). */
   extendsBase?: string;
 
+  /**
+   * Shows `message` as the session's error and counts the raise, which tells the page to drop what it shows so the
+   * newest failure wins. `status` changes only when given.
+   */
+  raiseError: (message: string, opts?: { status?: 'error' }) => void;
+
   // Existing methods
   openProject: (source: ProjectSource) => Promise<void>;
   /**
@@ -264,9 +270,9 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         // Capabilities are read here, at the moment of use. Onboarding inside a project's own folder would put a
         // second project in it, so that pick is refused.
         const noProject = async () => {
-          if (await isProjectFolderItself(fs)) set({ status: 'error', error: PROJECT_FOLDER_PICKED_TEXT, errorsRaised: get().errorsRaised + 1 });
+          if (await isProjectFolderItself(fs)) get().raiseError(PROJECT_FOLDER_PICKED_TEXT, { status: 'error' });
           else if (sourceWritable(source)) set({ source, fs, status: 'needs_onboarding', error: null, errorsCleared: get().errorsCleared + 1 });
-          else set({ status: 'error', error: NO_PROJECT_TEXT, errorsRaised: get().errorsRaised + 1 });
+          else get().raiseError(NO_PROJECT_TEXT, { status: 'error' });
         };
 
         // 1. Check if archcanvas/ exists
@@ -291,7 +297,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         }
         // Someone else's file: onboarding's template path would overwrite it.
         if (!isProjectManifest(content)) {
-          set({ status: 'error', error: NOT_A_PROJECT_TEXT, errorsRaised: get().errorsRaised + 1 });
+          get().raiseError(NOT_A_PROJECT_TEXT, { status: 'error' });
           return;
         }
 
@@ -315,12 +321,12 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         // 5. Load and display
         await get().loadProject(fs, source);
       } catch (err) {
-        set({
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-          errorsRaised: get().errorsRaised + 1,
-        });
+        get().raiseError(err instanceof Error ? err.message : String(err), { status: 'error' });
       }
+    },
+
+    raiseError: (message, opts) => {
+      set({ error: message, ...(opts?.status ? { status: opts.status } : {}), errorsRaised: get().errorsRaised + 1 });
     },
 
     openingSource: (fs) => (fs === get().fs ? undefined : openedWith.get(fs)),
@@ -384,7 +390,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
 
       if (errors.length > 0) {
         const summary = errors.map((e) => `${e.canvasId}: ${e.error}`).join('; ');
-        set({ error: `Failed to save: ${summary}`, errorsRaised: get().errorsRaised + 1 });
+        get().raiseError(`Failed to save: ${summary}`);
       }
     },
 
@@ -563,11 +569,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
           void base.reload();
         }
       } catch (err) {
-        set({
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-          errorsRaised: get().errorsRaised + 1,
-        });
+        get().raiseError(err instanceof Error ? err.message : String(err), { status: 'error' });
       }
     },
 

@@ -426,7 +426,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
       if (!(await isMissingOrEmpty(fs, MAIN_PATH)) && !isProjectManifest(await fs.readFile(MAIN_PATH))) {
         // Onboarding's own failure is what shows, not an older page failure.
         set({ error: null, errorCard: false });
-        file.setState({ status: 'error', error: NOT_A_PROJECT_TEXT, errorsRaised: file.getState().errorsRaised + 1 });
+        file.getState().raiseError(NOT_A_PROJECT_TEXT, { status: 'error' });
         return;
       }
 
