@@ -1,10 +1,9 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
-import { createSession, defaultSession, type Session } from '@/session';
+import { createSession, type Session } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { snapshotSource } from '@/platform/projectSource';
 import { checkForUpdates, uninstallRemoteNodeDef } from '@/shell/registryService';
-import { useRegistryStore } from '@/store/registryStore';
 import { createTestSession } from '../../helpers/session';
 
 let session: Session;
@@ -74,11 +73,10 @@ class HeldFs extends InMemoryFileSystem {
 }
 
 describe('session types store', () => {
-  it('is a session store: the hook name stays and its statics reach the default session', () => {
+  it('is a session store: each session has its own', () => {
     const a = make();
     expect(a.types).toBe(a.types);
     expect(a.types).not.toBe(make().types);
-    expect(useRegistryStore.getState()).toBe(defaultSession().types.getState());
   });
 
   it('two sessions resolve their own project-local types over the same built-ins', async () => {

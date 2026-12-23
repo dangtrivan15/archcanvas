@@ -1,8 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { stringify } from 'yaml';
-import { createSession, defaultSession, type Session } from '@/session';
-import { useBaseStore } from '@/store/baseStore';
+import { createSession, type Session } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import type { FileSystem } from '@/platform/fileSystem';
@@ -166,10 +165,6 @@ describe('graph store', () => {
     b.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'm', type: 'compute/service' });
     expect(nodeIds(b)).toEqual(['seed', 'm']);
     expect(nodeIds(a)).toEqual(['seed', 'n']);
-  });
-
-  it('keeps the module hooks bound to the default session', () => {
-    expect(useBaseStore.getState()).toBe(defaultSession().base.getState());
   });
 });
 

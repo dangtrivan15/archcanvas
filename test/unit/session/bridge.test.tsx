@@ -3,6 +3,20 @@ import { act, render, screen } from '@testing-library/react';
 import { createSession, defaultSession, SessionProvider, useSession, type Session } from '@/session';
 import { useToolStore } from '@/store/toolStore';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
+import { useBaseStore } from '@/store/baseStore';
+import { useCanvasStore } from '@/store/canvasStore';
+import { useClipboardStore } from '@/store/clipboardStore';
+import { useDiffStore } from '@/store/diffStore';
+import { useDiskSyncStore } from '@/store/diskSyncStore';
+import { useFileStore } from '@/store/fileStore';
+import { useGraphStore } from '@/store/graphStore';
+import { useHistoryStore } from '@/store/historyStore';
+import { useNavigationStore } from '@/store/navigationStore';
+import { usePinActionStore } from '@/store/pinActionStore';
+import { usePlacementStore } from '@/store/placementStore';
+import { useRegistryStore } from '@/store/registryStore';
+import { useValidationStore } from '@/store/validationStore';
+import { useZoneDialogStore } from '@/store/zoneDialogStore';
 
 const SIZE = { width: 140, height: 60 };
 
@@ -11,6 +25,21 @@ beforeEach(() => {
 });
 
 describe('sessionStore statics', () => {
+  it('each of the 16 store hooks reaches its slot on the default session', () => {
+    const hooks = {
+      base: useBaseStore, canvas: useCanvasStore, clipboard: useClipboardStore, diff: useDiffStore,
+      diskSync: useDiskSyncStore, file: useFileStore, graph: useGraphStore, history: useHistoryStore,
+      navigation: useNavigationStore, nodeSize: useNodeSizeStore, pinAction: usePinActionStore,
+      placement: usePlacementStore, types: useRegistryStore, tool: useToolStore,
+      validation: useValidationStore, zoneDialog: useZoneDialogStore,
+    };
+    expect(Object.keys(hooks)).toHaveLength(16);
+    for (const [key, hook] of Object.entries(hooks)) {
+      const slot = defaultSession()[key as keyof typeof hooks];
+      expect(hook.getState(), key).toBe(slot.getState());
+    }
+  });
+
   it('statics reach the default session', () => {
     useToolStore.setState({ mode: 'pan' });
     expect(defaultSession().tool.getState().mode).toBe('pan');
