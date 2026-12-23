@@ -2,11 +2,11 @@ import { createStore, useStore, type StoreApi } from 'zustand';
 import type { BoundStore } from '../session/bridge';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
-import { localFolderSource, type ProjectSource } from '../platform/projectSource';
+import { localFolderSource, NOT_A_PROJECT_TEXT, type ProjectSource } from '../platform/projectSource';
 import { useUiStore } from '../store/uiStore';
-import { isMissingOrEmpty } from '../store/fileStore';
+import type { FileStoreState } from '../store/fileStore';
+import { isMissingOrEmpty } from '../storage/folderFiles';
 import { projectWritable } from '../store/editGate';
-import { NOT_A_PROJECT_TEXT } from '../platform/projectSource';
 import { serializeCanvas } from '../storage/yamlCodec';
 import { PROJECT_FOLDER, MAIN_PATH, isProjectManifest, PROJECT_API_VERSION } from '../core/projectFolder';
 import type { ArchTemplate } from '../core/templates/schema';
@@ -425,6 +425,8 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
       // 0. Never write over someone else's main.yaml: one without the project
       // marker that appeared while the wizard was open is not ours to replace.
       if (!(await isMissingOrEmpty(fs, MAIN_PATH)) && !isProjectManifest(await fs.readFile(MAIN_PATH))) {
+        // Onboarding's own failure is what shows, not an older page failure.
+        set({ error: null, errorCard: false });
         file.setState({ status: 'error', error: NOT_A_PROJECT_TEXT });
         return;
       }
@@ -455,6 +457,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
 
       // 3. Load the project (bypass onboarding checks — user already chose)
       await file.getState().loadProject(fs);
+      if (file.getState().status === 'error') set({ error: null, errorCard: false });
 
       // 4. Update recents (only if loaded successfully)
       if (file.getState().status === 'loaded') {
@@ -469,12 +472,17 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     },
   }));
 
+  /** The session status `copyAndOpen` replaced with 'loading', for a failure to put back. */
+  let statusBeforeCopy: FileStoreState['status'] | null = null;
+
   /** A copy that can't be made or opened: an open project stays, with the reason in its banner; the start screen shows it. */
   function reportCopyFailure(error: string): void {
     const file = currentSession().file;
     const loaded = file.getState().status === 'loaded';
     // `copyAndOpen` put the start screen in "loading"; the failure ends it, and it never becomes the session's error.
-    if (file.getState().status === 'loading') file.setState({ status: 'idle' });
+    // What it replaced comes back, not 'idle': with a project still bound, 'idle' would land on the workbench
+    // and hide the message, while 'error' routes to the start screen's card.
+    if (file.getState().status === 'loading') file.setState({ status: statusBeforeCopy ?? 'idle' });
     store.setState({ error, errorCard: store.getState().errorCard || !loaded });
   }
 
@@ -483,18 +491,26 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     const { getState, setState } = currentSession().file;
     // The start screen says it's working; an open project stays on screen until the copy opens.
     // The counter clears a stale page failure, as a load starting does.
-    if (getState().status !== 'loaded') setState({ status: 'loading', error: null, errorsCleared: getState().errorsCleared + 1 });
+    if (getState().status !== 'loaded') {
+      statusBeforeCopy = getState().status;
+      setState({ status: 'loading', error: null, errorsCleared: getState().errorsCleared + 1 });
+    }
     let meta: CopyMeta;
     try {
       const snapshots = await snapshotStore();
       meta = replaceId === null ? await snapshots.create(picked) : await snapshots.replace(replaceId, picked);
     } catch (err) {
       reportCopyFailure(copyFailure(err));
+      statusBeforeCopy = null;
       return;
     }
     // Listed as soon as it exists: the entry is the way to reopen, replace or remove it, even if it then fails to open.
     store.getState().addRecent(copyEntry(meta));
-    await store.getState().openCopy(meta.id);
+    try {
+      await store.getState().openCopy(meta.id);
+    } finally {
+      statusBeforeCopy = null;
+    }
   }
   // One failure line used to serve the page and the project: whatever clears the project's (a load starts or
   // succeeds, a save succeeds, onboarding is cancelled) clears the page's. Subscribed on first use, not at import.

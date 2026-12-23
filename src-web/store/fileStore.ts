@@ -118,12 +118,6 @@ async function isProjectFolderItself(fs: FileSystem): Promise<boolean> {
   }
 }
 
-/** True when `path` does not exist or holds only whitespace. */
-export async function isMissingOrEmpty(fs: FileSystem, path: string): Promise<boolean> {
-  if (!(await fs.exists(path))) return true;
-  return (await fs.readFile(path)).trim() === '';
-}
-
 /** The text on disk, or undefined when the file is absent or unreadable. */
 async function readDiskVersion(fs: FileSystem, path: string): Promise<string | undefined> {
   // Some stub filesystems return '' for every path, so absence is decided by exists().

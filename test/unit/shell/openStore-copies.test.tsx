@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import {
   useOpenStore,
   setSnapshotStore,
@@ -10,12 +10,22 @@ import { currentSession } from '@/shell/currentSession';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { memorySource } from '@/platform/projectSource';
+import { memorySource, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
+import { TemplatePickerDialogWrapper } from '@/components/templates/TemplatePickerDialogWrapper';
+import { App } from '@/App';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { createSnapshotStore, memorySnapshotRoot, type CopyMeta, type MetaStore } from '@/shell/snapshot';
-import { applyTemplate } from '@/core/templates/apply';
-import type { ArchTemplate } from '@/core/templates/schema';
 import { pick } from '../../shell/snapshot/pickedFiles';
+
+const template = {
+  id: 't', name: 'T', description: '', tags: [],
+  canvas: { project: { name: 'T' }, nodes: [], edges: [], entities: [] },
+};
+vi.mock('@/components/templates/TemplatePickerDialog', () => ({
+  TemplatePickerDialog: ({ onSelect }: { onSelect: (t: unknown) => Promise<void> }) => (
+    <button onClick={() => void onSelect(template)}>Pick template</button>
+  ),
+}));
 
 // The page's side of copies, the replace prompt and onboarding.
 
@@ -176,20 +186,71 @@ describe('a stale page error', () => {
     expect(useOpenStore.getState().error).toBeNull();
   });
 
-  it('clears when a template is applied to the open project (TemplatePickerDialogWrapper: apply, then load)', async () => {
+  it('clears when a template is applied through the template picker', async () => {
     const fs = new InMemoryFileSystem('Tpl');
     fs.seed({ 'archcanvas/main.yaml': SHOP });
     await file.getState().openProject(memorySource(fs));
     useOpenStore.setState({ error: 'Permission denied. Please try again.', errorCard: false });
-    const template = {
-      id: 't', name: 'T', description: '', tags: [],
-      canvas: { project: { name: 'T' }, nodes: [], edges: [], entities: [] },
-    } as unknown as ArchTemplate;
+    render(<TemplatePickerDialogWrapper />);
 
-    await applyTemplate(fs, template);
-    await file.getState().loadProject(fs);
+    fireEvent.click(screen.getByText('Pick template'));
 
+    await waitFor(() => expect(useOpenStore.getState().error).toBeNull());
     expect(file.getState().status).toBe('loaded');
+  });
+});
+
+describe('a copy failure with a project still bound', () => {
+  it('after a failed load shows the card with its message, not the old workbench', async () => {
+    const first = new InMemoryFileSystem('First');
+    first.seed({ 'archcanvas/main.yaml': SHOP });
+    await file.getState().openProject(memorySource(first));
+    // A second open fails to load: status 'error', the first project's fs still bound.
+    const broken = new InMemoryFileSystem('Broken');
+    broken.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nnodes: [oops' });
+    await file.getState().openProject(memorySource(broken));
+    expect(file.getState().status).toBe('error');
+    expect(file.getState().fs).toBe(first);
+
+    setSnapshotStore(createSnapshotStore({
+      root: async () => memorySnapshotRoot(root),
+      meta: { ...meta, put: async () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } },
+      ensure: { fetch: offline, tokenFor: async () => undefined },
+    }));
+    await useOpenStore.getState().pickCopy(shopFolder());
+
+    expect(file.getState().status).not.toBe('idle');
+    expect(file.getState().status).toBe('error');
+    render(<App />);
+    expect(screen.getByRole('alert')).toHaveTextContent(COPY_NO_SPACE_TEXT);
+  });
+});
+
+describe('onboarding failures replace a stale page error', () => {
+  it('a main.yaml that is not ours shows onboarding\'s message', async () => {
+    const fs = new InMemoryFileSystem('Fresh');
+    await file.getState().openProject(memorySource(fs));
+    fs.seed({ 'archcanvas/main.yaml': 'name: someone else\n' });
+    useOpenStore.setState({ error: "Couldn't open the folder: stale", errorCard: true });
+
+    await useOpenStore.getState().completeOnboarding('blank');
+
     expect(useOpenStore.getState().error).toBeNull();
+    expect(file.getState().error).toBe(NOT_A_PROJECT_TEXT);
+  });
+
+  it('a load that fails shows the load message', async () => {
+    const fs = new InMemoryFileSystem('Fresh');
+    await file.getState().openProject(memorySource(fs));
+    useOpenStore.setState({ error: "Couldn't open the folder: stale", errorCard: true });
+    vi.spyOn(file.getState(), 'loadProject').mockImplementation(async () => {
+      file.setState({ status: 'error', error: 'load failed' });
+    });
+
+    await useOpenStore.getState().completeOnboarding('blank');
+
+    expect(useOpenStore.getState().error).toBeNull();
+    expect(useOpenStore.getState().errorCard).toBe(false);
+    expect(file.getState().error).toBe('load failed');
   });
 });
