@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import type { CanvasNodeData } from '@/components/canvas/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { InlineNode, RefNode } from '@/types/schema';
@@ -73,6 +73,13 @@ vi.mock('@/store/canvasStore', () => {
 
 // Import AFTER mocks are registered
 import { NodeRenderer } from '@/components/nodes/NodeRenderer';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 // ------------------------------------------------------------------ helpers
 
@@ -128,68 +135,68 @@ describe('NodeRenderer', () => {
   });
 
   it('renders the displayName for an InlineNode', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode({ displayName: 'My API Service' }),
           nodeDef: makeNodeDef(),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     expect(container.textContent).toContain('My API Service');
   });
 
   it('falls back to node.id when displayName is missing', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode({ displayName: undefined }),
           nodeDef: makeNodeDef(),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     expect(container.textContent).toContain('node-1');
   });
 
   it('applies the correct shape class from NodeDef metadata', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef({ shape: 'cylinder' }),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('node-shape-cylinder');
   });
 
   it('applies node-shape-pipe for shape pipe', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef({ shape: 'pipe' }),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('node-shape-pipe');
   });
 
   it('defaults to rectangle shape when nodeDef is undefined', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: undefined,
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('node-shape-rectangle');
@@ -197,42 +204,42 @@ describe('NodeRenderer', () => {
 
   it('applies selected class when the node id is in canvasStore.selectedNodeIds', () => {
     selectedIdsForTest.add('node-1');
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef(),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('selected');
   });
 
   it('does not apply selected class when the node id is not in canvasStore.selectedNodeIds', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef(),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).not.toContain('selected');
   });
 
   it('renders ref-node class and resolves displayName from fileStore for ref nodes', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeRefNode({ id: 'known-canvas', ref: 'known-canvas.yaml' }),
           nodeDef: undefined,
           isRef: true,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('ref-node');
@@ -241,54 +248,54 @@ describe('NodeRenderer', () => {
   });
 
   it('falls back to node id when canvas not found in fileStore', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeRefNode({ id: 'unknown-canvas', ref: 'unknown-canvas.yaml' }),
           nodeDef: undefined,
           isRef: true,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     expect(container.textContent).toContain('unknown-canvas');
   });
 
   it('renders a warning indicator when nodeDef is undefined for inline node', () => {
-    render(
+    renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: undefined,
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     expect(screen.getByRole('alert')).toBeDefined();
     expect(screen.getByRole('alert').textContent).toContain('Unknown type');
   });
 
   it('does not render warning indicator when nodeDef is defined', () => {
-    render(
+    renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef(),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('renders source and target handle elements', () => {
-    render(
+    renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef(),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     expect(screen.getByTestId('handle-source')).toBeDefined();
     expect(screen.getByTestId('handle-target')).toBeDefined();
@@ -301,8 +308,8 @@ describe('NodeRenderer', () => {
       isRef: true,
     };
 
-    const { container } = render(
-      <NodeRenderer {...makeProps(data) as Parameters<typeof NodeRenderer>[0]} />,
+    const { container } = renderInSession(
+      <NodeRenderer {...makeProps(data) as Parameters<typeof NodeRenderer>[0]} />, session
     );
 
     // SubsystemPreview was removed; no .subsystem-preview element should exist
@@ -319,8 +326,8 @@ describe('NodeRenderer', () => {
       isRef: true,
     };
 
-    const { container } = render(
-      <NodeRenderer {...makeProps(data) as Parameters<typeof NodeRenderer>[0]} />,
+    const { container } = renderInSession(
+      <NodeRenderer {...makeProps(data) as Parameters<typeof NodeRenderer>[0]} />, session
     );
 
     // NodeResizer was removed; neither the testid nor the class should appear
@@ -335,8 +342,8 @@ describe('NodeRenderer', () => {
       isRef: true,
     };
 
-    const { container } = render(
-      <NodeRenderer {...makeProps(data) as Parameters<typeof NodeRenderer>[0]} />,
+    const { container } = renderInSession(
+      <NodeRenderer {...makeProps(data) as Parameters<typeof NodeRenderer>[0]} />, session
     );
 
     // The ref-node container renders correctly; diffStore has no data so the
@@ -346,56 +353,56 @@ describe('NodeRenderer', () => {
   });
 
   it('sets data-ns attribute for inline nodes with known namespace', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode({ type: 'data/database' }),
           nodeDef: makeNodeDef({ namespace: 'data' }),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.getAttribute('data-ns')).toBe('data');
   });
 
   it('does not set data-ns for ref nodes', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeRefNode({ id: 'known-canvas', ref: 'known-canvas.yaml' }),
           nodeDef: undefined,
           isRef: true,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.getAttribute('data-ns')).toBeNull();
   });
 
   it('does not set data-ns for unknown namespace prefix', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode({ type: 'custom/widget' }),
           nodeDef: undefined,
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.getAttribute('data-ns')).toBeNull();
   });
 
   it('sets CSS custom properties when node has per-instance color', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode({ color: '#ff6b6b' }),
           nodeDef: makeNodeDef(),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     // Per-instance colors are set as CSS custom properties so the cascade
@@ -408,14 +415,14 @@ describe('NodeRenderer', () => {
   });
 
   it('does not set instance color custom properties when node has no color', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef(),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.style.getPropertyValue('--node-instance-bg')).toBe('');
@@ -423,14 +430,14 @@ describe('NodeRenderer', () => {
   });
 
   it('applies new built-in shape class for diamond', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef({ shape: 'diamond' }),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('node-shape-diamond');
@@ -438,14 +445,14 @@ describe('NodeRenderer', () => {
 
   it('applies node-shape-custom class and passes a custom shape polygon to its layers, not the node', () => {
     const customShape = { clipPath: 'polygon(50% 0%, 100% 100%, 0% 100%)' };
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef: makeNodeDef({ shape: customShape as any }),
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('node-shape-custom');
@@ -464,14 +471,14 @@ describe('NodeRenderer', () => {
       ],
     };
 
-    render(
+    renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
           nodeDef,
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     // Named ports replace the default handles

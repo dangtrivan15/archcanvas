@@ -1,8 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import { ContextMenu } from '@/components/shared/ContextMenu';
 import { CanvasKey } from '@/components/canvas/CanvasKey';
 import { useUiStore } from '@/store/uiStore';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const initial = useUiStore.getState();
 
@@ -45,8 +52,8 @@ describe('ContextMenu Escape', () => {
   it('closes only the menu when the Key was opened first', () => {
     useUiStore.setState({ showCanvasKey: true });
     const onClose = vi.fn();
-    render(<CanvasKey />);
-    render(menu(onClose));
+    renderInSession(<CanvasKey />, session);
+    renderInSession(menu(onClose), session);
     pressEscape();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(useUiStore.getState().showCanvasKey).toBe(true);
@@ -56,8 +63,8 @@ describe('ContextMenu Escape', () => {
   it('closes only the menu when the menu was opened first', () => {
     useUiStore.setState({ showCanvasKey: true });
     const onClose = vi.fn();
-    render(menu(onClose));
-    render(<CanvasKey />);
+    renderInSession(menu(onClose), session);
+    renderInSession(<CanvasKey />, session);
     pressEscape();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(useUiStore.getState().showCanvasKey).toBe(true);
@@ -66,7 +73,7 @@ describe('ContextMenu Escape', () => {
 
   it('still lets Escape close the Key when no menu is open', () => {
     useUiStore.setState({ showCanvasKey: true });
-    render(<CanvasKey />);
+    renderInSession(<CanvasKey />, session);
     pressEscape();
     expect(useUiStore.getState().showCanvasKey).toBe(false);
   });

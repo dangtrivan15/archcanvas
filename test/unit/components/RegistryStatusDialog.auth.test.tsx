@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { screen, act } from '@testing-library/react';
 import { RegistryStatusDialog } from '@/components/RegistryStatusDialog';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
 
 // Mock lucide-react icons
 vi.mock('lucide-react', () => ({
@@ -114,6 +116,11 @@ vi.mock('@/components/ui/dialog', () => ({
     <p data-testid="dialog-description">{children}</p>,
 }));
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 describe('RegistryStatusDialog — auth integration', () => {
   beforeEach(() => {
     keycloakConfigured = false;
@@ -144,13 +151,13 @@ describe('RegistryStatusDialog — auth integration', () => {
 
   it('AuthStatusSection renders null when env vars absent (keycloak not configured)', () => {
     keycloakConfigured = false;
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.queryByTestId('auth-status-section')).toBeNull();
   });
 
   it('AuthStatusSection renders when keycloak is configured', () => {
     keycloakConfigured = true;
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.getByTestId('auth-status-section')).toBeInTheDocument();
   });
 
@@ -171,7 +178,7 @@ describe('RegistryStatusDialog — auth integration', () => {
         },
       ],
     };
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     // ContextMenuTrigger should be present
     expect(screen.getAllByTestId('context-menu').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('generic', { hidden: true })
@@ -194,7 +201,7 @@ describe('RegistryStatusDialog — auth integration', () => {
         },
       ],
     };
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.queryByTestId('context-menu')).toBeNull();
   });
 
@@ -215,13 +222,13 @@ describe('RegistryStatusDialog — auth integration', () => {
         },
       ],
     };
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.queryByTestId('context-menu')).toBeNull();
   });
 
   it('renders notification banner when notification is set', () => {
     uiState.notification = { message: 'Published!', type: 'success' };
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.getByRole('status').textContent).toContain('Published!');
   });
 
@@ -230,7 +237,7 @@ describe('RegistryStatusDialog — auth integration', () => {
     const clearNotification = vi.fn();
     uiState.notification = { message: 'Done!', type: 'success' };
     uiState.clearNotification = clearNotification;
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(clearNotification).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(4000); });
     expect(clearNotification).toHaveBeenCalledOnce();

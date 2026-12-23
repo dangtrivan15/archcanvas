@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import type { ResolvedProject, LoadedCanvas } from '@/storage/fileResolver';
 import type { Canvas, Entity } from '@/types/schema';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -65,6 +65,13 @@ vi.mock('@/store/graphStore', () => ({
 // ---------------------------------------------------------------------------
 
 import { EntityPanel } from '@/components/panels/EntityPanel';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -127,7 +134,7 @@ describe('EntityPanel', () => {
 
   it('renders "No project loaded" when project is null', () => {
     mockProject = null;
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
     expect(screen.getByText('No project loaded')).toBeInTheDocument();
   });
 
@@ -138,7 +145,7 @@ describe('EntityPanel', () => {
         { name: 'Order' },
       ],
     });
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
 
     expect(screen.getByText('UserAccount')).toBeInTheDocument();
     expect(screen.getByText('Order')).toBeInTheDocument();
@@ -153,7 +160,7 @@ describe('EntityPanel', () => {
         { name: 'UserProfile' },
       ],
     });
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
 
     const input = screen.getByPlaceholderText('Filter entities...');
     fireEvent.change(input, { target: { value: 'user' } });
@@ -165,7 +172,7 @@ describe('EntityPanel', () => {
 
   it('shows "No entities in this scope" when canvas has no entities', () => {
     mockProject = makeProject({ rootEntities: [] });
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
     expect(screen.getByText('No entities in this scope')).toBeInTheDocument();
   });
 
@@ -183,7 +190,7 @@ describe('EntityPanel', () => {
         },
       ],
     });
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
 
     // Click to expand
     const button = screen.getByText('UserAccount').closest('button')!;
@@ -203,7 +210,7 @@ describe('EntityPanel', () => {
         { name: 'OrphanEntity' },
       ],
     });
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
 
     // Click to expand
     const button = screen.getByText('OrphanEntity').closest('button')!;
@@ -218,7 +225,7 @@ describe('EntityPanel', () => {
         { name: 'UserAccount', codeRefs: ['src/models/user.ts'] },
       ],
     });
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
 
     const button = screen.getByText('UserAccount').closest('button')!;
 
@@ -239,7 +246,7 @@ describe('EntityPanel', () => {
       ],
     });
     mockCurrentCanvasId = 'child-1';
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
 
     expect(screen.getByText('ChildEntity')).toBeInTheDocument();
     expect(screen.queryByText('RootEntity')).not.toBeInTheDocument();
@@ -253,7 +260,7 @@ describe('EntityPanel', () => {
         { from: { node: 'c' }, to: { node: 'd' }, entities: ['SharedEntity'] },
       ],
     });
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
 
     const button = screen.getByText('SharedEntity').closest('button')!;
     fireEvent.click(button);
@@ -272,7 +279,7 @@ describe('EntityPanel', () => {
           { name: 'Order', description: 'A purchase order' },
         ],
       });
-      render(<EntityPanel />);
+      renderInSession(<EntityPanel />, session);
     }
 
     it('shows create form when New Entity button is clicked', () => {
@@ -329,7 +336,7 @@ describe('EntityPanel', () => {
           { name: 'Order', description: 'A purchase order', codeRefs: ['src/order.ts'] },
         ],
       });
-      render(<EntityPanel />);
+      renderInSession(<EntityPanel />, session);
     }
 
     it('shows edit form when edit button clicked on expanded entity', () => {
@@ -373,7 +380,7 @@ describe('EntityPanel', () => {
         rootEntities: [{ name: 'Order', codeRefs: { append: ['src/order.ts'] } } as unknown as Entity],
         rootEdges: [{ from: { node: 'a' }, to: { node: 'b' }, entities: { append: ['Order'] } } as never],
       });
-      render(<EntityPanel />);
+      renderInSession(<EntityPanel />, session);
       fireEvent.click(screen.getByText('Order').closest('button')!);
     }
 
@@ -409,7 +416,7 @@ describe('EntityPanel', () => {
           { name: 'Order', description: 'A purchase order' },
         ],
       });
-      render(<EntityPanel />);
+      renderInSession(<EntityPanel />, session);
     }
 
     it('deletes entity not in use', () => {
