@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { LeftToolbar } from '@/components/layout/LeftToolbar';
@@ -10,6 +10,12 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource } from '@/platform/projectSource';
 import { createTestSession, renderInSession } from '../../helpers/session';
 import type { Session } from '@/session';
+
+// The page's open store reaches the website's session when it is built. These tests only read its recent list.
+vi.mock('@/shell/openStore', () => {
+  const state = { recentProjects: [], open: () => {}, openRecent: () => {}, openCopy: () => {} };
+  return { useOpenStore: Object.assign((select?: (s: typeof state) => unknown) => (select ? select(state) : state), { getState: () => state }) };
+});
 
 let session: Session;
 beforeEach(() => {
