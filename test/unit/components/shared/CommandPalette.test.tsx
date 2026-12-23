@@ -138,6 +138,7 @@ vi.mock('@/store/navigationStore', () => ({
   useNavigationStore: {
     getState: () => mockNavigationState,
   },
+  createNavigationStore: () => ({ getState: () => mockNavigationState }),
 }));
 
 const mockRootCanvas = {
@@ -180,6 +181,7 @@ vi.mock('@/store/fileStore', () => ({
   useFileStore: {
     getState: () => mockFileState,
   },
+  createFileStore: () => ({ getState: () => mockFileState }),
 }));
 vi.mock('@/shell/openStore', () => ({
   useOpenStore: {
@@ -235,26 +237,28 @@ vi.mock('@/store/editGate', async (importOriginal) => ({
   useProjectWritable: () => true,
 }));
 
+const mockRegistryState = {
+  search: (query: string) => {
+    if (!query) return allNodeDefs;
+    const q = query.toLowerCase();
+    return allNodeDefs.filter(
+      (d) =>
+        d.metadata.name.includes(q) ||
+        d.metadata.namespace.includes(q) ||
+        (d.metadata.displayName ?? '').toLowerCase().includes(q),
+    );
+  },
+  resolve: (typeKey: string) => {
+    return allNodeDefs.find(
+      (d) => `${d.metadata.namespace}/${d.metadata.name}` === typeKey,
+    ) ?? null;
+  },
+};
 vi.mock('@/store/registryStore', () => ({
   useRegistryStore: {
-    getState: () => ({
-      search: (query: string) => {
-        if (!query) return allNodeDefs;
-        const q = query.toLowerCase();
-        return allNodeDefs.filter(
-          (d) =>
-            d.metadata.name.includes(q) ||
-            d.metadata.namespace.includes(q) ||
-            (d.metadata.displayName ?? '').toLowerCase().includes(q),
-        );
-      },
-      resolve: (typeKey: string) => {
-        return allNodeDefs.find(
-          (d) => `${d.metadata.namespace}/${d.metadata.name}` === typeKey,
-        ) ?? null;
-      },
-    }),
+    getState: () => mockRegistryState,
   },
+  createTypesStore: () => ({ getState: () => mockRegistryState }),
 }));
 
 const mockCanvasState = {
@@ -267,6 +271,7 @@ vi.mock('@/store/canvasStore', () => ({
   useCanvasStore: {
     getState: () => mockCanvasState,
   },
+  createCanvasStore: () => ({ getState: () => mockCanvasState }),
 }));
 
 const mockGraphState = {
@@ -292,6 +297,7 @@ vi.mock('@/store/historyStore', () => ({
   useHistoryStore: {
     getState: () => mockHistoryState,
   },
+  createHistoryStore: () => ({ getState: () => mockHistoryState }),
 }));
 
 const mockUiState = {
@@ -313,6 +319,7 @@ vi.mock('@/store/toolStore', () => ({
   useToolStore: {
     getState: () => mockToolState,
   },
+  createToolStore: () => ({ getState: () => mockToolState }),
 }));
 
 const mockPins = vi.hoisted(() => ({
@@ -593,7 +600,8 @@ describe('CommandPalette', () => {
 
   it('clicking a node type calls createNodeFromType and closes', async () => {
     const onClose = vi.fn();
-    renderPalette(true, onClose);
+    const session = defaultSession();
+    renderPalette(true, onClose, session);
     await setQuery('service');
     const typesGroup = screen.getByTestId('cmdk-group-Node types');
     const serviceItem = Array.from(
@@ -603,11 +611,8 @@ describe('CommandPalette', () => {
     await act(async () => {
       fireEvent.click(serviceItem!);
     });
-    expect(createNodeFromType).toHaveBeenCalledWith(
-      expect.objectContaining({ view: expect.any(Object) }),
-      'root',
-      'compute/service',
-    );
+    expect(vi.mocked(createNodeFromType).mock.calls[0][0]).toBe(session);
+    expect(vi.mocked(createNodeFromType).mock.calls[0].slice(1)).toEqual(['root', 'compute/service']);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -665,7 +670,8 @@ describe('CommandPalette', () => {
 
   it('+ prefix: clicking a node type calls createNodeFromType', async () => {
     const onClose = vi.fn();
-    renderPalette(true, onClose);
+    const session = defaultSession();
+    renderPalette(true, onClose, session);
     await setQuery('+');
     const typesGroup = screen.getByTestId('cmdk-group-Node types');
     const serviceItem = Array.from(
@@ -673,11 +679,8 @@ describe('CommandPalette', () => {
     ).find((el) => el.textContent?.includes('Service'));
     expect(serviceItem).toBeDefined();
     await act(async () => { fireEvent.click(serviceItem!); });
-    expect(createNodeFromType).toHaveBeenCalledWith(
-      expect.objectContaining({ view: expect.any(Object) }),
-      'root',
-      'compute/service',
-    );
+    expect(vi.mocked(createNodeFromType).mock.calls[0][0]).toBe(session);
+    expect(vi.mocked(createNodeFromType).mock.calls[0].slice(1)).toEqual(['root', 'compute/service']);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
