@@ -6,6 +6,8 @@ const ERROR_CLEAR_MS = 5000;
 
 /** One pending error-clear timer per session, so disposing a session can cancel its own. */
 const errorTimers = new WeakMap<Session, ReturnType<typeof setTimeout>>();
+/** Sessions whose cleanup is already registered: it covers every later timer too. */
+const cleanupOwned = new WeakSet<Session>();
 
 /** Recompute whether the diff feature is available (a .git is exposed). */
 export async function refreshDiffAvailability(session: Session): Promise<void> {
@@ -64,17 +66,17 @@ export async function runGitDiff(session: Session, ref: string = 'HEAD'): Promis
 }
 
 function scheduleErrorClear(session: Session): void {
-  const previous = errorTimers.get(session);
-  if (previous === undefined) {
+  if (!cleanupOwned.has(session)) {
     // First arm: tie the timer's lifetime to the session's.
+    cleanupOwned.add(session);
     session.own(() => {
       const pending = errorTimers.get(session);
       if (pending !== undefined) clearTimeout(pending);
       errorTimers.delete(session);
     });
-  } else {
-    clearTimeout(previous);
   }
+  const previous = errorTimers.get(session);
+  if (previous !== undefined) clearTimeout(previous);
   errorTimers.set(
     session,
     setTimeout(() => {

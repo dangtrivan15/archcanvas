@@ -98,4 +98,19 @@ describe('git diff per session', () => {
     expect(b.diff.getState().error).toBeNull();
     expect(b.diff.getState().loading).toBe(false);
   });
+
+  it('registers one cleanup per session across timer fire cycles', async () => {
+    const s = fresh();
+    s.diff.setState({ available: true });
+    isRepository.mockResolvedValue(false);
+    const own = vi.spyOn(s, 'own');
+
+    await toggleDiffOverlay(s);
+    await vi.advanceTimersByTimeAsync(5000);
+    await toggleDiffOverlay(s);
+    expect(own).toHaveBeenCalledTimes(1);
+
+    s.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
