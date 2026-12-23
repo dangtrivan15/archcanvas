@@ -1,20 +1,26 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { LeftToolbar } from '@/components/layout/LeftToolbar';
 import { TopMenubar } from '@/components/layout/TopMenubar';
 import { ViewOnlyChip } from '@/components/layout/ViewOnlyChip';
 import { ContextMenu } from '@/components/shared/ContextMenu';
 import { CommandPalette } from '@/components/shared/CommandPalette';
-import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource } from '@/platform/projectSource';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const DETAIL = '19 Dec 2026, 14:05';
 
 function openAs(mode: 'writable' | 'view-only') {
   const fs = new InMemoryFileSystem('p');
-  useFileStore.setState({
+  session.file.setState({
     source: mode === 'writable' ? memorySource(fs) : snapshotSource(fs, 'p', DETAIL),
   });
 }
@@ -26,19 +32,19 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  useFileStore.setState({ source: null });
+  session.file.setState({ source: null });
 });
 
 describe('ViewOnlyChip', () => {
   it('renders nothing when the project is writable', () => {
     openAs('writable');
-    render(<ViewOnlyChip />);
+    renderInSession(<ViewOnlyChip />, session);
     expect(screen.queryByText('View only')).toBeNull();
   });
 
   it('says "View only" and, on tap, what it means with the copy date', async () => {
     openAs('view-only');
-    render(<ViewOnlyChip />);
+    renderInSession(<ViewOnlyChip />, session);
     fireEvent.click(screen.getByRole('button', { name: 'View only' }));
     const detail = await screen.findAllByText(`A copy from ${DETAIL}. Changes can't be saved here.`);
     expect(detail.length).toBeGreaterThan(0);
@@ -46,7 +52,7 @@ describe('ViewOnlyChip', () => {
 
   it('follows the capabilities when they change', () => {
     openAs('view-only');
-    render(<ViewOnlyChip />);
+    renderInSession(<ViewOnlyChip />, session);
     expect(screen.getByText('View only')).toBeTruthy();
     act(() => openAs('writable'));
     expect(screen.queryByText('View only')).toBeNull();
@@ -59,13 +65,13 @@ describe('LeftToolbar', () => {
 
   it('writable: shows every tool', () => {
     openAs('writable');
-    render(<TooltipProvider><LeftToolbar /></TooltipProvider>);
+    renderInSession(<TooltipProvider><LeftToolbar /></TooltipProvider>, session);
     for (const name of [...EDIT, ...VIEW]) expect(screen.getByRole('button', { name })).toBeTruthy();
   });
 
   it('view-only: no Add Node, Auto Layout, Undo or Redo; the view tools stay', () => {
     openAs('view-only');
-    render(<TooltipProvider><LeftToolbar /></TooltipProvider>);
+    renderInSession(<TooltipProvider><LeftToolbar /></TooltipProvider>, session);
     for (const name of EDIT) expect(screen.queryByRole('button', { name })).toBeNull();
     for (const name of VIEW) expect(screen.getByRole('button', { name })).toBeTruthy();
   });
@@ -75,7 +81,7 @@ describe('TopMenubar', () => {
   /** A fresh menubar with `name` open, so one menu's items never hide another's. */
   function withMenuOpen(name: string) {
     cleanup();
-    render(<TopMenubar />);
+    renderInSession(<TopMenubar />, session);
     fireEvent.keyDown(screen.getByRole('menuitem', { name }), { key: 'Enter' });
   }
   const item = (name: string | RegExp) => screen.queryByRole('menuitem', { name });
@@ -118,14 +124,14 @@ describe('ContextMenu', () => {
 
   it('writable: a node offers Delete', () => {
     openAs('writable');
-    render(<ContextMenu {...handlers} menu={menu({ kind: 'inlineNode', nodeId: 'a', nodeData } as never)} />);
+    renderInSession(<ContextMenu {...handlers} menu={menu({ kind: 'inlineNode', nodeId: 'a', nodeData } as never)} />, session);
     expect(screen.getByText('Delete')).toBeTruthy();
     expect(screen.getByText('Add Note')).toBeTruthy();
   });
 
   it('view-only: a node, a reference node, an edge and the canvas offer view items only', () => {
     openAs('view-only');
-    const { rerender } = render(<ContextMenu {...handlers} menu={menu({ kind: 'inlineNode', nodeId: 'a', nodeData } as never)} />);
+    const { rerender } = renderInSession(<ContextMenu {...handlers} menu={menu({ kind: 'inlineNode', nodeId: 'a', nodeData } as never)} />, session);
     expect(screen.getByText('View Properties')).toBeTruthy();
     for (const t of ['Delete', 'Add Note', 'Edit Properties']) expect(screen.queryByText(t)).toBeNull();
 
@@ -153,14 +159,14 @@ describe('CommandPalette', () => {
 
   it('writable: lists the edit commands', () => {
     openAs('writable');
-    render(<CommandPalette open onClose={() => {}} />);
+    renderInSession(<CommandPalette open onClose={() => {}} />, session);
     const options = paletteOptions();
     for (const t of [...EDIT, ...VIEW]) expect(has(options, t), t).toBe(true);
   });
 
   it('view-only: no edit commands, the view commands stay', () => {
     openAs('view-only');
-    render(<CommandPalette open onClose={() => {}} />);
+    renderInSession(<CommandPalette open onClose={() => {}} />, session);
     const options = paletteOptions();
     for (const t of EDIT) expect(has(options, t), t).toBe(false);
     for (const t of VIEW) expect(has(options, t), t).toBe(true);
@@ -168,16 +174,16 @@ describe('CommandPalette', () => {
 
   it('view-only: the "+" prefix offers no node types and the subsystem picker is empty', () => {
     openAs('view-only');
-    const { unmount } = render(<CommandPalette open onClose={() => {}} initialInput="+" />);
+    const { unmount } = renderInSession(<CommandPalette open onClose={() => {}} initialInput="+" />, session);
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     unmount();
-    render(<CommandPalette open onClose={() => {}} mode="subsystem" />);
+    renderInSession(<CommandPalette open onClose={() => {}} mode="subsystem" />, session);
     expect(screen.queryAllByRole('option')).toHaveLength(0);
   });
 
   it('view-only: node types are not offered when searching either', () => {
     openAs('view-only');
-    render(<CommandPalette open onClose={() => {}} />);
+    renderInSession(<CommandPalette open onClose={() => {}} />, session);
     expect(screen.queryAllByRole('option').some((o) => o.getAttribute('data-value')?.startsWith('nodetype:'))).toBe(false);
   });
 });

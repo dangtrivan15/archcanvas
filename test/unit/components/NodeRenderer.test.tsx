@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render } from '@testing-library/react';
 
 // Mock @xyflow/react before importing components
 vi.mock('@xyflow/react', () => ({
@@ -19,7 +18,13 @@ vi.mock('@/store/diffStore', () => {
 });
 
 import { NodeRenderer } from '@/components/nodes/NodeRenderer';
-import { useFileStore } from '@/store/fileStore';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const makeProps = (overrides: Record<string, any> = {}) => ({
   id: 'test',
@@ -47,15 +52,15 @@ const makeProps = (overrides: Record<string, any> = {}) => ({
 
 describe('NodeRenderer container mode', () => {
   beforeEach(() => {
-    useFileStore.setState({ project: null } as any);
+    session.file.setState({ project: null } as any);
   });
 
   it('renders ref-node with container shape class', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer {...makeProps({
         node: { id: 'test-ref', ref: 'test-ref.yaml', position: { x: 0, y: 0 } },
         isRef: true,
-      }) as any} />
+      }) as any} />, session
     );
     const node = container.querySelector('.arch-node');
     expect(node?.classList.contains('node-shape-container')).toBe(true);
@@ -63,19 +68,19 @@ describe('NodeRenderer container mode', () => {
   });
 
   it('does not use container shape for inline nodes', () => {
-    const { container } = render(
-      <NodeRenderer {...makeProps() as any} />
+    const { container } = renderInSession(
+      <NodeRenderer {...makeProps() as any} />, session
     );
     const node = container.querySelector('.arch-node');
     expect(node?.classList.contains('node-shape-container')).toBe(false);
   });
 
   it('does not render SubsystemPreview for ref-nodes (compact mode)', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer {...makeProps({
         node: { id: 'test-ref', ref: 'test-ref.yaml', position: { x: 0, y: 0 } },
         isRef: true,
-      }) as any} />
+      }) as any} />, session
     );
     // SubsystemPreview mini-canvas was removed; only compact styling remains
     const preview = container.querySelector('.subsystem-preview');
@@ -86,12 +91,12 @@ describe('NodeRenderer container mode', () => {
   });
 
   it('does not render NodeResizer for ref-nodes even when selected', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer {...makeProps({
         node: { id: 'test-ref', ref: 'test-ref.yaml', position: { x: 0, y: 0 } },
         isRef: true,
         isSelected: true,
-      }) as any} />
+      }) as any} />, session
     );
     // NodeResizer was removed along with auto-sizing; ref-nodes are now compact fixed-size
     const resizer = container.querySelector('[data-testid="node-resizer"]');
@@ -99,8 +104,8 @@ describe('NodeRenderer container mode', () => {
   });
 
   it('does not render NodeResizer for inline nodes', () => {
-    const { container } = render(
-      <NodeRenderer {...makeProps() as any} />
+    const { container } = renderInSession(
+      <NodeRenderer {...makeProps() as any} />, session
     );
     const resizer = container.querySelector('[data-testid="node-resizer"]');
     expect(resizer).toBeNull();

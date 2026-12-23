@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act } from '@testing-library/react';
 import { NodeDefDetailView } from '@/components/registry/NodeDefDetailView';
 import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { RemoteNodeDefDetail } from '@/core/registry/remoteRegistry';
 import type { RemoteVersionSummary } from '@/core/registry/remoteRegistry';
-import { defaultSession } from '@/session';
+import type { Session } from '@/session';
+import { createTestSession, renderInSession } from '../../helpers/session';
 
 // ---------------------------------------------------------------------------
 // Mock lucide-react icons to avoid rendering issues in test env
@@ -157,6 +158,11 @@ vi.mock('@/store/fileStore', () => ({
   useFileStore: vi.fn((selector: (s: typeof fileState) => unknown) => selector(fileState)),
 }));
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 // ---------------------------------------------------------------------------
 // Clipboard mock
 // ---------------------------------------------------------------------------
@@ -231,14 +237,14 @@ describe('NodeDefDetailView', () => {
 
   // 1. Renders display name and description
   it('renders display name and description', () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('Acme Widget')).toBeTruthy();
     expect(screen.getByText('A great widget for testing.')).toBeTruthy();
   });
 
   // 2. Namespace badge click calls setNamespace and selectNodeDef(null)
   it('namespace badge click calls setNamespace and selectNodeDef(null)', () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     fireEvent.click(screen.getByTestId('detail-namespace-btn'));
     expect(mockSetNamespace).toHaveBeenCalledWith('acme');
     expect(mockSelectNodeDef).toHaveBeenCalledWith(null);
@@ -246,7 +252,7 @@ describe('NodeDefDetailView', () => {
 
   // 3. Renders input ports from blob
   it('renders input ports parsed from blob', () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('Input Ports')).toBeTruthy();
     expect(screen.getByText('input')).toBeTruthy();
     expect(screen.getByText('[http, grpc]')).toBeTruthy();
@@ -255,7 +261,7 @@ describe('NodeDefDetailView', () => {
 
   // 4. Renders output ports from blob
   it('renders output ports parsed from blob', () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('Output Ports')).toBeTruthy();
     expect(screen.getByText('output')).toBeTruthy();
     expect(screen.getByText('[http]')).toBeTruthy();
@@ -264,7 +270,7 @@ describe('NodeDefDetailView', () => {
 
   // 5. Renders argument definitions
   it('renders argument definitions', () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('Arguments')).toBeTruthy();
     expect(screen.getByText('timeout')).toBeTruthy();
     expect(screen.getByText('number')).toBeTruthy();
@@ -282,14 +288,14 @@ describe('NodeDefDetailView', () => {
         version: { ...mockDetail.version, blob: { kind: 'NotANodeDef' } },
       },
     });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('Spec unavailable')).toBeTruthy();
   });
 
   // 6. Version history list renders correct strings when versionHistory is set
   it('renders version history list when versionHistory is set', () => {
     setCommunityState({ versionHistory: mockVersionHistory });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('1.2.3')).toBeTruthy();
     expect(screen.getByText('1.1.0')).toBeTruthy();
     expect(screen.getByText('30 ↓')).toBeTruthy();
@@ -299,7 +305,7 @@ describe('NodeDefDetailView', () => {
   // 7. Loading text shown when versionHistoryLoading is true
   it('shows loading text when versionHistoryLoading is true', () => {
     setCommunityState({ versionHistoryLoading: true });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     // There may be multiple "Loading…" elements (detail loading state + version history)
     const loadingElements = screen.getAllByText('Loading…');
     expect(loadingElements.length).toBeGreaterThan(0);
@@ -308,19 +314,19 @@ describe('NodeDefDetailView', () => {
   // 8. Error message shown when versionHistoryError is set
   it('shows error message when versionHistoryError is set', () => {
     setCommunityState({ versionHistoryError: 'Network failure' });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('Network failure')).toBeTruthy();
   });
 
   // 9. Install snippet shows correct namespace/name@version string
   it('install snippet shows correct namespace/name@version string', () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('acme/widget@1.2.3')).toBeTruthy();
   });
 
   // 10. Copy button invokes navigator.clipboard.writeText with correct snippet
   it('copy button invokes clipboard.writeText with correct snippet', async () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     await act(async () => {
       fireEvent.click(screen.getByTestId('detail-copy-btn'));
     });
@@ -329,7 +335,7 @@ describe('NodeDefDetailView', () => {
 
   // 10 (copy revert). Check icon shows after copy, then reverts to Copy icon after 2s
   it('shows Check icon after copy then reverts to Copy icon after 2s', async () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
 
     // Before click — Copy icon is shown
     expect(screen.getByTestId('icon-copy')).toBeTruthy();
@@ -355,7 +361,7 @@ describe('NodeDefDetailView', () => {
   // 11. Manage section visible when username === nodedef.namespace
   it('shows Manage section when username matches nodedef namespace', () => {
     setAuthState({ username: 'acme' });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('Manage')).toBeTruthy();
     expect(screen.getByTestId('detail-manage-install-btn')).toBeTruthy();
   });
@@ -363,7 +369,7 @@ describe('NodeDefDetailView', () => {
   // 12. Manage section hidden when username === null
   it('hides Manage section when username is null', () => {
     setAuthState({ username: null });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.queryByText('Manage')).toBeNull();
     expect(screen.queryByTestId('detail-manage-install-btn')).toBeNull();
   });
@@ -371,7 +377,7 @@ describe('NodeDefDetailView', () => {
   // 13. Manage section hidden when username !== nodedef.namespace
   it('hides Manage section when username does not match namespace', () => {
     setAuthState({ username: 'other-user' });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.queryByText('Manage')).toBeNull();
     expect(screen.queryByTestId('detail-manage-install-btn')).toBeNull();
   });
@@ -379,7 +385,7 @@ describe('NodeDefDetailView', () => {
   // 14. "Install to Workspace" in Manage section calls openInstallNodeDefDialog
   it('"Install to Workspace" button calls openInstallNodeDefDialog', () => {
     setAuthState({ username: 'acme' });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     fireEvent.click(screen.getByTestId('detail-manage-install-btn'));
     expect(mockOpenInstallNodeDefDialog).toHaveBeenCalledWith(mockDetail.nodedef);
   });
@@ -387,14 +393,14 @@ describe('NodeDefDetailView', () => {
   // Loading state
   it('renders loading state when detailLoading is true', () => {
     setCommunityState({ detailLoading: true, selectedDetail: null });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByText('Loading…')).toBeTruthy();
   });
 
   // Null state
   it('renders nothing when selectedDetail is null and not loading', () => {
     setCommunityState({ selectedDetail: null, detailLoading: false });
-    const { container } = render(<NodeDefDetailView />);
+    const { container } = renderInSession(<NodeDefDetailView />, session);
     expect(container.firstChild).toBeNull();
   });
 
@@ -404,7 +410,7 @@ describe('NodeDefDetailView', () => {
 
   describe('install button states', () => {
     it('renders "Install" when not installed and no built-in collision', () => {
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       const btn = screen.getByTestId('detail-install-btn');
       expect(btn.textContent).toBe('Install');
       expect((btn as HTMLButtonElement).disabled).toBe(false);
@@ -412,7 +418,7 @@ describe('NodeDefDetailView', () => {
 
     it('renders "Install (overrides built-in)" when key collides with a built-in', () => {
       setRegistryState({ builtinKeys: new Set(['acme/widget']) });
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       const btn = screen.getByTestId('detail-install-btn');
       expect(btn.textContent).toContain('overrides built-in');
     });
@@ -422,7 +428,7 @@ describe('NodeDefDetailView', () => {
         remoteInstalledKeys: new Set(['acme/widget']),
         remoteInstalledVersions: new Map([['acme/widget', '1.2.3']]),
       });
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       const btn = screen.getByTestId('detail-install-btn');
       expect(btn.textContent).toContain('Installed');
       expect((btn as HTMLButtonElement).disabled).toBe(true);
@@ -433,7 +439,7 @@ describe('NodeDefDetailView', () => {
         remoteInstalledKeys: new Set(['acme/widget']),
         remoteInstalledVersions: new Map([['acme/widget', '1.0.0']]),
       });
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       const btn = screen.getByTestId('detail-install-btn');
       expect(btn.textContent).toBe('Update to v1.2.3');
     });
@@ -456,7 +462,7 @@ describe('NodeDefDetailView', () => {
         remoteInstalledKeys: new Set(['acme/widget']),
         remoteInstalledVersions: new Map([['acme/widget', '1.2.3']]),
       });
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       const btn = screen.getByTestId('detail-install-btn');
       expect(btn.textContent).toContain('1.0.0');
       expect(btn.textContent).toContain('downgrade');
@@ -469,7 +475,7 @@ describe('NodeDefDetailView', () => {
 
   describe('uninstall flow', () => {
     it('does NOT render Uninstall button when not installed', () => {
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       expect(screen.queryByTestId('detail-uninstall-btn')).toBeNull();
     });
 
@@ -478,7 +484,7 @@ describe('NodeDefDetailView', () => {
         remoteInstalledKeys: new Set(['acme/widget']),
         remoteInstalledVersions: new Map([['acme/widget', '1.2.3']]),
       });
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       expect(screen.getByTestId('detail-uninstall-btn')).toBeTruthy();
     });
 
@@ -487,7 +493,7 @@ describe('NodeDefDetailView', () => {
         remoteInstalledKeys: new Set(['acme/widget']),
         remoteInstalledVersions: new Map([['acme/widget', '1.2.3']]),
       });
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       fireEvent.click(screen.getByTestId('detail-uninstall-btn'));
       expect(screen.getByTestId('uninstall-confirm-dialog')).toBeTruthy();
       expect(screen.getByTestId('uninstall-confirm-btn')).toBeTruthy();
@@ -499,7 +505,7 @@ describe('NodeDefDetailView', () => {
         remoteInstalledVersions: new Map([['acme/widget', '1.2.3']]),
       });
       mockUninstallRemoteNodeDef.mockResolvedValue(undefined);
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       fireEvent.click(screen.getByTestId('detail-uninstall-btn'));
       await act(async () => {
         fireEvent.click(screen.getByTestId('uninstall-confirm-btn'));
@@ -508,7 +514,7 @@ describe('NodeDefDetailView', () => {
         expect.anything(), expect.anything(), 'acme', 'widget',
       );
       // The session in context (compared by identity: a deep compare would build its stores).
-      expect(mockUninstallRemoteNodeDef.mock.lastCall?.[0]).toBe(defaultSession());
+      expect(mockUninstallRemoteNodeDef.mock.lastCall?.[0]).toBe(session);
     });
 
     it('confirm dialog mentions builtin restoration when key collides with built-in', () => {
@@ -517,7 +523,7 @@ describe('NodeDefDetailView', () => {
         remoteInstalledVersions: new Map([['acme/widget', '1.2.3']]),
         builtinKeys: new Set(['acme/widget']),
       });
-      render(<NodeDefDetailView />);
+      renderInSession(<NodeDefDetailView />, session);
       fireEvent.click(screen.getByTestId('detail-uninstall-btn'));
       const dialog = screen.getByTestId('uninstall-confirm-dialog');
       expect(dialog.textContent).toMatch(/built-in/i);
@@ -541,14 +547,14 @@ describe('NodeDefDetailView — offline and view only', () => {
   const buttons = () => [screen.getByTestId('detail-install-btn'), screen.getByTestId('detail-manage-install-btn')] as HTMLButtonElement[];
 
   it('online and writable: Install is enabled and no reason shows', () => {
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     for (const b of buttons()) expect(b.disabled).toBe(false);
     expect(screen.queryByTestId('detail-install-reason')).toBeNull();
   });
 
   it('offline: Install is disabled, says "Needs a connection" and opens nothing', () => {
     useConnectivityStore.setState({ online: false });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     for (const b of buttons()) {
       expect(b.disabled).toBe(true);
       fireEvent.click(b);
@@ -559,7 +565,7 @@ describe('NodeDefDetailView — offline and view only', () => {
 
   it('back online: Install is enabled again without a reload', () => {
     useConnectivityStore.setState({ online: false });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     act(() => useConnectivityStore.setState({ online: true }));
     for (const b of buttons()) expect(b.disabled).toBe(false);
     expect(screen.queryByTestId('detail-install-reason')).toBeNull();
@@ -568,7 +574,7 @@ describe('NodeDefDetailView — offline and view only', () => {
   it('view-only: Install is disabled with the view-only text, offline or not', () => {
     fileState = { ...fileState, source: { capabilities: { write: false } } };
     useConnectivityStore.setState({ online: false });
-    render(<NodeDefDetailView />);
+    renderInSession(<NodeDefDetailView />, session);
     expect(screen.getByTestId('detail-install-reason').textContent).toBe(VIEW_ONLY_TEXT);
     for (const b of buttons()) expect(b.disabled).toBe(true);
   });

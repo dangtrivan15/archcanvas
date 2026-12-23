@@ -1,11 +1,15 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { defaultSession } from '@/session/bridge';
 import { renderHook, act } from '@testing-library/react';
 import type { Canvas } from '@/types';
 import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY, type LoadedCanvas } from '@/storage/fileResolver';
-import { useBaseStore } from '@/store/baseStore';
-import { useFileStore } from '@/store/fileStore';
 import { getFrameModel, shownProject, useFrameModel } from '@/store/frameModel';
+import { createTestSession, wrapperFor } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const c = (x: Record<string, unknown>) => x as unknown as Canvas;
 const ZB = c({ nodes: [{ id: 'z', type: 'zone/namespace', contains: ['api'] }, { id: 'api', type: 'compute/service' }] });
@@ -16,7 +20,7 @@ function open(files: Record<string, [string, Canvas]>, extendsName?: string) {
   const canvases = new Map<string, LoadedCanvas>();
   for (const [id, [filePath, data]] of Object.entries(files)) canvases.set(id, { filePath, data });
   const root = canvases.get(ROOT_CANVAS_KEY)!;
-  useFileStore.setState({
+  session.file.setState({
     project: {
       root,
       canvases,
@@ -29,29 +33,29 @@ function open(files: Record<string, [string, Canvas]>, extendsName?: string) {
 const openRoot = (data: Canvas, extendsName?: string) => open({ [ROOT_CANVAS_KEY]: [MAIN_CANVAS_FILE, data] }, extendsName);
 
 function baseReady(canvases: Record<string, Canvas>, version = 1) {
-  useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: new Map(Object.entries(canvases)), version });
+  session.base.setState({ status: 'ready', baseName: 'core', canvases: new Map(Object.entries(canvases)), version });
 }
 
 describe('frameModel store adapter', () => {
   beforeEach(() => {
-    useFileStore.setState({ project: null });
-    useBaseStore.getState().reset();
+    session.file.setState({ project: null });
+    session.base.getState().reset();
   });
 
   it('an own project is used as it is', () => {
     openRoot(ZB);
-    expect(getFrameModel(defaultSession(), ROOT_CANVAS_KEY)!.frames.get('z')!.members).toEqual(['api']);
-    expect(getFrameModel(defaultSession(), 'nope')).toBeUndefined();
+    expect(getFrameModel(session, ROOT_CANVAS_KEY)!.frames.get('z')!.members).toEqual(['api']);
+    expect(getFrameModel(session, 'nope')).toBeUndefined();
   });
 
   it('an extending project has no model until its base is ready', () => {
     openRoot(PATCH, 'core');
     for (const status of ['idle', 'loading', 'needs-cli', 'failed'] as const) {
-      useBaseStore.setState({ status, version: 0 });
-      expect(getFrameModel(defaultSession(), ROOT_CANVAS_KEY)).toBeUndefined();
+      session.base.setState({ status, version: 0 });
+      expect(getFrameModel(session, ROOT_CANVAS_KEY)).toBeUndefined();
     }
     baseReady({ [ROOT_CANVAS_KEY]: ZB });
-    expect(getFrameModel(defaultSession(), ROOT_CANVAS_KEY)!.frames.get('z')!.members).toEqual(['api', 'api2']);
+    expect(getFrameModel(session, ROOT_CANVAS_KEY)!.frames.get('z')!.members).toEqual(['api', 'api2']);
   });
 
   it("byFile keeps the base's file names", () => {
@@ -68,9 +72,9 @@ describe('frameModel store adapter', () => {
       }),
       sub: c({ nodes: [{ id: 'z', type: 'zone/namespace', contains: ['w'] }, { id: 'w', type: 'compute/service' }] }),
     });
-    expect([...shownProject(defaultSession())!.byFile.keys()]).toEqual(['archcanvas/main.yaml', 'archcanvas/sub.yaml']);
-    expect(getFrameModel(defaultSession(), 'sub')!.label).toMatchObject({ kind: 'in-zone', zoneName: 'Cluster' });
-    expect(getFrameModel(defaultSession(), 'sub')!.frames.get('z')!.members).toEqual(['w']);
+    expect([...shownProject(session)!.byFile.keys()]).toEqual(['archcanvas/main.yaml', 'archcanvas/sub.yaml']);
+    expect(getFrameModel(session, 'sub')!.label).toMatchObject({ kind: 'in-zone', zoneName: 'Cluster' });
+    expect(getFrameModel(session, 'sub')!.frames.get('z')!.members).toEqual(['w']);
   });
 
   it('a canvas holding { append } outside a patch is left out and nothing throws', () => {
@@ -85,33 +89,33 @@ describe('frameModel store adapter', () => {
       'core',
     );
     baseReady({ [ROOT_CANVAS_KEY]: c({ nodes: [] }) });
-    expect(() => getFrameModel(defaultSession(), ROOT_CANVAS_KEY)).not.toThrow();
-    expect(getFrameModel(defaultSession(), 'extra')).toBeUndefined();
-    expect(shownProject(defaultSession())!.byFile.has('archcanvas/extra.yaml')).toBe(false);
+    expect(() => getFrameModel(session, ROOT_CANVAS_KEY)).not.toThrow();
+    expect(getFrameModel(session, 'extra')).toBeUndefined();
+    expect(shownProject(session)!.byFile.has('archcanvas/extra.yaml')).toBe(false);
   });
 
   it('memoised until the canvases, base version or base status change', () => {
     openRoot(ZB);
-    const first = getFrameModel(defaultSession(), ROOT_CANVAS_KEY);
-    expect(getFrameModel(defaultSession(), ROOT_CANVAS_KEY)).toBe(first);
-    useFileStore.getState().updateCanvasData(ROOT_CANVAS_KEY, c({ nodes: [{ id: 'api', type: 'compute/service' }] }));
-    expect(getFrameModel(defaultSession(), ROOT_CANVAS_KEY)).not.toBe(first);
+    const first = getFrameModel(session, ROOT_CANVAS_KEY);
+    expect(getFrameModel(session, ROOT_CANVAS_KEY)).toBe(first);
+    session.file.getState().updateCanvasData(ROOT_CANVAS_KEY, c({ nodes: [{ id: 'api', type: 'compute/service' }] }));
+    expect(getFrameModel(session, ROOT_CANVAS_KEY)).not.toBe(first);
 
     openRoot(PATCH, 'core');
     baseReady({ [ROOT_CANVAS_KEY]: ZB });
-    const ext = getFrameModel(defaultSession(), ROOT_CANVAS_KEY);
-    expect(getFrameModel(defaultSession(), ROOT_CANVAS_KEY)).toBe(ext);
-    useBaseStore.setState({ version: 2 });
-    const next = getFrameModel(defaultSession(), ROOT_CANVAS_KEY);
+    const ext = getFrameModel(session, ROOT_CANVAS_KEY);
+    expect(getFrameModel(session, ROOT_CANVAS_KEY)).toBe(ext);
+    session.base.setState({ version: 2 });
+    const next = getFrameModel(session, ROOT_CANVAS_KEY);
     expect(next).not.toBe(ext);
-    useBaseStore.setState({ status: 'loading' });
-    expect(getFrameModel(defaultSession(), ROOT_CANVAS_KEY)).toBeUndefined();
+    session.base.setState({ status: 'loading' });
+    expect(getFrameModel(session, ROOT_CANVAS_KEY)).toBeUndefined();
   });
 
   it('useFrameModel follows the base', () => {
     openRoot(PATCH, 'core');
-    useBaseStore.setState({ status: 'loading', version: 0 });
-    const { result } = renderHook(() => useFrameModel(ROOT_CANVAS_KEY));
+    session.base.setState({ status: 'loading', version: 0 });
+    const { result } = renderHook(() => useFrameModel(ROOT_CANVAS_KEY), { wrapper: wrapperFor(session) });
     expect(result.current).toBeUndefined();
     act(() => baseReady({ [ROOT_CANVAS_KEY]: ZB }));
     expect(result.current!.frames.has('z')).toBe(true);

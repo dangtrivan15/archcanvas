@@ -1,10 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { screen, fireEvent, cleanup } from '@testing-library/react';
 import type { Edge, InlineNode } from '@/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import { ROOT_CANVAS_KEY, type ResolvedProject } from '@/storage/fileResolver';
-import { useFileStore } from '@/store/fileStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { useUiStore } from '@/store/uiStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { snapshotSource, memorySource } from '@/platform/projectSource';
@@ -12,6 +10,13 @@ import { NodeDetailPanel } from '@/components/panels/NodeDetailPanel';
 import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
 import { ReadOnlyValue } from '@/components/panels/ReadOnlyValue';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const nodeDef = {
   kind: 'NodeDef',
@@ -69,11 +74,11 @@ function expectNoEditButtons(root: HTMLElement) {
 
 function setSource(viewOnly: boolean) {
   const fs = new InMemoryFileSystem();
-  useFileStore.setState({
+  session.file.setState({
     project,
     source: viewOnly ? snapshotSource(fs, 'p', 'd') : memorySource(fs, 'p'),
   } as never);
-  useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY } as never);
+  session.navigation.setState({ currentCanvasId: ROOT_CANVAS_KEY } as never);
 }
 
 const tab = (name: string) => {
@@ -82,7 +87,7 @@ const tab = (name: string) => {
 
 const renderNode = (t: 'properties' | 'notes' | 'codeRefs') => {
   if (t !== 'properties') tab(t);
-  return render(<NodeDetailPanel node={node} nodeDef={nodeDef} canvasId={ROOT_CANVAS_KEY} />);
+  return renderInSession(<NodeDetailPanel node={node} nodeDef={nodeDef} canvasId={ROOT_CANVAS_KEY} />, session);
 };
 
 beforeEach(() => {
@@ -131,7 +136,7 @@ describe('view-only panels', () => {
   });
 
   it('shows an edge as text only', () => {
-    const { container } = render(<EdgeDetailPanel edge={edge} canvasId={ROOT_CANVAS_KEY} />);
+    const { container } = renderInSession(<EdgeDetailPanel edge={edge} canvasId={ROOT_CANVAS_KEY} />, session);
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
     expectNoEditButtons(container);
     expect(screen.queryByText('+ Add Entity')).toBeNull();
@@ -143,7 +148,7 @@ describe('view-only panels', () => {
   });
 
   it('shows an entity as text only', () => {
-    const { container } = render(<EntityPanel />);
+    const { container } = renderInSession(<EntityPanel />, session);
     fireEvent.click(screen.getByText('Order'));
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
     expectNoEditButtons(container);
@@ -184,7 +189,7 @@ describe('writable panels', () => {
   });
 
   it('keeps the edge controls', () => {
-    const { container } = render(<EdgeDetailPanel edge={edge} canvasId={ROOT_CANVAS_KEY} />);
+    const { container } = renderInSession(<EdgeDetailPanel edge={edge} canvasId={ROOT_CANVAS_KEY} />, session);
     expect(container.querySelectorAll('input[type="text"], input:not([type])')).toHaveLength(2);
     expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
     expect(screen.getByText('+ Add Entity')).toBeTruthy();
@@ -192,7 +197,7 @@ describe('writable panels', () => {
   });
 
   it('keeps the entity controls', () => {
-    render(<EntityPanel />);
+    renderInSession(<EntityPanel />, session);
     fireEvent.click(screen.getByText('Order'));
     expect(screen.getByText('+ New Entity')).toBeTruthy();
     expect(screen.getByTitle('Edit entity')).toBeTruthy();
@@ -202,7 +207,7 @@ describe('writable panels', () => {
 
 describe('ReadOnlyValue', () => {
   it('renders each kind of value and the empty wording', () => {
-    const { rerender } = render(<ReadOnlyValue value="x" />);
+    const { rerender } = renderInSession(<ReadOnlyValue value="x" />, session);
     expect(screen.getByText('x')).toBeTruthy();
     rerender(<ReadOnlyValue value={false} />);
     expect(screen.getByText('No')).toBeTruthy();

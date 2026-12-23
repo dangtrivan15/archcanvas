@@ -1,13 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
 import { useValidationStore } from '@/store/validationStore';
 import { revealNode } from '@/lib/revealNode';
 import type { ValidationReport } from '@/core/validation';
-import { useFileStore } from '@/store/fileStore';
-import { useBaseStore } from '@/store/baseStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { ROOT_CANVAS_KEY, MAIN_CANVAS_FILE, type LoadIssue } from '@/storage/fileResolver';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
 
 vi.mock('@/lib/revealNode', () => ({
   revealNode: vi.fn(),
@@ -23,6 +22,11 @@ vi.mock('@/store/validationStore', () => {
   return { useValidationStore, createValidationStore: () => ({ getState: (useValidationStore as any).getState }) };
 });
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 function setReport(report: ValidationReport | null) {
   (useValidationStore as any).__setState({ report });
 }
@@ -35,7 +39,7 @@ describe('ValidationPanel', () => {
   });
 
   it('shows an "all clear" state when there is no report or no findings', () => {
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     expect(screen.getByText(/all clear|no findings|looks clean/i)).toBeTruthy();
     expect(screen.queryAllByTestId('validation-finding')).toHaveLength(0);
   });
@@ -49,7 +53,7 @@ describe('ValidationPanel', () => {
         { ruleId: 'nodedef-copy-outdated', severity: 'warning', title: 'Nodedef copy outdated', message: 'old.yaml is an older copy', canvasId: '__root__', file: 'archcanvas/nodedefs/old.yaml', source: 'integrity' },
       ],
     });
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     expect(screen.getByText('old.yaml is an older copy')).toBeTruthy();
     expect(screen.queryByText(/undefined/)).toBeNull();
     fireEvent.click(screen.getByTestId('validation-finding'));
@@ -67,7 +71,7 @@ describe('ValidationPanel', () => {
         { ruleId: 'review-hint', severity: 'info', title: 'Service', message: 'consider rate limiting', canvasId: '__root__', nodeId: 'svc-a', source: 'review-hint' },
       ],
     });
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     const findings = screen.getAllByTestId('validation-finding');
     expect(findings).toHaveLength(3);
     expect(screen.getByText('exposed')).toBeTruthy();
@@ -84,13 +88,13 @@ describe('ValidationPanel', () => {
         { ruleId: 'orphan-node', severity: 'info', title: 'Orphan', message: 'no connections', canvasId: 'sub-a', nodeId: 'node-1', source: 'builtin-rule' },
       ],
     });
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     fireEvent.click(screen.getByTestId('validation-finding'));
     expect(revealNode).toHaveBeenCalledWith(expect.objectContaining({ view: expect.any(Object) }), 'sub-a', 'node-1');
   });
 
   it('clicking the Validate button triggers runValidation', () => {
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     fireEvent.click(screen.getByText('Validate'));
     expect(mockRunValidation).toHaveBeenCalled();
   });
@@ -102,7 +106,7 @@ describe('ValidationPanel', () => {
     const empty = { canvasId: '__root__', findings: [], summary: { error: 0, critical: 0, warning: 0, info: 0, total: 0 } };
 
     setReport({ ...empty, ranAt });
-    const { rerender } = render(<ValidationPanel />);
+    const { rerender } = renderInSession(<ValidationPanel />, session);
     expect(screen.getByTestId('validation-ran-at').textContent).toBe(checked(ranAt));
 
     setReport({ ...empty, ranAt: ranAt + 1000 });
@@ -121,7 +125,7 @@ describe('ValidationPanel', () => {
         { ruleId: 'db-no-backup', severity: 'warning', title: 'Database', message: 'no backup', canvasId: '__root__', source: 'builtin-rule' },
       ],
     });
-    const { unmount } = render(<ValidationPanel />);
+    const { unmount } = renderInSession(<ValidationPanel />, session);
     expect(screen.getByText(/Errors \(1\)/)).toBeTruthy();
     unmount();
 
@@ -132,7 +136,7 @@ describe('ValidationPanel', () => {
         { ruleId: 'db-no-backup', severity: 'warning', title: 'Database', message: 'no backup', canvasId: '__root__', source: 'builtin-rule' },
       ],
     });
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     expect(screen.queryByText(/Errors/)).toBeNull();
   });
 });
@@ -142,7 +146,7 @@ describe('ValidationPanel: Combined view section', () => {
 
   function extendWith(rootData: Record<string, unknown>, errors: LoadIssue[], baseIssues: LoadIssue[] = []) {
     const root = file({ apiVersion: 'v1', extends: 'core', project: { name: 'Cloud' }, ...rootData });
-    useFileStore.setState({
+    session.file.setState({
       extendsBase: 'core',
       project: {
         root,
@@ -152,8 +156,8 @@ describe('ValidationPanel: Combined view section', () => {
         extends: 'core',
       },
     } as never);
-    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY });
-    useBaseStore.setState({
+    session.navigation.setState({ currentCanvasId: ROOT_CANVAS_KEY });
+    session.base.setState({
       status: 'ready',
       baseName: 'core',
       canvases: new Map([[ROOT_CANVAS_KEY, { nodes: [{ id: 'api', type: 'compute/service' }] } as never]]),
@@ -166,7 +170,7 @@ describe('ValidationPanel: Combined view section', () => {
 
   it('lists a patch-target-missing issue with its project name', () => {
     extendWith({ nodes: [{ id: 'ghost', args: { a: 1 } }] }, []);
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     const section = screen.getByTestId('combined-issues');
     expect(section.textContent).toContain('Combined view');
     const row = screen.getAllByTestId('combined-issue')[0];
@@ -180,7 +184,7 @@ describe('ValidationPanel: Combined view section', () => {
       [{ code: 'ref-load-failed', severity: 'error', file: 'archcanvas/main.yaml', message: 'cannot read', target: 'archcanvas/db.yaml' }],
       [{ code: 'parse-error' as never, severity: 'error', file: 'archcanvas/x.yaml', message: 'bad yaml', project: 'core' }],
     );
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     const rows = screen.getAllByTestId('combined-issue').map((r) => r.textContent ?? '');
     expect(rows.some((t) => t.includes('core') && t.includes('bad yaml') && t.includes('archcanvas/x.yaml'))).toBe(true);
     const own = rows.find((t) => t.includes('cannot read'))!;
@@ -197,7 +201,7 @@ describe('ValidationPanel: Combined view section', () => {
       summary: { error: 0, critical: 0, warning: 1, info: 0, total: 1 },
       ranAt: 0,
     });
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     expect(screen.getAllByTestId('combined-issues')).toHaveLength(1);
     expect(screen.getAllByTestId('validation-finding')).toHaveLength(1);
     expect(screen.getAllByTestId('validation-finding')[0].querySelector('[data-testid="combined-issues"]')).toBeNull();
@@ -205,7 +209,7 @@ describe('ValidationPanel: Combined view section', () => {
 
   it('does not say the architecture looks clean while the Combined view has issues', () => {
     extendWith({ nodes: [{ id: 'ghost', args: { a: 1 } }] }, []);
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     expect(screen.queryByText(/looks clean/i)).toBeNull();
     expect(screen.getByTestId('combined-issues')).toBeTruthy();
   });
@@ -219,7 +223,7 @@ describe('ValidationPanel: Combined view section', () => {
         { code: 'ref-load-failed', severity: 'error', file: 'archcanvas/y.yaml', message: 'cannot read', project: 'core' },
       ],
     );
-    render(<ValidationPanel />);
+    renderInSession(<ValidationPanel />, session);
     const rows = screen.getAllByTestId('combined-issue');
     expect(rows.map((r) => r.getAttribute('data-severity'))).toEqual(['error', 'warning']);
     expect(rows[0].querySelector('span')!.className).toContain('text-destructive');
@@ -228,8 +232,8 @@ describe('ValidationPanel: Combined view section', () => {
   });
 
   it('has no section for a project that does not extend another', () => {
-    useFileStore.setState({ extendsBase: undefined, project: { canvases: new Map(), byFile: new Map(), errors: [{ code: 'ref-load-failed', file: 'f', message: 'm', severity: 'error' }], extends: undefined } } as never);
-    render(<ValidationPanel />);
+    session.file.setState({ extendsBase: undefined, project: { canvases: new Map(), byFile: new Map(), errors: [{ code: 'ref-load-failed', file: 'f', message: 'm', severity: 'error' }], extends: undefined } } as never);
+    renderInSession(<ValidationPanel />, session);
     expect(screen.queryByTestId('combined-issues')).toBeNull();
   });
 });

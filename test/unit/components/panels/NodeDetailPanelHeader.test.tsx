@@ -1,11 +1,16 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import type { Canvas, InlineNode } from '@/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { useFileStore } from '@/store/fileStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { NodeDetailPanel } from '@/components/panels/NodeDetailPanel';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const node = { id: 'web', type: 'client/web-app', displayName: 'Storefront Web' } as InlineNode;
 const defWithIcon = (icon: string) =>
@@ -18,7 +23,7 @@ function header(): HTMLElement {
 describe('NodeDetailPanel header icon', () => {
   beforeEach(() => {
     const root = { filePath: 'archcanvas/main.yaml', data: { nodes: [node] } as unknown as Canvas };
-    useFileStore.setState({
+    session.file.setState({
       project: {
         root,
         canvases: new Map([[ROOT_CANVAS_KEY, root]]),
@@ -27,22 +32,22 @@ describe('NodeDetailPanel header icon', () => {
       } as never,
       dirtyCanvases: new Set(),
     });
-    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY } as never);
+    session.navigation.setState({ currentCanvasId: ROOT_CANVAS_KEY } as never);
   });
 
   it('renders a bundled Lucide icon as an icon, not its name', () => {
-    render(<NodeDetailPanel node={node} nodeDef={defWithIcon('Monitor')} canvasId={ROOT_CANVAS_KEY} />);
+    renderInSession(<NodeDetailPanel node={node} nodeDef={defWithIcon('Monitor')} canvasId={ROOT_CANVAS_KEY} />, session);
     expect(header().textContent).toBe('Storefront Web');
     expect(header().querySelector('svg')).not.toBeNull();
   });
 
   it('renders a glyph icon as the glyph', () => {
-    render(<NodeDetailPanel node={node} nodeDef={defWithIcon('🛒')} canvasId={ROOT_CANVAS_KEY} />);
+    renderInSession(<NodeDetailPanel node={node} nodeDef={defWithIcon('🛒')} canvasId={ROOT_CANVAS_KEY} />, session);
     expect(header().textContent).toBe('🛒Storefront Web');
   });
 
   it('never prints the name of an icon this build does not bundle', () => {
-    render(<NodeDetailPanel node={node} nodeDef={defWithIcon('box')} canvasId={ROOT_CANVAS_KEY} />);
+    renderInSession(<NodeDetailPanel node={node} nodeDef={defWithIcon('box')} canvasId={ROOT_CANVAS_KEY} />, session);
     expect(header().textContent).toBe('□Storefront Web');
   });
 });

@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act } from '@testing-library/react';
 import { InstalledTab } from '@/components/registry/InstalledTab';
 import type { FileSystem } from '@/platform/fileSystem';
 import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
-import { defaultSession } from '@/session';
+import type { Session } from '@/session';
+import { createTestSession, renderInSession } from '../../helpers/session';
 
 // ---------------------------------------------------------------------------
 // Icon mocks
@@ -125,6 +126,11 @@ vi.mock('@/store/fileStore', () => ({
   ),
 }));
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -173,31 +179,31 @@ describe('InstalledTab — basic rendering', () => {
   });
 
   it('renders built-in count summary badge', () => {
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.getByText('5 built-in')).toBeTruthy();
   });
 
   it('renders reload button', () => {
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.getByTestId('registry-reload-btn')).toBeTruthy();
   });
 
   it('shows notification banner when notification is set', () => {
     uiState.notification = { message: 'Success!', type: 'success' };
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.getByRole('status').textContent).toContain('Success!');
   });
 
   it('shows error notification with destructive styles', () => {
     uiState.notification = { message: 'Update failed: timeout', type: 'error' };
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     const banner = screen.getByRole('status');
     expect(banner.textContent).toContain('Update failed: timeout');
   });
 
   it('shows load errors section when loadErrors is non-empty', () => {
     registryState.loadErrors = [{ file: 'bad.yaml', message: 'invalid format' }];
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.getByText('Validation Errors')).toBeTruthy();
     expect(screen.getByText('bad.yaml')).toBeTruthy();
   });
@@ -238,19 +244,19 @@ describe('InstalledTab — community-installed with update affordances', () => {
   });
 
   it('shows community-installed section header', () => {
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.getByText('Community-Installed (1)')).toBeTruthy();
   });
 
   it('shows current version when no update available', () => {
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.getByText('v1.0.0')).toBeTruthy();
     expect(screen.queryByText(/→/)).toBeNull();
   });
 
   it('shows version upgrade arrow when update is available', () => {
     registryState.availableUpdates = new Map([[communityKey, '2.0.0']]);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     // The upgrade label: v1.0.0 → v2.0.0
     const upgradeText = screen.getByText(/v1\.0\.0.*v2\.0\.0/);
     expect(upgradeText).toBeTruthy();
@@ -258,7 +264,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
 
   it('shows Update and Dismiss buttons when update is available', () => {
     registryState.availableUpdates = new Map([[communityKey, '2.0.0']]);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.getByRole('button', { name: 'Update' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
   });
@@ -266,14 +272,14 @@ describe('InstalledTab — community-installed with update affordances', () => {
   it('hides Update/Dismiss buttons when update is pinned (dismissed)', () => {
     registryState.availableUpdates = new Map([[communityKey, '2.0.0']]);
     registryState.pinnedVersions = new Map([[communityKey, '2.0.0']]);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
   });
 
   it('calls dismissUpdate with key and version when Dismiss is clicked', () => {
     registryState.availableUpdates = new Map([[communityKey, '2.0.0']]);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(mockDismissUpdate).toHaveBeenCalledWith(communityKey, '2.0.0');
   });
@@ -281,13 +287,13 @@ describe('InstalledTab — community-installed with update affordances', () => {
   it('calls applyUpdate and shows success notification on Update click', async () => {
     registryState.availableUpdates = new Map([[communityKey, '2.0.0']]);
     mockApplyUpdate.mockResolvedValueOnce(undefined);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     });
     expect(mockApplyUpdate).toHaveBeenCalledWith(expect.anything(), mockFs, 'acme', 'widget');
     // The session in context (compared by identity: a deep compare would build its stores).
-    expect(mockApplyUpdate.mock.lastCall?.[0]).toBe(defaultSession());
+    expect(mockApplyUpdate.mock.lastCall?.[0]).toBe(session);
     expect(mockSetNotification).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success' }),
     );
@@ -296,7 +302,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
   it('shows error notification when applyUpdate throws', async () => {
     registryState.availableUpdates = new Map([[communityKey, '2.0.0']]);
     mockApplyUpdate.mockRejectedValueOnce(new Error('network timeout'));
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     });
@@ -310,7 +316,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
     // Make applyUpdate hang so we can check intermediate state
     let resolveUpdate!: () => void;
     mockApplyUpdate.mockReturnValueOnce(new Promise<void>((res) => { resolveUpdate = res; }));
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     const updateBtn = screen.getByRole('button', { name: 'Update' });
     fireEvent.click(updateBtn);
     // Button should now show "Updating…" and be disabled
@@ -326,7 +332,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
       selector({ fs: mockFs, projectPath: null } as Parameters<typeof selector>[0]),
     );
     registryState.availableUpdates = new Map([[communityKey, '2.0.0']]);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     });
@@ -342,12 +348,12 @@ describe('InstalledTab — community-installed with update affordances', () => {
   // -------------------------------------------------------------------------
 
   it('shows Uninstall button on community-installed rows', () => {
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect(screen.getByTestId(`uninstall-btn-${communityKey}`)).toBeTruthy();
   });
 
   it('clicking Uninstall opens confirm dialog with the key', () => {
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     fireEvent.click(screen.getByTestId(`uninstall-btn-${communityKey}`));
     const dialog = screen.getByTestId('uninstall-confirm-dialog');
     expect(dialog.textContent).toContain(communityKey);
@@ -355,7 +361,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
 
   it('confirm in dialog calls uninstallRemoteNodeDef with namespace + name', async () => {
     mockUninstallRemoteNodeDef.mockResolvedValue(undefined);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     fireEvent.click(screen.getByTestId(`uninstall-btn-${communityKey}`));
     await act(async () => {
       fireEvent.click(screen.getByTestId('uninstall-confirm-btn'));
@@ -363,12 +369,12 @@ describe('InstalledTab — community-installed with update affordances', () => {
     expect(mockUninstallRemoteNodeDef).toHaveBeenCalledWith(
       expect.anything(), mockFs, 'acme', 'widget',
     );
-    expect(mockUninstallRemoteNodeDef.mock.lastCall?.[0]).toBe(defaultSession());
+    expect(mockUninstallRemoteNodeDef.mock.lastCall?.[0]).toBe(session);
   });
 
   it('shows success notification after successful uninstall', async () => {
     mockUninstallRemoteNodeDef.mockResolvedValue(undefined);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     fireEvent.click(screen.getByTestId(`uninstall-btn-${communityKey}`));
     await act(async () => {
       fireEvent.click(screen.getByTestId('uninstall-confirm-btn'));
@@ -380,7 +386,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
 
   it('confirm dialog mentions built-in restoration when key collides with a built-in', () => {
     registryState.builtinKeys = new Set([communityKey]);
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     fireEvent.click(screen.getByTestId(`uninstall-btn-${communityKey}`));
     expect(screen.getByTestId('uninstall-confirm-dialog').textContent).toMatch(/built-in/i);
   });
@@ -419,7 +425,7 @@ describe('InstalledTab — offline and view only', () => {
   });
 
   it('online and writable: Update, Uninstall and Publish are enabled and carry no reason', () => {
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect((screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByTestId(`uninstall-btn-${key}`) as HTMLButtonElement).disabled).toBe(false);
     expect(publish().getAttribute('aria-disabled')).toBeNull();
@@ -428,7 +434,7 @@ describe('InstalledTab — offline and view only', () => {
 
   it('offline: Update and Publish are disabled with "Needs a connection" and do nothing; Uninstall, which needs no connection, stays', () => {
     useConnectivityStore.setState({ online: false });
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     const update = screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement;
     expect(update.disabled).toBe(true);
     expect(update.title).toBe(NEEDS_CONNECTION);
@@ -441,7 +447,7 @@ describe('InstalledTab — offline and view only', () => {
 
   it('back online: they are enabled again without a reload', () => {
     useConnectivityStore.setState({ online: false });
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect((screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement).disabled).toBe(true);
     act(() => useConnectivityStore.setState({ online: true }));
     expect((screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement).disabled).toBe(false);
@@ -450,7 +456,7 @@ describe('InstalledTab — offline and view only', () => {
 
   it('view-only: Update, Uninstall and Publish are disabled with "This project is view only."', () => {
     mockSource = { capabilities: { write: false } };
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     const update = screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement;
     expect(update.disabled).toBe(true);
     expect(update.title).toBe(VIEW_ONLY_TEXT);
@@ -464,7 +470,7 @@ describe('InstalledTab — offline and view only', () => {
   it('view-only and offline: view only wins, since coming back online does not help', () => {
     mockSource = { capabilities: { write: false } };
     useConnectivityStore.setState({ online: false });
-    render(<InstalledTab />);
+    renderInSession(<InstalledTab />, session);
     expect((screen.getByRole('button', { name: 'Update' }) as HTMLButtonElement).title).toBe(VIEW_ONLY_TEXT);
     expect(publish().textContent).toContain(VIEW_ONLY_TEXT);
     expect(publish().textContent).not.toContain(NEEDS_CONNECTION);

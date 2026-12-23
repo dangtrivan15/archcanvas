@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { DiskChangeBanner } from '@/components/layout/DiskChangeBanner';
-import { useDiskSyncStore, type DiskConflict } from '@/store/diskSyncStore';
-import { useNavigationStore } from '@/store/navigationStore';
+import { type DiskConflict } from '@/store/diskSyncStore';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -14,6 +15,11 @@ vi.mock('motion/react', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useReducedMotion: () => false,
 }));
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const CURRENT = '__root__';
 
@@ -29,7 +35,7 @@ function conflict(over: Partial<DiskConflict> = {}): DiskConflict {
 }
 
 function setConflict(c: DiskConflict) {
-  useDiskSyncStore.setState({ conflicts: new Map([[c.canvasId, c]]), readOnly: new Map() });
+  session.diskSync.setState({ conflicts: new Map([[c.canvasId, c]]), readOnly: new Map() });
 }
 
 describe('DiskChangeBanner', () => {
@@ -45,18 +51,18 @@ describe('DiskChangeBanner', () => {
     // The banner chains .catch on these, as on the store's.
     actions.loadFromDisk.mockResolvedValue(undefined);
     actions.overwrite.mockResolvedValue(undefined);
-    useNavigationStore.setState({ currentCanvasId: CURRENT });
-    useDiskSyncStore.setState({ conflicts: new Map(), readOnly: new Map(), ...actions });
+    session.navigation.setState({ currentCanvasId: CURRENT });
+    session.diskSync.setState({ conflicts: new Map(), readOnly: new Map(), ...actions });
   });
 
   it('renders nothing without a conflict or read-only state', () => {
-    const { container } = render(<DiskChangeBanner />);
+    const { container } = renderInSession(<DiskChangeBanner />, session);
     expect(container.innerHTML).toBe('');
   });
 
   it('watch conflict shows Keep mine, Load from disk, Compare', () => {
     setConflict(conflict());
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     expect(screen.getByRole('status').textContent).toContain(
       'This file changed on disk, and you have unsaved changes.',
     );
@@ -71,7 +77,7 @@ describe('DiskChangeBanner', () => {
 
   it('save conflict shows Overwrite instead of Keep mine', () => {
     setConflict(conflict({ origin: 'save' }));
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     expect(screen.getByRole('status').textContent).toContain(
       'This file changed on disk since you opened it. Saving would overwrite it.',
     );
@@ -82,7 +88,7 @@ describe('DiskChangeBanner', () => {
 
   it('deleted conflict hides Compare', () => {
     setConflict(conflict({ kind: 'deleted', disk: null }));
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     expect(screen.getByRole('status').textContent).toContain(
       'This file was deleted on disk, and you have unsaved changes.',
     );
@@ -91,7 +97,7 @@ describe('DiskChangeBanner', () => {
 
   it('unlinked conflict shows its own message, Keep mine and Load from disk', () => {
     setConflict(conflict({ kind: 'unlinked' }));
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     expect(screen.getByRole('status').textContent).toContain(
       'This subsystem was removed from its parent on disk, and you have unsaved changes.',
     );
@@ -107,29 +113,29 @@ describe('DiskChangeBanner', () => {
     ['Unexpected end of input.', 'Unexpected end of input.'],
     ['Is this a canvas?', 'Is this a canvas?'],
   ])('read-only ends the issue message %j as one sentence', (message, sentence) => {
-    useDiskSyncStore.setState({
+    session.diskSync.setState({
       readOnly: new Map([[CURRENT, { code: 'file-unparseable', severity: 'error', file: 'archcanvas/main.yaml', message }]]),
     });
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     expect(screen.getByRole('status').textContent).toBe(
       `archcanvas/main.yaml cannot be loaded: ${sentence} The canvas is read-only until the file is fixed.`,
     );
   });
 
   it('read-only shows the issue message and no buttons', () => {
-    useDiskSyncStore.setState({
+    session.diskSync.setState({
       readOnly: new Map([
         [CURRENT, { code: 'file-unparseable', severity: 'error', file: 'archcanvas/main.yaml', message: 'bad flow sequence' }],
       ]),
     });
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     expect(screen.getByRole('status').textContent).toContain('bad flow sequence');
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
   it('a deleted root offers Keep mine but not Load from disk', () => {
     setConflict(conflict({ kind: 'deleted', disk: null }));
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     expect(screen.getByRole('status').textContent).toContain(
       'This file was deleted on disk, and you have unsaved changes.',
     );
@@ -139,13 +145,13 @@ describe('DiskChangeBanner', () => {
 
   it('a deleted subsystem still offers Load from disk', () => {
     setConflict(conflict({ canvasId: 'svc', kind: 'deleted', disk: null }));
-    useNavigationStore.setState({ currentCanvasId: 'svc' });
-    render(<DiskChangeBanner />);
+    session.navigation.setState({ currentCanvasId: 'svc' });
+    renderInSession(<DiskChangeBanner />, session);
     expect(screen.getByRole('button', { name: 'Load from disk' })).toBeTruthy();
   });
 
   it('read-only for a deleted file says it was deleted', () => {
-    useDiskSyncStore.setState({
+    session.diskSync.setState({
       readOnly: new Map([
         [CURRENT, {
           code: 'ref-load-failed', severity: 'error', file: 'archcanvas/main.yaml',
@@ -153,14 +159,14 @@ describe('DiskChangeBanner', () => {
         }],
       ]),
     });
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     const text = screen.getByRole('status').textContent;
     expect(text).toBe('archcanvas/main.yaml was deleted on disk. The canvas is read-only until the file is restored.');
   });
 
   it('a full-reload conflict explains the reload and offers Keep mine and Load from disk only', () => {
     setConflict(conflict({ fullReload: true }));
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     const text = screen.getByRole('status').textContent;
     expect(text).toContain(
       "This project's extends or projects list changed on disk. Load from disk reloads the whole project and discards unsaved changes.",
@@ -173,7 +179,7 @@ describe('DiskChangeBanner', () => {
 
   it("only the current canvas's state is shown", () => {
     setConflict(conflict({ canvasId: 'other' }));
-    const { container } = render(<DiskChangeBanner />);
+    const { container } = renderInSession(<DiskChangeBanner />, session);
     expect(container.innerHTML).toBe('');
   });
 
@@ -183,7 +189,7 @@ describe('DiskChangeBanner', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     actions.loadFromDisk.mockRejectedValue(new Error('disk full'));
     setConflict(conflict());
-    render(<DiskChangeBanner />);
+    renderInSession(<DiskChangeBanner />, session);
     fireEvent.click(screen.getByRole('button', { name: 'Load from disk' }));
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe("Couldn't load from disk: disk full"),

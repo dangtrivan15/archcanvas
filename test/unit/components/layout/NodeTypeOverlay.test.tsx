@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act } from '@testing-library/react';
 
 const allNodeDefs = [
   {
@@ -94,16 +94,22 @@ vi.mock('@/components/nodes/iconMap', () => ({
   resolveIcon: () => null,
 }));
 
-import { defaultSession } from '@/session';
+import type { Session } from '@/session';
 import { NodeTypeOverlay } from '@/components/layout/NodeTypeOverlay';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { useRegistryStore } from '@/store/registryStore';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 describe('NodeTypeOverlay', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('lists a type added by a registry change without typing a filter', () => {
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     expect(screen.getByTestId('node-type-overlay').textContent).not.toContain('Queue');
     const own = {
       kind: 'NodeDef', apiVersion: 'v1',
@@ -120,12 +126,12 @@ describe('NodeTypeOverlay', () => {
   });
 
   it('renders nothing when not visible', () => {
-    render(<NodeTypeOverlay visible={false} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={false} pinned={false} onPin={vi.fn()} />, session);
     expect(screen.queryByTestId('node-type-overlay')).toBeNull();
   });
 
   it('renders overlay with namespace groups when visible', () => {
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     const overlay = screen.getByTestId('node-type-overlay');
     expect(overlay).toBeDefined();
     expect(overlay.textContent).toContain('compute');
@@ -136,7 +142,7 @@ describe('NodeTypeOverlay', () => {
   });
 
   it('filters types by search query', async () => {
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     const input = screen.getByPlaceholderText('Filter types...');
     await act(async () => {
       fireEvent.change(input, { target: { value: 'service' } });
@@ -147,7 +153,7 @@ describe('NodeTypeOverlay', () => {
   });
 
   it('hides empty namespace groups when filter active', async () => {
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     const input = screen.getByPlaceholderText('Filter types...');
     await act(async () => {
       fireEvent.change(input, { target: { value: 'database' } });
@@ -158,18 +164,18 @@ describe('NodeTypeOverlay', () => {
   });
 
   it('calls createNodeFromType on click-to-add', async () => {
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     const items = screen.getAllByTestId('node-type-item');
     const serviceItem = items.find((el) => el.textContent?.includes('Service'));
     await act(async () => { fireEvent.click(serviceItem!); });
     const call = vi.mocked(createNodeFromType).mock.calls[0];
-    expect(call[0]).toBe(defaultSession());
+    expect(call[0]).toBe(session);
     expect(call[1]).toBe('__root__');
     expect(call[2]).toBe('compute/service');
   });
 
   it('calls startDrag with typeKey on pointerDown', () => {
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     const items = screen.getAllByTestId('node-type-item');
     const serviceItem = items.find((el) => el.textContent?.includes('Service'));
 
@@ -184,7 +190,7 @@ describe('NodeTypeOverlay', () => {
 
   it('auto-pins overlay on pointer down', () => {
     const onPin = vi.fn();
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={onPin} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={onPin} />, session);
     const items = screen.getAllByTestId('node-type-item');
     const serviceItem = items.find((el) => el.textContent?.includes('Service'));
 
@@ -193,19 +199,19 @@ describe('NodeTypeOverlay', () => {
   });
 
   it('gives each type its full display name as a title, for labels that truncate', () => {
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     const titles = screen.getAllByTestId('node-type-item').map((el) => el.getAttribute('title'));
     expect(titles).toEqual(['Service', 'Function', 'Database', 'Cluster']);
   });
 
   it('shows pinned indicator when pinned', () => {
-    render(<NodeTypeOverlay visible={true} pinned={true} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={true} onPin={vi.fn()} />, session);
     const overlay = screen.getByTestId('node-type-overlay');
     expect(overlay.getAttribute('data-pinned')).toBe('true');
   });
 
   it('NodeTypeOverlay lists zone/* types', async () => {
-    render(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />);
+    renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     const overlay = screen.getByTestId('node-type-overlay');
     expect(overlay.textContent).toContain('Cluster');
     expect(overlay.textContent).toContain('zone');

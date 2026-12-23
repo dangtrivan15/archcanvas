@@ -340,7 +340,13 @@ vi.mock('@/lib/createNodeFromType', () => ({
 // Import AFTER all mocks are registered
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { createNodeFromType } from '@/lib/createNodeFromType';
-import { defaultSession, SessionProvider, type Session } from '@/session';
+import { SessionProvider, type Session } from '@/session';
+import { createTestSession } from '../../../helpers/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -600,7 +606,6 @@ describe('CommandPalette', () => {
 
   it('clicking a node type calls createNodeFromType and closes', async () => {
     const onClose = vi.fn();
-    const session = defaultSession();
     renderPalette(true, onClose, session);
     await setQuery('service');
     const typesGroup = screen.getByTestId('cmdk-group-Node types');
@@ -670,7 +675,6 @@ describe('CommandPalette', () => {
 
   it('+ prefix: clicking a node type calls createNodeFromType', async () => {
     const onClose = vi.fn();
-    const session = defaultSession();
     renderPalette(true, onClose, session);
     await setQuery('+');
     const typesGroup = screen.getByTestId('cmdk-group-Node types');
@@ -710,7 +714,6 @@ describe('CommandPalette', () => {
     });
 
     it('selecting each action calls its command', async () => {
-      const session = defaultSession();
       renderPalette(true, vi.fn(), session);
       await act(async () => {});
       const click = (text: string) =>
@@ -768,7 +771,6 @@ describe('CommandPalette offline', () => {
   });
 
   it('back online: Update is enabled again and runs', async () => {
-    const session = defaultSession();
     renderPalette(true, vi.fn(), session);
     await act(async () => {});
     act(() => useConnectivityStore.setState({ online: true }));

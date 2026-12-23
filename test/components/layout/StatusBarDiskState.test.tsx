@@ -1,13 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { StatusBar } from '@/components/layout/StatusBar';
-import { useFileStore } from '@/store/fileStore';
-import { useHistoryStore } from '@/store/historyStore';
-import { useDiskSyncStore } from '@/store/diskSyncStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { memorySource } from '@/platform/projectSource';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -42,6 +40,11 @@ vi.mock('@/store/uiStore', () => ({
   useUiStore: vi.fn((selector) => selector({ openRegistryPanel: vi.fn(), openValidationPanel: vi.fn() })),
 }));
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 const M = 'archcanvas/main.yaml';
 const S = 'archcanvas/svc-api.yaml';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -52,46 +55,46 @@ describe("StatusBar: files that can't be loaded", () => {
   const indicator = () => screen.queryByTestId('unloadable-files-indicator');
 
   beforeEach(async () => {
-    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
-    useHistoryStore.getState().clear();
-    useDiskSyncStore.getState().reset();
-    useNavigationStore.getState().goToRoot();
+    session.file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
+    session.history.getState().clear();
+    session.diskSync.getState().reset();
+    session.navigation.getState().goToRoot();
     fs = new InMemoryFileSystem('Test');
     fs.seed({
       [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'svc-api', ref: 'svc-api.yaml' }] }),
       [S]: yamlOf({ id: 'svc-api', type: 'compute/service' }),
     });
-    await useFileStore.getState().openProject(memorySource(fs));
+    await session.file.getState().openProject(memorySource(fs));
   });
 
-  afterEach(() => useDiskSyncStore.getState().reset());
+  afterEach(() => session.diskSync.getState().reset());
 
   it('is hidden while every subsystem loads', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(indicator()).toBeNull();
   });
 
   it("counts a subsystem whose file was deleted, and opens it on click", async () => {
     await fs.deleteFile(S);
-    await useDiskSyncStore.getState().applyBatch([{ path: S, content: null }]);
-    render(<StatusBar />);
+    await session.diskSync.getState().applyBatch([{ path: S, content: null }]);
+    renderInSession(<StatusBar />, session);
     expect(indicator()!.textContent).toBe("1 file can't be loaded");
     fireEvent.click(indicator()!);
-    expect(useNavigationStore.getState().currentCanvasId).toBe('svc-api');
+    expect(session.navigation.getState().currentCanvasId).toBe('svc-api');
   });
 
   it('counts a subsystem whose file was broken at open', async () => {
     fs.seed({ [S]: 'nodes: [' });
-    await useFileStore.getState().openProject(memorySource(fs));
-    render(<StatusBar />);
+    await session.file.getState().openProject(memorySource(fs));
+    renderInSession(<StatusBar />, session);
     expect(indicator()!.textContent).toBe("1 file can't be loaded");
   });
 
   it('leaves out the canvas on screen, which shows its own notice', async () => {
-    useNavigationStore.getState().diveIn('svc-api');
+    session.navigation.getState().diveIn('svc-api');
     await fs.deleteFile(S);
-    await useDiskSyncStore.getState().applyBatch([{ path: S, content: null }]);
-    render(<StatusBar />);
+    await session.diskSync.getState().applyBatch([{ path: S, content: null }]);
+    renderInSession(<StatusBar />, session);
     expect(indicator()).toBeNull();
     // The project is still open; only this canvas isn't loaded.
     expect(screen.getByTestId('status-bar').textContent).not.toContain('No project open');

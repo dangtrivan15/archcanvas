@@ -1,18 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Profiler, type ComponentProps } from 'react';
-import { act, render } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import type { CanvasNodeData } from '@/components/canvas/types';
 import type { Canvas } from '@/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { useFileStore } from '@/store/fileStore';
-import { useBaseStore } from '@/store/baseStore';
 import { NodeRenderer } from '@/components/nodes/NodeRenderer';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
 
 vi.mock('@xyflow/react', () => ({
   Handle: () => <div />,
   Position: { Left: 'left', Right: 'right' },
 }));
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const c = (x: Record<string, unknown>) => x as unknown as Canvas;
 const loaded = (data: Canvas, filePath: string) => ({ filePath, data });
@@ -20,7 +25,7 @@ const loaded = (data: Canvas, filePath: string) => ({ filePath, data });
 function open(subName: string, extra: Record<string, unknown> = {}, extendsName?: string) {
   const root = loaded(c({ nodes: [{ id: 'sub', ref: 'sub.yaml' }, { id: 'plain', type: 'compute/service' }], ...extra }), 'archcanvas/main.yaml');
   const sub = loaded(c({ displayName: subName }), 'archcanvas/sub.yaml');
-  useFileStore.setState({
+  session.file.setState({
     project: {
       root,
       canvases: new Map([[ROOT_CANVAS_KEY, root], ['sub', sub]]),
@@ -40,18 +45,18 @@ const nodeDef = {
 
 function renderNode(data: Partial<CanvasNodeData>) {
   let renders = 0;
-  const view = render(
+  const view = renderInSession(
     <Profiler id="n" onRender={() => { renders += 1; }}>
       <NodeRenderer {...({ data } as ComponentProps<typeof NodeRenderer>)} />
-    </Profiler>,
+    </Profiler>, session
   );
   return { view, renders: () => renders };
 }
 
 describe('NodeRenderer subscriptions', () => {
   beforeEach(() => {
-    useFileStore.setState({ project: null });
-    useBaseStore.getState().reset();
+    session.file.setState({ project: null });
+    session.base.getState().reset();
   });
 
   it('a node that is not a ref does not re-render for project or base changes', () => {
@@ -59,7 +64,7 @@ describe('NodeRenderer subscriptions', () => {
     const { renders } = renderNode({ node: { id: 'plain', type: 'compute/service', displayName: 'Plain' } as never, nodeDef, isRef: false });
     const before = renders();
     act(() => open('Renamed sub', { description: 'edited' }));
-    act(() => useBaseStore.setState({ version: 5, status: 'loading' }));
+    act(() => session.base.setState({ version: 5, status: 'loading' }));
     expect(renders()).toBe(before);
   });
 
