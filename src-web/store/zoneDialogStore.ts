@@ -1,7 +1,6 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
-import { useBaseStore } from './baseStore';
 import { viewOf } from './combinedCanvas';
 import { useFileStore } from './fileStore';
 
@@ -62,7 +61,7 @@ export function createZoneDialogStore(session: Session): StoreApi<ZoneDialogStat
         const check = () => {
           if (stale()) done('dismissed');
         };
-        const unsubscribe = [useFileStore, session.navigation, useBaseStore].map((store) =>
+        const unsubscribe = [useFileStore, session.navigation, session.base].map((store) =>
           store.subscribe(check),
         );
         const done = (answer: ZoneDialogAnswer) => {

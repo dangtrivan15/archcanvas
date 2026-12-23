@@ -10,6 +10,8 @@ import { createDiffStore, type DiffStoreState } from '@/store/diffStore';
 import { createHistoryStore, type HistoryStoreState } from '@/store/historyStore';
 import { createNavigationStore, type NavigationStoreState } from '@/store/navigationStore';
 import { createCanvasStore, type CanvasStoreState } from '@/store/canvasStore';
+import { createGraphStore, type GraphStoreState } from '@/store/graphStore';
+import { createBaseStore, type BaseStoreState } from '@/store/baseStore';
 
 /** One zustand store per key, each holding one open project's state. */
 export interface SessionStores {
@@ -24,6 +26,8 @@ export interface SessionStores {
   history: StoreApi<HistoryStoreState>;
   navigation: StoreApi<NavigationStoreState>;
   canvas: StoreApi<CanvasStoreState>;
+  graph: StoreApi<GraphStoreState>;
+  base: StoreApi<BaseStoreState>;
 }
 
 /**
@@ -42,6 +46,8 @@ const builders: { [K in keyof SessionStores]: (session: Session) => SessionStore
   history: (s) => createHistoryStore(s),
   navigation: (s) => createNavigationStore(s),
   canvas: (s) => createCanvasStore(s),
+  graph: (s) => createGraphStore(s),
+  base: (s) => createBaseStore(s),
 };
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */

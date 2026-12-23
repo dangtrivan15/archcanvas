@@ -3,7 +3,7 @@ import type { Edge, EdgeEndpoint, Node } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
 import { edgeRefKey, type EdgeRef } from '@/core/graph/engine';
 import { serializeSelection, deserializeForPaste } from '@/core/graph/clipboard';
-import { useGraphStore, ensureOwnPatch } from './graphStore';
+import { ensureOwnPatch } from './graphStore';
 import { useFileStore } from './fileStore';
 import { createInFrames } from './frameWrites';
 import type { Canvas } from '@/types';
@@ -126,6 +126,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
     watching = true;
     session.own(
       useFileStore.subscribe((state, prev) => {
+        // `store` is declared below; this only runs after construction.
         if (state.project !== prev.project && store.getState().writeError !== null) {
           store.getState().setWriteError(null);
         }
@@ -169,7 +170,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       if (joined && fromEndpoint.port === undefined && to.port === undefined) {
         return { ok: false, error: { code: 'DUPLICATE_EDGE', from: fromEndpoint.node, to: to.node } };
       }
-      return useGraphStore.getState().addEdge(canvasId, { from: fromEndpoint, to });
+      return session.graph.getState().addEdge(canvasId, { from: fromEndpoint, to });
     },
 
     cancelDraftEdge() {
@@ -178,7 +179,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
 
     deleteSelection(canvasId) {
       const { selectedNodeIds, selectedEdgeKeys } = get();
-      const gs = useGraphStore.getState();
+      const gs = session.graph.getState();
       const hs = session.history.getState();
       let firstFailure: EngineResult | null = null;
       // Looked up before anything is removed: an edge a removed node takes along is still tried, and reported.
@@ -293,7 +294,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       if (get().writeError !== error) set({ writeError: error });
     },
   }));
-    return store;
+  return store;
 }
 
 export const useCanvasStore = sessionStore('canvas');
