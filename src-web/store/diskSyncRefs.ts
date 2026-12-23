@@ -8,7 +8,7 @@ import {
   type LoadedCanvas,
   type ResolvedProject,
 } from '../storage/fileResolver';
-import { useFileStore } from './fileStore';
+import type { Session } from '../session/session';
 import { projectPath } from '../core/projectFolder';
 
 /** Structure sync: which ref nodes point at files the app has not loaded, and loading them. */
@@ -103,8 +103,8 @@ export function unloadableRefs(project: ResolvedProject): UnloadedRef[] {
 }
 
 /** Ref paths named by a loaded canvas whose file is not loaded. */
-export function unresolvedRefPaths(): Set<string> {
-  const project = useFileStore.getState().project;
+export function unresolvedRefPaths(session: Session): Set<string> {
+  const project = session.file.getState().project;
   const out = new Set<string>();
   for (const canvas of project?.canvases.values() ?? []) {
     for (const node of refNodes(canvas)) {
@@ -117,8 +117,8 @@ export function unresolvedRefPaths(): Set<string> {
 }
 
 /** The loaded canvas that holds a ref node naming `path`, with that node. */
-export function referrerOf(path: string): { canvas: LoadedCanvas; node: RefNode } | undefined {
-  const project = useFileStore.getState().project;
+export function referrerOf(session: Session, path: string): { canvas: LoadedCanvas; node: RefNode } | undefined {
+  const project = session.file.getState().project;
   for (const canvas of project?.canvases.values() ?? []) {
     for (const node of refNodes(canvas)) {
       if (refPath(node.ref) === path) return { canvas, node };
@@ -128,8 +128,8 @@ export function referrerOf(path: string): { canvas: LoadedCanvas; node: RefNode 
 }
 
 /** `filePath` and every loaded file that reaches it through refs. */
-export function ancestorsOf(filePath: string): Set<string> {
-  const project = useFileStore.getState().project;
+export function ancestorsOf(session: Session, filePath: string): Set<string> {
+  const project = session.file.getState().project;
   const out = new Set([filePath]);
   let grew = true;
   while (grew && project) {
@@ -155,6 +155,7 @@ export function emptyStaged(): Staged {
  * that is its own ancestor is a `ref-cycle`.
  */
 export async function stageRefs(
+  session: Session,
   fs: FileSystem,
   schema: z.ZodType<unknown>,
   parent: LoadedCanvas,
@@ -162,7 +163,7 @@ export async function stageRefs(
   ancestors: Set<string>,
   staged: Staged = emptyStaged(),
 ): Promise<Staged> {
-  const project = useFileStore.getState().project;
+  const project = session.file.getState().project;
   for (const node of nodes) {
     const path = refPath(node.ref);
     if (ancestors.has(path)) {
@@ -185,17 +186,17 @@ export async function stageRefs(
     }
     const loaded = result.canvas as LoadedCanvas;
     staged.canvases.push([node.id, loaded]);
-    await stageRefs(fs, schema, loaded, refNodes(loaded), new Set([...ancestors, path]), staged);
+    await stageRefs(session, fs, schema, loaded, refNodes(loaded), new Set([...ancestors, path]), staged);
   }
   return staged;
 }
 
 /** Adds what was staged and settles the issues of every file it touched. Synchronous. */
-export function commitStaged(staged: Staged): void {
-  const file = useFileStore.getState();
+export function commitStaged(session: Session, staged: Staged): void {
+  const file = session.file.getState();
   const added: LoadedCanvas[] = [];
   for (const [id, canvas] of staged.canvases) {
-    const project = useFileStore.getState().project;
+    const project = session.file.getState().project;
     // Another path may have loaded it while this one was reading.
     if (!project || project.byFile.has(canvas.filePath) || project.canvases.has(id)) continue;
     file.addLoadedCanvas(id, canvas);
@@ -249,8 +250,8 @@ function cycleIssues(project: ResolvedProject): LoadIssue[] {
  * Drops load issues whose cause is gone: a file that no loaded canvas refs any more, or that
  * is loaded now, and a ref cycle that the current refs no longer form.
  */
-export function settleIssues(): void {
-  const project = useFileStore.getState().project;
+export function settleIssues(session: Session): void {
+  const project = session.file.getState().project;
   if (!project) return;
   const referenced = new Set<string>();
   for (const canvas of project.byFile.values()) {
@@ -277,5 +278,5 @@ export function settleIssues(): void {
     have.add(key(cycle));
   }
   if (next.length === project.errors.length && next.every((e, i) => e === project.errors[i])) return;
-  useFileStore.getState().updateErrors(() => next);
+  session.file.getState().updateErrors(() => next);
 }

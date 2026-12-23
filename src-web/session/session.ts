@@ -18,6 +18,7 @@ import { createTypesStore, type RegistryStoreState } from '@/store/registryStore
 import { createDiskSyncStore, type DiskSyncState } from '@/store/diskSyncStore';
 import type { ProjectSource } from '@/platform/projectSource';
 import type { FileSystem } from '@/platform/fileSystem';
+import { createSessionFiles, type SessionFileNames } from '@/storage/sessionFiles';
 
 /** One zustand store per key, each holding one open project's state. */
 export interface SessionStores {
@@ -86,6 +87,8 @@ export interface SessionView {
 export interface Session extends SessionStores {
   readonly id: string;
   readonly view: SessionView;
+  /** The file names this project has noted, so a new file never reuses one. A plain object, not a store. */
+  readonly files: SessionFileNames;
   /**
    * The one answer to "can this be edited?", read at the moment of asking, never cached. No project means editable.
    * - no scope: the session's current source;
@@ -120,6 +123,7 @@ export function createSession(): Session {
   const session = {
     id: `session-${++lastId}`,
     view,
+    files: createSessionFiles(),
     get disposed() {
       return disposed;
     },

@@ -30,7 +30,6 @@ import {
 } from '@/core/graph/patchEdit';
 import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCanvases';
 import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
-import { isSessionFile } from '@/storage/sessionFiles';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
 import { getCombined } from './combinedCanvas';
@@ -164,7 +163,7 @@ function nameTaken(session: Session, withBase = false): (name: string) => boolea
       if ('ref' in node && typeof node.ref === 'string') taken.add(node.ref.slice(node.ref.lastIndexOf('/') + 1).toLowerCase());
     }
   }
-  return (name) => taken.has(name.toLowerCase()) || isSessionFile(name);
+  return (name) => taken.has(name.toLowerCase()) || session.files.has(name);
 }
 
 /** Refuses a caller-chosen subsystem file name that is not a flat `.yaml` name or is already taken. */

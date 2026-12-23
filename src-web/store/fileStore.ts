@@ -1,5 +1,5 @@
 import { isReferenced } from '../storage/patchCanvases';
-import { filesOnDisk, noteSessionFile, resetSessionFiles } from '../storage/sessionFiles';
+import { filesOnDisk } from '../storage/sessionFiles';
 import { createStore, type StoreApi } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { ProjectSource } from '../platform/projectSource';
@@ -350,7 +350,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       }
 
       const written = await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
-      noteSessionFile(canvas.filePath);
+      session.files.note(canvas.filePath);
       get().setDiskHash(canvasId, written);
       const next = new Set(dirtyCanvases);
       next.delete(canvasId);
@@ -487,7 +487,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId } };
       }
 
-      noteSessionFile(filePath);
+      session.files.note(filePath);
       const entry = { filePath, data };
       const nextCanvases = new Map(project.canvases);
       nextCanvases.set(canvasId, entry);
@@ -531,7 +531,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       // in have loaded: the canvas is measured, and the opening fit framed, from final sizes.
       const typesLoaded = sameProject && get().status === 'loaded';
       const nodeFonts = typesLoaded ? undefined : loadNodeFonts();
-      if (!sameProject) resetSessionFiles();
+      if (!sameProject) session.files.clear();
       const extendedBefore = get().extendsBase;
       const before = get().project;
       const pinBefore = before ? pinIdentity(declaredBaseEntry(before)) : undefined;
@@ -543,7 +543,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       try {
         const project = await loadProjectFile(fs);
         // Every file already under `archcanvas`, loaded or not: a new file must not take one.
-        for (const name of await filesOnDisk(fs)) noteSessionFile(name);
+        for (const name of await filesOnDisk(fs)) session.files.note(name);
         if (!typesLoaded) await Promise.all([loadOwnTypes(session, fs), nodeFonts]);
         set({ project, ...(source ? { source } : {}), fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null, errorsCleared: get().errorsCleared + 1 });
 

@@ -1,5 +1,5 @@
 import { createDiskWatcher, type DiskWatcher } from '../storage/diskWatcher';
-import { filesOnDisk, noteSessionFile } from '../storage/sessionFiles';
+import { filesOnDisk } from '../storage/sessionFiles';
 import { createNodeDefWatcher, type NodeDefWatcher } from '../core/registry/watcher';
 import type { Session } from '../session/session';
 
@@ -38,7 +38,7 @@ export function watchProjectFiles(session: Session): () => void {
         onTick: async () => {
           const names = await filesOnDisk(fs);
           const now = session.file.getState();
-          if (now.status === 'loaded' && now.fs === fs) for (const name of names) noteSessionFile(name);
+          if (now.status === 'loaded' && now.fs === fs) for (const name of names) session.files.note(name);
         },
       });
     } else if (state.status !== 'loaded' && prev.status === 'loaded') {

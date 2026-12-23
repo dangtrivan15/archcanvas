@@ -16,7 +16,6 @@ const { defaultSession } = await import('@/session');
 const { useFileStore } = await import('@/store/fileStore');
 const { useDiskSyncStore } = await import('@/store/diskSyncStore');
 const { InMemoryFileSystem } = await import('@/platform/inMemoryFileSystem');
-const { isSessionFile, resetSessionFiles } = await import('@/storage/sessionFiles');
 
 describe('watchProjectFiles', () => {
   const fsA = { getName: () => 'a' } as unknown as FileSystem;
@@ -65,22 +64,22 @@ describe('watchProjectFiles', () => {
   });
 
   it('each poll notes the files under archcanvas, so a file added after open is a taken name', async () => {
-    resetSessionFiles();
+    defaultSession().files.clear();
     const fs = new InMemoryFileSystem();
     fs.seed({ 'archcanvas/main.yaml': 'x', 'archcanvas/late.yaml': 'y' });
     useFileStore.setState({ status: 'loaded', fs });
     await created[0].opts.onTick!();
-    expect(isSessionFile('late.yaml')).toBe(true);
+    expect(defaultSession().files.has('late.yaml')).toBe(true);
   });
 
   it('a poll whose listing ends after the project was closed notes nothing', async () => {
-    resetSessionFiles();
+    defaultSession().files.clear();
     const fs = new InMemoryFileSystem();
     fs.seed({ 'archcanvas/main.yaml': 'x', 'archcanvas/late.yaml': 'y' });
     useFileStore.setState({ status: 'loaded', fs });
     const polled = created[0].opts.onTick!();
     useFileStore.setState({ status: 'loading' });
     await polled;
-    expect(isSessionFile('late.yaml')).toBe(false);
+    expect(defaultSession().files.has('late.yaml')).toBe(false);
   });
 });

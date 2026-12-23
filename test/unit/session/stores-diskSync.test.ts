@@ -58,30 +58,44 @@ describe('disk-sync store', () => {
       await s.diskSync.getState().applyBatch([{ path: M, content: await fs.readFile(M) }]);
     }
 
-    it('a scheduled retry fires without a dispose', async () => {
+    const failures = (s: Session) =>
+      (s.file.getState().project?.errors ?? []).filter((e) => e.code === 'ref-load-failed' && e.target === 'archcanvas/cache.yaml');
+
+    it('a scheduled retry fires without a dispose, and lands in its own session', async () => {
       const a = await opened();
+      const b = await opened();
       vi.useFakeTimers();
-      // The ref helpers still read the default session's file store, so the timer is what this watches.
-      const retry = vi.spyOn(a.diskSync.getState(), 'retryPending').mockResolvedValue();
       await stageMissingRef(a);
-      expect(retry).not.toHaveBeenCalled();
+      expect(failures(a)).toHaveLength(0);
+
       await vi.advanceTimersByTimeAsync(3000);
-      expect(retry).toHaveBeenCalledTimes(1);
+
+      expect(failures(a)).toHaveLength(1);
+      expect(failures(b)).toHaveLength(0);
     });
 
     it('a scheduled retry does not fire after dispose', async () => {
       const a = await opened();
       vi.useFakeTimers();
-      // The ref helpers still read the default session's file store, so the timer is what this watches.
-      const retry = vi.spyOn(a.diskSync.getState(), 'retryPending').mockResolvedValue();
       await stageMissingRef(a);
-      expect(retry).not.toHaveBeenCalled();
 
       a.dispose();
       await vi.advanceTimersByTimeAsync(3000);
 
-      expect(retry).not.toHaveBeenCalled();
+      expect(failures(a)).toHaveLength(0);
       expect(vi.getTimerCount()).toBe(0);
     });
+  });
+});
+
+describe('session file names', () => {
+  it('a name noted in one session is not taken in another', () => {
+    const a = make();
+    const b = make();
+    a.files.note('archcanvas/svc.yaml');
+    expect(a.files.has('SVC.yaml')).toBe(true);
+    expect(b.files.has('svc.yaml')).toBe(false);
+    a.files.clear();
+    expect(a.files.has('svc.yaml')).toBe(false);
   });
 });
