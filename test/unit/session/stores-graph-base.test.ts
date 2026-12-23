@@ -2,7 +2,6 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { stringify } from 'yaml';
 import { createSession, defaultSession, type Session } from '@/session';
-import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useBaseStore } from '@/store/baseStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -135,26 +134,33 @@ describe('base store', () => {
 });
 
 describe('graph store', () => {
-  it('graph edits write their own session\'s history', async () => {
-    // The file store is still the default session's in this task, so the project opens through it.
-    const fs = new InMemoryFileSystem();
-    fs.seed({
-      'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', project: { name: 'G' }, nodes: [{ id: 'seed', type: 'compute/service' }] }),
-    });
-    await useFileStore.getState().openProject(memorySource(fs));
+  it('graph edits change their own session\'s project and history only', async () => {
+    const seeded = (name: string) => {
+      const fs = new InMemoryFileSystem(name);
+      fs.seed({
+        'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', project: { name }, nodes: [{ id: 'seed', type: 'compute/service' }] }),
+      });
+      return fs;
+    };
+    const a = make();
+    const b = make();
+    await a.file.getState().openProject(memorySource(seeded('A')));
+    await b.file.getState().openProject(memorySource(seeded('B')));
     await useRegistryStore.getState().initialize();
-    const other = make();
+    const nodeIds = (s: Session) => s.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.map((n) => n.id);
 
-    const result = defaultSession().graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'n', type: 'compute/service' });
+    const result = a.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'n', type: 'compute/service' });
 
     expect(result).toMatchObject({ ok: true });
-    expect(defaultSession().history.getState().canUndo).toBe(true);
-    expect(other.history.getState().canUndo).toBe(false);
+    expect(nodeIds(a)).toEqual(['seed', 'n']);
+    expect(a.history.getState().canUndo).toBe(true);
+    expect(nodeIds(b)).toEqual(['seed']);
+    expect(b.history.getState().canUndo).toBe(false);
+    expect(b.file.getState().dirtyCanvases.size).toBe(0);
 
-    const second = make();
-    second.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'm', type: 'compute/service' });
-    expect(second.history.getState().canUndo).toBe(true);
-    expect(other.history.getState().canUndo).toBe(false);
+    b.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'm', type: 'compute/service' });
+    expect(nodeIds(b)).toEqual(['seed', 'm']);
+    expect(nodeIds(a)).toEqual(['seed', 'n']);
   });
 
   it('keeps the module hooks bound to the default session', () => {

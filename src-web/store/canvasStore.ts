@@ -4,7 +4,6 @@ import type { EngineResult } from '@/core/graph/types';
 import { edgeRefKey, type EdgeRef } from '@/core/graph/engine';
 import { serializeSelection, deserializeForPaste } from '@/core/graph/clipboard';
 import { ensureOwnPatch } from './graphStore';
-import { useFileStore } from './fileStore';
 import { createInFrames } from './frameWrites';
 import type { Canvas } from '@/types';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
@@ -32,8 +31,8 @@ function copyable(canvasId: string, ids: Set<string>): Set<string> {
 }
 
 /** The edges `keys` name, each once, on the canvas drawn for `canvasId`: the combined canvas when it has one, else the file's data. */
-function edgesByKey(canvasId: string, keys: Set<string>): EdgeRef[] {
-  const shown = getCombined(canvasId)?.canvas ?? useFileStore.getState().getCanvas(canvasId)?.data;
+function edgesByKey(session: Session, canvasId: string, keys: Set<string>): EdgeRef[] {
+  const shown = getCombined(canvasId)?.canvas ?? session.file.getState().getCanvas(canvasId)?.data;
   const edges = shown?.edges ?? [];
   return [...keys].flatMap((key) => edges.find((e) => edgeRefKey(e) === key) ?? []);
 }
@@ -183,7 +182,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       const hs = session.history.getState();
       let firstFailure: EngineResult | null = null;
       // Looked up before anything is removed: an edge a removed node takes along is still tried, and reported.
-      const selectedEdges = edgesByKey(canvasId, selectedEdgeKeys);
+      const selectedEdges = edgesByKey(session, canvasId, selectedEdgeKeys);
 
       // A first edit in a base subsystem creates its patch file before the batch, never inside it.
       const refused =
