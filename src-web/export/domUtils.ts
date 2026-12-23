@@ -5,9 +5,9 @@
  * filter temporary elements.
  */
 
-/** Read the computed background color of the ReactFlow container */
-export function getCanvasBackground(): string {
-  const container = document.querySelector('.react-flow') as HTMLElement | null;
+/** Read the computed background color of the ReactFlow container inside the canvas root */
+export function getCanvasBackground(root: HTMLElement | null): string {
+  const container = root?.querySelector('.react-flow') as HTMLElement | null | undefined;
   if (container) {
     const bg = getComputedStyle(container).backgroundColor;
     if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {

@@ -2,28 +2,29 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getCanvasBackground, filterGhostElements } from '@/export/domUtils';
 
 describe('getCanvasBackground', () => {
+  let root: HTMLElement;
   let container: HTMLElement;
 
   beforeEach(() => {
+    root = document.createElement('div');
     container = document.createElement('div');
     container.className = 'react-flow';
-    document.body.appendChild(container);
+    root.appendChild(container);
+    document.body.appendChild(root);
   });
 
   afterEach(() => {
-    if (container.parentNode) {
-      container.parentNode.removeChild(container);
-    }
+    root.remove();
   });
 
   it('returns computed background color of .react-flow element', () => {
     container.style.backgroundColor = 'rgb(255, 0, 0)';
-    expect(getCanvasBackground()).toBe('rgb(255, 0, 0)');
+    expect(getCanvasBackground(root)).toBe('rgb(255, 0, 0)');
   });
 
   it('falls back when background is transparent', () => {
     container.style.backgroundColor = 'transparent';
-    const bg = getCanvasBackground();
+    const bg = getCanvasBackground(root);
     // Should return a valid color string (CSS variable value or '#ffffff')
     expect(typeof bg).toBe('string');
     expect(bg.length).toBeGreaterThan(0);
@@ -32,15 +33,22 @@ describe('getCanvasBackground', () => {
   });
 
   it('falls back when no .react-flow element exists', () => {
-    document.body.removeChild(container);
-    const bg = getCanvasBackground();
+    container.remove();
+    const bg = getCanvasBackground(root);
     expect(typeof bg).toBe('string');
     expect(bg.length).toBeGreaterThan(0);
     expect(bg).toMatch(/^(#[0-9a-fA-F]{3,8}|rgb|[a-z]).*$/);
-    // Re-create container for afterEach
-    container = document.createElement('div');
-    container.className = 'react-flow';
-    document.body.appendChild(container);
+  });
+
+  it('falls back when there is no registered element', () => {
+    const bg = getCanvasBackground(null);
+    expect(bg).toMatch(/^(#[0-9a-fA-F]{3,8}|rgb|[a-z]).*$/);
+  });
+
+  it('ignores a .react-flow element outside the given root', () => {
+    container.style.backgroundColor = 'rgb(255, 0, 0)';
+    const other = document.createElement('div');
+    expect(getCanvasBackground(other)).not.toBe('rgb(255, 0, 0)');
   });
 });
 

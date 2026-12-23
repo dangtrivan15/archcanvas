@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { defaultSession } from '@/session/bridge';
 import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
 import type { Point } from '@/core/frames/types';
@@ -109,7 +110,7 @@ describe('setMembership', () => {
     expect(r.ok).toBe(true);
     expect(nodeOf('dmz')).toEqual({ id: 'dmz', description: 'edge', contains: { append: ['api', 'worker'] } });
     expect(nodeOf('worker').position).toEqual({ x: 40, y: 60 });
-    const dmz = getCombined(ROOT)!.canvas.nodes!.find((n) => n.id === 'dmz') as { contains?: string[] };
+    const dmz = getCombined(defaultSession(), ROOT)!.canvas.nodes!.find((n) => n.id === 'dmz') as { contains?: string[] };
     expect(dmz.contains).toEqual(['web', 'legacy', 'api', 'worker']);
   });
 

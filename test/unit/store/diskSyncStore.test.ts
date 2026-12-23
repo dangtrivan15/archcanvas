@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { defaultSession } from '@/session/bridge';
 import path from 'node:path';
 import { rmSync } from 'node:fs';
 import { useFileStore } from '@/store/fileStore';
@@ -620,7 +621,7 @@ describe('diskSyncStore', () => {
       expect(file().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => n.id === 'api')).toBe(true);
       // The entry enriches the base's `api` in the combined view.
       expect(useBaseStore.getState().status).toBe('ready');
-      const api = getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api') as { type?: string; displayName?: string };
+      const api = getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api') as { type?: string; displayName?: string };
       expect(api).toMatchObject({ type: 'compute/service', displayName: 'Enriched' });
     } finally {
       vi.unstubAllGlobals();

@@ -3,7 +3,9 @@ import type { LoadIssue } from '../storage/fileResolver';
 import { useFileStore } from './fileStore';
 import { useBaseStore } from './baseStore';
 import { useNavigationStore } from './navigationStore';
-import { getCombined, useCombined } from './combinedCanvas';
+import type { Session } from '../session';
+import { combinedOf, useCombined, type BaseInputs } from './combinedCanvas';
+import type { ResolvedProject } from '../storage/fileResolver';
 
 /** An issue with the project it belongs to: the base's alias, or this project's own name. */
 export type ProjectIssue = LoadIssue & { project: string };
@@ -12,14 +14,21 @@ export type ProjectIssue = LoadIssue & { project: string };
  * What an extending project shows besides its architecture findings: the composition issues of
  * the canvas on screen, every base issue, and this project's own load issues.
  */
-export function combinedIssuesOf(canvasId: string): ProjectIssue[] {
-  const { project } = useFileStore.getState();
+export function combinedIssuesOf(session: Session, canvasId: string): ProjectIssue[] {
+  return issuesOf(session.file.getState().project, session.base.getState(), canvasId);
+}
+
+function issuesOf(
+  project: ResolvedProject | null | undefined,
+  base: BaseInputs & { issues: LoadIssue[] },
+  canvasId: string,
+): ProjectIssue[] {
   if (!project?.extends) return [];
   const own = project.root.data.project?.name ?? 'This project';
   const tag = (i: LoadIssue): ProjectIssue => ({ ...i, project: i.project ?? own });
   return [
-    ...(getCombined(canvasId)?.issues ?? []).map(tag),
-    ...useBaseStore.getState().issues.map(tag),
+    ...(combinedOf(project, base, canvasId)?.issues ?? []).map(tag),
+    ...base.issues.map(tag),
     ...project.errors.map(tag),
   ];
 }
@@ -29,9 +38,17 @@ export function useCombinedIssues(): ProjectIssue[] {
   const canvasId = useNavigationStore((s) => s.currentCanvasId);
   const project = useFileStore((s) => s.project);
   const baseIssues = useBaseStore((s) => s.issues);
+  const status = useBaseStore((s) => s.status);
+  const baseName = useBaseStore((s) => s.baseName);
+  const canvases = useBaseStore((s) => s.canvases);
+  const version = useBaseStore((s) => s.version);
   const composed = useCombined(canvasId);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => combinedIssuesOf(canvasId), [canvasId, project, baseIssues, composed]);
+  return useMemo(
+    () => issuesOf(project, { status, baseName, canvases, version, issues: baseIssues }, canvasId),
+    // `composed` re-runs it when the combined view changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canvasId, project, baseIssues, status, baseName, canvases, version, composed],
+  );
 }
 
 /** How an issue reads as something to act on. */

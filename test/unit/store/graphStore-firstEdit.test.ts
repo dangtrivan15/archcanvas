@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { defaultSession } from '@/session/bridge';
 import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
 import { PatchCanvas } from '@/types';
@@ -8,7 +9,6 @@ import { useBaseStore } from '@/store/baseStore';
 import { useFileStore } from '@/store/fileStore';
 import { refusalText } from '@/components/panels/refusalText';
 import { useRegistryStore } from '@/store/registryStore';
-import { resetSessionFiles, noteSessionFile } from '@/storage/sessionFiles';
 import { useGraphStore, patchFileName } from '@/store/graphStore';
 import { useHistoryStore } from '@/store/historyStore';
 import { useCanvasStore } from '@/store/canvasStore';
@@ -39,7 +39,7 @@ function open(rootPatch: Record<string, unknown> = {}) {
     dirtyCanvases: new Set(),
   });
   useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: baseCanvases, version: 1 });
-  resetSessionFiles();
+  defaultSession().files.clear();
   useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
   useHistoryStore.getState().clear();
   usePlacementStore.setState({ results: new Map(), displayed: new Map() });
@@ -64,7 +64,7 @@ describe('the first edit inside an unpatched base subsystem', () => {
     expect(own(ROOT_CANVAS_KEY)!.data.nodes).toEqual([{ id: 'api', description: 'x' }, { id: 'svc', ref: 'svc.yaml' }]);
     expect(isPatchCanvas(useFileStore.getState().project!, 'svc')).toBe(true);
     expect(PatchCanvas.safeParse(own('svc')!.data).success).toBe(true);
-    expect((getCombined('svc')!.canvas.nodes!.find((n) => n.id === 'w') as { displayName?: string }).displayName).toBe('Worker');
+    expect((getCombined(defaultSession(), 'svc')!.canvas.nodes!.find((n) => n.id === 'w') as { displayName?: string }).displayName).toBe('Worker');
   });
 
   it('sets ref on an existing parent entry instead of adding one', () => {
@@ -107,13 +107,13 @@ describe('the first edit inside an unpatched base subsystem', () => {
     useHistoryStore.getState().undo();
     // Only the edit is undone: an empty patch plus the ref, which resolves to the base.
     expect(own('svc')!.data).toEqual({});
-    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
+    expect(getCombined(defaultSession(), 'svc')!.canvas).toEqual(baseCanvases.get('svc'));
 
     useHistoryStore.getState().undo();
     expect(own(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => 'ref' in n)).toBe(false);
     // The orphan canvas stays registered, but it is not a patch: the base shows, not a blank canvas.
     expect(own('svc')).toBeDefined();
-    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
+    expect(getCombined(defaultSession(), 'svc')!.canvas).toEqual(baseCanvases.get('svc'));
     expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
   });
 
@@ -190,14 +190,14 @@ describe('the name of the new patch file', () => {
   });
 
   it('a file on disk with the base file name that the project never loaded gets a -2 name', () => {
-    for (const n of ['svc.yaml', 'svc-2.yaml']) noteSessionFile(n);
+    for (const n of ['svc.yaml', 'svc-2.yaml']) defaultSession().files.note(n);
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('archcanvas/svc-3.yaml');
     expect(own(ROOT_CANVAS_KEY)!.data.nodes).toContainEqual({ id: 'svc', ref: 'svc-3.yaml' });
   });
 
   it('another canvas of the project using the base file name gets a -2 name', () => {
-    for (const n of ['svc.yaml']) noteSessionFile(n);
+    for (const n of ['svc.yaml']) defaultSession().files.note(n);
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('archcanvas/svc-2.yaml');
 
@@ -222,7 +222,7 @@ describe('copy and duplicate in a combined canvas', () => {
     expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({ type: 'compute/service', description: 'mine', add: true, position: { x: 40, y: 50 } });
     expect(added[0].id).not.toBe('api');
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toContain(added[0].id);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toContain(added[0].id);
   });
 
   it('copy of a base node takes the drawn position when the base has none', () => {
@@ -319,8 +319,8 @@ describe('saving after a first edit is undone', () => {
     useGraphStore.getState().updateNode('inner', 'leaf', { displayName: 'L' });
     for (let i = 0; i < 3; i++) useHistoryStore.getState().undo();
     expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
-    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
-    expect(getCombined('inner')!.canvas).toEqual(baseCanvases.get('inner'));
+    expect(getCombined(defaultSession(), 'svc')!.canvas).toEqual(baseCanvases.get('svc'));
+    expect(getCombined(defaultSession(), 'inner')!.canvas).toEqual(baseCanvases.get('inner'));
     expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
   });
 
@@ -370,7 +370,7 @@ describe('a first edit never hijacks or breaks what the project already says', (
     useHistoryStore.getState().clear();
     const rootBefore = own(ROOT_CANVAS_KEY)!.data;
 
-    expect(getCombined('cache')!.canvas.nodes!.map((n) => n.id)).toEqual(['mine']);
+    expect(getCombined(defaultSession(), 'cache')!.canvas.nodes!.map((n) => n.id)).toEqual(['mine']);
     const r = useGraphStore.getState().updateNode('cache', 'mine', { displayName: 'M' });
     expect(r.ok).toBe(true);
     expect(own(ROOT_CANVAS_KEY)!.data).toBe(rootBefore);
@@ -406,13 +406,13 @@ describe('patch file names stay free', () => {
   const edit = () => useGraphStore.getState().updateNode('svc', 'w', { displayName: 'W' });
 
   it('a name saved this session and then unloaded is not reused', () => {
-    noteSessionFile('archcanvas/svc.yaml');
+    defaultSession().files.note('archcanvas/svc.yaml');
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('archcanvas/svc-2.yaml');
   });
 
   it('Svc.yaml on disk blocks svc.yaml', () => {
-    for (const n of ['Svc.yaml']) noteSessionFile(n);
+    for (const n of ['Svc.yaml']) defaultSession().files.note(n);
     expect(edit().ok).toBe(true);
     expect(own('svc')!.filePath).toBe('archcanvas/svc-2.yaml');
   });
@@ -516,7 +516,7 @@ describe('final review', () => {
 
   it('createSubsystem takes a free file name: a name some file holds gets -2', () => {
     open({ nodes: [{ id: 'api', description: 'x' }] });
-    for (const n of ['main.yaml', 'Orders.yaml']) noteSessionFile(n);
+    for (const n of ['main.yaml', 'Orders.yaml']) defaultSession().files.note(n);
     anyType();
     const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'orders', type: 'compute/service' });
     useRegistryStore.setState({ registry: null } as never);
@@ -537,7 +537,7 @@ describe('final review', () => {
       } as never,
     });
     useBaseStore.getState().reset();
-    noteSessionFile('archcanvas/audit.yaml');
+    defaultSession().files.note('archcanvas/audit.yaml');
     anyType();
     expect(useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'billing', type: 'compute/service' }).ok).toBe(true);
     expect(useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'audit', type: 'compute/service' }).ok).toBe(true);

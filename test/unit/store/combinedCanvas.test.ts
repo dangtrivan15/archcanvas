@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { defaultSession } from '@/session/bridge';
 import { renderHook, act } from '@testing-library/react';
 import type { Canvas } from '@/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -36,45 +37,45 @@ describe('combinedCanvas', () => {
   it('getCombined returns the same object for the same patch data and base version', () => {
     open(c({ nodes: [{ id: 'api', displayName: 'A' }] }));
     baseReady();
-    const first = getCombined(ROOT_CANVAS_KEY);
+    const first = getCombined(defaultSession(), ROOT_CANVAS_KEY);
     expect(first).toBeDefined();
-    expect(getCombined(ROOT_CANVAS_KEY)).toBe(first);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)).toBe(first);
   });
 
   it('a new patch data object or a version bump recomputes', () => {
     open(c({ nodes: [{ id: 'api', displayName: 'A' }] }));
     baseReady();
-    const first = getCombined(ROOT_CANVAS_KEY);
+    const first = getCombined(defaultSession(), ROOT_CANVAS_KEY);
     open(c({ nodes: [{ id: 'api', displayName: 'B' }] }));
-    const second = getCombined(ROOT_CANVAS_KEY);
+    const second = getCombined(defaultSession(), ROOT_CANVAS_KEY);
     expect(second).not.toBe(first);
-    expect(getCombined(ROOT_CANVAS_KEY)).toBe(second);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)).toBe(second);
     baseReady(2);
-    expect(getCombined(ROOT_CANVAS_KEY)).not.toBe(second);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)).not.toBe(second);
   });
 
   it('undefined while the base is not ready, or the project does not extend', () => {
     open(c({}));
     useBaseStore.setState({ status: 'loading', version: 0 });
-    expect(getCombined(ROOT_CANVAS_KEY)).toBeUndefined();
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)).toBeUndefined();
     baseReady();
     open(c({}), null);
-    expect(getCombined(ROOT_CANVAS_KEY)).toBeUndefined();
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)).toBeUndefined();
   });
 
   it('a base canvas this project has no file for is the base as is', () => {
     open(c({}));
     const sub = c({ nodes: [{ id: 'w', type: 'compute/worker' }] });
     baseReady(1, new Map([[ROOT_CANVAS_KEY, baseRoot], ['sub', sub]]));
-    const r = getCombined('sub')!;
+    const r = getCombined(defaultSession(), 'sub')!;
     expect(r.canvas).toBe(sub);
-    expect(getCombined('sub')).toBe(r);
+    expect(getCombined(defaultSession(), 'sub')).toBe(r);
   });
 
   it('toCombined composes each own canvas over its base canvas', () => {
     open(c({}));
     baseReady();
-    const out = toCombined(new Map([[ROOT_CANVAS_KEY, c({ nodes: [{ id: 'api', displayName: 'Z' }] })]]));
+    const out = toCombined(defaultSession(), new Map([[ROOT_CANVAS_KEY, c({ nodes: [{ id: 'api', displayName: 'Z' }] })]]));
     expect(out.get(ROOT_CANVAS_KEY)?.nodes?.[0]).toMatchObject({ type: 'compute/service', displayName: 'Z' });
   });
 

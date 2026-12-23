@@ -225,7 +225,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
     async function dropUnreferenced(fs: FileSystem, paths: string[]): Promise<void> {
       for (const path of paths) {
         const found = canvasAt(session, path);
-        if (!found || referrerOf(path)) continue;
+        if (!found || referrerOf(session, path)) continue;
         const [id, canvas] = found;
         const file = session.file.getState();
         if (file.dirtyCanvases.has(id)) {
@@ -253,17 +253,17 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
       if (!sameProject(fs)) return;
       const nodes = refNodes(canvas).filter((n) => !project.byFile.has(refPath(n.ref)));
       if (nodes.length === 0) return;
-      const staged = await stageRefs(fs, schemaNow(), canvas, nodes, ancestorsOf(canvas.filePath));
+      const staged = await stageRefs(session, fs, schemaNow(), canvas, nodes, ancestorsOf(session, canvas.filePath));
       if (!sameProject(fs)) return;
       for (const m of staged.missing) pending.set(m.path, m);
-      commitStaged(staged);
+      commitStaged(session, staged);
     }
 
     /** A ref that was unresolved (missing or broken) now has a file on disk. */
     async function loadUnresolved(fs: FileSystem, path: string): Promise<void> {
-      const holder = referrerOf(path);
-      if (!holder || !unresolvedRefPaths().has(path)) return;
-      const staged = await stageRefs(fs, schemaNow(), holder.canvas, [holder.node], ancestorsOf(holder.canvas.filePath));
+      const holder = referrerOf(session, path);
+      if (!holder || !unresolvedRefPaths(session).has(path)) return;
+      const staged = await stageRefs(session, fs, schemaNow(), holder.canvas, [holder.node], ancestorsOf(session, holder.canvas.filePath));
       if (!sameProject(fs)) return;
       // The file itself failed: replace its issue. Files below it get the one-retry rule.
       for (const m of staged.missing) {
@@ -271,7 +271,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
         else pending.set(m.path, m);
       }
       pending.delete(path);
-      commitStaged(staged);
+      commitStaged(session, staged);
     }
 
     /** An `extends` or `projects` change alters which files the project is made of. */
@@ -332,7 +332,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
     /** The file of an unresolved ref is gone: whatever was wrong with it, it is now missing. */
     function unresolvedGone(path: string): void {
       const issue = deletedIssue(path);
-      if (!issue || !unresolvedRefPaths().has(path)) return;
+      if (!issue || !unresolvedRefPaths(session).has(path)) return;
       session.file.getState().updateErrors((errors) => [...errors.filter((e) => !isAboutFile(e, path)), issue]);
     }
 
@@ -416,7 +416,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
 
     /** The issue for a subsystem file that is gone, or none when no ref names it any more. */
     function deletedIssue(path: string): LoadIssue | undefined {
-      const holder = referrerOf(path);
+      const holder = referrerOf(session, path);
       if (!holder) return undefined;
       return {
         code: 'ref-load-failed',
@@ -438,7 +438,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
           if (canvas.filePath === '') continue;
           out.set(canvas.filePath, canvas.diskHash);
         }
-        for (const path of unresolvedRefPaths()) {
+        for (const path of unresolvedRefPaths(session)) {
           if (!out.has(path)) out.set(path, undefined);
         }
         return out;
@@ -452,7 +452,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
           await applyOne(change, fs);
         }
         if (!sameProject(fs)) return;
-        settleIssues();
+        settleIssues(session);
         scheduleRetry();
       },
 
@@ -461,19 +461,19 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
         const fs = session.file.getState().fs;
         if (!fs) return;
         for (const item of [...pending.values()]) {
-          const holder = unresolvedRefPaths().has(item.path) ? referrerOf(item.path) : undefined;
+          const holder = unresolvedRefPaths(session).has(item.path) ? referrerOf(session, item.path) : undefined;
           if (!holder) {
             pending.delete(item.path);
             continue;
           }
-          const staged = await stageRefs(fs, schemaNow(), holder.canvas, [holder.node], ancestorsOf(holder.canvas.filePath));
+          const staged = await stageRefs(session, fs, schemaNow(), holder.canvas, [holder.node], ancestorsOf(session, holder.canvas.filePath));
           if (!sameProject(fs)) return;
           // Still missing now: report it. Nothing is retried a second time.
           for (const m of staged.missing) staged.issues.push(m.issue);
           pending.delete(item.path);
-          commitStaged(staged);
+          commitStaged(session, staged);
         }
-        settleIssues();
+        settleIssues(session);
       },
 
       keepMine(canvasId) {
@@ -534,7 +534,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
             .getState()
             .unloadCanvas(canvasId, conflict.kind === 'unlinked' ? undefined : deletedIssue(conflict.filePath));
           await dropUnreferenced(fs, children);
-          if (sameProject(fs)) settleIssues();
+          if (sameProject(fs)) settleIssues(session);
           return;
         }
         let parsed: ParsedCanvas;
@@ -549,7 +549,7 @@ export function createDiskSyncStore(session: Session): StoreApi<DiskSyncState> {
         reload(session, canvasId, parsed, conflict.disk.hash);
         await syncStructure(fs, canvasId, before);
         if (!sameProject(fs)) return;
-        settleIssues();
+        settleIssues(session);
         scheduleRetry();
       },
 

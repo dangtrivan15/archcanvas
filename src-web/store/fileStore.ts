@@ -1,5 +1,5 @@
 import { isReferenced } from '../storage/patchCanvases';
-import { filesOnDisk, noteSessionFile, resetSessionFiles } from '../storage/sessionFiles';
+import { filesOnDisk } from '../storage/sessionFiles';
 import { createStore, type StoreApi } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { ProjectSource } from '../platform/projectSource';
@@ -9,7 +9,6 @@ import {
   PROJECT_FOLDER_PICKED_TEXT,
   VIEW_ONLY_TEXT,
 } from '../platform/projectSource';
-import { projectWritable } from './editGate';
 import { gatedFileSystem, type GatedFileSystem } from '../platform/writeGate';
 import { PatchCanvas, type Canvas } from '../types';
 import {
@@ -26,7 +25,7 @@ import { declaredBaseEntry, pinIdentity } from './baseStore';
 import { settleWithin } from '../lib/settleWithin';
 import { loadNodeFonts } from '../lib/nodeFonts';
 import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest } from '../core/projectFolder';
-import type { Session } from '@/session';
+import { sourceWritable, type Session } from '@/session/session';
 import { sessionStore } from '@/session/bridge';
 
 // ---------------------------------------------------------------------------
@@ -60,15 +59,20 @@ export interface FileStoreState {
   /** Set when the open project's root says `extends: <name>` (patch mode). */
   extendsBase?: string;
 
+  /**
+   * Shows `message` as the session's error and counts the raise, which tells the page to drop what it shows so the
+   * newest failure wins. `status` changes only when given.
+   */
+  raiseError: (message: string, opts?: { status?: 'error' }) => void;
+
   // Existing methods
   openProject: (source: ProjectSource) => Promise<void>;
   /**
-   * Whether a write to `fs` may go ahead now; the session's gate asks this on every write. The open project's
-   * files answer with the session's current source (`session.canEdit()`). Files this session opened that aren't
-   * the open project's, because their open hasn't finished or another project replaced them, answer with the
-   * source they were opened with. Any other file system answers as the open project does.
+   * The source `fs` was last opened with, when `fs` is a gate this session built that isn't the open project's:
+   * its open hasn't finished, or another project replaced it. `session.canEdit(fs)` answers with that source.
+   * Undefined for the open project's own files and for any file system this session never opened.
    */
-  mayWrite: (fs: FileSystem) => boolean;
+  openingSource: (fs: FileSystem) => ProjectSource | undefined;
   initializeEmptyProject: (name?: string) => void;
   saveCanvas: (fs: FileSystem, canvasId: string) => Promise<void>;
   saveAll: (fs: FileSystem) => Promise<void>;
@@ -247,7 +251,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       // project's files again keeps its gate, so the identity checks see a reload of the same project.
       const files = isGate(picked.fs) ? picked.fs.inner : picked.fs;
       const held = get().fs;
-      const fs: FileSystem = isGate(held) && held.inner === files ? held : gatedFileSystem(files, () => get().mayWrite(fs));
+      const fs: FileSystem = isGate(held) && held.inner === files ? held : gatedFileSystem(files, () => session.canEdit(fs).ok);
       const source: ProjectSource = { ...picked, fs };
       openedWith.set(fs, source);
       session.placement.getState().reset();
@@ -266,9 +270,9 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         // Capabilities are read here, at the moment of use. Onboarding inside a project's own folder would put a
         // second project in it, so that pick is refused.
         const noProject = async () => {
-          if (await isProjectFolderItself(fs)) set({ status: 'error', error: PROJECT_FOLDER_PICKED_TEXT, errorsRaised: get().errorsRaised + 1 });
-          else if (source.capabilities.write) set({ source, fs, status: 'needs_onboarding', error: null, errorsCleared: get().errorsCleared + 1 });
-          else set({ status: 'error', error: NO_PROJECT_TEXT, errorsRaised: get().errorsRaised + 1 });
+          if (await isProjectFolderItself(fs)) get().raiseError(PROJECT_FOLDER_PICKED_TEXT, { status: 'error' });
+          else if (sourceWritable(source)) set({ source, fs, status: 'needs_onboarding', error: null, errorsCleared: get().errorsCleared + 1 });
+          else get().raiseError(NO_PROJECT_TEXT, { status: 'error' });
         };
 
         // 1. Check if archcanvas/ exists
@@ -293,7 +297,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         }
         // Someone else's file: onboarding's template path would overwrite it.
         if (!isProjectManifest(content)) {
-          set({ status: 'error', error: NOT_A_PROJECT_TEXT, errorsRaised: get().errorsRaised + 1 });
+          get().raiseError(NOT_A_PROJECT_TEXT, { status: 'error' });
           return;
         }
 
@@ -317,18 +321,15 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         // 5. Load and display
         await get().loadProject(fs, source);
       } catch (err) {
-        set({
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-          errorsRaised: get().errorsRaised + 1,
-        });
+        get().raiseError(err instanceof Error ? err.message : String(err), { status: 'error' });
       }
     },
 
-    mayWrite: (fs) => {
-      const opened = fs === get().fs ? undefined : openedWith.get(fs);
-      return opened ? opened.capabilities.write : session.canEdit().ok;
+    raiseError: (message, opts) => {
+      set({ error: message, ...(opts?.status ? { status: opts.status } : {}), errorsRaised: get().errorsRaised + 1 });
     },
+
+    openingSource: (fs) => (fs === get().fs ? undefined : openedWith.get(fs)),
 
     saveCanvas: async (fs, canvasId) => {
       const { project, dirtyCanvases } = get();
@@ -338,7 +339,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       const sync = session.diskSync.getState();
       const unreadable = () =>
         new Error(`Cannot save ${canvas.filePath}: the file on disk can't be read, so it is not overwritten`);
-      if (!projectWritable()) throw new Error(VIEW_ONLY_TEXT);
+      if (!session.canEdit().ok) throw new Error(VIEW_ONLY_TEXT);
       if (sync.readOnly.has(canvasId)) throw unreadable();
 
       // An in-memory project with no file (filePath '') has nothing on disk to clash with.
@@ -355,7 +356,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       }
 
       const written = await saveCanvasToFile(fs, canvas, project?.extends ? PatchCanvas : undefined);
-      noteSessionFile(canvas.filePath);
+      session.files.note(canvas.filePath);
       get().setDiskHash(canvasId, written);
       const next = new Set(dirtyCanvases);
       next.delete(canvasId);
@@ -368,7 +369,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
 
     saveAll: async (fs) => {
       // A view-only project has nothing dirty to save; refusing here keeps `saveCanvas`'s refusal from becoming a banner.
-      if (!projectWritable()) return;
+      if (!session.canEdit().ok) return;
       set({ error: null, errorsCleared: get().errorsCleared + 1 }); // a save that succeeds clears the last one's failure
       const { dirtyCanvases, project } = get();
       const errors: Array<{ canvasId: string; error: string }> = [];
@@ -389,7 +390,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
 
       if (errors.length > 0) {
         const summary = errors.map((e) => `${e.canvasId}: ${e.error}`).join('; ');
-        set({ error: `Failed to save: ${summary}`, errorsRaised: get().errorsRaised + 1 });
+        get().raiseError(`Failed to save: ${summary}`);
       }
     },
 
@@ -492,7 +493,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId } };
       }
 
-      noteSessionFile(filePath);
+      session.files.note(filePath);
       const entry = { filePath, data };
       const nextCanvases = new Map(project.canvases);
       nextCanvases.set(canvasId, entry);
@@ -513,7 +514,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
     save: async () => {
       const { fs } = get();
       if (!fs) return; // No FileSystem — project guard ensures this is unreachable
-      if (!projectWritable()) return;
+      if (!session.canEdit().ok) return;
       await get().saveAll(fs);
 
       // Recompute a git diff overlay against the same ref: the saved data may differ from it.
@@ -536,7 +537,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       // in have loaded: the canvas is measured, and the opening fit framed, from final sizes.
       const typesLoaded = sameProject && get().status === 'loaded';
       const nodeFonts = typesLoaded ? undefined : loadNodeFonts();
-      if (!sameProject) resetSessionFiles();
+      if (!sameProject) session.files.clear();
       const extendedBefore = get().extendsBase;
       const before = get().project;
       const pinBefore = before ? pinIdentity(declaredBaseEntry(before)) : undefined;
@@ -548,7 +549,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       try {
         const project = await loadProjectFile(fs);
         // Every file already under `archcanvas`, loaded or not: a new file must not take one.
-        for (const name of await filesOnDisk(fs)) noteSessionFile(name);
+        for (const name of await filesOnDisk(fs)) session.files.note(name);
         if (!typesLoaded) await Promise.all([loadOwnTypes(session, fs), nodeFonts]);
         set({ project, ...(source ? { source } : {}), fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null, errorsCleared: get().errorsCleared + 1 });
 
@@ -568,11 +569,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
           void base.reload();
         }
       } catch (err) {
-        set({
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-          errorsRaised: get().errorsRaised + 1,
-        });
+        get().raiseError(err instanceof Error ? err.message : String(err), { status: 'error' });
       }
     },
 

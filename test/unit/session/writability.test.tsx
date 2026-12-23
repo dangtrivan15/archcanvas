@@ -6,7 +6,7 @@ import { createSession, defaultSession, SessionProvider, type Session } from '@/
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource, VIEW_ONLY_TEXT, type ProjectSource } from '@/platform/projectSource';
 import type { GatedFileSystem } from '@/platform/writeGate';
-import { canEdit, projectWritable, useProjectWritable } from '@/store/editGate';
+import { useProjectWritable } from '@/store/editGate';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 
@@ -214,8 +214,8 @@ describe('the session write gate', () => {
     const pending = s.types.getState().projectFs()!;
     expect(pending).not.toBe(shown);
     expect((pending as GatedFileSystem).inner).toBe(folder);
-    expect(s.file.getState().mayWrite(pending)).toBe(true);
-    expect(s.file.getState().mayWrite(shown)).toBe(false);
+    expect(s.canEdit(pending)).toEqual({ ok: true });
+    expect(s.canEdit(shown)).toEqual({ ok: false, reason: 'project-view-only' });
     expect(s.canEdit()).toEqual({ ok: false, reason: 'project-view-only' });
 
     typeRead.release();
@@ -233,11 +233,70 @@ describe('the session write gate', () => {
     const copyGate = gateOf(s);
     await s.file.getState().openProject(memorySource(new Folder('Beta')));
 
-    expect(s.file.getState().mayWrite(writableGate)).toBe(true);
+    expect(s.canEdit(writableGate)).toEqual({ ok: true });
     await writableGate.writeFile('archcanvas/late.yaml', 'x');
     expect(await writableFolder.exists('archcanvas/late.yaml')).toBe(true);
-    expect(s.file.getState().mayWrite(copyGate)).toBe(false);
+    expect(s.canEdit(copyGate)).toEqual({ ok: false, reason: 'project-view-only' });
     await expect(copyGate.writeFile('archcanvas/late.yaml', 'x')).rejects.toThrow(VIEW_ONLY_TEXT);
+  });
+
+  it('a view-only open over a loaded writable project: the pending files are refused while the shown ones still write', async () => {
+    const s = make();
+    const shownFolder = new Folder('Alpha');
+    await s.file.getState().openProject(memorySource(shownFolder));
+    const shown = gateOf(s);
+    const folder = new Folder('Copy');
+    const typeRead = folder.hold(TYPE);
+
+    const opening = s.file.getState().openProject(copyOf(folder));
+    await typeRead.reached;
+    const pending = s.types.getState().projectFs()!;
+    expect(pending).not.toBe(shown);
+    expect(s.canEdit(pending)).toEqual({ ok: false, reason: 'project-view-only' });
+    expect(s.canEdit(shown)).toEqual({ ok: true });
+    expect(s.canEdit()).toEqual({ ok: true });
+    typeRead.release();
+    await opening;
+    expect(s.canEdit()).toEqual({ ok: false, reason: 'project-view-only' });
+  });
+
+  it('a file system this session never opened answers as the open project does', async () => {
+    const s = make();
+    const stranger = new Folder('Stranger');
+    expect(s.canEdit(stranger)).toEqual({ ok: true });
+    await s.file.getState().openProject(copyOf(new Folder('Copy')));
+    expect(s.canEdit(stranger)).toEqual({ ok: false, reason: 'project-view-only' });
+  });
+
+  it('two sessions save independently: the view-only one refuses, the writable one writes', async () => {
+    const a = make();
+    const b = make();
+    const copy = new Folder('Copy');
+    const beta = new Folder('Beta');
+    await a.file.getState().openProject(copyOf(copy));
+    await b.file.getState().openProject(memorySource(beta));
+    await vi.waitFor(async () => expect(await beta.exists(LOCK)).toBe(true));
+    copy.writes.length = 0;
+    beta.writes.length = 0;
+    for (const s of [a, b]) s.file.getState().markDirty(ROOT_CANVAS_KEY);
+
+    // The default session is view-only for the test: a save that asked it, not its own session, would refuse B.
+    const dflt = defaultSession().file;
+    const before = dflt.getState().source;
+    try {
+      dflt.setState({ source: copyOf(new Folder('Other')) });
+      await a.file.getState().save();
+      // A asked its own session and tried nothing: no refused write, no error banner.
+      expect(copy.writes).toEqual([]);
+      expect(gateOf(a).refused).toEqual([]);
+      expect(a.file.getState().error).toBeNull();
+      await b.file.getState().save();
+    } finally {
+      dflt.setState({ source: before });
+    }
+    expect(beta.writes.length).toBeGreaterThan(0);
+    expect(a.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    expect(b.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
   });
 });
 
@@ -286,20 +345,6 @@ describe('session.canEdit', () => {
     expect(b.canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: false, reason: 'canvas-unreadable' });
     expect(a.canEdit('svc')).toEqual({ ok: false, reason: 'project-view-only' });
     expect(defaultSession().canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: true });
-  });
-
-  it('editGate\'s projectWritable and canEdit are the default session\'s answer', () => {
-    const file = defaultSession().file;
-    const before = file.getState().source;
-    try {
-      file.setState({ source: copyOf(new Folder('Copy')) });
-      expect(projectWritable()).toBe(false);
-      expect(canEdit(ROOT_CANVAS_KEY)).toEqual(defaultSession().canEdit(ROOT_CANVAS_KEY));
-      expect(canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: false, reason: 'project-view-only' });
-    } finally {
-      file.setState({ source: before });
-    }
-    expect(projectWritable()).toBe(true);
   });
 
   it('useProjectWritable answers for the session in context, and follows its source', async () => {

@@ -25,9 +25,7 @@ import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { useRegistryStore } from '@/store/registryStore';
 import { startRegistryService } from '@/shell/registryService';
 import { useFileStore } from '@/store/fileStore';
-import { watchProjectFiles, watchProjectTypes } from '@/store/diskSyncWatch';
 import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout, watchWindowWidth } from '@/store/uiStore';
-import { subscribeValidationAutoRun } from '@/store/validationStore';
 import { AppearanceDialog } from '@/components/AppearanceDialog';
 import { TemplatePickerDialogWrapper } from '@/components/templates/TemplatePickerDialogWrapper';
 import { ExportDialog } from '@/components/ExportDialog';
@@ -86,13 +84,7 @@ export function App() {
     // The registry status poll, and each project's registry follow-up work.
     const stopRegistryService = startRegistryService();
 
-    const unwatchProjectFiles = watchProjectFiles();
-    // Opening a project loads its own types (fileStore.loadProject); once it is open, watch them.
-    const unwatchProjectTypes = watchProjectTypes();
-
     return () => {
-      unwatchProjectTypes();
-      unwatchProjectFiles();
       stopRegistryService();
     };
   }, []);
@@ -101,8 +93,6 @@ export function App() {
   useEffect(() => {
     forgetAiKeys();
   }, []);
-
-  useEffect(() => subscribeValidationAutoRun(), []);
 
   // Hydrate auth state from localStorage on app start
   useEffect(() => {

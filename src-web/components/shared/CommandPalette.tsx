@@ -48,8 +48,10 @@ import { useUiStore } from '@/store/uiStore';
 import { useToolStore } from '@/store/toolStore';
 import { useDiffStore } from '@/store/diffStore';
 import { useValidationStore } from '@/store/validationStore';
-import { toggleDiffOverlay } from '@/core/diff/orchestrator';
+import { toggleDiffOverlay } from '@/session/gitDiff';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
+import { currentSession } from '@/shell/currentSession';
+import { useSession, type Session } from '@/session';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
@@ -196,13 +198,13 @@ const fileActions: ActionDef[] = [
   { id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
   { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },
   { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: () => {
-    import('@/export').then(({ exportAndSave }) => exportAndSave({ format: 'svg' })).catch((err) => {
+    import('@/export').then(({ exportAndSave }) => exportAndSave(currentSession(), { format: 'svg' })).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   } },
   { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: () => {
-    import('@/export').then(({ exportAndSave }) => exportAndSave({ format: 'markdown' })).catch((err) => {
+    import('@/export').then(({ exportAndSave }) => exportAndSave(currentSession(), { format: 'markdown' })).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     });
@@ -232,8 +234,8 @@ const editActions: ActionDef[] = [
 const viewActions: ActionDef[] = [
   { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')) },
   { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')) },
-  { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay() },
-  { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => useDiffStore.getState().disable() },
+  { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay(currentSession()) },
+  { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => currentSession().diff.getState().disable() },
   { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', shortcut: '⌘B', icon: PanelLeft, category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },
   { id: 'action:toggle-right-panel', title: 'Toggle Right Panel', shortcut: '⇧⌘B', icon: PanelRight, category: 'View', execute: () => useUiStore.getState().toggleRightPanel() },
   { id: 'action:appearance', title: 'Appearance\u2026', subtitle: 'Theme, mode, text size', icon: SwatchBook, category: 'View', execute: () => useUiStore.getState().openAppearanceDialog() },
@@ -249,19 +251,19 @@ const toolActions: ActionDef[] = [
 ];
 
 /** Actions on the git pins of the opened project. */
-function pinActions(): ActionDef[] {
+function pinActions(session: Session): ActionDef[] {
   const online = isOnline();
   const project = useFileStore.getState().project;
   const category = 'Base project';
   return [
-    ...ownPins().map(({ name }): ActionDef => ({
+    ...ownPins(session).map(({ name }): ActionDef => ({
       id: `action:update-pin:${name}`,
       title: `Update pinned project (${name})`,
       subtitle: online ? 'Move the pin to the latest commit' : NEEDS_CONNECTION,
       icon: RefreshCw,
       category,
       disabled: !online,
-      execute: () => void updatePinnedProject(name),
+      execute: () => void updatePinnedProject(session, name),
     })),
     ...(project?.extends
       ? [{
@@ -269,7 +271,7 @@ function pinActions(): ActionDef[] {
           title: `View base project on GitHub (${project.extends})`,
           icon: ExternalLink,
           category,
-          execute: () => viewBaseOnGitHub(),
+          execute: () => viewBaseOnGitHub(session),
         } satisfies ActionDef]
       : []),
   ];
@@ -298,7 +300,7 @@ const NodeTypeProvider: PaletteProvider = {
   onSelect(result: PaletteResult) {
     const typeKey = result.id.replace(/^nodetype:/, '');
     const canvasId = useNavigationStore.getState().currentCanvasId;
-    createNodeFromType(canvasId, typeKey);
+    createNodeFromType(currentSession(), canvasId, typeKey);
   },
 };
 
@@ -434,6 +436,7 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({ open, onClose, initialInput = '', mode = 'default', onSelectSubsystemType }: CommandPaletteProps) {
+  const session = useSession();
   const [inputValue, setInputValue] = useState('');
   const diffAvailable = useDiffStore((s) => s.available);
   const writable = useProjectWritable();
@@ -460,7 +463,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose],
   );
 
-  const pinProvider = createActionProvider('Base project', pinActions());
+  const pinProvider = createActionProvider('Base project', pinActions(session));
 
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, pinProvider);
 

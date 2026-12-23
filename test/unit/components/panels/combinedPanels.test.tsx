@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { defaultSession } from '@/session/bridge';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { enablePatches } from 'immer';
 import type { Canvas, InlineNode } from '@/types';
@@ -54,7 +55,7 @@ function open(patch: Record<string, unknown>, status: 'ready' | 'loading' = 'rea
 }
 
 const patchNodes = () => useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes as unknown as Record<string, unknown>[];
-const shown = (id: string) => getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === id) as InlineNode;
+const shown = (id: string) => getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === id) as InlineNode;
 
 describe('panels on a combined canvas', () => {
   beforeEach(() => open({ nodes: [{ id: 'api', description: 'mine' }, { id: 'mine', type: 'data/cache', add: true }] }));

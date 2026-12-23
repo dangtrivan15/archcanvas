@@ -9,6 +9,7 @@ import { useHistoryStore } from '@/store/historyStore';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { usePlacementStore } from '@/store/placementStore';
 import { applyLayout } from '@/components/canvas/applyLayout';
+import { defaultSession } from '@/session/bridge';
 
 enablePatches();
 
@@ -43,7 +44,7 @@ describe('applyLayout', () => {
     open({ nodes: [{ id: 'vendor', type: 'zone/vendor', contains: ['svc'] }, svc('svc', 0, 0), svc('other', 400, 0)] } as Canvas);
 
     // svc at (300, 0) is drawn unmeasured (120 × 52), so vendor's frame spans x 276 to 444 and covers other.
-    applyLayout(ROOT, new Map([['__ghost__up', { x: 0, y: 0 }], ['svc', { x: 300, y: 0 }], ['other', { x: 400, y: 0 }]]));
+    applyLayout(defaultSession(), ROOT, new Map([['__ghost__up', { x: 0, y: 0 }], ['svc', { x: 300, y: 0 }], ['other', { x: 400, y: 0 }]]));
 
     expect(pos('svc')).toEqual({ x: 300, y: 0 });
     const other = pos('other')!;

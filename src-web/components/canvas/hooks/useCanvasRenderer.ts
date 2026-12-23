@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react';
+import { useSession } from '@/session';
 import type { Node as RFNode, Edge as RFEdge } from '@xyflow/react';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
@@ -43,6 +44,7 @@ export function useCanvasRenderer(): {
   /** Drawn nodes whose position came from auto-placement. */
   autoPlacedCount: number;
 } {
+  const session = useSession();
   const canvasId = useNavigationStore((s) => s.currentCanvasId);
   const canvas = useFileStore((s) => s.getCanvas(canvasId));
   // The store's `resolve` never changes, so subscribing to it would map nodes only once. The
@@ -65,9 +67,9 @@ export function useCanvasRenderer(): {
   const baseVersion = useBaseStore((s) => s.version);
   const baseOfCanvas = useBaseStore((s) => s.canvases.get(canvasId));
   const canvasesRef = useMemo(
-    () => (combined ? viewsOf(ownCanvasesRef) : ownCanvasesRef),
+    () => (combined ? viewsOf(session, ownCanvasesRef) : ownCanvasesRef),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ownCanvasesRef, combined !== undefined, baseVersion],
+    [session, ownCanvasesRef, combined !== undefined, baseVersion],
   );
   const view = combined?.canvas ?? canvas?.data;
 

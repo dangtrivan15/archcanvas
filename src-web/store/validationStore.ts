@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Session } from '@/session';
-import { defaultSession, sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/bridge';
 import { validateArchitecture, integrityFinding } from '@/core/validation';
 import type { ValidationReport } from '@/core/validation';
 import { viewOf } from './combinedCanvas';
@@ -35,7 +35,7 @@ export function createValidationStore(session: Session): StoreApi<ValidationStor
 
       const resolvedCanvasId = canvasId ?? session.navigation.getState().currentCanvasId;
       // An extending project is validated as the combined canvas it shows, not as its patch file.
-      const canvas = viewOf(resolvedCanvasId);
+      const canvas = viewOf(session, resolvedCanvasId);
       const registry = session.types.getState().registry;
 
       if (!canvas || !registry) {
@@ -91,7 +91,7 @@ const autoRuns = new WeakMap<Session, AutoRun>();
  * second set of store listeners is registered. Returns an unsubscribe
  * function (itself idempotent — calling it more than once is a no-op).
  */
-export function subscribeValidationAutoRun(session: Session = defaultSession()): () => void {
+export function subscribeValidationAutoRun(session: Session): () => void {
   let run = autoRuns.get(session);
   if (!run)
     autoRuns.set(
@@ -127,6 +127,7 @@ export function subscribeValidationAutoRun(session: Session = defaultSession()):
     }
   });
 
+  let release: () => void = () => {};
   const stop = () => {
     if (state.unsubscribed) return;
     state.unsubscribed = true;
@@ -139,9 +140,11 @@ export function subscribeValidationAutoRun(session: Session = defaultSession()):
     unsubRegistry();
     unsubNav();
     state.activeUnsubscribe = undefined;
+    release();
   };
   state.activeUnsubscribe = stop;
-  session.own(stop);
+  // On a disposed session own() runs stop before it returns, so release is not yet assigned.
+  release = session.own(stop);
   return stop;
 }
 

@@ -16,46 +16,40 @@ vi.mock('@/store/frameWrites', () => ({
   createInFrames: (...a: unknown[]) => mockCreate(...a),
 }));
 
-vi.mock('@/store/fileStore', () => ({
-  useFileStore: { getState: () => ({ getCanvas: () => mockCanvas }) },
-}));
-
-vi.mock('@/store/navigationStore', () => ({
-  useNavigationStore: { getState: () => ({ currentCanvasId: '__root__' }) },
-}));
-
-vi.mock('@/store/registryStore', () => ({
-  useRegistryStore: {
-    getState: () => ({
-      resolve: (type: string) => {
-        if (type === 'compute/service')
-          return { metadata: { displayName: 'Service', namespace: 'compute', name: 'service' } };
-        return undefined;
-      },
-    }),
-  },
-}));
-
-const mockScreenToFlowPosition = vi.fn().mockReturnValue({ x: 100, y: 200 });
-vi.mock('@/lib/reactFlowRef', () => ({
-  getReactFlowInstance: () => ({
-    screenToFlowPosition: mockScreenToFlowPosition,
-  }),
-}));
-
+import type { Session } from '@/session';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 
+const mockScreenToFlowPosition = vi.fn().mockReturnValue({ x: 100, y: 200 });
+
+const resolve = (type: string) =>
+  type === 'compute/service'
+    ? { metadata: { displayName: 'Service', namespace: 'compute', name: 'service' } }
+    : undefined;
+
+// A minimal session: only what createNodeFromType reads.
+function makeSession(withView: boolean): Session {
+  const canvasElement = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
+  return {
+    file: { getState: () => ({ getCanvas: () => mockCanvas }) },
+    types: { getState: () => ({ resolve }) },
+    view: withView
+      ? { reactFlow: { screenToFlowPosition: mockScreenToFlowPosition }, canvasElement }
+      : { reactFlow: null, canvasElement: null },
+  } as unknown as Session;
+}
+
 describe('createNodeFromType', () => {
+  let session: Session;
   beforeEach(() => {
     vi.clearAllMocks();
-    // Set up a mock canvas element for viewport-center calculation
-    const mockEl = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
-    vi.spyOn(document, 'querySelector').mockReturnValue(mockEl as unknown as Element);
+    session = makeSession(true);
   });
 
   it('creates through the frame gate with correct type and unique displayName', async () => {
-    await expect(createNodeFromType('__root__', 'compute/service')).resolves.toBeNull();
-    expect(mockCreate).toHaveBeenCalledWith(
+    await expect(createNodeFromType(session, '__root__', 'compute/service')).resolves.toBeNull();
+    // By identity: deep equality would enumerate the session's lazy getters.
+    expect(mockCreate.mock.calls[0][0]).toBe(session);
+    expect(mockCreate.mock.calls[0].slice(1)).toEqual([
       '__root__',
       [
         expect.objectContaining({
@@ -64,14 +58,14 @@ describe('createNodeFromType', () => {
         }),
       ],
       [],
-    );
+    ]);
   });
 
   it('uses viewport center with offset when no position provided', () => {
-    createNodeFromType('__root__', 'compute/service');
+    createNodeFromType(session, '__root__', 'compute/service');
     // Should have called screenToFlowPosition with screen center of the canvas
     expect(mockScreenToFlowPosition).toHaveBeenCalledWith({ x: 400, y: 300 });
-    const node = mockCreate.mock.calls[0][1][0];
+    const node = mockCreate.mock.calls[0][2][0];
     // Position should be near 100,200 (mocked flow center) ± 30px offset
     expect(node.position.x).toBeGreaterThanOrEqual(100 - 30);
     expect(node.position.x).toBeLessThanOrEqual(100 + 30);
@@ -80,22 +74,36 @@ describe('createNodeFromType', () => {
   });
 
   it('uses provided position when given', () => {
-    createNodeFromType('__root__', 'compute/service', { x: 500, y: 300 });
-    const node = mockCreate.mock.calls[0][1][0];
+    createNodeFromType(session, '__root__', 'compute/service', { x: 500, y: 300 });
+    const node = mockCreate.mock.calls[0][2][0];
     expect(node.position).toEqual({ x: 500, y: 300 });
     // Should NOT call screenToFlowPosition when position is explicit
     expect(mockScreenToFlowPosition).not.toHaveBeenCalled();
   });
 
   it('generates a node id with node- prefix', () => {
-    createNodeFromType('__root__', 'compute/service');
-    const node = mockCreate.mock.calls[0][1][0];
+    createNodeFromType(session, '__root__', 'compute/service');
+    const node = mockCreate.mock.calls[0][2][0];
     expect(node.id).toMatch(/^node-[a-f0-9]{8}$/);
   });
 
   it('uses type key as fallback displayName when NodeDef not found', () => {
-    createNodeFromType('__root__', 'unknown/type');
-    const node = mockCreate.mock.calls[0][1][0];
+    createNodeFromType(session, '__root__', 'unknown/type');
+    const node = mockCreate.mock.calls[0][2][0];
     expect(node.displayName).toBe('type');
+  });
+
+  it('falls back to the origin when no canvas is registered', () => {
+    createNodeFromType(makeSession(false), '__root__', 'compute/service');
+    const node = mockCreate.mock.calls[0][2][0];
+    expect(node.position).toEqual({ x: 0, y: 0 });
+    expect(mockScreenToFlowPosition).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the origin when only the instance is registered', () => {
+    const partial = makeSession(true);
+    partial.view.canvasElement = null;
+    createNodeFromType(partial, '__root__', 'compute/service');
+    expect(mockCreate.mock.calls[0][2][0].position).toEqual({ x: 0, y: 0 });
   });
 });

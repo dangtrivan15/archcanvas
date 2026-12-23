@@ -24,7 +24,12 @@ import { writeRefusalText } from '@/store/writeRefusal';
 import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { useZoneDialogStore } from '@/store/zoneDialogStore';
 
+import { createSession, type Session } from '@/session';
+import { defaultSession } from '@/session/bridge';
+
 enablePatches();
+
+const sess = (): Session => defaultSession();
 
 const ROOT = ROOT_CANVAS_KEY;
 const TRUST = ['public', 'internal'];
@@ -78,7 +83,7 @@ const undoDepth = () => useHistoryStore.getState().undoStack.length;
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 /** Every box here is unmeasured, so 120 × 52. */
 const expectClear = (id: string, rect: Box) => expect(overlaps({ ...pos(id)!, width: 120, height: 52 }, rect)).toBe(false);
-const model = () => getFrameModel(ROOT)!;
+const model = () => getFrameModel(defaultSession(), ROOT)!;
 
 describe('commitMoves', () => {
   beforeEach(() => {
@@ -89,7 +94,7 @@ describe('commitMoves', () => {
 
   it('a move that makes a frame cover a non-member pushes it out in the same undo step', () => {
     open(A());
-    expect(commitMoves(ROOT, P(['svc', { x: 300, y: 0 }])).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, P(['svc', { x: 300, y: 0 }])).ok).toBe(true);
     expect(pos('svc')).toEqual({ x: 300, y: 0 });
     expectClear('other', { x: 276, y: -36, width: 168, height: 112 });
     expect(undoDepth()).toBe(1);
@@ -104,7 +109,7 @@ describe('commitMoves', () => {
     usePlacementStore.getState().setDisplayed(ROOT, P(['loose', { x: 900, y: 900 }]));
     const before = data();
 
-    expect(commitMoves(ROOT, P(['mover', { x: 150, y: 0 }]), [{ nodeId: 'mover', to: 'vendor' }]).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, P(['mover', { x: 150, y: 0 }]), [{ nodeId: 'mover', to: 'vendor' }]).ok).toBe(true);
     expect(nodeOf('vendor')!.contains).toEqual(['svc', 'mover']);
     expect(pos('mover')).toEqual({ x: 150, y: 0 });
     expectClear('other', { x: -24, y: -36, width: 318, height: 112 });
@@ -121,14 +126,14 @@ describe('commitMoves', () => {
 
   it("never writes a zone's own position while it has members", () => {
     open(A());
-    expect(commitMoves(ROOT, P(['vendor', { x: 50, y: 50 }], ['svc', { x: 10, y: 0 }])).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, P(['vendor', { x: 50, y: 50 }], ['svc', { x: 10, y: 0 }])).ok).toBe(true);
     expect(nodeOf('vendor')!.position).toBeUndefined();
     expect(pos('svc')).toEqual({ x: 10, y: 0 });
   });
 
   it('with no moves it still pushes what a frame covers', () => {
     open(A({ x: 100, y: 0 }));
-    expect(commitMoves(ROOT, new Map()).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, new Map()).ok).toBe(true);
     expectClear('other', { x: -24, y: -36, width: 168, height: 112 });
     expect(undoDepth()).toBe(1);
   });
@@ -136,7 +141,7 @@ describe('commitMoves', () => {
   it('with nothing to write it writes nothing and makes no history', () => {
     open(A());
     const before = data();
-    const r = commitMoves(ROOT, new Map());
+    const r = commitMoves(sess(), ROOT, new Map());
     expect(r).toMatchObject({ ok: true, data: before, patches: [], inversePatches: [] });
     expect(undoDepth()).toBe(0);
     expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
@@ -147,7 +152,7 @@ describe('commitMoves', () => {
 
     open(A({ x: 100, y: 0 }));
     usePlacementStore.getState().setPushed(ROOT, P(['other', { x: 160, y: 0 }]));
-    expect(commitMoves(ROOT, P(['svc', { x: 0, y: 10 }])).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, P(['svc', { x: 0, y: 10 }])).ok).toBe(true);
     expect(pos('other')).toEqual({ x: 160, y: 0 });
     expect(pushedHere()).toBe(0);
     expect(undoDepth()).toBe(1);
@@ -155,7 +160,7 @@ describe('commitMoves', () => {
     useHistoryStore.getState().clear();
     open(A({ x: 100, y: 0 }));
     usePlacementStore.getState().setPushed(ROOT, P(['other', { x: 160, y: 0 }]));
-    expect(commitMoves(ROOT, P(['svc', { x: 0, y: 10 }], ['other', { x: 500, y: 300 }])).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, P(['svc', { x: 0, y: 10 }], ['other', { x: 500, y: 300 }])).ok).toBe(true);
     expect(pos('other')).toEqual({ x: 500, y: 300 });
     expect(pushedHere()).toBe(0);
 
@@ -163,7 +168,7 @@ describe('commitMoves', () => {
     useHistoryStore.getState().clear();
     open(A({ x: 100, y: 0 }));
     usePlacementStore.getState().setPushed(ROOT, P(['other', { x: 0, y: 100 }]));
-    expect(commitMoves(ROOT, P(['svc', { x: 0, y: 10 }])).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, P(['svc', { x: 0, y: 10 }])).ok).toBe(true);
     expect(pos('other')).toEqual({ x: 0, y: 100 });
   });
 
@@ -172,7 +177,7 @@ describe('commitMoves', () => {
     const pushed = P(['other', { x: 160, y: 0 }]);
     usePlacementStore.getState().setPushed(ROOT, pushed);
     const before = data();
-    const r = commitMoves(ROOT, P(['svc', { x: 0, y: 10 }]), [{ nodeId: 'svc', from: 'vendor', to: 'nowhere' }]);
+    const r = commitMoves(sess(), ROOT, P(['svc', { x: 0, y: 10 }]), [{ nodeId: 'svc', from: 'vendor', to: 'nowhere' }]);
     expect(r.ok).toBe(false);
     expect(data()).toBe(before);
     expect(undoDepth()).toBe(0);
@@ -184,7 +189,7 @@ describe('commitMoves', () => {
     const leave = [{ nodeId: 'web', from: 'public' }, { nodeId: 'web2', from: 'public' }];
     // Unmeasured, web (0,0) and web2 (0,160) make Public's frame start at (-24,-36).
     open(Z());
-    expect(commitMoves(ROOT, out, leave).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, out, leave).ok).toBe(true);
     expect(nodeOf('public')!.contains).toEqual([]);
     expect(pos('public')).toEqual({ x: -24, y: -36 });
     expect(undoDepth()).toBe(1);
@@ -196,7 +201,7 @@ describe('commitMoves', () => {
     // A position stored before zones were frames is replaced, and Undo brings it back.
     useHistoryStore.getState().clear();
     open(c({ trustLevels: TRUST, nodes: ZONES.map((n) => (n.id === 'public' ? { ...n, position: { x: 900, y: 900 } } : n)) }));
-    expect(commitMoves(ROOT, out, leave).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, out, leave).ok).toBe(true);
     expect(pos('public')).toEqual({ x: -24, y: -36 });
     useHistoryStore.getState().undo();
     expect(pos('public')).toEqual({ x: 900, y: 900 });
@@ -204,7 +209,7 @@ describe('commitMoves', () => {
     // A zone that keeps a member keeps no position.
     useHistoryStore.getState().clear();
     open(Z());
-    expect(commitMoves(ROOT, P(['web', { x: 380, y: 0 }]), [leave[0]]).ok).toBe(true);
+    expect(commitMoves(sess(), ROOT, P(['web', { x: 380, y: 0 }]), [leave[0]]).ok).toBe(true);
     expect(nodeOf('public')).not.toHaveProperty('position');
   });
 
@@ -221,7 +226,7 @@ describe('commitMoves', () => {
 
     it('never writes a base node, even when a frame grows over it', () => {
       open(PATCH(), BASE);
-      expect(commitMoves(ROOT, P(['mine', { x: 150, y: 0 }]), [{ nodeId: 'mine', to: 'core' }]).ok).toBe(true);
+      expect(commitMoves(sess(), ROOT, P(['mine', { x: 150, y: 0 }]), [{ nodeId: 'mine', to: 'core' }]).ok).toBe(true);
       expect(nodeOf('core')).toMatchObject({ contains: { append: ['mine'] } });
       expect(pos('mine')).toEqual({ x: 150, y: 0 });
       expect(nodeOf('basesvc')).toBeUndefined();
@@ -233,7 +238,7 @@ describe('commitMoves', () => {
       // The entry also renames the zone, so it stays in the patch once its append list is empty.
       open(c({ nodes: [{ id: 'edge', displayName: 'Our edge', contains: { append: ['mine'] } }, svc('mine', 0, 300, { add: true })] }), base);
       expect(model().frames.get('edge')!.members).toEqual(['mine']);
-      expect(commitMoves(ROOT, P(['mine', { x: 600, y: 300 }]), [{ nodeId: 'mine', from: 'edge' }]).ok).toBe(true);
+      expect(commitMoves(sess(), ROOT, P(['mine', { x: 600, y: 300 }]), [{ nodeId: 'mine', from: 'edge' }]).ok).toBe(true);
       expect(model().frames.get('edge')!.members).toEqual([]);
       expect(pos('mine')).toEqual({ x: 600, y: 300 });
       expect(nodeOf('edge')).toMatchObject({ displayName: 'Our edge' });
@@ -243,7 +248,7 @@ describe('commitMoves', () => {
 
     it('skips a base-owned position without failing the rest of the move', () => {
       open(PATCH(), BASE);
-      expect(commitMoves(ROOT, P(['api', { x: 9, y: 9 }], ['mine', { x: 600, y: 300 }])).ok).toBe(true);
+      expect(commitMoves(sess(), ROOT, P(['api', { x: 9, y: 9 }], ['mine', { x: 600, y: 300 }])).ok).toBe(true);
       expect(nodeOf('api')).toBeUndefined();
       expect(pos('mine')).toEqual({ x: 600, y: 300 });
       expect(undoDepth()).toBe(1);
@@ -256,18 +261,18 @@ describe('describeChanges', () => {
 
   it('names both zones and the effective trust before and after', () => {
     open(Z());
-    expect(describeChanges(ROOT, model(), [{ nodeId: 'web', from: 'public', to: 'team' }])).toEqual([
+    expect(describeChanges(sess(), ROOT, model(), [{ nodeId: 'web', from: 'public', to: 'team' }])).toEqual([
       { nodeId: 'web', nodeName: 'Web', fromName: 'Public', toName: 'Team', trustBefore: 'public', trustAfter: 'internal' },
     ]);
     // A zone that sets its own trust keeps it wherever it goes.
-    expect(describeChanges(ROOT, model(), [{ nodeId: 'internal', to: 'public' }])).toEqual([
+    expect(describeChanges(sess(), ROOT, model(), [{ nodeId: 'internal', to: 'public' }])).toEqual([
       { nodeId: 'internal', nodeName: 'Internal', fromName: 'No zone', toName: 'Public', trustBefore: 'internal', trustAfter: 'internal' },
     ]);
   });
 
   it('"no frame" on the root is "No zone"', () => {
     open(Z());
-    const [row] = describeChanges(ROOT, model(), [{ nodeId: 'web', from: 'public' }]);
+    const [row] = describeChanges(sess(), ROOT, model(), [{ nodeId: 'web', from: 'public' }]);
     expect(row.toName).toBe('No zone');
     expect(row.trustAfter).toBeUndefined();
   });
@@ -276,7 +281,7 @@ describe('describeChanges', () => {
     const operator = { id: 'operator', type: 'zone/network', displayName: 'Operator', trust: 'internal', contains: ['loose'] };
     open(Z({}, [operator]));
     expect(model().label).toBeUndefined();
-    expect(describeChanges(ROOT, model(), [{ nodeId: 'loose', from: 'operator', to: 'team' }])[0]).toMatchObject({
+    expect(describeChanges(sess(), ROOT, model(), [{ nodeId: 'loose', from: 'operator', to: 'team' }])[0]).toMatchObject({
       fromName: 'Operator',
       toName: 'Team',
       trustBefore: 'internal',
@@ -291,27 +296,27 @@ describe('dropOutcome', () => {
   it("a dragged frame takes every member along by its own move; they keep their zones", () => {
     open(Z());
     // Internal's frame is (552,-36) 216 × 496: dropped 100 lower.
-    expect(dropOutcome(ROOT, model(), P(['internal', { x: 552, y: 64 }]))).toEqual({
+    expect(dropOutcome(sess(), ROOT, model(), P(['internal', { x: 552, y: 64 }]))).toEqual({
       positions: P(['internal', { x: 552, y: 64 }], ['api', { x: 600, y: 100 }], ['db', { x: 600, y: 460 }]),
       changes: [],
       refused: false,
     });
     // A member dragged along with its frame is written where it was dropped.
-    expect(dropOutcome(ROOT, model(), P(['internal', { x: 552, y: 64 }], ['api', { x: 610, y: 90 }])).positions)
+    expect(dropOutcome(sess(), ROOT, model(), P(['internal', { x: 552, y: 64 }], ['api', { x: 610, y: 90 }])).positions)
       .toEqual(P(['internal', { x: 552, y: 64 }], ['api', { x: 610, y: 90 }], ['db', { x: 600, y: 460 }]));
   });
 
   it('a frame dropped into another frame changes its own zone; its members follow it', () => {
     open(Z());
     // Team's frame (576,324) 168 × 112, centred on Public's.
-    const out = dropOutcome(ROOT, model(), P(['team', { x: -24, y: 44 }]));
+    const out = dropOutcome(sess(), ROOT, model(), P(['team', { x: -24, y: 44 }]));
     expect(out.changes).toEqual([{ nodeId: 'team', from: 'internal', to: 'public' }]);
     expect(out.positions.get('db')).toEqual({ x: 0, y: 80 });
   });
 
   it('uses the rectangles from before the drop', () => {
     open(Z());
-    expect(dropOutcome(ROOT, model(), P(['loose', { x: 600, y: 150 }]))).toEqual({
+    expect(dropOutcome(sess(), ROOT, model(), P(['loose', { x: 600, y: 150 }]))).toEqual({
       positions: P(['loose', { x: 600, y: 150 }]),
       changes: [{ nodeId: 'loose', to: 'internal' }],
       refused: false,
@@ -322,7 +327,7 @@ describe('dropOutcome', () => {
     open(Z());
     // Internal's frame (552,-36) 216 × 496 dropped 168 lower: its centre lands on Team's old centre (660,380).
     // Team travels with it, so Team's old rectangle is no target and nothing is refused.
-    expect(dropOutcome(ROOT, model(), P(['internal', { x: 552, y: 132 }]))).toEqual({
+    expect(dropOutcome(sess(), ROOT, model(), P(['internal', { x: 552, y: 132 }]))).toEqual({
       positions: P(['internal', { x: 552, y: 132 }], ['api', { x: 600, y: 168 }], ['db', { x: 600, y: 528 }]),
       changes: [],
       refused: false,
@@ -344,7 +349,7 @@ describe('dropOutcome', () => {
     usePlacementStore.getState().setPushed(ROOT, P(['a', { x: 5, y: 5 }], ['spare', { x: 900, y: 0 }]));
     useNodeSizeStore.getState().record(ROOT, [['a', { width: 200, height: 80 }]]);
 
-    const { boxes, zoneOrigins } = displayedBoxes(ROOT, model());
+    const { boxes, zoneOrigins } = displayedBoxes(sess(), ROOT, model());
     expect(boxes).toEqual(new Map<string, Box>([
       ['a', { x: 5, y: 5, width: 200, height: 80 }],
       ['b', { x: 0, y: 200, width: 120, height: 52 }],
@@ -374,8 +379,33 @@ describe('createInFrames', () => {
     open(fixture());
   });
 
+  it('writes only the graph and history of the session it is given', async () => {
+    const other = createSession();
+    const loaded = { filePath: 'archcanvas/main.yaml', data: fixture() };
+    other.file.setState({
+      project: {
+        root: loaded,
+        canvases: new Map([[ROOT, loaded]]),
+        byFile: new Map([['archcanvas/main.yaml', loaded]]),
+        errors: [],
+      } as never,
+      dirtyCanvases: new Set(),
+    });
+    const ids = (session: Session) => session.file.getState().getCanvas(ROOT)!.data.nodes!.map((n) => n.id);
+    const depth = (session: Session) => session.history.getState().undoStack.length;
+    const before = { nodes: ids(sess()), depth: depth(sess()) };
+
+    await expect(createInFrames(other, ROOT, [service('n', 600, 200)], [])).resolves.toBeNull();
+
+    expect(ids(other)).toContain('n');
+    expect(depth(other)).toBe(1);
+    expect(ids(sess())).toEqual(before.nodes);
+    expect(depth(sess())).toBe(before.depth);
+    other.dispose();
+  });
+
   it('creates with no dialog when the centre is outside every frame', async () => {
-    const p = createInFrames(ROOT, [service('n', 600, 200)], []);
+    const p = createInFrames(sess(), ROOT, [service('n', 600, 200)], []);
     expect(dialog().pending).toBeNull();
     await expect(p).resolves.toBeNull();
     expect(nodeOf('n')).toBeDefined();
@@ -384,7 +414,7 @@ describe('createInFrames', () => {
 
   it('asks once before writing', async () => {
     const before = data();
-    const p = createInFrames(ROOT, [service('n', 150, 0)], []);
+    const p = createInFrames(sess(), ROOT, [service('n', 150, 0)], []);
     expect(dialog().pending).toEqual({
       kind: 'create',
       title: 'Add “Service” to Private?',
@@ -399,7 +429,7 @@ describe('createInFrames', () => {
 
   it('Add writes the node, membership and pushes as one undo step', async () => {
     // n's centre is at x 440, inside the frame; the frame grown round it reaches x 524, over c.
-    const p = createInFrames(ROOT, [service('n', 380, 0)], []);
+    const p = createInFrames(sess(), ROOT, [service('n', 380, 0)], []);
     dialog().answer('confirm');
     await expect(p).resolves.toBeNull();
     expect(nodeOf('z')!.contains).toEqual(['a', 'b', 'n']);
@@ -413,7 +443,7 @@ describe('createInFrames', () => {
   });
 
   it('Keep outside creates it outside every frame, selected, one undo step', async () => {
-    const p = createInFrames(ROOT, [service('n', 150, 0)], []);
+    const p = createInFrames(sess(), ROOT, [service('n', 150, 0)], []);
     dialog().answer('decline');
     await expect(p).resolves.toBeNull();
     expect(nodeOf('z')!.contains).toEqual(['a', 'b']);
@@ -427,7 +457,7 @@ describe('createInFrames', () => {
 
   it('a pasted zone keeps its pasted members; only the zone is asked about', async () => {
     const copy = { id: 'z2', type: 'zone/network', displayName: 'Copy', contains: ['a2', 'b2'] } as unknown as Node;
-    const p = createInFrames(ROOT, [copy, at('a2', 30, 30), at('b2', 330, 30), at('d2', 900, 900)] as Node[], []);
+    const p = createInFrames(sess(), ROOT, [copy, at('a2', 30, 30), at('b2', 330, 30), at('d2', 900, 900)] as Node[], []);
     expect(dialog().pending!.rows.map((r) => r.nodeId)).toEqual(['z2']);
     dialog().answer('confirm');
     await expect(p).resolves.toBeNull();
@@ -437,7 +467,7 @@ describe('createInFrames', () => {
 
   it('Keep outside on a copy pasted over its original moves only the copy, members and all', async () => {
     const copy = { id: 'z2', type: 'zone/network', displayName: 'Copy', contains: ['a2', 'b2'] } as unknown as Node;
-    const p = createInFrames(ROOT, [copy, at('a2', 30, 30), at('b2', 330, 30)] as Node[], []);
+    const p = createInFrames(sess(), ROOT, [copy, at('a2', 30, 30), at('b2', 330, 30)] as Node[], []);
     dialog().answer('decline');
     await expect(p).resolves.toBeNull();
     for (const [id, x, y] of [['a', 0, 0], ['b', 300, 0], ['c', 510, 0]] as const) expect(pos(id)).toEqual({ x, y });
@@ -451,7 +481,7 @@ describe('createInFrames', () => {
 
   it('a dismissed create dialog writes nothing', async () => {
     const before = data();
-    const p = createInFrames(ROOT, [service('n', 150, 0)], []);
+    const p = createInFrames(sess(), ROOT, [service('n', 150, 0)], []);
     dialog().dismiss();
     await expect(p).resolves.toBeNull();
     expect(data()).toBe(before);
@@ -460,7 +490,7 @@ describe('createInFrames', () => {
 
   it('never asks on a read-only canvas', async () => {
     useDiskSyncStore.setState({ readOnly: new Map([[ROOT, {} as never]]) });
-    const p = createInFrames(ROOT, [service('n', 150, 0)], []);
+    const p = createInFrames(sess(), ROOT, [service('n', 150, 0)], []);
     expect(dialog().pending).toBeNull();
     expect(await p).toMatchObject({ ok: false, error: { code: 'CANVAS_READ_ONLY' } });
   });
@@ -516,17 +546,17 @@ describe('the Not saved pill', () => {
 
   it('a refused Move sets the pill; the next write that goes through clears it', () => {
     open(own(), BASE);
-    expect(commitDrop(ROOT, P(['api', { x: 500, y: 0 }]), [{ nodeId: 'api', from: 'core' }])).toBe(false);
+    expect(commitDrop(sess(), ROOT, P(['api', { x: 500, y: 0 }]), [{ nodeId: 'api', from: 'core' }])).toBe(false);
     expect(err()).toMatch(/comes from the base project/);
 
-    expect(commitDrop(ROOT, P(['mine', { x: 600, y: 300 }]))).toBe(true);
+    expect(commitDrop(sess(), ROOT, P(['mine', { x: 600, y: 300 }]))).toBe(true);
     expect(err()).toBeNull();
   });
 
   it('a drop that changes nothing leaves the pill alone', () => {
     open(own(), BASE);
     useCanvasStore.getState().setWriteError('kept');
-    expect(commitDrop(ROOT, new Map())).toBe(false);
+    expect(commitDrop(sess(), ROOT, new Map())).toBe(false);
     expect(err()).toBe('kept');
   });
 
@@ -534,26 +564,26 @@ describe('the Not saved pill', () => {
     useDiskSyncStore.setState({ readOnly: new Map() });
     open(c({ trustLevels: TRUST, nodes: [{ id: 'z', type: 'zone/network', displayName: 'Z', trust: 'internal', contains: ['a'] }, svc('a', 0, 0)] }));
     const node = (id: string) => ({ id, type: 'compute/service', displayName: 'S', position: { x: 10, y: 0 } }) as unknown as Node;
-    const p = createInFrames(ROOT, [node('n1')], []);
+    const p = createInFrames(sess(), ROOT, [node('n1')], []);
     useZoneDialogStore.getState().answer('decline');
     await p;
     expect(err()).toBeNull();
 
     // The canvas turns read-only after the dialog opened: the confirmed write is refused.
-    const q = createInFrames(ROOT, [node('n2')], []);
+    const q = createInFrames(sess(), ROOT, [node('n2')], []);
     useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
     useZoneDialogStore.getState().answer('confirm');
     await q;
     expect(err()).toBe('This canvas is read-only.');
 
     useDiskSyncStore.setState({ readOnly: new Map() });
-    await createInFrames(ROOT, [{ ...node('n3'), position: { x: 900, y: 900 } }], []);
+    await createInFrames(sess(), ROOT, [{ ...node('n3'), position: { x: 900, y: 900 } }], []);
     expect(err()).toBeNull();
   });
 
   it('any successful write clears the pill, not only a drop or create', () => {
     open(own(), BASE);
-    expect(commitDrop(ROOT, P(['api', { x: 500, y: 0 }]), [{ nodeId: 'api', from: 'core' }])).toBe(false);
+    expect(commitDrop(sess(), ROOT, P(['api', { x: 500, y: 0 }]), [{ nodeId: 'api', from: 'core' }])).toBe(false);
     expect(err()).not.toBeNull();
 
     expect(useGraphStore.getState().updateNode(ROOT, 'mine', { displayName: 'Renamed' }).ok).toBe(true);
@@ -565,13 +595,13 @@ describe('the Not saved pill', () => {
     open(c({ trustLevels: TRUST, nodes: [{ id: 'z', type: 'zone/network', displayName: 'Z', trust: 'internal', contains: ['a'] }, svc('a', 0, 0)] }));
     // No dialog: a read-only canvas refuses the create without asking.
     useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
-    expect((await createInFrames(ROOT, [node('n0')], []))?.ok).toBe(false);
+    expect((await createInFrames(sess(), ROOT, [node('n0')], []))?.ok).toBe(false);
     expect(useZoneDialogStore.getState().pending).toBeNull();
     expect(err()).toBeNull();
     useDiskSyncStore.setState({ readOnly: new Map() });
 
     // Keep outside, then the write is refused.
-    const p = createInFrames(ROOT, [node('n1')], []);
+    const p = createInFrames(sess(), ROOT, [node('n1')], []);
     useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
     useZoneDialogStore.getState().answer('decline');
     expect((await p)?.ok).toBe(false);

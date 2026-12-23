@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import * as commands from '@/lib/baseCommands';
+import { defaultSession } from '@/session';
 
 import { ExtendsIndicator } from '@/components/layout/ExtendsIndicator';
 import { useFileStore } from '@/store/fileStore';
@@ -90,13 +91,15 @@ describe('ExtendsIndicator (status bar)', () => {
       pinned({ git: 'https://github.com/acme/core', rev: REV });
       const update = vi.spyOn(commands, 'updatePinnedProject').mockResolvedValue();
       const view = vi.spyOn(commands, 'viewBaseOnGitHub').mockReturnValue();
+      const session = defaultSession();
       render(<ExtendsIndicator />);
       openMenu();
       fireEvent.click(await screen.findByText('Update to latest'));
-      expect(update).toHaveBeenCalledWith('core');
+      expect(update.mock.calls.at(-1)?.[0]).toBe(session);
+      expect(update.mock.calls.at(-1)?.[1]).toBe('core');
       openMenu();
       fireEvent.click(await screen.findByText('View on GitHub'));
-      expect(view).toHaveBeenCalled();
+      expect(view.mock.calls.at(-1)?.[0]).toBe(session);
       update.mockRestore();
       view.mockRestore();
     });

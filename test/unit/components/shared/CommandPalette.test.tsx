@@ -321,7 +321,7 @@ const mockPins = vi.hoisted(() => ({
   view: vi.fn(),
 }));
 vi.mock('@/lib/baseCommands', () => ({
-  ownPins: () => mockPins.own,
+  ownPins: (_session: unknown) => mockPins.own,
   updatePinnedProject: mockPins.update,
   viewBaseOnGitHub: mockPins.view,
 }));
@@ -333,13 +333,15 @@ vi.mock('@/lib/createNodeFromType', () => ({
 // Import AFTER all mocks are registered
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { createNodeFromType } from '@/lib/createNodeFromType';
+import { defaultSession, SessionProvider, type Session } from '@/session';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function renderPalette(open = true, onClose = vi.fn()) {
-  return render(<CommandPalette open={open} onClose={onClose} />);
+function renderPalette(open = true, onClose = vi.fn(), session?: Session) {
+  const palette = <CommandPalette open={open} onClose={onClose} />;
+  return render(session ? <SessionProvider session={session}>{palette}</SessionProvider> : palette);
 }
 
 function getInput(): HTMLInputElement {
@@ -602,6 +604,7 @@ describe('CommandPalette', () => {
       fireEvent.click(serviceItem!);
     });
     expect(createNodeFromType).toHaveBeenCalledWith(
+      expect.objectContaining({ view: expect.any(Object) }),
       'root',
       'compute/service',
     );
@@ -671,6 +674,7 @@ describe('CommandPalette', () => {
     expect(serviceItem).toBeDefined();
     await act(async () => { fireEvent.click(serviceItem!); });
     expect(createNodeFromType).toHaveBeenCalledWith(
+      expect.objectContaining({ view: expect.any(Object) }),
       'root',
       'compute/service',
     );
@@ -703,14 +707,16 @@ describe('CommandPalette', () => {
     });
 
     it('selecting each action calls its command', async () => {
-      renderPalette(true);
+      const session = defaultSession();
+      renderPalette(true, vi.fn(), session);
       await act(async () => {});
       const click = (text: string) =>
         fireEvent.click(screen.getAllByTestId('cmdk-item').find((i) => i.textContent?.includes(text))!);
       click('Update pinned project (core)');
-      expect(mockPins.update).toHaveBeenCalledWith('core');
+      expect(mockPins.update.mock.calls.at(-1)?.[0]).toBe(session);
+      expect(mockPins.update.mock.calls.at(-1)?.[1]).toBe('core');
       click('View base project on GitHub (core)');
-      expect(mockPins.view).toHaveBeenCalled();
+      expect(mockPins.view.mock.calls.at(-1)?.[0]).toBe(session);
     });
 
     it('lists nothing for a project without pins', async () => {
@@ -759,13 +765,15 @@ describe('CommandPalette offline', () => {
   });
 
   it('back online: Update is enabled again and runs', async () => {
-    renderPalette(true);
+    const session = defaultSession();
+    renderPalette(true, vi.fn(), session);
     await act(async () => {});
     act(() => useConnectivityStore.setState({ online: true }));
     const update = find('Update pinned project (core)');
     expect(update.textContent).not.toContain(NEEDS_CONNECTION);
     fireEvent.click(update);
-    expect(mockPins.update).toHaveBeenCalledWith('core');
+    expect(mockPins.update.mock.calls.at(-1)?.[0]).toBe(session);
+    expect(mockPins.update.mock.calls.at(-1)?.[1]).toBe('core');
   });
 
   it('community search in the node-type list makes no request and says it needs a connection', async () => {

@@ -776,3 +776,25 @@ describe('fileStore — base loading', () => {
     expect(useBaseStore.getState().status).toBe('idle');
   });
 });
+
+describe('fileStore — raiseError', () => {
+  beforeEach(() => {
+    useFileStore.setState({ status: 'idle', error: null, errorsRaised: 0 });
+  });
+
+  it('sets the message and counts one raise', () => {
+    useFileStore.getState().raiseError('boom');
+    const s = useFileStore.getState();
+    expect(s.error).toBe('boom');
+    expect(s.errorsRaised).toBe(1);
+  });
+
+  it('leaves status alone unless asked', () => {
+    useFileStore.setState({ status: 'loaded' });
+    useFileStore.getState().raiseError('boom');
+    expect(useFileStore.getState().status).toBe('loaded');
+    useFileStore.getState().raiseError('again', { status: 'error' });
+    expect(useFileStore.getState().status).toBe('error');
+    expect(useFileStore.getState().errorsRaised).toBe(2);
+  });
+});

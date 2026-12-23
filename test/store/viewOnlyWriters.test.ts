@@ -4,6 +4,7 @@ import { useOpenStore, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource, NO_PROJECT_TEXT, VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { watchProjectFiles, watchProjectTypes } from '@/store/diskSyncWatch';
+import { defaultSession } from '@/session';
 import type { FileSystem } from '@/platform/fileSystem';
 
 const NODEDEF = `
@@ -122,7 +123,7 @@ describe('watchers follow the source', () => {
     vi.useFakeTimers();
     setLocalStorage(mockStorage());
     reset();
-    stops = [watchProjectFiles(), watchProjectTypes()];
+    stops = [watchProjectFiles(defaultSession()), watchProjectTypes(defaultSession())];
   });
   afterEach(() => {
     stops.forEach((s) => s());

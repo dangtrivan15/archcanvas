@@ -1,8 +1,5 @@
-import { getReactFlowInstance } from './reactFlowRef';
-import { useNavigationStore } from '@/store/navigationStore';
+import type { Session } from '@/session';
 import { createNodeFromType } from './createNodeFromType';
-
-const CANVAS_SELECTOR = '[data-testid="main-canvas"]';
 
 interface DragState {
   typeKey: string;
@@ -64,6 +61,7 @@ const DRAG_THRESHOLD = 5;
  * Call this from onPointerDown on the type item element.
  */
 export function startDrag(
+  session: Session,
   typeKey: string,
   displayName: string,
   e: PointerEvent,
@@ -100,10 +98,9 @@ export function startDrag(
 
     // Check if pointer is over the canvas
     const target = document.elementFromPoint(ue.clientX, ue.clientY);
-    const canvas = target?.closest(CANVAS_SELECTOR);
-    if (!canvas) return;
+    if (!target || !session.view.canvasElement?.contains(target)) return;
 
-    const rf = getReactFlowInstance();
+    const rf = session.view.reactFlow;
     if (!rf) return;
 
     const position = rf.screenToFlowPosition({
@@ -111,8 +108,8 @@ export function startDrag(
       y: ue.clientY,
     });
 
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    createNodeFromType(canvasId, typeKey, position);
+    const canvasId = session.navigation.getState().currentCanvasId;
+    createNodeFromType(session, canvasId, typeKey, position);
   };
 
   const onKeyDown = (ke: KeyboardEvent) => {

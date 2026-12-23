@@ -11,6 +11,7 @@ import { usePlacementStore } from '@/store/placementStore';
 import { getCombined } from '@/store/combinedCanvas';
 import { applyLayout } from '@/components/canvas/applyLayout';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
+import { defaultSession } from '@/session/bridge';
 
 enablePatches();
 
@@ -110,7 +111,7 @@ describe('positions in the view shown before the base is ready (1A)', () => {
     fallback('failed');
     useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'api', { x: 500, y: 500 });
     useBaseStore.setState({ status: 'ready', canvases: new Map([[ROOT_CANVAS_KEY, baseRoot]]), version: 2 });
-    const api = getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api')!;
+    const api = getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api')!;
     expect(api.position).toEqual({ x: 0, y: 0 });
   });
 
@@ -129,7 +130,7 @@ describe('positions in the view shown before the base is ready (1A)', () => {
   it('Auto Layout writes no position for a base entry', () => {
     open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'a1', add: true, type: 'compute/service' }] }));
     fallback('failed');
-    applyLayout(ROOT_CANVAS_KEY, new Map([['api', { x: 7, y: 7 }], ['a1', { x: 1, y: 2 }]]));
+    applyLayout(defaultSession(), ROOT_CANVAS_KEY, new Map([['api', { x: 7, y: 7 }], ['a1', { x: 1, y: 2 }]]));
     expect(entry('api').position).toBeUndefined();
     expect(entry('a1').position).toMatchObject({ x: 1, y: 2 });
   });
@@ -150,7 +151,7 @@ describe('isBaseOwnedEntry with a combined canvas', () => {
   it('decides by origin, not by add', () => {
     open(c({ nodes: [{ id: 'api', description: 'x' }, { id: 'mine', add: true, type: 'compute/service' }] }));
     const project = useFileStore.getState().project!;
-    const combined = getCombined(ROOT_CANVAS_KEY)!;
+    const combined = getCombined(defaultSession(), ROOT_CANVAS_KEY)!;
     expect(isBaseOwnedEntry(project, ROOT_CANVAS_KEY, { id: 'api' } as never, combined)).toBe(true);
     expect(isBaseOwnedEntry(project, ROOT_CANVAS_KEY, { id: 'mine', add: true } as never, combined)).toBe(false);
     // An entry the combined canvas does not hold falls back to the add rule.
@@ -173,7 +174,7 @@ describe('Auto Layout on a combined canvas', () => {
     const before = useHistoryStore.getState().undoStack.length;
 
     // What layoutAddedNodes returns: added nodes only. A stray base id writes nothing.
-    applyLayout(ROOT_CANVAS_KEY, new Map([['a1', { x: 1, y: 2 }], ['a2', { x: 3, y: 4 }], ['db', { x: 9, y: 9 }]]));
+    applyLayout(defaultSession(), ROOT_CANVAS_KEY, new Map([['a1', { x: 1, y: 2 }], ['a2', { x: 3, y: 4 }], ['db', { x: 9, y: 9 }]]));
 
     expect(entry('a1').position).toMatchObject({ x: 1, y: 2 });
     expect(entry('a2').position).toMatchObject({ x: 3, y: 4 });
@@ -208,7 +209,7 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
     const parsed = PatchCanvas.safeParse(patchData());
     expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true);
   });
-  const shownNode = (id: string) => getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === id) as Record<string, unknown>;
+  const shownNode = (id: string) => getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === id) as Record<string, unknown>;
 
   it('an edit to a base node then one undo restores the patch exactly and the canvas is clean', () => {
     const before = c({ nodes: [{ id: 'api', description: 'mine', 'x-k': { a: 1 } }] });
@@ -246,7 +247,7 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
     expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'db').ok).toBe(true);
     expect(patchData().nodes).toEqual([{ id: 'db', remove: true }, { id: 'cache', type: 'data/cache', add: true }]);
     expect(patchData().edges).toEqual([]);
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toEqual(['api', 'cache']);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toEqual(['api', 'cache']);
     expect(useHistoryStore.getState().undoStack.length).toBe(depth + 1);
 
     useHistoryStore.getState().undo();
@@ -336,7 +337,7 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
       expect(patchData().nodes).toEqual([{ id: 'api', remove: true }]);
 
       useBaseStore.setState({ status: 'ready', canvases: new Map([[ROOT_CANVAS_KEY, baseRoot]]) });
-      const shown = getCombined(ROOT_CANVAS_KEY)!.canvas;
+      const shown = getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas;
       expect((shown.nodes ?? []).map((n) => n.id)).toEqual(['db']);
       expect(shown.edges ?? []).toEqual([]);
     });
@@ -434,11 +435,11 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
     const before = c({ edges: [{ from: { node: 'db' }, to: { node: 'api' }, add: true }] });
     openWith(before);
     expect(useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'api' }, to: { node: 'db' } }).ok).toBe(true);
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges!.some((e) => e.from.node === 'api' && e.to.node === 'db')).toBe(false);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.edges!.some((e) => e.from.node === 'api' && e.to.node === 'db')).toBe(false);
 
     expect(useGraphStore.getState().addEdge(ROOT_CANVAS_KEY, { from: { node: 'api' }, to: { node: 'db' } }).ok).toBe(true);
     expect(patchData()).toEqual(before);
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges).toContainEqual({ from: { node: 'api' }, to: { node: 'db' }, protocol: 'sql' });
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.edges).toContainEqual({ from: { node: 'api' }, to: { node: 'db' }, protocol: 'sql' });
   });
 
   it('updateEdge, removeEdge, updateEntity and removeEntity on base items write patch entries', () => {
@@ -460,11 +461,11 @@ describe('graphStore writes edits on a combined canvas as patch entries', () => 
 
     expect(useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, p2, { label: 'second' }).ok).toBe(true);
     expect(patchData().edges).toEqual([{ ...p2, label: 'second' }]);
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges).toEqual([p1, { ...p2, label: 'second' }]);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.edges).toEqual([p1, { ...p2, label: 'second' }]);
 
     expect(useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, p2).ok).toBe(true);
     expect(patchData().edges).toEqual([{ ...p2, remove: true }]);
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.edges).toEqual([p1]);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.edges).toEqual([p1]);
   });
 });
 
@@ -501,7 +502,7 @@ describe('deleting own nodes while the base is not ready', () => {
     for (const id of ['mz', 'm1']) expect(useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, id).ok).toBe(true);
     const written = patchData() as unknown as { edges?: unknown; nodes: { id: string }[] };
     loadBase('ready');
-    const canvas = getCombined(ROOT_CANVAS_KEY)!.canvas as unknown as { nodes: Record<string, unknown>[] };
+    const canvas = getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas as unknown as { nodes: Record<string, unknown>[] };
     const node = (id: string) => canvas.nodes.find((n) => n.id === id)!;
     return { written, resolved: { bzAcceptsFrom: node('bz').acceptsFrom, svcContains: node('svc').contains, bzContains: node('bz').contains } };
   }

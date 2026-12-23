@@ -164,8 +164,8 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
         }
         // An extending project is compared as what it shows: both revisions combined with
         // the base, so a base node is never marked for a patch entry that came or went.
-        const currentCanvases = toCombined(currentOwn);
-        const baseCanvases = toCombined(ownBaseline);
+        const currentCanvases = toCombined(session, currentOwn);
+        const baseCanvases = toCombined(session, ownBaseline);
 
         // Compute project-level diff
         const projectDiff = diffProject(baseCanvases, currentCanvases, DEFAULT_OPTIONS);

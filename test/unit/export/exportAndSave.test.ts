@@ -1,6 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useFileStore } from '@/store/fileStore';
-import { useNavigationStore } from '@/store/navigationStore';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Session } from '@/session';
 
 // We need to mock the fileSaver module before importing exportAndSave
 vi.mock('@/platform/fileSaver', () => ({
@@ -23,9 +22,6 @@ import { renderToSvgString } from '@/export/buildSvgString';
 import { prepareExportClone } from '@/export/prepareExportClone';
 
 describe('exportAndSave', () => {
-  const origFileStoreGetState = useFileStore.getState;
-  const origNavStoreGetState = useNavigationStore.getState;
-
   const mockSaver = {
     saveBlob: vi.fn().mockResolvedValue(true),
     saveText: vi.fn().mockResolvedValue(true),
@@ -50,39 +46,40 @@ describe('exportAndSave', () => {
 
     // Default renderToSvgString mock
     vi.mocked(renderToSvgString).mockReturnValue('<svg><rect/></svg>');
+
+    canvasElement = document.createElement('div');
+    const viewport = document.createElement('div');
+    viewport.className = 'react-flow__viewport';
+    canvasElement.appendChild(viewport);
   });
 
-  afterEach(() => {
-    if (useFileStore.getState !== origFileStoreGetState) {
-      Object.defineProperty(useFileStore, 'getState', { value: origFileStoreGetState, writable: true });
-    }
-    if (useNavigationStore.getState !== origNavStoreGetState) {
-      Object.defineProperty(useNavigationStore, 'getState', { value: origNavStoreGetState, writable: true });
-    }
-  });
+  let canvasElement: HTMLElement;
 
-  function mockStores(projectName: string = 'Test') {
-    vi.spyOn(useFileStore, 'getState').mockReturnValue({
-      ...origFileStoreGetState(),
-      project: { root: { data: { project: { name: projectName } } } },
-      getCanvas: () => ({
-        data: {
-          project: { name: projectName },
-          nodes: [{ id: 'a', type: 'core/service' }],
-          edges: [],
-        },
-      }),
-    } as unknown as ReturnType<typeof useFileStore.getState>);
-
-    vi.spyOn(useNavigationStore, 'getState').mockReturnValue({
-      ...origNavStoreGetState(),
-      currentCanvasId: '__root__',
-    } as ReturnType<typeof useNavigationStore.getState>);
+  function makeSession(
+    projectName: string = 'Test',
+    canvas: unknown = {
+      data: {
+        project: { name: projectName },
+        nodes: [{ id: 'a', type: 'core/service' }],
+        edges: [],
+      },
+    },
+  ): Session {
+    return {
+      file: {
+        getState: () => ({
+          project: { root: { data: { project: { name: projectName } } } },
+          getCanvas: () => canvas,
+        }),
+      },
+      navigation: { getState: () => ({ currentCanvasId: '__root__' }) },
+      view: { reactFlow: null, canvasElement },
+    } as unknown as Session;
   }
 
   it('saves markdown via saveText', async () => {
-    mockStores();
-    const result = await exportAndSave({ format: 'markdown' });
+    const session = makeSession();
+    const result = await exportAndSave(session, { format: 'markdown' });
 
     expect(result).toBe(true);
     expect(mockSaver.saveText).toHaveBeenCalledTimes(1);
@@ -97,13 +94,9 @@ describe('exportAndSave', () => {
   });
 
   it('saves SVG via saveBlob', async () => {
-    mockStores();
+    const session = makeSession();
 
-    const viewport = document.createElement('div');
-    viewport.className = 'react-flow__viewport';
-    document.body.appendChild(viewport);
-
-    const result = await exportAndSave({ format: 'svg' });
+    const result = await exportAndSave(session, { format: 'svg' });
 
     expect(result).toBe(true);
     expect(mockSaver.saveBlob).toHaveBeenCalledTimes(1);
@@ -115,30 +108,19 @@ describe('exportAndSave', () => {
         filters: [{ name: 'SVG Image', extensions: ['svg'] }],
       }),
     );
-
-    document.body.removeChild(viewport);
   });
 
   it('returns false when user cancels save dialog', async () => {
-    mockStores();
+    const session = makeSession();
     mockSaver.saveText.mockResolvedValue(false);
 
-    const result = await exportAndSave({ format: 'markdown' });
+    const result = await exportAndSave(session, { format: 'markdown' });
     expect(result).toBe(false);
   });
 
   it('propagates ExportError for empty canvas', async () => {
-    vi.spyOn(useFileStore, 'getState').mockReturnValue({
-      ...origFileStoreGetState(),
-      project: { root: { data: { project: { name: 'Test' } } } },
-      getCanvas: () => ({ data: { nodes: [], edges: [] } }),
-    } as unknown as ReturnType<typeof useFileStore.getState>);
+    const session = makeSession('Test', { data: { nodes: [], edges: [] } });
 
-    vi.spyOn(useNavigationStore, 'getState').mockReturnValue({
-      ...origNavStoreGetState(),
-      currentCanvasId: '__root__',
-    } as ReturnType<typeof useNavigationStore.getState>);
-
-    await expect(exportAndSave({ format: 'markdown' })).rejects.toThrow(ExportError);
+    await expect(exportAndSave(session, { format: 'markdown' })).rejects.toThrow(ExportError);
   });
 });

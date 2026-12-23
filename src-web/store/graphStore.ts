@@ -30,10 +30,8 @@ import {
 } from '@/core/graph/patchEdit';
 import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCanvases';
 import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
-import { isSessionFile } from '@/storage/sessionFiles';
 import type { Session } from '@/session';
-import { defaultSession, sessionStore } from '@/session/bridge';
-import { canEdit } from './editGate';
+import { sessionStore } from '@/session/bridge';
 import { getCombined } from './combinedCanvas';
 import { isBaseNode } from '@/core/graph/combined';
 import type { Canvas } from '@/types';
@@ -71,7 +69,7 @@ function resolveCanvas(session: Session, canvasId: string): ResolveResult {
   if (!canvas) {
     return { error: { ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId } } };
   }
-  const gate = canEdit(canvasId);
+  const gate = session.canEdit(canvasId);
   if (!gate.ok) {
     const error: EngineResult = gate.reason === 'project-view-only'
       ? { ok: false, error: { code: 'PROJECT_VIEW_ONLY' } }
@@ -108,7 +106,7 @@ function created<T extends { add?: boolean }>(session: Session, canvasId: string
 function patchCtx(session: Session, canvasId: string, patch: Canvas): PatchCtx | undefined {
   const project = session.file.getState().project;
   if (!project || !isPatchCanvas(project, canvasId)) return undefined;
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   const base = session.base.getState().canvases.get(canvasId);
   if (!combined || !base) return undefined;
   return { patch, base, combined, registry: getRegistry(session) };
@@ -165,7 +163,7 @@ function nameTaken(session: Session, withBase = false): (name: string) => boolea
       if ('ref' in node && typeof node.ref === 'string') taken.add(node.ref.slice(node.ref.lastIndexOf('/') + 1).toLowerCase());
     }
   }
-  return (name) => taken.has(name.toLowerCase()) || isSessionFile(name);
+  return (name) => taken.has(name.toLowerCase()) || session.files.has(name);
 }
 
 /** Refuses a caller-chosen subsystem file name that is not a flat `.yaml` name or is already taken. */
@@ -193,14 +191,10 @@ const failure = (r: EngineResult): EngineResult | null => (r.ok ? null : r);
  * refused, nothing is created. Does nothing unless the base is ready and
  * `canvasId` is a base canvas this project has no patch for.
  */
-export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | null {
-  return ensureOwnPatchIn(defaultSession(), canvasId, check);
-}
-
-function ensureOwnPatchIn(session: Session, canvasId: string, check?: Check): EngineResult | null {
+export function ensureOwnPatch(session: Session, canvasId: string, check?: Check): EngineResult | null {
   const file = session.file.getState();
   const base = session.base.getState().canvases.get(canvasId);
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   if (!file.project?.extends || !base || !combined || isPatchCanvas(file.project, canvasId)) return null;
 
   // Work out the chain first: nothing is written until the whole edit is known to go through.
@@ -260,7 +254,7 @@ function resolveEdit(
   canvasId: string,
   check?: Check,
 ): { data: Canvas; ctx?: PatchCtx; error?: undefined } | { error: EngineResult } {
-  const refused = ensureOwnPatchIn(session, canvasId, check);
+  const refused = ensureOwnPatch(session, canvasId, check);
   if (refused) return { error: refused };
   const resolved = resolveCanvas(session, canvasId);
   if (resolved.error) return { error: resolved.error };
@@ -269,7 +263,7 @@ function resolveEdit(
 
 /** Whether the base owns node `nodeId` of `canvasId`: its position, and which zone lists it, are not this project's to write. */
 function isBaseOwned(session: Session, canvasId: string, nodeId: string): boolean {
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   const project = session.file.getState().project;
   const entry = session.file.getState().getCanvas(canvasId)?.data.nodes?.find((n) => n.id === nodeId);
   return combined ? isBaseNode(combined, nodeId) : !!project && !!entry && isBaseOwnedEntry(project, canvasId, entry);
@@ -362,7 +356,7 @@ function withPins(
   // In a patch file the base owns the position of an entry that enriches a base node.
   const project = session.file.getState().project;
   if (project) {
-    const combined = getCombined(canvasId);
+    const combined = getCombined(session, canvasId);
     for (const n of resolved.data.nodes ?? []) {
       if (pins.has(n.id) && isBaseOwnedEntry(project, canvasId, n, combined)) pins.delete(n.id);
     }

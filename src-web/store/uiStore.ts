@@ -4,8 +4,7 @@ import { flushSync } from 'react-dom';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 import type { RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import type { NodeDef } from '@/types';
-
-export type SidebarWidthPreset = 'narrow' | 'standard' | 'wide';
+import type { SidebarWidthPreset } from '@/core/theme/layoutProfiles';
 
 export const SIDEBAR_WIDTH_PRESETS: Record<SidebarWidthPreset, { defaultSize: string; minSize: string }> = {
   narrow:   { defaultSize: '18%', minSize: '160px' },

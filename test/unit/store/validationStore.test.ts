@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { defaultSession } from '@/session';
 import { enablePatches } from 'immer';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
@@ -86,7 +87,7 @@ describe('subscribeValidationAutoRun', () => {
   });
 
   it('re-runs when the registry loader warnings change', () => {
-    const unsubscribe = subscribeValidationAutoRun();
+    const unsubscribe = subscribeValidationAutoRun(defaultSession());
     try {
       useRegistryStore.setState({ loadWarnings: [{ file: 'old.yaml', message: 'm' }] });
       vi.advanceTimersByTime(500);
@@ -97,7 +98,7 @@ describe('subscribeValidationAutoRun', () => {
   });
 
   it('re-runs when the registry is replaced with no warning change', () => {
-    const unsubscribe = subscribeValidationAutoRun();
+    const unsubscribe = subscribeValidationAutoRun(defaultSession());
     try {
       useRegistryStore.setState({ registry: { ...useRegistryStore.getState().registry! } as any });
       vi.advanceTimersByTime(500);
@@ -108,7 +109,7 @@ describe('subscribeValidationAutoRun', () => {
   });
 
   it('re-runs once when the registry is replaced, even with the warnings changing too', () => {
-    const unsubscribe = subscribeValidationAutoRun();
+    const unsubscribe = subscribeValidationAutoRun(defaultSession());
     const spy = vi.spyOn(useValidationStore.getState(), 'runValidation');
     try {
       const registry = useRegistryStore.getState().registry;
@@ -125,7 +126,7 @@ describe('subscribeValidationAutoRun', () => {
   });
 
   it('does not re-run for an unrelated registry store update', () => {
-    const unsubscribe = subscribeValidationAutoRun();
+    const unsubscribe = subscribeValidationAutoRun(defaultSession());
     try {
       useRegistryStore.setState({ updatesCheckStatus: 'checking' });
       vi.advanceTimersByTime(500);
@@ -136,7 +137,7 @@ describe('subscribeValidationAutoRun', () => {
   });
 
   it('coalesces rapid canvas mutations into a single debounced run', () => {
-    const unsubscribe = subscribeValidationAutoRun();
+    const unsubscribe = subscribeValidationAutoRun(defaultSession());
     try {
       // Simulate several rapid mutations in quick succession.
       for (let i = 0; i < 5; i++) {
@@ -157,7 +158,7 @@ describe('subscribeValidationAutoRun', () => {
   });
 
   it('re-runs when the active canvas scope changes', () => {
-    const unsubscribe = subscribeValidationAutoRun();
+    const unsubscribe = subscribeValidationAutoRun(defaultSession());
     try {
       useNavigationStore.setState({ currentCanvasId: 'some-other-scope', breadcrumb: [{ canvasId: 'some-other-scope', displayName: 'Other' }] });
       vi.advanceTimersByTime(500);
@@ -168,7 +169,7 @@ describe('subscribeValidationAutoRun', () => {
   });
 
   it('stops re-running after unsubscribe', () => {
-    const unsubscribe = subscribeValidationAutoRun();
+    const unsubscribe = subscribeValidationAutoRun(defaultSession());
     unsubscribe();
     useFileStore.getState().updateCanvasData(ROOT_CANVAS_KEY, { nodes: [], edges: [] });
     vi.advanceTimersByTime(500);
@@ -176,8 +177,8 @@ describe('subscribeValidationAutoRun', () => {
   });
 
   it('is idempotent: a second subscribe returns the same unsubscribe without adding listeners', () => {
-    const unsub1 = subscribeValidationAutoRun();
-    const unsub2 = subscribeValidationAutoRun();
+    const unsub1 = subscribeValidationAutoRun(defaultSession());
+    const unsub2 = subscribeValidationAutoRun(defaultSession());
     try {
       expect(unsub2).toBe(unsub1);
       // A single mutation still yields a single debounced run (one live subscription).

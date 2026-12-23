@@ -51,12 +51,12 @@ export function createZoneDialogStore(session: Session): StoreApi<ZoneDialogStat
       const canvasId = session.navigation.getState().currentCanvasId;
       const data = session.file.getState().getCanvas(canvasId)?.data;
       // The combined view when the project extends a base: a new one when either side changes.
-      const view = viewOf(canvasId);
+      const view = viewOf(session, canvasId);
       // The caller decided what to ask from this canvas as it is now; any change makes the answer meaningless.
       const stale = () =>
         session.navigation.getState().currentCanvasId !== canvasId ||
         session.file.getState().getCanvas(canvasId)?.data !== data ||
-        viewOf(canvasId) !== view;
+        viewOf(session, canvasId) !== view;
 
       return new Promise<ZoneDialogAnswer>((resolve) => {
         const check = () => {

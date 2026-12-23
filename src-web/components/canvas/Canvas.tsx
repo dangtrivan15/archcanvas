@@ -35,7 +35,7 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
-import { canEdit, useProjectWritable } from "@/store/editGate";
+import { useProjectWritable } from "@/store/editGate";
 import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
@@ -44,7 +44,8 @@ import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes, layoutGroupsOf 
 import { usePlacementStore } from "@/store/placementStore";
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
-import { setReactFlowInstance } from '@/lib/reactFlowRef';
+import { useSessionView } from './hooks/useSessionView';
+import { useSession } from '@/session';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
@@ -106,6 +107,7 @@ function placeAt(nodes: RFNode<CanvasNodeData>[], held: ReadonlyMap<string, Poin
 }
 
 export function Canvas() {
+  const session = useSession();
   const { nodes: storeNodes, edges, placementPending, autoPlacedCount } = useCanvasRenderer();
   const { diveIn, goUp } = useCanvasNavigation();
   const toolMode = useToolStore((s) => s.mode);
@@ -190,13 +192,13 @@ export function Canvas() {
   const finishDrop = useCallback(
     async (canvasId: string, dragged: ReadonlyMap<string, Point>, held: ReadonlyMap<string, Point> = dragged) => {
       const commit = (positions: ReadonlyMap<string, Point>, changes?: readonly MembershipChange[]) => {
-        if (!commitDrop(canvasId, positions, changes)) restore();
+        if (!commitDrop(session, canvasId, positions, changes)) restore();
       };
-      const model = getFrameModel(canvasId);
+      const model = getFrameModel(session, canvasId);
       // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
       // first would only promise a move that can't be made.
-      if (!model || !canEdit(canvasId).ok) return commit(dragged);
-      const outcome = dropOutcome(canvasId, model, dragged);
+      if (!model || !session.canEdit(canvasId).ok) return commit(dragged);
+      const outcome = dropOutcome(session, canvasId, model, dragged);
       if (outcome.refused) return restore();
       if (outcome.changes.length === 0) return commit(outcome.positions);
 
@@ -204,7 +206,7 @@ export function Canvas() {
       const answer = await useZoneDialogStore.getState().ask({
         kind: 'move',
         title: 'Change zone membership?',
-        rows: describeChanges(canvasId, model, outcome.changes),
+        rows: describeChanges(session, canvasId, model, outcome.changes),
         confirmLabel: 'Move',
         declineLabel: 'Cancel',
       });
@@ -212,7 +214,7 @@ export function Canvas() {
       heldRef.current = null;
       commit(outcome.positions, outcome.changes);
     },
-    [restore],
+    [restore, session],
   );
 
   // -------------------------------------------------------------------------
@@ -220,10 +222,6 @@ export function Canvas() {
   // -------------------------------------------------------------------------
   const reactFlow = useReactFlow();
   const rfStore = useStoreApi();
-
-  useEffect(() => {
-    setReactFlowInstance(reactFlow);
-  }, [reactFlow]);
 
   // ---------------------------------------------------------------------------
   // Auto-fit refs — declared before onNodesChange which references pendingFitRef.
@@ -234,7 +232,7 @@ export function Canvas() {
   // An extending project's base loads after mount; its combined canvas is content too (see baseIsPending).
   const mountedWithNodesRef = useRef(
     mountedWithContent(
-      viewOf(useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0,
+      viewOf(session, useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0,
       !!useFileStore.getState().project?.extends,
       useBaseStore.getState().status,
     ),
@@ -245,7 +243,7 @@ export function Canvas() {
   // True while "mounted with nodes" holds only because the base was pending.
   const countedOnlyForBaseRef = useRef(
     mountedWithNodesRef.current &&
-      (viewOf(useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) === 0,
+      (viewOf(session, useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) === 0,
   );
   const baseStatus = useBaseStore((st) => st.status);
   const prevBaseStatusRef = useRef(baseStatus);
@@ -407,7 +405,7 @@ export function Canvas() {
       // The combined canvas has arrived over the fallback view the first fit framed. One the base
       // left empty counts as mounted empty: its first node added must not fit.
       hasFittedRef.current = false;
-      mountedWithNodesRef.current = (viewOf(useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) > 0;
+      mountedWithNodesRef.current = (viewOf(session, useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) > 0;
       countedOnlyForBaseRef.current = false;
       return;
     }
@@ -417,7 +415,7 @@ export function Canvas() {
       baseStatus,
     );
     if (baseStatus !== 'idle' && baseStatus !== 'loading') countedOnlyForBaseRef.current = false;
-  }, [baseStatus]);
+  }, [baseStatus, session]);
 
   // Entering or leaving a subsystem is a new canvas to frame. The navigation's own fit runs before the
   // frames exist, so this one, which waits for them to be measured, sets the final view.
@@ -426,14 +424,14 @@ export function Canvas() {
   // content only because the base is pending, which decides the guard once the base settles.
   useEffect(() => {
     hasFittedRef.current = false;
-    const count = viewOf(canvasId)?.nodes?.length ?? 0;
+    const count = viewOf(session, canvasId)?.nodes?.length ?? 0;
     mountedWithNodesRef.current = mountedWithContent(
       count,
       !!useFileStore.getState().project?.extends,
       useBaseStore.getState().status,
     );
     countedOnlyForBaseRef.current = mountedWithNodesRef.current && count === 0;
-  }, [canvasId]);
+  }, [canvasId, session]);
 
   useEffect(() => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
@@ -503,7 +501,7 @@ export function Canvas() {
 
     // A combined canvas: the base keeps its layout, only this project's nodes are laid out.
     // Before the base is ready, the same holds for a patch file's entries by the `add` rule.
-    const combined = getCombined(canvasId);
+    const combined = getCombined(session, canvasId);
     const project = useFileStore.getState().project;
     const patch = !combined && !!project && isPatchCanvas(project, canvasId);
 
@@ -516,7 +514,7 @@ export function Canvas() {
           canvasId,
           navState.breadcrumb,
           navState.parentEdges,
-          layoutGroupsOf(getFrameModel(canvasId)),
+          layoutGroupsOf(getFrameModel(session, canvasId)),
         );
       } else if (patch) {
         positions = await layoutAddedEntries(
@@ -530,7 +528,7 @@ export function Canvas() {
       } else {
         const input = buildLayoutInput(loaded.data, canvasId, navState.breadcrumb, navState.parentEdges);
         // Measured sizes go only with zones, so a canvas without them lays out as placement does.
-        const groups = layoutGroupsOf(getFrameModel(canvasId));
+        const groups = layoutGroupsOf(getFrameModel(session, canvasId));
         positions = (await computeLayout(input.canvas, {
           ghostNodes: input.ghostNodes,
           ghostEdges: input.ghostEdges,
@@ -545,11 +543,11 @@ export function Canvas() {
     }
 
     useCanvasStore.getState().setLayoutError(null);
-    applyLayout(canvasId, positions);
+    applyLayout(session, canvasId, positions);
 
     // Fit view after layout settles
     requestAnimationFrame(() => fitNodes({ duration: viewportDuration(400), padding: 0.15 }));
-  }, [fitNodes]);
+  }, [fitNodes, session]);
 
   useCanvasKeyboard({ onOpenPalette: openPalette, onAutoLayout: handleAutoLayout, onGoUp: goUp });
 
@@ -584,6 +582,7 @@ export function Canvas() {
   // moves or nodes drag (EdgeRenderer.css). Set on the DOM node, not in state, so a pan
   // start does not re-render the canvas.
   const canvasRootRef = useRef<HTMLDivElement>(null);
+  useSessionView(reactFlow, canvasRootRef);
 
   // Moving to another canvas replaces its nodes. A focused node or corner icon goes with them,
   // and focus would fall to the page, so Tab would start again from the top. It lands on the
@@ -630,7 +629,7 @@ export function Canvas() {
     (_e: React.MouseEvent, node: RFNode<CanvasNodeData>, nodes: RFNode<CanvasNodeData>[]) => {
       onDragStart();
       followRef.current = null;
-      const model = getFrameModel(useNavigationStore.getState().currentCanvasId);
+      const model = getFrameModel(session, useNavigationStore.getState().currentCanvasId);
       if (!model) return;
       const dragged = new Set(nodes.map((n) => n.id));
       const stored = new Map(prevStoreNodesRef.current.map((n) => [n.id, n.position]));
@@ -644,7 +643,7 @@ export function Canvas() {
       }
       if (origins.size > 0) followRef.current = { anchorId: node.id, anchorStart: node.position, origins };
     },
-    [onDragStart],
+    [onDragStart, session],
   );
   // A drag that moved nothing ends without a position change.
   const onNodeDragStop = useCallback(() => {

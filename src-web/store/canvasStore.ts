@@ -17,8 +17,8 @@ import { sessionStore } from '@/session/bridge';
  * The canvas a copy is taken from, with each drawn position filled in: the combined
  * canvas when the canvas has one (so a base node can be copied), else the file's data.
  */
-function copyable(canvasId: string, ids: Set<string>): Set<string> {
-  const combined = getCombined(canvasId);
+function copyable(session: Session, canvasId: string, ids: Set<string>): Set<string> {
+  const combined = getCombined(session, canvasId);
   if (!combined) return ids;
   const out = new Set<string>();
   for (const id of ids) {
@@ -32,13 +32,13 @@ function copyable(canvasId: string, ids: Set<string>): Set<string> {
 
 /** The edges `keys` name, each once, on the canvas drawn for `canvasId`: the combined canvas when it has one, else the file's data. */
 function edgesByKey(session: Session, canvasId: string, keys: Set<string>): EdgeRef[] {
-  const shown = getCombined(canvasId)?.canvas ?? session.file.getState().getCanvas(canvasId)?.data;
+  const shown = getCombined(session, canvasId)?.canvas ?? session.file.getState().getCanvas(canvasId)?.data;
   const edges = shown?.edges ?? [];
   return [...keys].flatMap((key) => edges.find((e) => edgeRefKey(e) === key) ?? []);
 }
 
 function copySource(session: Session, canvasId: string): Canvas | undefined {
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   if (combined) return withDrawnPositions(session, combined.canvas, canvasId, true);
   const own = session.file.getState().getCanvas(canvasId);
   return own && withDrawnPositions(session, own.data, canvasId);
@@ -53,7 +53,7 @@ function withDrawnPositions(session: Session, canvas: Canvas, canvasId: string, 
   const shown = session.placement.getState().displayed.get(canvasId);
   if (!shown || shown.size === 0) return canvas;
   const project = session.file.getState().project;
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   return {
     ...canvas,
     nodes: (canvas.nodes ?? []).map((n) => {
@@ -67,8 +67,8 @@ function withDrawnPositions(session: Session, canvas: Canvas, canvasId: string, 
 
 /** Creates copies the way every new node is created (asking when one lands in a frame), then selects those the canvas now shows. */
 async function createCopies(session: Session, canvasId: string, nodes: Node[], edges: Edge[]): Promise<EngineResult | null> {
-  const result = await createInFrames(canvasId, nodes, edges);
-  const shown = new Set((viewOf(canvasId)?.nodes ?? []).map((n) => n.id));
+  const result = await createInFrames(session, canvasId, nodes, edges);
+  const shown = new Set((viewOf(session, canvasId)?.nodes ?? []).map((n) => n.id));
   const copies = nodes.map((n) => n.id).filter((id) => shown.has(id));
   if (copies.length > 0) session.canvas.getState().selectNodes(copies);
   return result;
@@ -165,7 +165,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       set({ draftEdge: null });
       // Drawing picks no ports, so a second edge between nodes already joined in this
       // direction would be written under the first one, where nobody can see it.
-      const joined = (viewOf(canvasId)?.edges ?? []).some((e) => e.from.node === fromEndpoint.node && e.to.node === to.node);
+      const joined = (viewOf(session, canvasId)?.edges ?? []).some((e) => e.from.node === fromEndpoint.node && e.to.node === to.node);
       if (joined && fromEndpoint.port === undefined && to.port === undefined) {
         return { ok: false, error: { code: 'DUPLICATE_EDGE', from: fromEndpoint.node, to: to.node } };
       }
@@ -188,7 +188,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       const refused =
         selectedNodeIds.size + selectedEdges.length === 0
           ? null
-          : ensureOwnPatch(canvasId, (ctx) => {
+          : ensureOwnPatch(session, canvasId, (ctx) => {
               const results = [
                 ...[...selectedNodeIds].map((id) => patchRemoveNode(ctx, id)),
                 ...selectedEdges.map((edge) => patchRemoveEdge(ctx, edge)),
@@ -228,7 +228,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       const source = copySource(session, canvasId);
       if (!source) return;
 
-      const payload = serializeSelection(source, copyable(canvasId, selectedNodeIds), canvasId);
+      const payload = serializeSelection(source, copyable(session, canvasId, selectedNodeIds), canvasId);
       // With nothing copyable the clipboard is emptied, so a later paste never inserts an older copy.
       if (payload) session.clipboard.getState().setPayload(payload);
       else session.clipboard.getState().clear();
@@ -241,7 +241,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       // Copy first, then delete only what was copied.
       get().copySelection(canvasId);
       const copied = session.clipboard.getState().payload?.nodes.length
-        ? copyable(canvasId, selectedNodeIds)
+        ? copyable(session, canvasId, selectedNodeIds)
         : new Set<string>();
       if (copied.size === 0) return;
       set({ selectedNodeIds: copied });
@@ -263,7 +263,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       const source = copySource(session, canvasId);
       if (!source) return null;
 
-      const payload = serializeSelection(source, copyable(canvasId, selectedNodeIds), canvasId);
+      const payload = serializeSelection(source, copyable(session, canvasId, selectedNodeIds), canvasId);
       if (!payload) return null;
 
       const { nodes, edges } = deserializeForPaste(payload);

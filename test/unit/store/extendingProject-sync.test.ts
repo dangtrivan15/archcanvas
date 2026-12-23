@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { defaultSession } from '@/session/bridge';
 import { memorySource } from '@/platform/projectSource';
 
 const { stringify } = await import('yaml');
@@ -74,17 +75,17 @@ describe('an extending project: disk sync, diff and combined view', () => {
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
     const ids = file().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.map((n) => n.id);
     expect(ids).toEqual(expect.arrayContaining(['db', 'extra']));
-    const combined = getCombined(ROOT_CANVAS_KEY)!;
+    const combined = getCombined(defaultSession(), ROOT_CANVAS_KEY)!;
     expect(combined.issues.map((i) => i.code)).toContain('patch-target-missing');
     expect(combined.canvas.nodes!.map((n) => n.id)).toContain('extra');
   });
 
   it('an agent rewrite of the patch file while the base is ready recomputes the combined canvas', async () => {
     await openApp([]);
-    expect((getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'db') as { displayName?: string }).displayName).toBeUndefined();
+    expect((getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'db') as { displayName?: string }).displayName).toBeUndefined();
     app.seed({ [M]: ownYaml({ id: 'db', displayName: 'Theirs' }) });
     await sync().applyBatch([{ path: M, content: await app.readFile(M) }], file().fs!);
-    expect((getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'db') as { displayName?: string }).displayName).toBe('Theirs');
+    expect((getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'db') as { displayName?: string }).displayName).toBe('Theirs');
     expect(sync().conflicts.size).toBe(0);
   });
 
@@ -131,7 +132,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
       [ROOT_CANVAS_KEY, { nodes: [{ id: 'sub', ref: 'sub.yaml' }] } as unknown as Canvas],
       ['sub', { nodes: [{ id: 'w', displayName: 'Old' }] } as unknown as Canvas],
     ]);
-    const out = toCombined(head);
+    const out = toCombined(defaultSession(), head);
     expect(out.get('sub')!.nodes).toEqual([expect.objectContaining({ id: 'w', type: 'compute/worker', displayName: 'Old' })]);
   });
 

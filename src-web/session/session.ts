@@ -1,4 +1,5 @@
 import type { StoreApi } from 'zustand';
+import type { ReactFlowInstance } from '@xyflow/react';
 import { createToolStore, type ToolState } from '@/store/toolStore';
 import { createClipboardStore, type ClipboardStoreState } from '@/store/clipboardStore';
 import { createPinActionStore, type PinActionState } from '@/store/pinActionStore';
@@ -16,6 +17,8 @@ import { createFileStore, type FileStoreState } from '@/store/fileStore';
 import { createTypesStore, type RegistryStoreState } from '@/store/registryStore';
 import { createDiskSyncStore, type DiskSyncState } from '@/store/diskSyncStore';
 import type { ProjectSource } from '@/platform/projectSource';
+import type { FileSystem } from '@/platform/fileSystem';
+import { createSessionFiles, type SessionFileNames } from '@/storage/sessionFiles';
 
 /** One zustand store per key, each holding one open project's state. */
 export interface SessionStores {
@@ -71,17 +74,37 @@ export function sourceWritable(source: ProjectSource | null): boolean {
   return !source || source.capabilities.write;
 }
 
+/**
+ * The canvas on screen for a session: registered by the Canvas while it is mounted. A plain object,
+ * not a store: nothing renders from it, and readers read it at the moment they act.
+ */
+export interface SessionView {
+  reactFlow: ReactFlowInstance | null;
+  canvasElement: HTMLElement | null;
+}
+
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
 export interface Session extends SessionStores {
   readonly id: string;
+  readonly view: SessionView;
+  /** The file names this project has noted, so a new file never reuses one. A plain object, not a store. */
+  readonly files: SessionFileNames;
   /**
-   * The one answer to "can this be edited?", read from the session's current source at the moment of asking,
-   * never cached. With a canvas, that canvas too: the disk sync may hold it unreadable. The project reason comes
-   * first: an unreadable canvas is moot in a view-only project. No project means editable.
+   * The one answer to "can this be edited?", read at the moment of asking, never cached. No project means editable.
+   * - no scope: the session's current source;
+   * - a canvas id: that too, and the disk sync may hold the canvas unreadable. The project reason comes first:
+   *   an unreadable canvas is moot in a view-only project;
+   * - a file system: an open still in progress answers with the source it started with, while the session
+   *   still shows the last one (the gate exists before `source` is stored); a file system this session
+   *   opened that isn't the open project's answers with the source it was last opened with; any other
+   *   answers as the open project does.
    */
-  canEdit(canvasId?: string): EditGate;
-  /** Registers cleanup; dispose() runs each once, newest first. */
-  own(stop: () => void): void;
+  canEdit(scope?: string | FileSystem): EditGate;
+  /**
+   * Registers cleanup; dispose() runs each once, newest first. Returns a release that drops this
+   * entry, for a cleanup that has already run some other way (idempotent; a no-op after dispose).
+   */
+  own(stop: () => void): () => void;
   /** Idempotent. Stores keep their last state; nothing the session started keeps running. */
   dispose(): void;
   readonly disposed: boolean;
@@ -94,24 +117,36 @@ let lastId = 0;
  * starts nothing, and a store module a test has mocked is only reached when code uses it.
  */
 export function createSession(): Session {
-  const stops: Array<() => void> = [];
+  const stops: Array<{ stop: () => void }> = [];
   let disposed = false;
+  const view: SessionView = { reactFlow: null, canvasElement: null };
 
   const session = {
     id: `session-${++lastId}`,
+    view,
+    files: createSessionFiles(),
     get disposed() {
       return disposed;
     },
-    canEdit(canvasId?: string): EditGate {
-      if (!sourceWritable(session.file.getState().source)) return { ok: false, reason: 'project-view-only' };
-      if (canvasId !== undefined && session.diskSync.getState().readOnly.has(canvasId)) {
+    canEdit(scope?: string | FileSystem): EditGate {
+      const opening = typeof scope === 'object' ? session.file.getState().openingSource(scope) : undefined;
+      if (!sourceWritable(opening ?? session.file.getState().source)) return { ok: false, reason: 'project-view-only' };
+      if (typeof scope === 'string' && session.diskSync.getState().readOnly.has(scope)) {
         return { ok: false, reason: 'canvas-unreadable' };
       }
       return { ok: true };
     },
     own(stop: () => void) {
-      if (disposed) stop();
-      else stops.push(stop);
+      if (disposed) {
+        stop();
+        return () => {};
+      }
+      const entry = { stop };
+      stops.push(entry);
+      return () => {
+        const at = stops.indexOf(entry);
+        if (at >= 0) stops.splice(at, 1);
+      };
     },
     dispose() {
       if (disposed) return;
@@ -119,7 +154,7 @@ export function createSession(): Session {
       const errors: unknown[] = [];
       while (stops.length > 0) {
         try {
-          stops.pop()!();
+          stops.pop()!.stop();
         } catch (err) {
           errors.push(err);
         }
@@ -127,6 +162,11 @@ export function createSession(): Session {
       if (errors.length > 0) throw errors[0];
     },
   } as Session;
+
+  session.own(() => {
+    view.reactFlow = null;
+    view.canvasElement = null;
+  });
 
   for (const key of Object.keys(builders) as Array<keyof SessionStores>) {
     lazy(session, key, () => builders[key](session));

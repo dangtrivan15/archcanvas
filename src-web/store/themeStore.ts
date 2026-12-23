@@ -1,11 +1,10 @@
 import { create } from 'zustand';
 import { findPalette } from '@/core/theme/palettes';
 import { applyTheme, resolveMode, subscribeToSystemMode, applyLayoutSizing } from '@/core/theme/applyTheme';
-import { LAYOUT_PROFILES, type LayoutProfileId } from '@/core/theme/layoutProfiles';
+import { LAYOUT_PROFILES, type LayoutProfileId, type StatusBarDensity } from '@/core/theme/layoutProfiles';
 import { useUiStore } from '@/store/uiStore';
 
 type Mode = 'light' | 'dark' | 'system';
-export type StatusBarDensity = 'compact' | 'comfortable' | 'expanded';
 
 const STORAGE_KEY = 'archcanvas:theme';
 

@@ -5,6 +5,7 @@ import { ExtendsBanner } from '@/components/layout/ExtendsBanner';
 import { useFileStore } from '@/store/fileStore';
 import { useBaseStore } from '@/store/baseStore';
 import * as commands from '@/lib/baseCommands';
+import { defaultSession } from '@/session';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -173,9 +174,11 @@ describe('ExtendsBanner actions', () => {
     useFileStore.setState({ project: projectWith(OWN_NO_REV) });
     useBaseStore.setState({ status: 'failed', message: 'projects.core has no rev yet', failureKind: 'no-rev' });
     const update = vi.spyOn(commands, 'updatePinnedProject').mockResolvedValue();
+    const session = defaultSession();
     render(<ExtendsBanner />);
     fireEvent.click(screen.getByRole('button', { name: 'Pin to latest' }));
-    expect(update).toHaveBeenCalledWith('core');
+    expect(update.mock.calls.at(-1)?.[0]).toBe(session);
+    expect(update.mock.calls.at(-1)?.[1]).toBe('core');
     update.mockRestore();
   });
 

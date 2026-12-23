@@ -4,7 +4,7 @@ import { useCanvasStore } from '@/store/canvasStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useToolStore } from '@/store/toolStore';
 import { useFileStore } from '@/store/fileStore';
-import { projectWritable } from '@/store/editGate';
+import { useSession } from '@/session';
 import { listNodes } from '@/core/graph/query';
 
 interface KeyboardOptions {
@@ -51,6 +51,7 @@ function isEditKey(e: KeyboardEvent, mod: boolean): boolean {
 
 export function useCanvasKeyboard(options?: KeyboardOptions) {
   const { onOpenPalette, onAutoLayout, onGoUp } = options ?? {};
+  const session = useSession();
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -74,7 +75,7 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
 
       // A view-only project has no edit shortcuts. The engine refuses the edit anyway; this keeps the
       // keys from even trying (and from doing the browser's own thing with ⌘D).
-      if (!projectWritable() && isEditKey(e, mod)) {
+      if (!session.canEdit().ok && isEditKey(e, mod)) {
         e.preventDefault();
         return;
       }
@@ -187,5 +188,5 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
 
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [onOpenPalette, onAutoLayout, onGoUp]);
+  }, [session, onOpenPalette, onAutoLayout, onGoUp]);
 }

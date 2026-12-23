@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
+import { defaultSession } from '@/session/bridge';
 
 type Pos = { x: number; y: number };
 const pendingRuns: Array<{ input: { canvas: { nodes?: Array<{ id: string }> } }; resolve: (m: Map<string, Pos>) => void }> = [];
@@ -894,7 +895,7 @@ describe('useCanvasRenderer: a zone that loses its last member', () => {
     const depth = undoDepth();
 
     act(() => {
-      expect(commitMoves(ROOT_CANVAS_KEY, new Map([['far', { x: 0, y: 1000 }]])).ok).toBe(true);
+      expect(commitMoves(defaultSession(), ROOT_CANVAS_KEY, new Map([['far', { x: 0, y: 1000 }]])).ok).toBe(true);
     });
     expect(undoDepth()).toBe(depth + 1);
     expect(stored('apps')).toEqual({ x: 76, y: 64 });
@@ -919,7 +920,7 @@ describe('useCanvasRenderer: a zone that loses its last member', () => {
     expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 900, y: 100 }, width: 240, height: 140 });
 
     act(() => {
-      expect(commitMoves(ROOT_CANVAS_KEY, new Map([['far', { x: 950, y: 150 }]]), [{ nodeId: 'far', to: 'spare' }]).ok).toBe(true);
+      expect(commitMoves(defaultSession(), ROOT_CANVAS_KEY, new Map([['far', { x: 950, y: 150 }]]), [{ nodeId: 'far', to: 'spare' }]).ok).toBe(true);
     });
     // Round its new member: its corner now is not its stored spot.
     expect(nodeOf(result.current.nodes, 'spare')).toMatchObject({ position: { x: 926, y: 114 } });
@@ -948,14 +949,14 @@ describe('useCanvasRenderer: a zone that loses its last member', () => {
     expect(useFileStore.getState().isDirty()).toBe(false);
 
     act(() => {
-      expect(commitMoves(ROOT_CANVAS_KEY, new Map([['far', { x: 0, y: 1000 }]])).ok).toBe(true);
+      expect(commitMoves(defaultSession(), ROOT_CANVAS_KEY, new Map([['far', { x: 0, y: 1000 }]])).ok).toBe(true);
     });
     expect(stored('apps')).toEqual({ x: 300, y: 700 });
   });
 
   it('a Move that empties a zone, then Undo and Redo: at its corner, saved there; round its member; at its corner again', () => {
     const { result } = drawn();
-    const leave = () => commitMoves(ROOT_CANVAS_KEY, new Map([['api', { x: 100, y: 500 }]]), [{ nodeId: 'api', from: 'apps' }]);
+    const leave = () => commitMoves(defaultSession(), ROOT_CANVAS_KEY, new Map([['api', { x: 100, y: 500 }]]), [{ nodeId: 'api', from: 'apps' }]);
     act(() => {
       expect(leave().ok).toBe(true);
     });
