@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { createSession, type Session } from '@/session';
+import { createSession, defaultSession, type Session } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { snapshotSource } from '@/platform/projectSource';
 import { checkForUpdates, uninstallRemoteNodeDef } from '@/shell/registryService';
@@ -72,7 +72,7 @@ describe('session types store', () => {
     const a = make();
     expect(a.types).toBe(a.types);
     expect(a.types).not.toBe(make().types);
-    expect(typeof useRegistryStore.getState().initialize).toBe('function');
+    expect(useRegistryStore.getState()).toBe(defaultSession().types.getState());
   });
 
   it('two sessions resolve their own project-local types over the same built-ins', async () => {

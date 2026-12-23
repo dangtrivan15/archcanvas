@@ -6,7 +6,6 @@ import { localFolderSource, NOT_A_PROJECT_TEXT, type ProjectSource } from '../pl
 import { useUiStore } from '../store/uiStore';
 import type { FileStoreState } from '../store/fileStore';
 import { isMissingOrEmpty } from '../storage/folderFiles';
-import { projectWritable } from '../store/editGate';
 import { serializeCanvas } from '../storage/yamlCodec';
 import { PROJECT_FOLDER, MAIN_PATH, isProjectManifest, PROJECT_API_VERSION } from '../core/projectFolder';
 import type { ArchTemplate } from '../core/templates/schema';
@@ -418,7 +417,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
       const { fs } = file.getState();
       if (!fs) return;
       // Scaffolding writes `archcanvas/`; a view-only source never gets that far.
-      if (!projectWritable()) return;
+      if (!currentSession().canEdit().ok) return;
 
       const name = fs.getName();
 
@@ -427,7 +426,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
       if (!(await isMissingOrEmpty(fs, MAIN_PATH)) && !isProjectManifest(await fs.readFile(MAIN_PATH))) {
         // Onboarding's own failure is what shows, not an older page failure.
         set({ error: null, errorCard: false });
-        file.setState({ status: 'error', error: NOT_A_PROJECT_TEXT });
+        file.setState({ status: 'error', error: NOT_A_PROJECT_TEXT, errorsRaised: file.getState().errorsRaised + 1 });
         return;
       }
 
@@ -512,13 +511,16 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
       statusBeforeCopy = null;
     }
   }
-  // One failure line used to serve the page and the project: whatever clears the project's (a load starts or
-  // succeeds, a save succeeds, onboarding is cancelled) clears the page's. Subscribed on first use, not at import.
-  let cleared = currentSession().file.getState().errorsCleared;
+  // One failure line used to serve the page and the project, so the newest showed: whatever clears the project's
+  // (a load starts or succeeds, a save succeeds, onboarding is cancelled) or replaces it (`errorsRaised`) clears
+  // the page's. Subscribed on first use, not at import.
+  let { errorsCleared, errorsRaised } = currentSession().file.getState();
   currentSession().file.subscribe((state) => {
-    if (state.errorsCleared === cleared) return;
-    cleared = state.errorsCleared;
-    store.setState({ error: null, errorCard: false });
+    if (state.errorsCleared === errorsCleared && state.errorsRaised === errorsRaised) return;
+    errorsCleared = state.errorsCleared;
+    errorsRaised = state.errorsRaised;
+    const { error, errorCard } = store.getState();
+    if (error !== null || errorCard) store.setState({ error: null, errorCard: false });
   });
   return store;
 }

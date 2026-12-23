@@ -266,3 +266,68 @@ describe('a page failure clears with the project failure line, as before the spl
     expect(useOpenStore.getState().errorCard).toBe(false);
   });
 });
+
+describe('a project failure after a page failure', () => {
+  const pageFailure = "Couldn't open the folder: Storage is full.";
+  function showPageFailure() {
+    useOpenStore.setState({ error: pageFailure, errorCard: true });
+  }
+
+  it('from a failing loadProject shows the load failure, not the page message', async () => {
+    const fs = seededFs('Broken');
+    vi.spyOn(fs, 'readFile').mockRejectedValue(new Error('Disk gone.'));
+    showPageFailure();
+
+    await file.getState().loadProject(fs);
+
+    expect(file.getState().status).toBe('error');
+    expect(useOpenStore.getState().error).toBeNull();
+    render(<ProjectGate />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load project');
+    expect(alert).toHaveTextContent('Disk gone.');
+    expect(alert).not.toHaveTextContent(pageFailure);
+  });
+
+  it('from a template that fails to apply shows that failure', async () => {
+    await file.getState().openProject(memorySource(seededFs('Existing')));
+    showPageFailure();
+
+    file.setState({ status: 'error', error: 'Failed to apply template: nope', errorsRaised: file.getState().errorsRaised + 1 });
+
+    // A failed apply puts the session in `error`, so the start screen's card shows it.
+    render(<ProjectGate />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Failed to apply template: nope');
+    expect(alert).not.toHaveTextContent(pageFailure);
+  });
+
+  it('from a failing save shows the save failure', async () => {
+    await file.getState().openProject(memorySource(seededFs('Existing')));
+    const fs = file.getState().fs!;
+    file.getState().markDirty('__root__');
+    vi.spyOn(fs, 'writeFile').mockRejectedValue(new Error('Read-only volume.'));
+    // saveAll clears first, then fails: the page failure shown before the save is gone, the save failure shows.
+    showPageFailure();
+
+    await file.getState().saveAll(fs);
+
+    expect(file.getState().error).toContain('Failed to save');
+    render(<FileErrorBanner />);
+    expect(screen.getByText(/Failed to save/)).toBeTruthy();
+    expect(screen.queryByText(pageFailure)).toBeNull();
+  });
+
+  it('with the same message raised twice still replaces a page failure in between', async () => {
+    await file.getState().openProject(memorySource(seededFs('Existing')));
+    const raise = () => file.setState({ error: 'Failed to save: same', errorsRaised: file.getState().errorsRaised + 1 });
+    raise();
+    showPageFailure();
+
+    raise();
+
+    expect(file.getState().error).toBe('Failed to save: same');
+    expect(useOpenStore.getState().error).toBeNull();
+    expect(useOpenStore.getState().errorCard).toBe(false);
+  });
+});

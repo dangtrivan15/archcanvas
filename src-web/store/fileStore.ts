@@ -47,6 +47,8 @@ export interface FileStoreState {
    * is cancelled). The page clears what it shows when it changes: one failure line served both, once.
    */
   errorsCleared: number;
+  /** Counts each time the session sets its own `error`; the page clears what it shows then, so the newest failure shows. */
+  errorsRaised: number;
   /**
    * Where the open project comes from. `fs` is always `source?.fs`: the session's write gate over the source's
    * files, built once when they are opened. Read `source.capabilities` at the moment of use.
@@ -220,6 +222,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
     status: 'idle',
     error: null,
     errorsCleared: 0,
+    errorsRaised: 0,
     source: null,
     fs: null,
     projectPath: null,
@@ -263,9 +266,9 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         // Capabilities are read here, at the moment of use. Onboarding inside a project's own folder would put a
         // second project in it, so that pick is refused.
         const noProject = async () => {
-          if (await isProjectFolderItself(fs)) set({ status: 'error', error: PROJECT_FOLDER_PICKED_TEXT });
+          if (await isProjectFolderItself(fs)) set({ status: 'error', error: PROJECT_FOLDER_PICKED_TEXT, errorsRaised: get().errorsRaised + 1 });
           else if (source.capabilities.write) set({ source, fs, status: 'needs_onboarding', error: null, errorsCleared: get().errorsCleared + 1 });
-          else set({ status: 'error', error: NO_PROJECT_TEXT });
+          else set({ status: 'error', error: NO_PROJECT_TEXT, errorsRaised: get().errorsRaised + 1 });
         };
 
         // 1. Check if archcanvas/ exists
@@ -290,7 +293,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         }
         // Someone else's file: onboarding's template path would overwrite it.
         if (!isProjectManifest(content)) {
-          set({ status: 'error', error: NOT_A_PROJECT_TEXT });
+          set({ status: 'error', error: NOT_A_PROJECT_TEXT, errorsRaised: get().errorsRaised + 1 });
           return;
         }
 
@@ -317,6 +320,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         set({
           status: 'error',
           error: err instanceof Error ? err.message : String(err),
+          errorsRaised: get().errorsRaised + 1,
         });
       }
     },
@@ -385,7 +389,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
 
       if (errors.length > 0) {
         const summary = errors.map((e) => `${e.canvasId}: ${e.error}`).join('; ');
-        set({ error: `Failed to save: ${summary}` });
+        set({ error: `Failed to save: ${summary}`, errorsRaised: get().errorsRaised + 1 });
       }
     },
 
@@ -567,6 +571,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         set({
           status: 'error',
           error: err instanceof Error ? err.message : String(err),
+          errorsRaised: get().errorsRaised + 1,
         });
       }
     },
