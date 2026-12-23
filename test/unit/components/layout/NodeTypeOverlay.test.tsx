@@ -160,7 +160,7 @@ describe('NodeTypeOverlay', () => {
     const items = screen.getAllByTestId('node-type-item');
     const serviceItem = items.find((el) => el.textContent?.includes('Service'));
     await act(async () => { fireEvent.click(serviceItem!); });
-    expect(createNodeFromType).toHaveBeenCalledWith('__root__', 'compute/service');
+    expect(createNodeFromType).toHaveBeenCalledWith(expect.objectContaining({ view: expect.any(Object) }), '__root__', 'compute/service');
   });
 
   it('calls startDrag with typeKey on pointerDown', () => {
@@ -170,6 +170,7 @@ describe('NodeTypeOverlay', () => {
 
     fireEvent.pointerDown(serviceItem!, { button: 0 });
     expect(mockStartDrag).toHaveBeenCalledWith(
+      expect.objectContaining({ view: expect.any(Object) }),
       'compute/service',
       'Service',
       expect.any(Object),

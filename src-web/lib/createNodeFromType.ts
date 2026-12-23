@@ -1,17 +1,14 @@
 import type { Node } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
 import { createInFrames } from '@/store/frameWrites';
-import { useFileStore } from '@/store/fileStore';
-import { useRegistryStore } from '@/store/registryStore';
-import { getReactFlowInstance } from './reactFlowRef';
+import type { Session } from '@/session';
 
 /**
  * Compute a default position at the center of the current viewport
  * with a small random offset so rapid consecutive adds don't stack.
  */
-function viewportCenterPosition(): { x: number; y: number } {
-  const rf = getReactFlowInstance();
-  const el = document.querySelector<HTMLElement>('[data-testid="main-canvas"]');
+function viewportCenterPosition(session: Session): { x: number; y: number } {
+  const { reactFlow: rf, canvasElement: el } = session.view;
 
   if (rf && el) {
     const rect = el.getBoundingClientRect();
@@ -36,13 +33,14 @@ function viewportCenterPosition(): { x: number; y: number } {
  * A spot inside a zone's frame asks first whether the node joins it.
  */
 export function createNodeFromType(
+  session: Session,
   canvasId: string,
   typeKey: string,
   position?: { x: number; y: number },
 ): Promise<EngineResult | null> {
-  const canvas = useFileStore.getState().getCanvas(canvasId);
+  const canvas = session.file.getState().getCanvas(canvasId);
 
-  const nodeDef = useRegistryStore.getState().resolve(typeKey);
+  const nodeDef = session.types.getState().resolve(typeKey);
   const baseName = nodeDef?.metadata.displayName ?? typeKey.split('/').pop() ?? 'Node';
 
   const sameTypeCount = (canvas?.data.nodes ?? []).filter(
@@ -50,7 +48,7 @@ export function createNodeFromType(
   ).length;
   const displayName = sameTypeCount === 0 ? baseName : `${baseName} ${sameTypeCount + 1}`;
 
-  const finalPosition = position ?? viewportCenterPosition();
+  const finalPosition = position ?? viewportCenterPosition(session);
 
   const newNode: Node = {
     id: `node-${crypto.randomUUID().slice(0, 8)}`,

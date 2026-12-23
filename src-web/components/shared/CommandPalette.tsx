@@ -50,6 +50,7 @@ import { useDiffStore } from '@/store/diffStore';
 import { useValidationStore } from '@/store/validationStore';
 import { toggleDiffOverlay } from '@/core/diff/orchestrator';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
+import { currentSession } from '@/shell/currentSession';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
@@ -298,7 +299,7 @@ const NodeTypeProvider: PaletteProvider = {
   onSelect(result: PaletteResult) {
     const typeKey = result.id.replace(/^nodetype:/, '');
     const canvasId = useNavigationStore.getState().currentCanvasId;
-    createNodeFromType(canvasId, typeKey);
+    createNodeFromType(currentSession(), canvasId, typeKey);
   },
 };
 

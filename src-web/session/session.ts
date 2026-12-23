@@ -1,4 +1,5 @@
 import type { StoreApi } from 'zustand';
+import type { ReactFlowInstance } from '@xyflow/react';
 import { createToolStore, type ToolState } from '@/store/toolStore';
 import { createClipboardStore, type ClipboardStoreState } from '@/store/clipboardStore';
 import { createPinActionStore, type PinActionState } from '@/store/pinActionStore';
@@ -71,9 +72,19 @@ export function sourceWritable(source: ProjectSource | null): boolean {
   return !source || source.capabilities.write;
 }
 
+/**
+ * The canvas on screen for a session: registered by the Canvas while it is mounted. A plain object,
+ * not a store: nothing renders from it, and readers read it at the moment they act.
+ */
+export interface SessionView {
+  reactFlow: ReactFlowInstance | null;
+  canvasElement: HTMLElement | null;
+}
+
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
 export interface Session extends SessionStores {
   readonly id: string;
+  readonly view: SessionView;
   /**
    * The one answer to "can this be edited?", read from the session's current source at the moment of asking,
    * never cached. With a canvas, that canvas too: the disk sync may hold it unreadable. The project reason comes
@@ -96,9 +107,11 @@ let lastId = 0;
 export function createSession(): Session {
   const stops: Array<() => void> = [];
   let disposed = false;
+  const view: SessionView = { reactFlow: null, canvasElement: null };
 
   const session = {
     id: `session-${++lastId}`,
+    view,
     get disposed() {
       return disposed;
     },
@@ -127,6 +140,11 @@ export function createSession(): Session {
       if (errors.length > 0) throw errors[0];
     },
   } as Session;
+
+  session.own(() => {
+    view.reactFlow = null;
+    view.canvasElement = null;
+  });
 
   for (const key of Object.keys(builders) as Array<keyof SessionStores>) {
     lazy(session, key, () => builders[key](session));

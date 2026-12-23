@@ -86,7 +86,7 @@ describe('ValidationPanel', () => {
     });
     render(<ValidationPanel />);
     fireEvent.click(screen.getByTestId('validation-finding'));
-    expect(revealNode).toHaveBeenCalledWith('sub-a', 'node-1');
+    expect(revealNode).toHaveBeenCalledWith(expect.objectContaining({ view: expect.any(Object) }), 'sub-a', 'node-1');
   });
 
   it('clicking the Validate button triggers runValidation', () => {

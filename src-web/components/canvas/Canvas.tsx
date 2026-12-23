@@ -45,6 +45,7 @@ import { usePlacementStore } from "@/store/placementStore";
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
 import { setReactFlowInstance } from '@/lib/reactFlowRef';
+import { useSessionView } from './hooks/useSessionView';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
@@ -584,6 +585,7 @@ export function Canvas() {
   // moves or nodes drag (EdgeRenderer.css). Set on the DOM node, not in state, so a pan
   // start does not re-render the canvas.
   const canvasRootRef = useRef<HTMLDivElement>(null);
+  useSessionView(reactFlow, canvasRootRef);
 
   // Moving to another canvas replaces its nodes. A focused node or corner icon goes with them,
   // and focus would fall to the page, so Tab would start again from the top. It lands on the

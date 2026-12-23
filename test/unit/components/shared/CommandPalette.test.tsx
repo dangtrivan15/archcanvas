@@ -602,6 +602,7 @@ describe('CommandPalette', () => {
       fireEvent.click(serviceItem!);
     });
     expect(createNodeFromType).toHaveBeenCalledWith(
+      expect.objectContaining({ view: expect.any(Object) }),
       'root',
       'compute/service',
     );
@@ -671,6 +672,7 @@ describe('CommandPalette', () => {
     expect(serviceItem).toBeDefined();
     await act(async () => { fireEvent.click(serviceItem!); });
     expect(createNodeFromType).toHaveBeenCalledWith(
+      expect.objectContaining({ view: expect.any(Object) }),
       'root',
       'compute/service',
     );

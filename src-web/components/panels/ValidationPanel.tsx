@@ -2,6 +2,7 @@ import { AlertTriangle, Info, OctagonX, RefreshCw, ShieldCheck } from 'lucide-re
 import { motion, useReducedMotion } from 'motion/react';
 import { duration, ease } from '@/lib/motion';
 import { useValidationStore } from '@/store/validationStore';
+import { useSession } from '@/session';
 import { revealNode } from '@/lib/revealNode';
 import { useFileStore } from '@/store/fileStore';
 import { useCombinedIssues, issueAction } from '@/store/combinedIssues';
@@ -24,12 +25,13 @@ function groupBySeverity(findings: ValidationFinding[]): Record<Severity, Valida
 
 function FindingRow({ finding }: { finding: ValidationFinding }) {
   const { tint, icon: Icon } = SEVERITY_CONFIG[finding.severity];
+  const session = useSession();
   const clickable = finding.nodeId !== undefined;
 
   return (
     <div
       data-testid="validation-finding"
-      onClick={clickable ? () => revealNode(finding.canvasId, finding.nodeId!) : undefined}
+      onClick={clickable ? () => revealNode(session, finding.canvasId, finding.nodeId!) : undefined}
       className={`flex items-start gap-2 rounded p-2 text-xs ${clickable ? 'cursor-pointer hover:bg-accent/50' : ''}`}
     >
       <span className={`mt-0.5 flex-none rounded p-1 ${tint}`}>
