@@ -15,6 +15,7 @@ vi.mock('@/store/graphStore', () => ({
   useGraphStore: Object.assign(vi.fn(() => mockGraphState), {
     getState: () => mockGraphState,
   }),
+  createGraphStore: () => ({ getState: () => mockGraphState }),
 }));
 
 const canvasEntities = [
@@ -31,7 +32,10 @@ vi.mock('@/store/fileStore', () => {
       data: { nodes: [], edges: [], entities: canvasEntities },
     }),
   });
-  return { useFileStore: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state }) };
+  return {
+    useFileStore: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state }),
+    createFileStore: () => ({ getState: state }),
+  };
 });
 vi.mock('@/storage/patchCanvases', () => ({
   isPatchCanvas: () => patchMode.on,

@@ -4,7 +4,7 @@ import type { PropertyValue } from '@/types/schema';
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { refusalText } from './refusalText';
-import { useGraphStore } from '@/store/graphStore';
+import { useSession } from '@/session';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useProjectWritable } from '@/store/editGate';
 import { ReadOnlyValue } from './ReadOnlyValue';
@@ -19,6 +19,7 @@ interface Props {
 }
 
 export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
+  const session = useSession();
   const args = node.args ?? {};
   const writable = useProjectWritable();
 
@@ -27,7 +28,7 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
   // `args` is the node as drawn (on a combined canvas: the base's args with this
   // project's changes), so only the key the user changed differs from what is there.
   const updateArg = (name: string, value: PropertyValue) => {
-    const result = useGraphStore.getState().updateNode(canvasId, node.id, {
+    const result = session.graph.getState().updateNode(canvasId, node.id, {
       args: { ...args, [name]: value },
     });
     setRefusal(refusalText(result));

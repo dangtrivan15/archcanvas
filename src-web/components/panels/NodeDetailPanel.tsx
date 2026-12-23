@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import type { InlineNode } from '@/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { Origin3 } from '@/core/graph/combined';
-import { useGraphStore } from '@/store/graphStore';
+import { useSession } from '@/session';
 import { useUiStore } from '@/store/uiStore';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { PropertiesTab } from './PropertiesTab';
@@ -24,6 +24,7 @@ interface Props {
 }
 
 export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
+  const session = useSession();
   const [activeTab, setActiveTab] = useState<'properties' | 'notes' | 'code'>('properties');
   const detailPanelTab = useUiStore((s) => s.detailPanelTab);
 
@@ -48,7 +49,7 @@ export function NodeDetailPanel({ node, nodeDef, canvasId, origin }: Props) {
   const saveName = () => {
     // Blurring without a change writes nothing: a value the user did not touch is not pinned.
     if (name.changed) {
-      setRefusal(refusalText(useGraphStore.getState().updateNode(canvasId, node.id, { displayName: name.value })));
+      setRefusal(refusalText(session.graph.getState().updateNode(canvasId, node.id, { displayName: name.value })));
     }
     setEditingName(false);
   };

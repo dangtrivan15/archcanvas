@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { useFileStore } from '@/store/fileStore';
 import { useOpenStore } from '@/shell/openStore';
 import { useUiStore } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
@@ -128,7 +127,7 @@ export function useAppKeyboard() {
       if (e.key === 's' && !e.shiftKey) {
         e.preventDefault();
         // A view-only project has nothing to save; ⌘S does nothing rather than showing a refusal.
-        if (session.canEdit().ok) useFileStore.getState().save();
+        if (session.canEdit().ok) session.file.getState().save();
         return;
       }
 

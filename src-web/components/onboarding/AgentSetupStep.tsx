@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { duration, ease, spring } from '@/lib/motion';
-import { useFileStore } from '@/store/fileStore';
+import { useSession } from '@/session';
 import { agentSetupPrompt } from '@/core/onboarding/agentPrompt';
 
 interface AgentSetupStepProps {
@@ -12,9 +12,10 @@ interface AgentSetupStepProps {
 type CopyState = 'idle' | 'copied' | 'failed';
 
 export function AgentSetupStep({ onBack, onOpen }: AgentSetupStepProps) {
+  const session = useSession();
   const prefersReduced = useReducedMotion();
   const [prompt] = useState(() => {
-    const fs = useFileStore.getState().fs;
+    const fs = session.file.getState().fs;
     return agentSetupPrompt(fs?.getName() ?? '', fs?.getPath() ?? null);
   });
   const [copyState, setCopyState] = useState<CopyState>('idle');

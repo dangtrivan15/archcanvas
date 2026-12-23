@@ -30,7 +30,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { CanvasNodeData, CanvasEdgeData } from "./types";
 import { useCanvasStore, zoomToTier } from "@/store/canvasStore";
-import { useGraphStore } from "@/store/graphStore";
 import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
@@ -41,7 +40,6 @@ import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
 import { computeLayout } from "@/core/layout/elk";
 import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes, layoutGroupsOf } from "./layoutInput";
-import { usePlacementStore } from "@/store/placementStore";
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
 import { useSessionView } from './hooks/useSessionView';
@@ -57,11 +55,9 @@ import { FRAME_NODE_TYPE, handlesToRemeasure, isMeasuredNode, keepReactFlowState
 import { MULTI_SELECT_KEYS, isMultiSelectClick } from './multiSelect';
 import { badgeKindAt } from '../nodes/badges';
 import { hasNodeType } from '@/types/schema';
-import { useNodeSizeStore } from '@/store/nodeSizeStore';
 import { getFrameModel } from '@/store/frameModel';
 import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
 import { frameMemberIds } from '@/core/frames/model';
-import { useZoneDialogStore } from '@/store/zoneDialogStore';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
 import { ZoneMoveDialog } from './ZoneMoveDialog';
 
@@ -147,14 +143,14 @@ export function Canvas() {
     // then has the store's selection (withSelection), one ReactFlow is given for the first time
     // too: a paste selects its copies before they are drawn.
     // The selection is read, not subscribed to: selecting must never map the nodes again.
-    const selectedIds = useCanvasStore.getState().selectedNodeIds;
+    const selectedIds = session.canvas.getState().selectedNodeIds;
     remeasureRef.current.push(...handlesToRemeasure(prev, storeNodes));
     const held = heldRef.current;
     setRfNodes((local) => {
       const kept = withSelection(keepReactFlowState(prev, storeNodes, local, selectedIds), selectedIds);
       return held ? placeAt(kept, held) : kept;
     });
-  }, [storeNodes, canvasId]);
+  }, [storeNodes, canvasId, session]);
 
   // A node that keeps its measured size also keeps its old handle positions, so one whose ports may
   // have changed is measured again. Runs once ReactFlow has the nodes; the measuring waits a frame.
@@ -203,7 +199,7 @@ export function Canvas() {
       if (outcome.changes.length === 0) return commit(outcome.positions);
 
       heldRef.current = held;
-      const answer = await useZoneDialogStore.getState().ask({
+      const answer = await session.zoneDialog.getState().ask({
         kind: 'move',
         title: 'Change zone membership?',
         rows: describeChanges(session, canvasId, model, outcome.changes),
@@ -230,21 +226,19 @@ export function Canvas() {
   // Counts the canvas data, not the drawn nodes: positionless nodes are hidden
   // until placed, and that is not "mounted empty".
   // An extending project's base loads after mount; its combined canvas is content too (see baseIsPending).
-  const mountedWithNodesRef = useRef(
-    mountedWithContent(
-      viewOf(session, useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0,
-      !!useFileStore.getState().project?.extends,
-      useBaseStore.getState().status,
-    ),
+  // Evaluated every render; only the first render's values seed the refs below.
+  const nodeCountNow = viewOf(session, session.navigation.getState().currentCanvasId)?.nodes?.length ?? 0;
+  const mountedWithContentNow = mountedWithContent(
+    nodeCountNow,
+    !!session.file.getState().project?.extends,
+    session.base.getState().status,
   );
+  const mountedWithNodesRef = useRef(mountedWithContentNow);
   // The combined canvas does not exist until the base has loaded; fitting now would frame the patch data.
   const extending = useFileStore((st) => !!st.project?.extends);
   const baseWaiting = useBaseStore((st) => baseIsPending(extending, st.status));
   // True while "mounted with nodes" holds only because the base was pending.
-  const countedOnlyForBaseRef = useRef(
-    mountedWithNodesRef.current &&
-      (viewOf(session, useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) === 0,
-  );
+  const countedOnlyForBaseRef = useRef(mountedWithContentNow && nodeCountNow === 0);
   const baseStatus = useBaseStore((st) => st.status);
   const prevBaseStatusRef = useRef(baseStatus);
   const hasFittedRef = useRef(false);
@@ -270,7 +264,7 @@ export function Canvas() {
     });
 
     // Frames are drawn round these sizes. A frame's own size, or a ghost's, never feeds back.
-    const canvasId = useNavigationStore.getState().currentCanvasId;
+    const canvasId = session.navigation.getState().currentCanvasId;
     const measured: [string, Size][] = [];
     let frameMeasured = false;
     for (const c of changes) {
@@ -278,7 +272,7 @@ export function Canvas() {
       if (frameIdsRef.current.has(c.id)) frameMeasured = true;
       else if (c.dimensions && measuredIdsRef.current.has(c.id)) measured.push([c.id, c.dimensions]);
     }
-    if (measured.length > 0) useNodeSizeStore.getState().record(canvasId, measured);
+    if (measured.length > 0) session.nodeSize.getState().record(canvasId, measured);
 
     // When ReactFlow reports dimension changes, nodes have been measured in the
     // DOM with real width/height. If a fitView/restoreViewport action is pending,
@@ -315,7 +309,7 @@ export function Canvas() {
       // Frame members are held and written where they followed to, not only the dragged nodes.
       void finishDrop(canvasId, drops, along ? new Map([...along, ...drops]) : drops);
     }
-  }, [reactFlow, finishDrop]);
+  }, [reactFlow, finishDrop, session]);
 
   // ---------------------------------------------------------------------------
   // Selection sync: ReactFlow → Zustand.
@@ -329,17 +323,17 @@ export function Canvas() {
       .filter((id) => !id.startsWith(GHOST_NODE_PREFIX));
 
     if (ids.length > 0) {
-      useCanvasStore.getState().selectNodes(ids);
+      session.canvas.getState().selectNodes(ids);
     }
-  }, []);
+  }, [session]);
 
   // A box resets ReactFlow's selection when it starts to be drawn (resetSelectedElements in Pane's
   // pointer-move, before this fires), whatever key is held, and it reports that empty selection,
   // which onSelectionChange ignores. Clearing the store here keeps the two the same when the box
   // then holds nothing; a box that holds nodes selects them as it grows.
   const onSelectionStart = useCallback(() => {
-    useCanvasStore.getState().clearSelection();
-  }, []);
+    session.canvas.getState().clearSelection();
+  }, [session]);
 
   // ---------------------------------------------------------------------------
   // Selection sync: Zustand → ReactFlow.
@@ -356,7 +350,7 @@ export function Canvas() {
   // ---------------------------------------------------------------------------
   useEffect(
     () =>
-      useCanvasStore.subscribe((state, prev) => {
+      session.canvas.subscribe((state, prev) => {
         const selected = state.selectedNodeIds;
         if (selected === prev.selectedNodeIds) return;
         // ReactFlow draws a box round a selection it made by dragging one, and gives it focus so the
@@ -367,7 +361,7 @@ export function Canvas() {
         }
         setRfNodes((nds) => withSelection(nds, selected));
       }),
-    [rfStore],
+    [rfStore, session],
   );
 
   // -------------------------------------------------------------------------
@@ -400,12 +394,13 @@ export function Canvas() {
   useEffect(() => {
     const prev = prevBaseStatusRef.current;
     prevBaseStatusRef.current = baseStatus;
-    const saved = useNavigationStore.getState().getSavedViewport(useNavigationStore.getState().currentCanvasId);
+    const nav = session.navigation.getState();
+    const saved = nav.getSavedViewport(nav.currentCanvasId);
     if (shouldRefitForCombined(prev, baseStatus, saved)) {
       // The combined canvas has arrived over the fallback view the first fit framed. One the base
       // left empty counts as mounted empty: its first node added must not fit.
       hasFittedRef.current = false;
-      mountedWithNodesRef.current = (viewOf(session, useNavigationStore.getState().currentCanvasId)?.nodes?.length ?? 0) > 0;
+      mountedWithNodesRef.current = (viewOf(session, session.navigation.getState().currentCanvasId)?.nodes?.length ?? 0) > 0;
       countedOnlyForBaseRef.current = false;
       return;
     }
@@ -427,15 +422,15 @@ export function Canvas() {
     const count = viewOf(session, canvasId)?.nodes?.length ?? 0;
     mountedWithNodesRef.current = mountedWithContent(
       count,
-      !!useFileStore.getState().project?.extends,
-      useBaseStore.getState().status,
+      !!session.file.getState().project?.extends,
+      session.base.getState().status,
     );
     countedOnlyForBaseRef.current = mountedWithNodesRef.current && count === 0;
   }, [canvasId, session]);
 
   useEffect(() => {
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    const saved = useNavigationStore.getState().getSavedViewport(canvasId);
+    const canvasId = session.navigation.getState().currentCanvasId;
+    const saved = session.navigation.getState().getSavedViewport(canvasId);
     // Wait until positionless nodes are placed, or the fit would frame a partial picture.
     if (placementPending || baseWaiting) return;
     // Ghosts (inherited-edge ends, removed base nodes) are not content to frame.
@@ -477,7 +472,7 @@ export function Canvas() {
     }, 500);
 
     return () => clearTimeout(safetyTimer);
-  }, [storeNodes, reactFlow, placementPending, baseWaiting, autoPlacedCount]);
+  }, [storeNodes, reactFlow, placementPending, baseWaiting, autoPlacedCount, session]);
 
   // ReactFlow holds a fit until a node has been measured: one asked for on an empty canvas would
   // run on the first node added and frame it at 2x. With nothing to frame, a fit does nothing.
@@ -494,15 +489,15 @@ export function Canvas() {
   }, [reactFlow]);
 
   const handleAutoLayout = useCallback(async () => {
-    const navState = useNavigationStore.getState();
+    const navState = session.navigation.getState();
     const canvasId = navState.currentCanvasId;
-    const loaded = useFileStore.getState().getCanvas(canvasId);
+    const loaded = session.file.getState().getCanvas(canvasId);
     if (!loaded) return;
 
     // A combined canvas: the base keeps its layout, only this project's nodes are laid out.
     // Before the base is ready, the same holds for a patch file's entries by the `add` rule.
     const combined = getCombined(session, canvasId);
-    const project = useFileStore.getState().project;
+    const project = session.file.getState().project;
     const patch = !combined && !!project && isPatchCanvas(project, canvasId);
 
     let positions: ReadonlyMap<string, { x: number; y: number }>;
@@ -510,7 +505,7 @@ export function Canvas() {
       if (combined) {
         positions = await layoutAddedNodes(
           combined,
-          useBaseStore.getState().canvases.get(canvasId),
+          session.base.getState().canvases.get(canvasId),
           canvasId,
           navState.breadcrumb,
           navState.parentEdges,
@@ -520,7 +515,7 @@ export function Canvas() {
         positions = await layoutAddedEntries(
           loaded.data,
           (n) => isBaseOwnedEntry(project!, canvasId, n),
-          usePlacementStore.getState().displayed.get(canvasId),
+          session.placement.getState().displayed.get(canvasId),
           canvasId,
           navState.breadcrumb,
           navState.parentEdges,
@@ -532,17 +527,17 @@ export function Canvas() {
         positions = (await computeLayout(input.canvas, {
           ghostNodes: input.ghostNodes,
           ghostEdges: input.ghostEdges,
-          ...(groups.length > 0 ? { groups, sizes: useNodeSizeStore.getState().sizes.get(canvasId) } : {}),
+          ...(groups.length > 0 ? { groups, sizes: session.nodeSize.getState().sizes.get(canvasId) } : {}),
         })).positions;
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error('Auto layout failed:', err);
-      useCanvasStore.getState().setLayoutError(`Layout failed: ${message}`);
+      session.canvas.getState().setLayoutError(`Layout failed: ${message}`);
       return;
     }
 
-    useCanvasStore.getState().setLayoutError(null);
+    session.canvas.getState().setLayoutError(null);
     applyLayout(session, canvasId, positions);
 
     // Fit view after layout settles
@@ -629,7 +624,7 @@ export function Canvas() {
     (_e: React.MouseEvent, node: RFNode<CanvasNodeData>, nodes: RFNode<CanvasNodeData>[]) => {
       onDragStart();
       followRef.current = null;
-      const model = getFrameModel(session, useNavigationStore.getState().currentCanvasId);
+      const model = getFrameModel(session, session.navigation.getState().currentCanvasId);
       if (!model) return;
       const dragged = new Set(nodes.map((n) => n.id));
       const stored = new Map(prevStoreNodesRef.current.map((n) => [n.id, n.position]));
@@ -655,8 +650,8 @@ export function Canvas() {
     clearTimeout(moveSettleTimer.current);
     setCanvasBusy('viewportMoving', false);
     const tier = zoomToTier(viewport.zoom);
-    useCanvasStore.getState().setZoomTier(tier);
-  }, [setCanvasBusy]);
+    session.canvas.getState().setZoomTier(tier);
+  }, [setCanvasBusy, session]);
 
   const {
     onNodeClick, onEdgeClick,
@@ -671,18 +666,18 @@ export function Canvas() {
   // icon in its place make one double-tap.
   const gestureCanvasRef = useRef<string | null>(null);
   const onMouseDownCapture = useCallback((event: React.MouseEvent) => {
-    if (event.detail <= 1) gestureCanvasRef.current = useNavigationStore.getState().currentCanvasId;
-  }, []);
+    if (event.detail <= 1) gestureCanvasRef.current = session.navigation.getState().currentCanvasId;
+  }, [session]);
 
   // A click on a corner icon opens what it stands for; a multi-select click keeps its meaning.
   const onNodeClickOrBadge = useCallback((event: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
-    const strayClick = event.detail > 1 && gestureCanvasRef.current !== useNavigationStore.getState().currentCanvasId;
+    const strayClick = event.detail > 1 && gestureCanvasRef.current !== session.navigation.getState().currentCanvasId;
     const badge = isMultiSelectClick(event) || strayClick ? null : badgeKindAt(event.target);
     if (!badge) {
       onNodeClick(event, node);
       // Below the breakpoint, the node still selected brings back the details its user closed.
       const ui = useUiStore.getState();
-      if (ui.rightPanelOverlay && !ui.focusMode && useCanvasStore.getState().selectedNodeIds.has(node.id)) {
+      if (ui.rightPanelOverlay && !ui.focusMode && session.canvas.getState().selectedNodeIds.has(node.id)) {
         ui.setRightOverlayOpen(true);
       }
       return;
@@ -691,13 +686,13 @@ export function Canvas() {
       diveIn(node.id, node.position);
       return;
     }
-    useCanvasStore.getState().selectNodes([node.id]);
+    session.canvas.getState().selectNodes([node.id]);
     const ui = useUiStore.getState();
     ui.setRightPanelMode('details');
     ui.openRightPanel();
     // Only a typed node's panel has the tabs; a request nothing reads would open the next node on it.
     if (hasNodeType((node.data as CanvasNodeData).node)) ui.setDetailPanelTab(badge);
-  }, [onNodeClick, diveIn]);
+  }, [onNodeClick, diveIn, session]);
 
   // A double-click, or a double-tap, on a node with children dives into it.
   const diveIntoRef = useCallback((node: RFNode<CanvasNodeData>) => {
@@ -705,9 +700,9 @@ export function Canvas() {
   }, [diveIn]);
 
   const onNodeDoubleClick = useCallback((_: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
-    if (gestureCanvasRef.current !== useNavigationStore.getState().currentCanvasId) return;
+    if (gestureCanvasRef.current !== session.navigation.getState().currentCanvasId) return;
     diveIntoRef(node);
-  }, [diveIntoRef]);
+  }, [diveIntoRef, session]);
 
   // Stands in for ReactFlow's double-click zoom (switched off below), whose
   // fixed 250 ms d3 tween ignores reduced motion (R6): `factor` around a point on the pane.
@@ -850,10 +845,10 @@ export function Canvas() {
       // Two taps on one node pair wherever on it they land: its icon, then its name.
       tapTarget: (target) => {
         const item = target instanceof Element ? canvasItemAt(root, target) : null;
-        return item?.kind === 'node' ? `${useNavigationStore.getState().currentCanvasId}\n${item.id}` : target;
+        return item?.kind === 'node' ? `${session.navigation.getState().currentCanvasId}\n${item.id}` : target;
       },
     });
-  }, []);
+  }, [session]);
 
   // -------------------------------------------------------------------------
   // Menu action handlers
@@ -864,51 +859,51 @@ export function Canvas() {
   }, [fitNodes]);
 
   const handleNodeEditProperties = useCallback((nodeId: string) => {
-    useCanvasStore.getState().selectNodes([nodeId]);
+    session.canvas.getState().selectNodes([nodeId]);
     useUiStore.getState().openRightPanel();
-  }, []);
+  }, [session]);
 
   const handleNodeAddNote = useCallback((nodeId: string) => {
     // Select the node and open the right panel — Notes tab switching is a
     // future enhancement (the panel defaults to the Properties tab for now).
-    useCanvasStore.getState().selectNodes([nodeId]);
+    session.canvas.getState().selectNodes([nodeId]);
     useUiStore.getState().openRightPanel();
-  }, []);
+  }, [session]);
 
   const handleNodeDelete = useCallback((nodeId: string) => {
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    const canvas = useFileStore.getState().getCanvas(canvasId);
+    const canvasId = session.navigation.getState().currentCanvasId;
+    const canvas = session.file.getState().getCanvas(canvasId);
     const node = canvas?.data.nodes?.find((n) => n.id === nodeId);
     const label = (node && 'displayName' in node ? node.displayName : node?.id) ?? 'this node';
     setPendingDelete({
       label,
       action: () => {
-        useCanvasStore.getState().selectNodes([nodeId]);
-        useCanvasStore.getState().deleteSelection(canvasId);
+        session.canvas.getState().selectNodes([nodeId]);
+        session.canvas.getState().deleteSelection(canvasId);
       },
     });
-  }, []);
+  }, [session]);
 
   const handleRefNodeDiveIn = useCallback((nodeId: string) => {
     diveIn(nodeId);
   }, [diveIn]);
 
   const handleEdgeEdit = useCallback((edgeData: CanvasEdgeData) => {
-    useCanvasStore.getState().selectEdge(edgeData.edge);
+    session.canvas.getState().selectEdge(edgeData.edge);
     useUiStore.getState().openRightPanel();
-  }, []);
+  }, [session]);
 
   const handleEdgeDelete = useCallback((edgeData: CanvasEdgeData) => {
-    const canvasId = useNavigationStore.getState().currentCanvasId;
+    const canvasId = session.navigation.getState().currentCanvasId;
     const { from, to } = edgeData.edge;
     const label = edgeLabelOf(from.node, from.port, to.node, to.port);
     setPendingDelete({
       label,
       action: () => {
-        useGraphStore.getState().removeEdge(canvasId, edgeData.edge);
+        session.graph.getState().removeEdge(canvasId, edgeData.edge);
       },
     });
-  }, []);
+  }, [session]);
 
   return (
     <div

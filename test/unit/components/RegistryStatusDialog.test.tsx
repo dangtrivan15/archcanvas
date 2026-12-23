@@ -50,6 +50,7 @@ vi.mock('@/store/registryStore', () => ({
       }),
     },
   ),
+  createTypesStore: () => ({ getState: () => ({ reloadProjectLocal: mockReloadProjectLocal }) }),
 }));
 
 vi.mock('@/store/fileStore', () => ({

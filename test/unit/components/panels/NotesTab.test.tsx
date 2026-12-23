@@ -4,14 +4,13 @@ import { NotesTab } from '@/components/panels/NotesTab';
 import { useGraphStore } from '@/store/graphStore';
 
 // Mock graphStore to capture what gets saved
-vi.mock('@/store/graphStore', () => ({
-  useGraphStore: {
-    getState: vi.fn(() => ({
-      updateNode: vi.fn(),
-      updateEdge: vi.fn(),
-    })),
-  },
-}));
+vi.mock('@/store/graphStore', () => {
+  const getState = vi.fn(() => ({
+    updateNode: vi.fn(),
+    updateEdge: vi.fn(),
+  }));
+  return { useGraphStore: { getState }, createGraphStore: () => ({ getState }) };
+});
 
 describe('NotesTab', () => {
   let mockUpdateNode: ReturnType<typeof vi.fn>;

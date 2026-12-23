@@ -89,6 +89,7 @@ function CombinedViewSection() {
 }
 
 export function ValidationPanel() {
+  const session = useSession();
   const report = useValidationStore((s) => s.report);
   const status = useValidationStore((s) => s.status);
   const prefersReduced = useReducedMotion();
@@ -118,7 +119,7 @@ export function ValidationPanel() {
             </motion.span>
           )}
           <button
-            onClick={() => useValidationStore.getState().runValidation()}
+            onClick={() => session.validation.getState().runValidation()}
             className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
           >
             <RefreshCw className={`size-3 ${status === 'running' ? 'animate-spin' : ''}`} />

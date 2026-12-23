@@ -20,7 +20,7 @@ vi.mock('@/store/validationStore', () => {
   const useValidationStore = vi.fn((selector: (s: typeof state) => unknown) => selector(state));
   (useValidationStore as any).getState = () => ({ ...state, runValidation: mockRunValidation });
   (useValidationStore as any).__setState = (next: Partial<typeof state>) => Object.assign(state, next);
-  return { useValidationStore };
+  return { useValidationStore, createValidationStore: () => ({ getState: (useValidationStore as any).getState }) };
 });
 
 function setReport(report: ValidationReport | null) {

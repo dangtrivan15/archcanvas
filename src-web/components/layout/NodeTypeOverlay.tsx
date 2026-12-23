@@ -2,7 +2,6 @@ import { useState, useMemo, useCallback, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession } from '@/session';
 import { useRegistryStore } from '@/store/registryStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { startDrag, isDragging } from '@/lib/pointerDrag';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
@@ -29,7 +28,7 @@ export function NodeTypeOverlay({
   const registry = useRegistryStore((s) => s.registry);
 
   const types = useMemo(() => {
-    const store = useRegistryStore.getState();
+    const store = session.types.getState();
     const defs = filter ? store.search(filter) : store.list();
     // Group by namespace, preserving order
     const grouped = new Map<string, typeof defs>();
@@ -40,13 +39,14 @@ export function NodeTypeOverlay({
     }
     return grouped;
   // `registry` is a dependency so that a replaced registry (reload, install, sync) re-lists the types.
-  }, [filter, registry]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the memo reads the registry through `session.types`, so only a replaced one changes the list
+  }, [filter, registry, session]);
 
   const handleClick = useCallback(
     (typeKey: string) => {
       // Don't fire click after a drag gesture
       if (isDragging()) return;
-      const canvasId = useNavigationStore.getState().currentCanvasId;
+      const canvasId = session.navigation.getState().currentCanvasId;
       createNodeFromType(session, canvasId, typeKey);
     },
     [session],

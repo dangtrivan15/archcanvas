@@ -72,12 +72,13 @@ vi.mock('@/store/registryStore', async () => {
       );
     },
   }));
-  return { useRegistryStore: store };
+  return { useRegistryStore: store, createTypesStore: () => store };
 });
 
-vi.mock('@/store/navigationStore', () => ({
-  useNavigationStore: { getState: () => ({ currentCanvasId: '__root__' }) },
-}));
+vi.mock('@/store/navigationStore', () => {
+  const store = { getState: () => ({ currentCanvasId: '__root__' }) };
+  return { useNavigationStore: store, createNavigationStore: () => store };
+});
 
 vi.mock('@/lib/createNodeFromType', () => ({
   createNodeFromType: vi.fn(),
@@ -93,6 +94,7 @@ vi.mock('@/components/nodes/iconMap', () => ({
   resolveIcon: () => null,
 }));
 
+import { defaultSession } from '@/session';
 import { NodeTypeOverlay } from '@/components/layout/NodeTypeOverlay';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { useRegistryStore } from '@/store/registryStore';
@@ -160,7 +162,10 @@ describe('NodeTypeOverlay', () => {
     const items = screen.getAllByTestId('node-type-item');
     const serviceItem = items.find((el) => el.textContent?.includes('Service'));
     await act(async () => { fireEvent.click(serviceItem!); });
-    expect(createNodeFromType).toHaveBeenCalledWith(expect.objectContaining({ view: expect.any(Object) }), '__root__', 'compute/service');
+    const call = vi.mocked(createNodeFromType).mock.calls[0];
+    expect(call[0]).toBe(defaultSession());
+    expect(call[1]).toBe('__root__');
+    expect(call[2]).toBe('compute/service');
   });
 
   it('calls startDrag with typeKey on pointerDown', () => {

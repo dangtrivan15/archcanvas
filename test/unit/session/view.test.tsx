@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { createRef, type ReactNode, type RefObject } from 'react';
 import type { ReactFlowInstance } from '@xyflow/react';
-import { createSession, SessionProvider, type Session } from '@/session';
+import { createSession, SessionProvider } from '@/session';
+import { wrapperFor } from '../../helpers/session';
 import { useSessionView } from '@/components/canvas/hooks/useSessionView';
 
 const flow = (): ReactFlowInstance => ({}) as ReactFlowInstance;
@@ -11,10 +12,6 @@ const elementRef = (): RefObject<HTMLElement | null> => {
   ref.current = document.createElement('div');
   return ref;
 };
-
-function wrapperFor(session: Session) {
-  return ({ children }: { children: ReactNode }) => <SessionProvider session={session}>{children}</SessionProvider>;
-}
 
 describe('session view', () => {
   it('is empty on a new session', () => {

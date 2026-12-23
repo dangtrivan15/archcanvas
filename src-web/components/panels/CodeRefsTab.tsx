@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { FileIcon } from 'lucide-react';
-import { useGraphStore } from '@/store/graphStore';
+import { useSession } from '@/session';
 import { CopyButton } from '@/components/ui/copy-button';
 import { duration, ease } from '@/lib/motion';
 import { isAppend, listEntries, withEntries, type Appendable } from '@/types';
@@ -16,6 +16,7 @@ interface Props {
 }
 
 export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
+  const session = useSession();
   const prefersReduced = useReducedMotion();
   const writable = useProjectWritable();
   const [showInput, setShowInput] = useState(false);
@@ -23,7 +24,7 @@ export function CodeRefsTab({ codeRefs: field, canvasId, nodeId }: Props) {
   const codeRefs = listEntries(field);
 
   const save = (updated: string[]) => {
-    useGraphStore.getState().updateNode(canvasId, nodeId, { codeRefs: withEntries(field, updated) });
+    session.graph.getState().updateNode(canvasId, nodeId, { codeRefs: withEntries(field, updated) });
   };
 
   const addRef = () => {

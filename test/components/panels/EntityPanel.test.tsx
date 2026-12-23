@@ -40,6 +40,12 @@ vi.mock('@/store/canvasStore', () => ({
       clearHighlight: mockClearHighlight,
     }),
   },
+  createCanvasStore: () => ({
+    getState: () => ({
+      highlightEdges: mockHighlightEdges,
+      clearHighlight: mockClearHighlight,
+    }),
+  }),
 }));
 
 const mockGraphState = {
@@ -51,6 +57,7 @@ vi.mock('@/store/graphStore', () => ({
   useGraphStore: Object.assign(vi.fn(() => mockGraphState), {
     getState: () => mockGraphState,
   }),
+  createGraphStore: () => ({ getState: () => mockGraphState }),
 }));
 
 // ---------------------------------------------------------------------------

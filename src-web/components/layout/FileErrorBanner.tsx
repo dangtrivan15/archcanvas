@@ -1,4 +1,5 @@
 import { AnimatedBanner } from '@/components/ui/animated-banner';
+import { useSession } from '@/session';
 import { useFileStore } from '@/store/fileStore';
 import { useOpenStore } from '@/shell/openStore';
 
@@ -11,6 +12,7 @@ const BUTTON =
  * arrives while it is in one, shows there instead (ProjectGate).
  */
 export function FileErrorBanner({ className }: { className?: string }) {
+  const session = useSession();
   // The page's failure to open a project, else the open project's own (a save, a template). A failure that
   // puts the start screen in its error state, from either, shows there.
   const status = useFileStore((s) => s.status);
@@ -22,7 +24,7 @@ export function FileErrorBanner({ className }: { className?: string }) {
       {error}
       <button type="button" className={BUTTON} onClick={() => {
           useOpenStore.getState().dismissError();
-          useFileStore.setState({ error: null });
+          session.file.setState({ error: null });
         }}>
         Dismiss
       </button>

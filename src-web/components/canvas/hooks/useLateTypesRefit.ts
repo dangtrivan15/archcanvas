@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useRegistryStore } from '@/store/registryStore';
-import { useNavigationStore } from '@/store/navigationStore';
+import { useSession } from '@/session';
 import { shouldRefitForLateTypes } from '../autoFitAction';
 
 /**
@@ -12,8 +11,9 @@ import { shouldRefitForLateTypes } from '../autoFitAction';
  * person's, and a fit has none. `touched` is for the controls that move the viewport themselves.
  */
 export function useLateTypesRefit(refit: () => void) {
+  const session = useSession();
   const touchedRef = useRef(false);
-  const statusRef = useRef(useRegistryStore.getState().status);
+  const statusRef = useRef(session.types.getState().status);
 
   useEffect(() => {
     const seen = (status: typeof statusRef.current) => {
@@ -21,16 +21,16 @@ export function useLateTypesRefit(refit: () => void) {
       statusRef.current = status;
     };
     // The types may have arrived between the first draw and this subscription.
-    seen(useRegistryStore.getState().status);
-    const unsubRegistry = useRegistryStore.subscribe((s) => seen(s.status));
-    const unsubNavigation = useNavigationStore.subscribe((s, p) => {
+    seen(session.types.getState().status);
+    const unsubRegistry = session.types.subscribe((s) => seen(s.status));
+    const unsubNavigation = session.navigation.subscribe((s, p) => {
       if (s.currentCanvasId !== p.currentCanvasId) touchedRef.current = true;
     });
     return () => {
       unsubRegistry();
       unsubNavigation();
     };
-  }, [refit]);
+  }, [refit, session]);
 
   const onMoveStart = useCallback((event: MouseEvent | TouchEvent | null) => {
     if (event) touchedRef.current = true;

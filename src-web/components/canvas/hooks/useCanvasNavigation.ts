@@ -1,6 +1,5 @@
 import { useReactFlow } from '@xyflow/react';
 import { useSession } from '@/session';
-import { useNavigationStore } from '@/store/navigationStore';
 import { viewOf } from '@/store/combinedCanvas';
 import { prefersReducedMotion, viewportDuration } from '@/lib/motion';
 import { DEFAULT_VIEWPORT, resolveArrivalAction } from '../autoFitAction';
@@ -24,14 +23,14 @@ export function useCanvasNavigation() {
   const session = useSession();
 
   const saveCurrentViewport = () => {
-    const canvasId = useNavigationStore.getState().currentCanvasId;
+    const canvasId = session.navigation.getState().currentCanvasId;
     const viewport = reactFlow.getViewport();
-    useNavigationStore.getState().saveViewport(canvasId, viewport);
+    session.navigation.getState().saveViewport(canvasId, viewport);
   };
 
   const restoreOrFitView = () => {
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    const saved = useNavigationStore.getState().getSavedViewport(canvasId);
+    const canvasId = session.navigation.getState().currentCanvasId;
+    const saved = session.navigation.getState().getSavedViewport(canvasId);
     // Read from the store: ReactFlow still holds the nodes of the canvas just left. Nodes a pending
     // base will bring do not count: the canvas's own fit frames them when they arrive.
     const hasNodes = (viewOf(session, canvasId)?.nodes?.length ?? 0) > 0;
@@ -72,23 +71,23 @@ export function useCanvasNavigation() {
           );
         }
       : null;
-    navigate(zoomTowardNode, position ? NAV_TWEEN_MS : 0, () => useNavigationStore.getState().diveIn(refNodeId));
+    navigate(zoomTowardNode, position ? NAV_TWEEN_MS : 0, () => session.navigation.getState().diveIn(refNodeId));
   };
 
   const goUp = () => {
-    if (useNavigationStore.getState().breadcrumb.length <= 1) return; // already at root
-    navigate(zoomOut, NAV_TWEEN_MS, () => useNavigationStore.getState().goUp());
+    if (session.navigation.getState().breadcrumb.length <= 1) return; // already at root
+    navigate(zoomOut, NAV_TWEEN_MS, () => session.navigation.getState().goUp());
   };
 
   const goToBreadcrumb = (index: number) => {
-    const { breadcrumb } = useNavigationStore.getState();
+    const { breadcrumb } = session.navigation.getState();
     if (index < 0 || index >= breadcrumb.length) return;
-    navigate(zoomOut, NAV_TWEEN_MS, () => useNavigationStore.getState().goToBreadcrumb(index));
+    navigate(zoomOut, NAV_TWEEN_MS, () => session.navigation.getState().goToBreadcrumb(index));
   };
 
   const goToRoot = () => {
-    if (useNavigationStore.getState().breadcrumb.length <= 1) return; // already at root
-    navigate(zoomOut, NAV_TWEEN_MS, () => useNavigationStore.getState().goToRoot());
+    if (session.navigation.getState().breadcrumb.length <= 1) return; // already at root
+    navigate(zoomOut, NAV_TWEEN_MS, () => session.navigation.getState().goToRoot());
   };
 
   return { diveIn, goUp, goToBreadcrumb, goToRoot };

@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { spring } from "@/lib/motion";
-import { useHistoryStore } from "@/store/historyStore";
 import { useToolStore } from "@/store/toolStore";
 import type { ToolMode } from "@/store/toolStore";
 import { useUiStore } from "@/store/uiStore";
@@ -155,14 +154,14 @@ export function LeftToolbar() {
       label: "Select",
       shortcut: "V",
       mode: 'select',
-      onClick: () => useToolStore.getState().setMode('select'),
+      onClick: () => session.tool.getState().setMode('select'),
     },
     {
       icon: Hand,
       label: "Pan",
       shortcut: "H",
       mode: 'pan',
-      onClick: () => useToolStore.getState().setMode('pan'),
+      onClick: () => session.tool.getState().setMode('pan'),
     },
     {
       icon: Square,
@@ -200,14 +199,14 @@ export function LeftToolbar() {
       label: "Undo",
       edits: true,
       shortcut: "⌘Z",
-      onClick: () => useHistoryStore.getState().undo(),
+      onClick: () => session.history.getState().undo(),
     },
     {
       icon: Redo2,
       label: "Redo",
       edits: true,
       shortcut: "⇧⌘Z",
-      onClick: () => useHistoryStore.getState().redo(),
+      onClick: () => session.history.getState().redo(),
     },
     // Hidden entirely (not just disabled) when no git repo is exposed —
     // see refreshDiffAvailability() above.

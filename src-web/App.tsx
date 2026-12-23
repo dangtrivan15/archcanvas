@@ -22,7 +22,7 @@ import { ReplaceCopyDialog } from "@/components/layout/ReplaceCopyDialog";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
-import { useRegistryStore } from '@/store/registryStore';
+import { useSession } from '@/session';
 import { startRegistryService } from '@/shell/registryService';
 import { useFileStore } from '@/store/fileStore';
 import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout, watchWindowWidth } from '@/store/uiStore';
@@ -39,6 +39,7 @@ import '@/store/themeStore'; // side-effect: applies theme on import
 enablePatches();
 
 export function App() {
+  const session = useSession();
   const leftPanelRef = useRef<PanelImperativeHandle>(null);
   const rightPanelRef = useRef<PanelImperativeHandle>(null);
 
@@ -69,18 +70,21 @@ export function App() {
   // C9.7: beforeunload — trigger native browser dialog when dirty
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
-      if (useFileStore.getState().isDirty()) {
+      if (session.file.getState().isDirty()) {
         e.preventDefault();
         e.returnValue = true;
       }
     };
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     // Fast startup: builtins only (no fs needed)
-    useRegistryStore.getState().initialize();
+    session.types.getState().initialize();
+  }, [session]);
+
+  useEffect(() => {
     // The registry status poll, and each project's registry follow-up work.
     const stopRegistryService = startRegistryService();
 

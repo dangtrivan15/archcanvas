@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { Command } from 'cmdk';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import {
@@ -36,21 +36,13 @@ import {
 import type { Node } from '@/types';
 import { listNodes } from '@/core/graph/query';
 import { listAllEntities } from '@/core/entity/resolver';
-import { useFileStore } from '@/store/fileStore';
 import { useOpenStore } from '@/shell/openStore';
 import { useProjectWritable } from '@/store/editGate';
 import { NEEDS_CONNECTION, isOnline, useConnectivityStore } from '@/store/connectivityStore';
-import { useRegistryStore } from '@/store/registryStore';
-import { useNavigationStore } from '@/store/navigationStore';
-import { useCanvasStore } from '@/store/canvasStore';
-import { useHistoryStore } from '@/store/historyStore';
 import { useUiStore } from '@/store/uiStore';
-import { useToolStore } from '@/store/toolStore';
 import { useDiffStore } from '@/store/diffStore';
-import { useValidationStore } from '@/store/validationStore';
 import { toggleDiffOverlay } from '@/session/gitDiff';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
-import { currentSession } from '@/shell/currentSession';
 import { useSession, type Session } from '@/session';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
@@ -109,49 +101,51 @@ const GIT_DIFF_ACTION_IDS = new Set(['action:toggle-diff', 'action:clear-diff'])
 // Provider implementations
 // ---------------------------------------------------------------------------
 
-const NodeSearchProvider: PaletteProvider = {
-  category: 'Nodes',
+function nodeSearchProvider(session: Session): PaletteProvider {
+  return {
+    category: 'Nodes',
 
-  search(query: string): PaletteResult[] {
-    const { currentCanvasId } = useNavigationStore.getState();
-    const canvas = useFileStore.getState().getCanvas(currentCanvasId);
-    if (!canvas) return [];
+    search(query: string): PaletteResult[] {
+      const { currentCanvasId } = session.navigation.getState();
+      const canvas = session.file.getState().getCanvas(currentCanvasId);
+      if (!canvas) return [];
 
-    const nodes: Node[] = listNodes(canvas.data);
-    const q = query.toLowerCase();
+      const nodes: Node[] = listNodes(canvas.data);
+      const q = query.toLowerCase();
 
-    return nodes
-      .filter((node) => {
-        if (q === '') return true;
-        const displayName = 'displayName' in node ? (node.displayName ?? node.id) : node.id;
-        const type = 'type' in node ? node.type : '';
-        return (
-          displayName.toLowerCase().includes(q) ||
-          node.id.toLowerCase().includes(q) ||
-          type.toLowerCase().includes(q)
-        );
-      })
-      .map((node) => {
-        const isInline = 'type' in node;
-        const displayName = isInline
-          ? ((node as { displayName?: string }).displayName ?? node.id)
-          : node.id;
-        const subtitle = isInline ? (node as { type: string }).type : 'ref';
-        return {
-          id: `node:${node.id}`,
-          title: displayName,
-          subtitle,
-          icon: Box,
-          category: 'Nodes',
-        };
-      });
-  },
+      return nodes
+        .filter((node) => {
+          if (q === '') return true;
+          const displayName = 'displayName' in node ? (node.displayName ?? node.id) : node.id;
+          const type = 'type' in node ? node.type : '';
+          return (
+            displayName.toLowerCase().includes(q) ||
+            node.id.toLowerCase().includes(q) ||
+            type.toLowerCase().includes(q)
+          );
+        })
+        .map((node) => {
+          const isInline = 'type' in node;
+          const displayName = isInline
+            ? ((node as { displayName?: string }).displayName ?? node.id)
+            : node.id;
+          const subtitle = isInline ? (node as { type: string }).type : 'ref';
+          return {
+            id: `node:${node.id}`,
+            title: displayName,
+            subtitle,
+            icon: Box,
+            category: 'Nodes',
+          };
+        });
+    },
 
-  onSelect(result: PaletteResult) {
-    const nodeId = result.id.replace(/^node:/, '');
-    useCanvasStore.getState().selectNodes([nodeId]);
-  },
-};
+    onSelect(result: PaletteResult) {
+      const nodeId = result.id.replace(/^node:/, '');
+      session.canvas.getState().selectNodes([nodeId]);
+    },
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Action helpers
@@ -192,68 +186,75 @@ function createActionProvider(category: string, actions: ActionDef[]): PalettePr
 // Action definitions by category
 // ---------------------------------------------------------------------------
 
-const fileActions: ActionDef[] = [
-  { id: 'action:open', title: 'Open…', shortcut: '⌘O', icon: FolderOpen, category: 'File', execute: () => useOpenStore.getState().open() },
-  { id: 'action:save', title: 'Save', shortcut: '⌘S', icon: Save, category: 'File', execute: () => useFileStore.getState().save() },
-  { id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
-  { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },
-  { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: () => {
-    import('@/export').then(({ exportAndSave }) => exportAndSave(currentSession(), { format: 'svg' })).catch((err) => {
+function exportAction(session: Session, format: 'svg' | 'markdown'): () => void {
+  return () => {
+    import('@/export').then(({ exportAndSave }) => exportAndSave(session, { format })).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     });
-  } },
-  { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: () => {
-    import('@/export').then(({ exportAndSave }) => exportAndSave(currentSession(), { format: 'markdown' })).catch((err) => {
-      console.error('Export failed:', err);
-      window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
-    });
-  } },
-];
+  };
+}
 
-const editActions: ActionDef[] = [
-  { id: 'action:undo', title: 'Undo', shortcut: '⌘Z', icon: Undo2, category: 'Edit', execute: () => useHistoryStore.getState().undo() },
-  { id: 'action:redo', title: 'Redo', shortcut: '⇧⌘Z', icon: Redo2, category: 'Edit', execute: () => useHistoryStore.getState().redo() },
-  { id: 'action:select-all', title: 'Select All', shortcut: '⌘A', icon: SquareDashedMousePointer, category: 'Edit', execute: () => {
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    const canvas = useFileStore.getState().getCanvas(canvasId);
-    if (canvas) {
-      const nodes = listNodes(canvas.data);
-      useCanvasStore.getState().selectNodes(nodes.map((n) => n.id));
-    }
-  }},
-  { id: 'action:clear-selection', title: 'Clear Selection', shortcut: 'Esc', icon: CircleSlash, category: 'Edit', execute: () => useCanvasStore.getState().clearSelection() },
-  { id: 'action:delete-selection', title: 'Delete Selection', shortcut: 'Delete', icon: Trash2, category: 'Edit', execute: () => useCanvasStore.getState().deleteSelection(useNavigationStore.getState().currentCanvasId) },
-  { id: 'action:create-subsystem', title: 'Create Subsystem...', icon: SquareStack, category: 'Edit',
-    execute: () => setTimeout(() => window.dispatchEvent(
-      new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
-    ), 0),
-  },
-];
+function fileActions(session: Session): ActionDef[] {
+  return [
+    { id: 'action:open', title: 'Open…', shortcut: '⌘O', icon: FolderOpen, category: 'File', execute: () => useOpenStore.getState().open() },
+    { id: 'action:save', title: 'Save', shortcut: '⌘S', icon: Save, category: 'File', execute: () => session.file.getState().save() },
+    { id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
+    { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },
+    { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: exportAction(session, 'svg') },
+    { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: exportAction(session, 'markdown') },
+  ];
+}
 
-const viewActions: ActionDef[] = [
-  { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')) },
-  { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')) },
-  { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay(currentSession()) },
-  { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => currentSession().diff.getState().disable() },
-  { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', shortcut: '⌘B', icon: PanelLeft, category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },
-  { id: 'action:toggle-right-panel', title: 'Toggle Right Panel', shortcut: '⇧⌘B', icon: PanelRight, category: 'View', execute: () => useUiStore.getState().toggleRightPanel() },
-  { id: 'action:appearance', title: 'Appearance\u2026', subtitle: 'Theme, mode, text size', icon: SwatchBook, category: 'View', execute: () => useUiStore.getState().openAppearanceDialog() },
-  { id: 'action:validate-architecture', title: 'Validate Architecture', subtitle: 'Check for anti-patterns and review hints', icon: ShieldCheck, category: 'View', execute: () => {
-    useValidationStore.getState().runValidation();
-    useUiStore.getState().openValidationPanel();
-  } },
-];
+function editActions(session: Session): ActionDef[] {
+  return [
+    { id: 'action:undo', title: 'Undo', shortcut: '⌘Z', icon: Undo2, category: 'Edit', execute: () => session.history.getState().undo() },
+    { id: 'action:redo', title: 'Redo', shortcut: '⇧⌘Z', icon: Redo2, category: 'Edit', execute: () => session.history.getState().redo() },
+    { id: 'action:select-all', title: 'Select All', shortcut: '⌘A', icon: SquareDashedMousePointer, category: 'Edit', execute: () => {
+      const canvasId = session.navigation.getState().currentCanvasId;
+      const canvas = session.file.getState().getCanvas(canvasId);
+      if (canvas) {
+        const nodes = listNodes(canvas.data);
+        session.canvas.getState().selectNodes(nodes.map((n) => n.id));
+      }
+    }},
+    { id: 'action:clear-selection', title: 'Clear Selection', shortcut: 'Esc', icon: CircleSlash, category: 'Edit', execute: () => session.canvas.getState().clearSelection() },
+    { id: 'action:delete-selection', title: 'Delete Selection', shortcut: 'Delete', icon: Trash2, category: 'Edit', execute: () => session.canvas.getState().deleteSelection(session.navigation.getState().currentCanvasId) },
+    { id: 'action:create-subsystem', title: 'Create Subsystem...', icon: SquareStack, category: 'Edit',
+      execute: () => setTimeout(() => window.dispatchEvent(
+        new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
+      ), 0),
+    },
+  ];
+}
 
-const toolActions: ActionDef[] = [
-  { id: 'action:tool-select', title: 'Select Mode', subtitle: 'Default pointer tool', icon: MousePointer2, category: 'Tool', execute: () => useToolStore.getState().setMode('select') },
-  { id: 'action:tool-pan', title: 'Pan Mode', subtitle: 'Drag to pan the canvas', icon: Hand, category: 'Tool', execute: () => useToolStore.getState().setMode('pan') },
-];
+function viewActions(session: Session): ActionDef[] {
+  return [
+    { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')) },
+    { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')) },
+    { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay(session) },
+    { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => session.diff.getState().disable() },
+    { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', shortcut: '⌘B', icon: PanelLeft, category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },
+    { id: 'action:toggle-right-panel', title: 'Toggle Right Panel', shortcut: '⇧⌘B', icon: PanelRight, category: 'View', execute: () => useUiStore.getState().toggleRightPanel() },
+    { id: 'action:appearance', title: 'Appearance\u2026', subtitle: 'Theme, mode, text size', icon: SwatchBook, category: 'View', execute: () => useUiStore.getState().openAppearanceDialog() },
+    { id: 'action:validate-architecture', title: 'Validate Architecture', subtitle: 'Check for anti-patterns and review hints', icon: ShieldCheck, category: 'View', execute: () => {
+      session.validation.getState().runValidation();
+      useUiStore.getState().openValidationPanel();
+    } },
+  ];
+}
+
+function toolActions(session: Session): ActionDef[] {
+  return [
+    { id: 'action:tool-select', title: 'Select Mode', subtitle: 'Default pointer tool', icon: MousePointer2, category: 'Tool', execute: () => session.tool.getState().setMode('select') },
+    { id: 'action:tool-pan', title: 'Pan Mode', subtitle: 'Drag to pan the canvas', icon: Hand, category: 'Tool', execute: () => session.tool.getState().setMode('pan') },
+  ];
+}
 
 /** Actions on the git pins of the opened project. */
 function pinActions(session: Session): ActionDef[] {
   const online = isOnline();
-  const project = useFileStore.getState().project;
+  const project = session.file.getState().project;
   const category = 'Base project';
   return [
     ...ownPins(session).map(({ name }): ActionDef => ({
@@ -277,150 +278,176 @@ function pinActions(session: Session): ActionDef[] {
   ];
 }
 
-const FileActionProvider = createActionProvider('File', fileActions);
-const EditActionProvider = createActionProvider('Edit', editActions);
-const ViewActionProvider = createActionProvider('View', viewActions);
-const ToolActionProvider = createActionProvider('Tool', toolActions);
+function nodeTypeProvider(session: Session): PaletteProvider {
+  return {
+    category: 'Node types',
 
-const NodeTypeProvider: PaletteProvider = {
-  category: 'Node types',
+    search(query: string): PaletteResult[] {
+      const results = session.types.getState().search(query === '' ? '' : query);
+      return results
+        .map((nodeDef) => ({
+          id: `nodetype:${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
+          title: nodeDef.metadata.displayName ?? nodeDef.metadata.name,
+          subtitle: `${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
+          icon: nodeDef.metadata.icon ?? Square,
+          category: 'Node types',
+        }));
+    },
 
-  search(query: string): PaletteResult[] {
-    const results = useRegistryStore.getState().search(query === '' ? '' : query);
-    return results
-      .map((nodeDef) => ({
-        id: `nodetype:${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
-        title: nodeDef.metadata.displayName ?? nodeDef.metadata.name,
-        subtitle: `${nodeDef.metadata.namespace}/${nodeDef.metadata.name}`,
-        icon: nodeDef.metadata.icon ?? Square,
-        category: 'Node types',
-      }));
-  },
+    onSelect(result: PaletteResult) {
+      const typeKey = result.id.replace(/^nodetype:/, '');
+      const canvasId = session.navigation.getState().currentCanvasId;
+      createNodeFromType(session, canvasId, typeKey);
+    },
+  };
+}
 
-  onSelect(result: PaletteResult) {
-    const typeKey = result.id.replace(/^nodetype:/, '');
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    createNodeFromType(currentSession(), canvasId, typeKey);
-  },
-};
+function entityProvider(session: Session): PaletteProvider {
+  return {
+    category: 'Entities',
 
-const EntityProvider: PaletteProvider = {
-  category: 'Entities',
+    search(query: string): PaletteResult[] {
+      const project = session.file.getState().project;
+      if (!project) return [];
 
-  search(query: string): PaletteResult[] {
-    const project = useFileStore.getState().project;
-    if (!project) return [];
+      const allEntities = listAllEntities(project);
+      const q = query.toLowerCase();
 
-    const allEntities = listAllEntities(project);
-    const q = query.toLowerCase();
+      return allEntities
+        .filter((entity) => {
+          if (q === '') return true;
+          return (
+            entity.name.toLowerCase().includes(q) ||
+            (entity.description ?? '').toLowerCase().includes(q)
+          );
+        })
+        .map((entity) => ({
+          id: `entity:${entity.name}`,
+          title: entity.name,
+          subtitle: entity.description
+            ? `${entity.description} — ${entity.definedIn.join(', ')}`
+            : entity.definedIn.join(', '),
+          icon: Shapes,
+          category: 'Entities',
+        }));
+    },
 
-    return allEntities
-      .filter((entity) => {
-        if (q === '') return true;
-        return (
-          entity.name.toLowerCase().includes(q) ||
-          (entity.description ?? '').toLowerCase().includes(q)
-        );
-      })
-      .map((entity) => ({
-        id: `entity:${entity.name}`,
-        title: entity.name,
-        subtitle: entity.description
-          ? `${entity.description} — ${entity.definedIn.join(', ')}`
-          : entity.definedIn.join(', '),
-        icon: Shapes,
-        category: 'Entities',
-      }));
-  },
+    onSelect(result: PaletteResult) {
+      const entityName = result.id.replace(/^entity:/, '');
+      const project = session.file.getState().project;
+      if (!project) return;
 
-  onSelect(result: PaletteResult) {
-    const entityName = result.id.replace(/^entity:/, '');
-    const project = useFileStore.getState().project;
-    if (!project) return;
-
-    // Find the first canvas that defines this entity and navigate there
-    const allEntities = listAllEntities(project);
-    const entity = allEntities.find((e) => e.name === entityName);
-    if (entity && entity.definedIn.length > 0) {
-      useNavigationStore.getState().navigateTo(entity.definedIn[0]);
-    }
-
-    // Switch to entities panel
-    useUiStore.getState().setRightPanelMode('entities');
-    useUiStore.getState().openRightPanel();
-  },
-};
-
-const ScopeProvider: PaletteProvider = {
-  category: 'Scopes',
-
-  search(query: string): PaletteResult[] {
-    const project = useFileStore.getState().project;
-    if (!project) return [];
-
-    const q = query.toLowerCase();
-    const results: PaletteResult[] = [];
-
-    for (const [canvasId, loaded] of project.canvases) {
-      const displayName = canvasId === '__root__'
-        ? 'Root'
-        : (loaded.data.displayName ?? canvasId);
-      if (q === '' || displayName.toLowerCase().includes(q) || canvasId.toLowerCase().includes(q)) {
-        results.push({
-          id: `scope:${canvasId}`,
-          title: displayName,
-          subtitle: canvasId === '__root__' ? 'Root scope' : canvasId,
-          icon: Layers,
-          category: 'Scopes',
-        });
+      // Find the first canvas that defines this entity and navigate there
+      const allEntities = listAllEntities(project);
+      const entity = allEntities.find((e) => e.name === entityName);
+      if (entity && entity.definedIn.length > 0) {
+        session.navigation.getState().navigateTo(entity.definedIn[0]);
       }
-    }
 
-    return results;
-  },
+      // Switch to entities panel
+      useUiStore.getState().setRightPanelMode('entities');
+      useUiStore.getState().openRightPanel();
+    },
+  };
+}
 
-  onSelect(result: PaletteResult) {
-    const canvasId = result.id.replace(/^scope:/, '');
-    useNavigationStore.getState().navigateTo(canvasId);
-  },
-};
+function scopeProvider(session: Session): PaletteProvider {
+  return {
+    category: 'Scopes',
+
+    search(query: string): PaletteResult[] {
+      const project = session.file.getState().project;
+      if (!project) return [];
+
+      const q = query.toLowerCase();
+      const results: PaletteResult[] = [];
+
+      for (const [canvasId, loaded] of project.canvases) {
+        const displayName = canvasId === '__root__'
+          ? 'Root'
+          : (loaded.data.displayName ?? canvasId);
+        if (q === '' || displayName.toLowerCase().includes(q) || canvasId.toLowerCase().includes(q)) {
+          results.push({
+            id: `scope:${canvasId}`,
+            title: displayName,
+            subtitle: canvasId === '__root__' ? 'Root scope' : canvasId,
+            icon: Layers,
+            category: 'Scopes',
+          });
+        }
+      }
+
+      return results;
+    },
+
+    onSelect(result: PaletteResult) {
+      const canvasId = result.id.replace(/^scope:/, '');
+      session.navigation.getState().navigateTo(canvasId);
+    },
+  };
+}
 
 // ---------------------------------------------------------------------------
-// All providers in render order
+// All providers of one session, in render order
 // ---------------------------------------------------------------------------
 
-const ACTION_PROVIDERS: PaletteProvider[] = [
-  FileActionProvider,
-  EditActionProvider,
-  ViewActionProvider,
-  ToolActionProvider,
-];
+interface Providers {
+  nodeSearch: PaletteProvider;
+  nodeType: PaletteProvider;
+  entity: PaletteProvider;
+  scope: PaletteProvider;
+  /** File, Edit, View and Tool, in that order. */
+  actions: PaletteProvider[];
+  /** Nodes, Node types, Entities and Scopes, in that order. */
+  content: PaletteProvider[];
+}
 
-const CONTENT_PROVIDERS: PaletteProvider[] = [
-  NodeSearchProvider,
-  NodeTypeProvider,
-  EntityProvider,
-  ScopeProvider,
-];
+/**
+ * Every provider reads and writes `session` when it searches or is chosen, never when it is built,
+ * so one set serves a session for as long as the session lives.
+ */
+function buildProviders(session: Session): Providers {
+  const nodeSearch = nodeSearchProvider(session);
+  const nodeType = nodeTypeProvider(session);
+  const entity = entityProvider(session);
+  const scope = scopeProvider(session);
+  return {
+    nodeSearch,
+    nodeType,
+    entity,
+    scope,
+    actions: [
+      createActionProvider('File', fileActions(session)),
+      createActionProvider('Edit', editActions(session)),
+      createActionProvider('View', viewActions(session)),
+      createActionProvider('Tool', toolActions(session)),
+    ],
+    content: [nodeSearch, nodeType, entity, scope],
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Prefix filtering
 // ---------------------------------------------------------------------------
 
-function resolveProviders(raw: string, pinProvider: PaletteProvider): { providers: PaletteProvider[]; query: string } {
+function resolveProviders(
+  raw: string,
+  all: Providers,
+  pinProvider: PaletteProvider,
+): { providers: PaletteProvider[]; query: string } {
   if (raw.startsWith(PREFIX_ACTIONS)) {
-    return { providers: [...ACTION_PROVIDERS, pinProvider], query: raw.slice(1).trimStart() };
+    return { providers: [...all.actions, pinProvider], query: raw.slice(1).trimStart() };
   }
   if (raw.startsWith(PREFIX_NODES)) {
-    return { providers: [NodeSearchProvider], query: raw.slice(1).trimStart() };
+    return { providers: [all.nodeSearch], query: raw.slice(1).trimStart() };
   }
   if (raw.startsWith(PREFIX_ENTITIES)) {
-    return { providers: [EntityProvider], query: raw.slice(1).trimStart() };
+    return { providers: [all.entity], query: raw.slice(1).trimStart() };
   }
   if (raw.startsWith(PREFIX_ADD)) {
-    return { providers: [NodeTypeProvider], query: raw.slice(1).trimStart() };
+    return { providers: [all.nodeType], query: raw.slice(1).trimStart() };
   }
-  return { providers: [...ACTION_PROVIDERS, pinProvider, ...CONTENT_PROVIDERS], query: raw };
+  return { providers: [...all.actions, pinProvider, ...all.content], query: raw };
 }
 
 // ---------------------------------------------------------------------------
@@ -463,23 +490,24 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose],
   );
 
+  const all = useMemo(() => buildProviders(session), [session]);
   const pinProvider = createActionProvider('Base project', pinActions(session));
 
-  const { providers: resolvedProviders, query } = resolveProviders(inputValue, pinProvider);
+  const { providers: resolvedProviders, query } = resolveProviders(inputValue, all, pinProvider);
 
-  // In subsystem mode, only show NodeTypeProvider (user picks a type for the subsystem)
+  // In subsystem mode, only show the node-type provider (user picks a type for the subsystem)
   // Adding a node (a node type, a subsystem) is an edit, so a view-only project has none to offer.
-  const providers = !writable && mode === 'subsystem' ? [] : mode === 'subsystem' ? [NodeTypeProvider] : resolvedProviders;
+  const providers = !writable && mode === 'subsystem' ? [] : mode === 'subsystem' ? [all.nodeType] : resolvedProviders;
 
   // Guard: only search community registry in node-type contexts.
-  // providers.includes(NodeTypeProvider) is the only reliable guard because
+  // providers.includes(all.nodeType) is the only reliable guard because
   // resolveProviders() already strips the prefix before returning query —
   // checking query.replace(/^[>@#+]/, '') would always be a no-op.
   const shouldSearchRemote =
     open &&
     writable &&
     online &&
-    providers.includes(NodeTypeProvider) &&
+    providers.includes(all.nodeType) &&
     query.trim().length >= 2;
 
   useEffect(() => {
@@ -492,7 +520,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
       setRemoteError(null);
 
       const installedKeys = new Set(
-        useRegistryStore.getState().list().map(
+        session.types.getState().list().map(
           (d) => `${d.metadata.namespace}/${d.metadata.name}`
         )
       );
@@ -527,7 +555,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
       controller.abort();
       setRemoteLoading(false);   // reset loading state on cleanup
     };
-  }, [shouldSearchRemote, query]);
+  }, [shouldSearchRemote, query, session]);
 
   // Collect grouped results — we disable cmdk's built-in filter because we
   // handle filtering ourselves per-provider to support the prefix shortcuts.
@@ -549,7 +577,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   // Add community results as a synthetic group after local results
   const allGroups = [...groups];
   // Offline the community search doesn't run; say so where its results would be.
-  if (!online && open && writable && providers.includes(NodeTypeProvider) && query.trim().length >= 2) {
+  if (!online && open && writable && providers.includes(all.nodeType) && query.trim().length >= 2) {
     const offlineRow: PaletteResult = {
       id: 'community:needs-connection',
       title: 'Community registry',

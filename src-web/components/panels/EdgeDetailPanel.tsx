@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { isAppend, listEntries, withEntries, type Edge } from '@/types';
 import { endLabelOf } from '@/core/overlay/address';
-import { useGraphStore } from '@/store/graphStore';
+import { useSession } from '@/session';
 import type { EdgeRef } from '@/core/graph/engine';
 import { useFileStore } from '@/store/fileStore';
 import { isPatchCanvas } from '@/storage/patchCanvases';
@@ -24,6 +24,7 @@ interface Props {
 }
 
 export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
+  const session = useSession();
   const prefersReduced = useReducedMotion();
   const writable = useProjectWritable();
   const from = edge.from.node;
@@ -57,9 +58,9 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   // A patch file can't see the base's entities, so a new name may already be defined
   // there: the edge only references it. Define it in the Entities panel if the base doesn't.
   const inPatch = useMemo(() => {
-    const project = useFileStore.getState().project;
+    const project = session.file.getState().project;
     return !!project && isPatchCanvas(project, canvasId);
-  }, [canvasId]);
+  }, [canvasId, session]);
 
   // Show "Create" option only when no case-insensitive match exists
   const showCreateOption = useMemo(() => {
@@ -78,8 +79,12 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
     return items;
   }, [filteredEntities, showCreateOption, entityQuery]);
 
-  // Reset highlight when dropdown items change
-  useEffect(() => { setHighlightIndex(0); }, [dropdownItems.length]);
+  // Reset highlight when the number of dropdown items changes (derived during render, not in an effect)
+  const [itemCount, setItemCount] = useState(dropdownItems.length);
+  if (itemCount !== dropdownItems.length) {
+    setItemCount(dropdownItems.length);
+    setHighlightIndex(0);
+  }
 
   // Close on outside click
   useEffect(() => {
@@ -97,11 +102,11 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   // Only what the user changed is written: an untouched field is not pinned into a patch.
   const saveField = (field: 'label' | 'protocol', draft: Draft) => {
     if (!draft.changed) return;
-    useGraphStore.getState().updateEdge(canvasId, edgeRef, { [field]: draft.value || undefined });
+    session.graph.getState().updateEdge(canvasId, edgeRef, { [field]: draft.value || undefined });
   };
 
   const assignEntityToEdge = (name: string) => {
-    useGraphStore.getState().updateEdge(canvasId, edgeRef, {
+    session.graph.getState().updateEdge(canvasId, edgeRef, {
       entities: withEntries(edge.entities, [...entities, name]),
     });
     setEntityQuery('');
@@ -113,7 +118,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
       assignEntityToEdge(item.name);
     } else {
       // Quick-create: add entity first, then assign
-      const result = useGraphStore.getState().addEntity(canvasId, { name: item.name });
+      const result = session.graph.getState().addEntity(canvasId, { name: item.name });
       if (!result.ok && result.error.code !== 'DUPLICATE_ENTITY') {
         return; // Unexpected error — don't assign
       }
@@ -143,7 +148,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   };
 
   const removeEntity = (name: string) => {
-    useGraphStore.getState().updateEdge(canvasId, edgeRef, {
+    session.graph.getState().updateEdge(canvasId, edgeRef, {
       entities: withEntries(edge.entities, entities.filter((e) => e !== name)),
     });
   };
@@ -208,7 +213,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
               type="checkbox"
               checked={edge.callback === true}
               onChange={(e) =>
-                useGraphStore.getState().updateEdge(canvasId, edgeRef, { callback: e.target.checked ? true : undefined })
+                session.graph.getState().updateEdge(canvasId, edgeRef, { callback: e.target.checked ? true : undefined })
               }
             />
             Callback (reply to a request going the other way)

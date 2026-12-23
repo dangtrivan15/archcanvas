@@ -66,7 +66,7 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
 
   function handleReload() {
     if (!fs) return;
-    useRegistryStore.getState().reloadProjectLocal(fs);
+    session.types.getState().reloadProjectLocal(fs);
   }
 
   const nodeDefKey = (def: { metadata: { namespace: string; name: string } }) =>

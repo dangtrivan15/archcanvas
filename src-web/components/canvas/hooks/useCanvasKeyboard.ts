@@ -1,9 +1,4 @@
 import { useEffect } from 'react';
-import { useHistoryStore } from '@/store/historyStore';
-import { useCanvasStore } from '@/store/canvasStore';
-import { useNavigationStore } from '@/store/navigationStore';
-import { useToolStore } from '@/store/toolStore';
-import { useFileStore } from '@/store/fileStore';
 import { useSession } from '@/session';
 import { listNodes } from '@/core/graph/query';
 
@@ -83,49 +78,49 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
       // Undo — Cmd+Z
       if (mod && e.key === 'z' && !e.shiftKey) {
         e.preventDefault();
-        useHistoryStore.getState().undo();
+        session.history.getState().undo();
         return;
       }
 
       // Redo — Cmd+Shift+Z
       if (mod && e.key === 'z' && e.shiftKey) {
         e.preventDefault();
-        useHistoryStore.getState().redo();
+        session.history.getState().redo();
         return;
       }
 
       // Copy — Cmd+C
       if (mod && e.key === 'c') {
         e.preventDefault();
-        useCanvasStore.getState().copySelection(useNavigationStore.getState().currentCanvasId);
+        session.canvas.getState().copySelection(session.navigation.getState().currentCanvasId);
         return;
       }
 
       // Cut — Cmd+X
       if (mod && e.key === 'x') {
         e.preventDefault();
-        useCanvasStore.getState().cutSelection(useNavigationStore.getState().currentCanvasId);
+        session.canvas.getState().cutSelection(session.navigation.getState().currentCanvasId);
         return;
       }
 
       // Paste — Cmd+V
       if (mod && e.key === 'v') {
         e.preventDefault();
-        useCanvasStore.getState().pasteFromClipboard(useNavigationStore.getState().currentCanvasId);
+        session.canvas.getState().pasteFromClipboard(session.navigation.getState().currentCanvasId);
         return;
       }
 
       // Duplicate — Cmd+D
       if (mod && e.key === 'd') {
         e.preventDefault();
-        useCanvasStore.getState().duplicateSelection(useNavigationStore.getState().currentCanvasId);
+        session.canvas.getState().duplicateSelection(session.navigation.getState().currentCanvasId);
         return;
       }
 
       // Delete selection — Delete or Backspace
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        useCanvasStore.getState().deleteSelection(useNavigationStore.getState().currentCanvasId);
+        session.canvas.getState().deleteSelection(session.navigation.getState().currentCanvasId);
         return;
       }
 
@@ -150,7 +145,7 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
       // Tool modes — V (Select) and H (Pan), no modifier
       if ((e.key === 'v' || e.key === 'V' || e.key === 'h' || e.key === 'H') && !mod && !e.shiftKey) {
         e.preventDefault();
-        useToolStore.getState().setMode(e.key === 'v' || e.key === 'V' ? 'select' : 'pan');
+        session.tool.getState().setMode(e.key === 'v' || e.key === 'V' ? 'select' : 'pan');
         return;
       }
 
@@ -164,21 +159,21 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
       // Select all — Cmd+A
       if (mod && e.key === 'a') {
         e.preventDefault();
-        const canvasId = useNavigationStore.getState().currentCanvasId;
-        const canvas = useFileStore.getState().getCanvas(canvasId);
+        const canvasId = session.navigation.getState().currentCanvasId;
+        const canvas = session.file.getState().getCanvas(canvasId);
         if (canvas) {
           const nodes = listNodes(canvas.data);
-          useCanvasStore.getState().selectNodes(nodes.map((n) => n.id));
+          session.canvas.getState().selectNodes(nodes.map((n) => n.id));
         }
         return;
       }
 
       // Escape — clear highlights, clear selection, or go up if nothing selected
       if (e.key === 'Escape') {
-        useCanvasStore.getState().clearHighlight();
-        const { selectedNodeIds, selectedEdgeKeys } = useCanvasStore.getState();
+        session.canvas.getState().clearHighlight();
+        const { selectedNodeIds, selectedEdgeKeys } = session.canvas.getState();
         if (selectedNodeIds.size > 0 || selectedEdgeKeys.size > 0) {
-          useCanvasStore.getState().clearSelection();
+          session.canvas.getState().clearSelection();
         } else {
           onGoUp?.();
         }
