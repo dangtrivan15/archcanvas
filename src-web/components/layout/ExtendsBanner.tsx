@@ -5,12 +5,13 @@ import { asSentence } from '@/storage/errorText';
 import { PinError, parsePin, type PinErrorKind } from '@/storage/pins/pin';
 import { updatePinnedProject } from '@/lib/baseCommands';
 import { useSession } from '@/session';
+import type { ResolvedProject } from '@/storage/fileResolver';
 
 const BUTTON =
   'ml-2 rounded border border-current px-1.5 py-0.5 font-medium hover:bg-foreground/10 cursor-pointer disabled:cursor-default disabled:opacity-50';
 
 /** Whether this project's own `extends` entry names a pin but no `rev`: the case Pin to latest fixes. */
-function ownEntryLacksRev(project: ReturnType<typeof useFileStore.getState>['project']): boolean {
+function ownEntryLacksRev(project: ResolvedProject | null): boolean {
   if (!project?.extends) return false;
   try {
     parsePin(project.extends, declaredBaseEntry(project));
