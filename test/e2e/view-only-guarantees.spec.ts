@@ -201,7 +201,7 @@ const storedCopy = (page: Page) =>
   });
 
 /** A store, through the hook the app gives tests. */
-const store = (page: Page, name: 'fileStore' | 'registryStore') =>
+const store = (page: Page, name: 'fileStore' | 'registryStore' | 'registryStatus') =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   page.evaluateHandle((n) => (window as any)[`__archcanvas_${n}__`], name);
 
@@ -282,7 +282,7 @@ async function expectNothingWrittenOrRequested(page: Page, guard: NetworkGuard, 
     );
     expect(spied).toBe(true);
   }
-  const registry = await store(page, 'registryStore');
+  const registry = await store(page, 'registryStatus');
   await registry.evaluate((s) => s.setState({ remoteStatus: 'unknown' }));
   await page.clock.fastForward('05:01');
   // A poll that ran has set the status ('checking', then the answer): this one is the test's own.

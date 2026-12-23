@@ -3,6 +3,8 @@ import { useCommunityBrowserStore } from '@/store/communityBrowserStore';
 import { useUiStore } from '@/store/uiStore';
 import { useAuthStore } from '@/store/authStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { uninstallRemoteNodeDef } from '@/shell/registryService';
+import { useSession } from '@/session';
 import { useRegistryActionBlock } from '@/store/connectivityStore';
 import { useProjectWritable } from '@/store/editGate';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
@@ -42,8 +44,8 @@ export function NodeDefDetailView() {
   const remoteInstalledKeys = useRegistryStore((s) => s.remoteInstalledKeys);
   const remoteInstalledVersions = useRegistryStore((s) => s.remoteInstalledVersions);
   const builtinKeys = useRegistryStore((s) => s.builtinKeys);
-  const uninstallRemoteNodeDef = useRegistryStore((s) => s.uninstallRemoteNodeDef);
   const fs = useFileStore((s) => s.fs);
+  const session = useSession();
 
   const blocked = useRegistryActionBlock();
   const writable = useProjectWritable();
@@ -216,7 +218,7 @@ export function NodeDefDetailView() {
                 if (!fs) return;
                 setUninstalling(true);
                 try {
-                  await uninstallRemoteNodeDef(fs, nodedef.namespace, nodedef.name);
+                  await uninstallRemoteNodeDef(session, fs, nodedef.namespace, nodedef.name);
                   setUninstallOpen(false);
                 } finally {
                   setUninstalling(false);

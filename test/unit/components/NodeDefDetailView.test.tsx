@@ -5,6 +5,7 @@ import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStor
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { RemoteNodeDefDetail } from '@/core/registry/remoteRegistry';
 import type { RemoteVersionSummary } from '@/core/registry/remoteRegistry';
+import { defaultSession } from '@/session';
 
 // ---------------------------------------------------------------------------
 // Mock lucide-react icons to avoid rendering issues in test env
@@ -122,7 +123,6 @@ let registryState = {
   remoteInstalledKeys: new Set<string>(),
   remoteInstalledVersions: new Map<string, string>(),
   builtinKeys: new Set<string>(),
-  uninstallRemoteNodeDef: mockUninstallRemoteNodeDef,
 };
 
 let fileState = {
@@ -147,6 +147,10 @@ vi.mock('@/store/authStore', () => ({
 
 vi.mock('@/store/registryStore', () => ({
   useRegistryStore: vi.fn((selector: (s: typeof registryState) => unknown) => selector(registryState)),
+}));
+
+vi.mock('@/shell/registryService', () => ({
+  uninstallRemoteNodeDef: (...args: unknown[]) => mockUninstallRemoteNodeDef(...args),
 }));
 
 vi.mock('@/store/fileStore', () => ({
@@ -212,7 +216,6 @@ describe('NodeDefDetailView', () => {
       remoteInstalledKeys: new Set<string>(),
       remoteInstalledVersions: new Map<string, string>(),
       builtinKeys: new Set<string>(),
-      uninstallRemoteNodeDef: mockUninstallRemoteNodeDef,
     };
     mockUninstallRemoteNodeDef.mockClear();
     mockSelectVersion.mockClear();
@@ -502,8 +505,10 @@ describe('NodeDefDetailView', () => {
         fireEvent.click(screen.getByTestId('uninstall-confirm-btn'));
       });
       expect(mockUninstallRemoteNodeDef).toHaveBeenCalledWith(
-        expect.anything(), 'acme', 'widget',
+        expect.anything(), expect.anything(), 'acme', 'widget',
       );
+      // The session in context (compared by identity: a deep compare would build its stores).
+      expect(mockUninstallRemoteNodeDef.mock.lastCall?.[0]).toBe(defaultSession());
     });
 
     it('confirm dialog mentions builtin restoration when key collides with built-in', () => {

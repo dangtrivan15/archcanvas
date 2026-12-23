@@ -1,4 +1,6 @@
 import { useRegistryStore, computeEffectiveUpdateCount } from '@/store/registryStore';
+import { checkForUpdates, useRegistryStatusStore } from '@/shell/registryService';
+import { currentSession } from '@/shell/currentSession';
 import { useUiStore } from '@/store/uiStore';
 import { projectWritable } from '@/store/editGate';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
@@ -26,11 +28,12 @@ export async function checkForUpdatesFromMenu(): Promise<void> {
     return;
   }
 
-  await useRegistryStore.getState().checkForUpdates();
+  await checkForUpdates(currentSession());
   // Closed while the check ran: the result has nowhere to show, and must not turn up later in the Registry panel.
   if (!useUiStore.getState().showRegistryStatusDialog) return;
 
-  const { availableUpdates, pinnedVersions, updatesCheckStatus } = useRegistryStore.getState();
+  const { availableUpdates, updatesCheckStatus } = useRegistryStore.getState();
+  const { pinnedVersions } = useRegistryStatusStore.getState();
   if (updatesCheckStatus === 'error') {
     ui.setNotification({
       type: 'error',

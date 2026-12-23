@@ -27,6 +27,7 @@ import { useToolStore } from "@/store/toolStore";
 import type { ToolMode } from "@/store/toolStore";
 import { useUiStore } from "@/store/uiStore";
 import { useRegistryStore, computeEffectiveUpdateCount } from '@/store/registryStore';
+import { useRegistryStatusStore } from '@/shell/registryService';
 import { useThemeStore } from "@/store/themeStore";
 import { useFileStore } from "@/store/fileStore";
 import { useProjectWritable } from "@/store/editGate";
@@ -39,7 +40,7 @@ export function LeftToolbar() {
   const activeMode = useToolStore((s) => s.mode);
   const rightPanelMode = useUiStore((s) => s.rightPanelMode);
   const availableUpdates = useRegistryStore((s) => s.availableUpdates);
-  const pinnedVersions = useRegistryStore((s) => s.pinnedVersions);
+  const pinnedVersions = useRegistryStatusStore((s) => s.pinnedVersions);
   const effectiveUpdateCount = computeEffectiveUpdateCount(availableUpdates, pinnedVersions);
   const diffEnabled = useDiffStore((s) => s.enabled);
   const diffAvailable = useDiffStore((s) => s.available);

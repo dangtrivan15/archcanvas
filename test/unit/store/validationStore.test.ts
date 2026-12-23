@@ -127,7 +127,7 @@ describe('subscribeValidationAutoRun', () => {
   it('does not re-run for an unrelated registry store update', () => {
     const unsubscribe = subscribeValidationAutoRun();
     try {
-      useRegistryStore.setState({ remoteStatus: 'offline', updatesCheckStatus: 'checking' });
+      useRegistryStore.setState({ updatesCheckStatus: 'checking' });
       vi.advanceTimersByTime(500);
       expect(useValidationStore.getState().report).toBeNull();
     } finally {

@@ -2,6 +2,7 @@ import { InstalledTab } from './InstalledTab';
 import { CommunityBrowser } from './CommunityBrowser';
 import { useState, useEffect } from 'react';
 import { useRegistryStore } from '@/store/registryStore';
+import { useRegistryStatusStore } from '@/shell/registryService';
 import { useUiStore } from '@/store/uiStore';
 
 type TabId = 'installed' | 'community';
@@ -9,7 +10,7 @@ type TabId = 'installed' | 'community';
 export function RegistryPanel() {
   const remoteInstalledCount = useRegistryStore((s) => s.remoteInstalledCount);
   const projectLocalCount = useRegistryStore((s) => s.projectLocalCount);
-  const remoteStatus = useRegistryStore((s) => s.remoteStatus);
+  const remoteStatus = useRegistryStatusStore((s) => s.remoteStatus);
   const registryInitialTab = useUiStore((s) => s.registryInitialTab);
   const setRegistryInitialTab = useUiStore((s) => s.setRegistryInitialTab);
 

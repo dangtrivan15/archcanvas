@@ -4,6 +4,7 @@ import { InstalledTab } from '@/components/registry/InstalledTab';
 import type { FileSystem } from '@/platform/fileSystem';
 import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
+import { defaultSession } from '@/session';
 
 // ---------------------------------------------------------------------------
 // Icon mocks
@@ -69,9 +70,7 @@ let registryState: Record<string, unknown> = {
   lockfile: null,
   availableUpdates: new Map<string, string>(),
   pinnedVersions: new Map<string, string>(),
-  applyUpdate: mockApplyUpdate,
   dismissUpdate: mockDismissUpdate,
-  uninstallRemoteNodeDef: mockUninstallRemoteNodeDef,
 };
 
 vi.mock('@/store/registryStore', () => ({
@@ -83,6 +82,14 @@ vi.mock('@/store/registryStore', () => ({
       }),
     },
   ),
+}));
+
+// The registry's page half (pinned versions, dismiss) reads the same fake state; its network
+// actions are the mocks above.
+vi.mock('@/shell/registryService', () => ({
+  useRegistryStatusStore: vi.fn((selector: (s: typeof registryState) => unknown) => selector(registryState)),
+  applyUpdate: (...args: unknown[]) => mockApplyUpdate(...args),
+  uninstallRemoteNodeDef: (...args: unknown[]) => mockUninstallRemoteNodeDef(...args),
 }));
 
 const mockSetNotification = vi.fn();
@@ -159,9 +166,7 @@ describe('InstalledTab — basic rendering', () => {
       lockfile: null,
       availableUpdates: new Map<string, string>(),
       pinnedVersions: new Map<string, string>(),
-      applyUpdate: mockApplyUpdate,
       dismissUpdate: mockDismissUpdate,
-      uninstallRemoteNodeDef: mockUninstallRemoteNodeDef,
       builtinKeys: new Set<string>(),
     };
     uiState = { notification: null, clearNotification: vi.fn() };
@@ -227,9 +232,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
       },
       availableUpdates: new Map<string, string>(),
       pinnedVersions: new Map<string, string>(),
-      applyUpdate: mockApplyUpdate,
       dismissUpdate: mockDismissUpdate,
-      uninstallRemoteNodeDef: mockUninstallRemoteNodeDef,
       builtinKeys: new Set<string>(),
     };
   });
@@ -282,7 +285,9 @@ describe('InstalledTab — community-installed with update affordances', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     });
-    expect(mockApplyUpdate).toHaveBeenCalledWith(mockFs, 'acme', 'widget');
+    expect(mockApplyUpdate).toHaveBeenCalledWith(expect.anything(), mockFs, 'acme', 'widget');
+    // The session in context (compared by identity: a deep compare would build its stores).
+    expect(mockApplyUpdate.mock.lastCall?.[0]).toBe(defaultSession());
     expect(mockSetNotification).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success' }),
     );
@@ -325,7 +330,7 @@ describe('InstalledTab — community-installed with update affordances', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     });
-    expect(mockApplyUpdate).toHaveBeenCalledWith(mockFs, 'acme', 'widget');
+    expect(mockApplyUpdate).toHaveBeenCalledWith(expect.anything(), mockFs, 'acme', 'widget');
     // Restore the default mock implementation
     vi.mocked(useFileStore).mockImplementation((selector) =>
       selector({ fs: mockFs, projectPath: '/test/project', source: mockSource } as Parameters<typeof selector>[0]),
@@ -356,8 +361,9 @@ describe('InstalledTab — community-installed with update affordances', () => {
       fireEvent.click(screen.getByTestId('uninstall-confirm-btn'));
     });
     expect(mockUninstallRemoteNodeDef).toHaveBeenCalledWith(
-      mockFs, 'acme', 'widget',
+      expect.anything(), mockFs, 'acme', 'widget',
     );
+    expect(mockUninstallRemoteNodeDef.mock.lastCall?.[0]).toBe(defaultSession());
   });
 
   it('shows success notification after successful uninstall', async () => {
@@ -403,9 +409,7 @@ describe('InstalledTab — offline and view only', () => {
       lockfile: { lockfileVersion: 1, generatedAt: '2026-01-01T00:00:00.000Z', entries: { [key]: { version: '1.0.0', source: 'remote' } } },
       availableUpdates: new Map<string, string>([[key, '1.1.0']]),
       pinnedVersions: new Map<string, string>(),
-      applyUpdate: mockApplyUpdate,
       dismissUpdate: mockDismissUpdate,
-      uninstallRemoteNodeDef: mockUninstallRemoteNodeDef,
       builtinKeys: new Set<string>(),
     };
   });

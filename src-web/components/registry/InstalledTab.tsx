@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/dialog';
 import { useUiStore } from '@/store/uiStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { applyUpdate, uninstallRemoteNodeDef, useRegistryStatusStore } from '@/shell/registryService';
+import { useSession } from '@/session';
 import { useFileStore } from '@/store/fileStore';
 import { useAuthStore } from '@/store/authStore';
 import { useRegistryActionBlock } from '@/store/connectivityStore';
@@ -35,15 +37,14 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
   const loadErrors = useRegistryStore((s) => s.loadErrors);
   const lockfile = useRegistryStore((s) => s.lockfile);
   const availableUpdates = useRegistryStore((s) => s.availableUpdates);
-  const pinnedVersions = useRegistryStore((s) => s.pinnedVersions);
-  const applyUpdate = useRegistryStore((s) => s.applyUpdate);
-  const dismissUpdate = useRegistryStore((s) => s.dismissUpdate);
-  const uninstallRemoteNodeDef = useRegistryStore((s) => s.uninstallRemoteNodeDef);
+  const pinnedVersions = useRegistryStatusStore((s) => s.pinnedVersions);
+  const dismissUpdate = useRegistryStatusStore((s) => s.dismissUpdate);
   const builtinKeys = useRegistryStore((s) => s.builtinKeys);
   const registry = useRegistryStore((s) => s.registry);
   const allDefs = registry?.list() ?? [];
 
   const fs = useFileStore((s) => s.fs);
+  const session = useSession();
 
   const { isAuthenticated } = useAuthStore();
   // Update and Publish need the registry; Uninstall only needs the project to be writable.
@@ -241,7 +242,7 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
                             if (!fs) return;
                             setApplyingKey(key);
                             try {
-                              await applyUpdate(fs, def.metadata.namespace, def.metadata.name);
+                              await applyUpdate(session, fs, def.metadata.namespace, def.metadata.name);
                               useUiStore.getState().setNotification({ message: `${key} updated to v${latestVer}`, type: 'success' });
                             } catch (err) {
                               useUiStore.getState().setNotification({ message: `Update failed: ${err instanceof Error ? err.message : String(err)}`, type: 'error' });
@@ -314,7 +315,7 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
                       if (!fs) return;
                       setUninstalling(true);
                       try {
-                        await uninstallRemoteNodeDef(fs, uninstallTarget.namespace, uninstallTarget.name);
+                        await uninstallRemoteNodeDef(session, fs, uninstallTarget.namespace, uninstallTarget.name);
                         useUiStore.getState().setNotification({ message: `${tk} uninstalled`, type: 'success' });
                         setUninstallTarget(null);
                       } catch (err) {

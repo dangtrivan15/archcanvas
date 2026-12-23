@@ -4,6 +4,15 @@ import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { FileSystem } from '@/platform/fileSystem';
 import { useRegistryStore } from '@/store/registryStore';
+import {
+  applyUpdate,
+  checkForUpdates,
+  installRemoteNodeDef,
+  startRegistryService,
+  syncOfficialNodeDefs,
+  uninstallRemoteNodeDef,
+} from '@/shell/registryService';
+import { currentSession } from '@/shell/currentSession';
 
 const NODEDEF = `
 kind: NodeDef
@@ -37,16 +46,20 @@ async function spyingReadOnlyFs() {
   return { fs, writeCount };
 }
 
+const session = currentSession();
+
 describe('registryStore on a read-only file system', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
+  /** Stops the registry service, when a test started it. */
+  let stopService: (() => void) | undefined;
   beforeEach(() => {
     vi.useFakeTimers();
     fetchMock = vi.fn(() => { throw new Error('network'); });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
-    useRegistryStore.getState().disposeRemoteStatus();
   });
   afterEach(() => {
-    useRegistryStore.getState().disposeRemoteStatus();
+    stopService?.();
+    stopService = undefined;
     vi.useRealTimers();
   });
 
@@ -77,11 +90,10 @@ describe('registryStore on a read-only file system', () => {
   it('install/uninstall/applyUpdate/syncOfficialNodeDefs refuse on a read-only fs', async () => {
     const { fs, writeCount } = await spyingReadOnlyFs();
     await useRegistryStore.getState().initialize(fs);
-    const s = useRegistryStore.getState();
-    await expect(s.installRemoteNodeDef(fs, { namespace: 'a', name: 'b', latestVer: '1.0.0' })).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(s.uninstallRemoteNodeDef(fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(s.applyUpdate(fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(s.syncOfficialNodeDefs(fs)).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(installRemoteNodeDef(session, fs, { namespace: 'a', name: 'b', latestVer: '1.0.0' })).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(uninstallRemoteNodeDef(session, fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(applyUpdate(session, fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(syncOfficialNodeDefs(session, fs)).rejects.toThrow(VIEW_ONLY_TEXT);
     expect(writeCount()).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -96,7 +108,7 @@ describe('registryStore on a read-only file system', () => {
     const { fs } = await spyingReadOnlyFs();
     await useRegistryStore.getState().initialize(fs);
     useRegistryStore.setState({ remoteInstalledVersions: new Map([['a/b', '1.0.0']]) });
-    await useRegistryStore.getState().checkForUpdates();
+    await checkForUpdates(session);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(useRegistryStore.getState().updatesCheckStatus).toBe('idle');
   });
@@ -104,6 +116,7 @@ describe('registryStore on a read-only file system', () => {
   it('opening a view-only copy stops the start-up poll', async () => {
     fetchMock.mockImplementation(() => Promise.reject(new Error('network')));
     await useRegistryStore.getState().initialize();
+    stopService = startRegistryService();
     expect(fetchMock).toHaveBeenCalled();
     const { fs } = await spyingReadOnlyFs();
     await useRegistryStore.getState().initialize(fs);
@@ -114,6 +127,7 @@ describe('registryStore on a read-only file system', () => {
 
   it('a writable project opened afterwards restarts the poll', async () => {
     fetchMock.mockImplementation(() => Promise.reject(new Error('network')));
+    stopService = startRegistryService();
     const { fs } = await spyingReadOnlyFs();
     await useRegistryStore.getState().initialize(fs);
     const writable: FileSystem = new InMemoryFileSystem('w');
