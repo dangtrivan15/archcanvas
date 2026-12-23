@@ -1,11 +1,16 @@
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
-import { useFileStore } from '@/store/fileStore';
 import { useOpenStore } from '@/shell/openStore';
 import { useThemeStore } from '@/store/themeStore';
 import { createTestSession, wrapperFor } from '../../helpers/session';
 import type { Session } from '@/session';
+
+// The page's open store reaches the website's session when it is built; this file only needs `open` to be called.
+vi.mock('@/shell/openStore', () => {
+  const state = { open: () => {} };
+  return { useOpenStore: { getState: () => state, setState: (patch: Partial<typeof state>) => Object.assign(state, patch) } };
+});
 
 let session: Session;
 beforeEach(() => {
@@ -26,12 +31,11 @@ function press(key: string, opts: { metaKey?: boolean; ctrlKey?: boolean; shiftK
 }
 
 describe('useAppKeyboard — persistence shortcuts and browser zoom', () => {
-  const original = { save: useFileStore.getState().save, open: useOpenStore.getState().open };
+  const originalOpen = useOpenStore.getState().open;
 
   afterEach(() => {
     cleanup();
-    session.file.setState({ save: original.save });
-    useOpenStore.setState({ open: original.open });
+    useOpenStore.setState({ open: originalOpen });
     vi.restoreAllMocks();
   });
 

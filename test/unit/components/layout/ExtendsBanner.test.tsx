@@ -2,7 +2,6 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, act, fireEvent } from '@testing-library/react';
 import { ExtendsBanner } from '@/components/layout/ExtendsBanner';
-import { useBaseStore } from '@/store/baseStore';
 import * as commands from '@/lib/baseCommands';
 import type { Session } from '@/session';
 import { createTestSession, renderInSession } from '../../../helpers/session';
@@ -26,7 +25,6 @@ beforeEach(() => {
 describe('ExtendsBanner', () => {
   const setBase = (s: Record<string, unknown>) =>
     session.base.setState({ baseName: 'core', message: undefined, downloading: false, ...s });
-  const realLoad = useBaseStore.getState().load;
 
   beforeEach(() => {
     session.file.setState({ extendsBase: undefined });
@@ -37,7 +35,6 @@ describe('ExtendsBanner', () => {
       repo: undefined,
       downloading: false,
       failureKind: undefined,
-      load: realLoad,
     });
   });
 
@@ -159,7 +156,6 @@ describe('ExtendsBanner', () => {
 });
 
 describe('ExtendsBanner actions', () => {
-  const realLoad = useBaseStore.getState().load;
   const projectWith = (entry: Record<string, unknown>) => {
     const root = { filePath: 'archcanvas/main.yaml', data: { apiVersion: 'v1', extends: 'core', projects: { core: entry } } };
     return { root, canvases: new Map(), byFile: new Map(), errors: [], extends: 'core' } as never;
@@ -171,7 +167,7 @@ describe('ExtendsBanner actions', () => {
     session.file.setState({ extendsBase: 'core', project: projectWith(OWN_WITH_REV) });
     session.base.setState({
       status: 'idle', baseName: 'core', message: undefined, repo: undefined,
-      downloading: false, failureKind: undefined, load: realLoad,
+      downloading: false, failureKind: undefined,
     });
   });
 
