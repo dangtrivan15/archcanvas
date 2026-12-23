@@ -161,3 +161,40 @@ describe('graph store', () => {
     expect(useBaseStore.getState()).toBe(defaultSession().base.getState());
   });
 });
+
+describe('base load refreshes its own diff', () => {
+  const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+  it('a base load in one session recomputes that session\'s diff only', async () => {
+    openedExtending();
+    const a = make();
+    const b = make();
+    a.base.getState().setOpenerOverride(async () => core());
+    const recomputeA = vi.spyOn(a.diff.getState(), 'recompute');
+    const recomputeB = vi.spyOn(b.diff.getState(), 'recompute');
+
+    await a.base.getState().load();
+    await settle();
+
+    expect(recomputeA).toHaveBeenCalled();
+    expect(recomputeB).not.toHaveBeenCalled();
+  });
+
+  it('a refresh pending at dispose does not recompute', async () => {
+    openedExtending();
+    const a = make();
+    a.base.getState().setOpenerOverride(async () => core());
+    const recomputeA = vi.spyOn(a.diff.getState(), 'recompute');
+
+    // Dispose in the same tick the load applies its result, before the queued refresh runs.
+    const stop = a.base.subscribe((s) => {
+      if (s.status === 'ready') a.dispose();
+    });
+    await a.base.getState().load();
+    stop();
+    await settle();
+
+    expect(a.disposed).toBe(true);
+    expect(recomputeA).not.toHaveBeenCalled();
+  });
+});

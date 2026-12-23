@@ -12,6 +12,7 @@ import { createNavigationStore, type NavigationStoreState } from '@/store/naviga
 import { createCanvasStore, type CanvasStoreState } from '@/store/canvasStore';
 import { createGraphStore, type GraphStoreState } from '@/store/graphStore';
 import { createBaseStore, type BaseStoreState } from '@/store/baseStore';
+import { createDiskSyncStore, type DiskSyncState } from '@/store/diskSyncStore';
 
 /** One zustand store per key, each holding one open project's state. */
 export interface SessionStores {
@@ -28,6 +29,7 @@ export interface SessionStores {
   canvas: StoreApi<CanvasStoreState>;
   graph: StoreApi<GraphStoreState>;
   base: StoreApi<BaseStoreState>;
+  diskSync: StoreApi<DiskSyncState>;
 }
 
 /**
@@ -48,6 +50,7 @@ const builders: { [K in keyof SessionStores]: (session: Session) => SessionStore
   canvas: (s) => createCanvasStore(s),
   graph: (s) => createGraphStore(s),
   base: (s) => createBaseStore(s),
+  diskSync: (s) => createDiskSyncStore(s),
 };
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */

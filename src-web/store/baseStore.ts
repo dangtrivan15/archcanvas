@@ -141,7 +141,10 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
 
   /** A shown diff compares combined canvases, so it recomputes when the base changes. */
   function refreshDiff(): void {
-    void Promise.resolve().then(() => session.diff.getState().recompute());
+    void Promise.resolve().then(() => {
+      if (session.disposed) return;
+      session.diff.getState().recompute();
+    });
   }
 
   return createStore<BaseStoreState>()((set, get) => {
