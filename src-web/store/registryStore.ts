@@ -133,88 +133,178 @@ export function createTypesStore(session: Session): StoreApi<RegistryStoreState>
   }
 
   return createStore<RegistryStoreState>()((set, get) => ({
-  registry: null,
-  status: 'idle',
-  inherited: new Map(),
-  builtinCount: 0,
-  builtinKeys: new Set(),
-  projectLocalCount: 0,
-  projectLocalKeys: new Set(),
-  remoteInstalledCount: 0,
-  remoteInstalledKeys: new Set(),
-  remoteInstalledVersions: new Map(),
-  overrides: [],
-  loadErrors: [],
-  loadWarnings: [],
-  lockfile: null,
-  availableUpdates: new Map(),
-  updatesCheckStatus: 'idle',
-  loaded: null,
+    registry: null,
+    status: 'idle',
+    inherited: new Map(),
+    builtinCount: 0,
+    builtinKeys: new Set(),
+    projectLocalCount: 0,
+    projectLocalKeys: new Set(),
+    remoteInstalledCount: 0,
+    remoteInstalledKeys: new Set(),
+    remoteInstalledVersions: new Map(),
+    overrides: [],
+    loadErrors: [],
+    loadWarnings: [],
+    lockfile: null,
+    availableUpdates: new Map(),
+    updatesCheckStatus: 'idle',
+    loaded: null,
 
-  projectFs: () => registryFs,
+    projectFs: () => registryFs,
 
-  setInherited: (defs) => {
-    if (defs.size === 0 && get().inherited.size === 0) return;
-    set({ inherited: defs });
-    if (!lastTiers || !get().registry) return;
-    const { authored, remoteInstalled, remoteOfficial, lockfile } = lastTiers;
-    const { registry, warnings } = createRegistry(
-      withInherited(builtinTypes(), defs), authored, lockfile, remoteOfficial, remoteInstalled,
-    );
-    set({ registry, overrides: extractOverrideKeys(warnings) });
-  },
+    setInherited: (defs) => {
+      if (defs.size === 0 && get().inherited.size === 0) return;
+      set({ inherited: defs });
+      if (!lastTiers || !get().registry) return;
+      const { authored, remoteInstalled, remoteOfficial, lockfile } = lastTiers;
+      const { registry, warnings } = createRegistry(
+        withInherited(builtinTypes(), defs), authored, lockfile, remoteOfficial, remoteInstalled,
+      );
+      set({ registry, overrides: extractOverrideKeys(warnings) });
+    },
 
-  initialize: async (fs?: FileSystem, onPublished?: () => void) => {
-    const load = ++typeLoads;
-    registryFs = fs;
-    // A view-only project is a pure read: no writes, no requests, and no poll left over from the
-    // start-up call that ran before any project was open. Read at call time, never cached.
-    const writable = !fs || isWritable(fs);
-    // The registry service stops the status poll on this, before anything is read.
-    if (fs && !writable) set({ loaded: { fs, writable, seq: load } });
-    set({ status: 'loading' });
-    lastTiers = null;
-    try {
-      const builtins = builtinTypes();
+    initialize: async (fs?: FileSystem, onPublished?: () => void) => {
+      const load = ++typeLoads;
+      registryFs = fs;
+      // A view-only project is a pure read: no writes, no requests, and no poll left over from the
+      // start-up call that ran before any project was open. Read at call time, never cached.
+      const writable = !fs || isWritable(fs);
+      // The registry service stops the status poll on this, before anything is read.
+      if (fs && !writable) set({ loaded: { fs, writable, seq: load } });
+      set({ status: 'loading' });
+      lastTiers = null;
+      try {
+        const builtins = builtinTypes();
 
-      let authored = new Map<string, NodeDef>();
-      let remoteInstalled = new Map<string, NodeDef>();
-      let remoteOfficialNodeDefs = new Map<string, NodeDef>();
-      let loadErrors: Array<{ file: string; message: string }> = [];
-      let loadWarnings: Array<{ file: string; message: string }> = [];
+        let authored = new Map<string, NodeDef>();
+        let remoteInstalled = new Map<string, NodeDef>();
+        let remoteOfficialNodeDefs = new Map<string, NodeDef>();
+        let loadErrors: Array<{ file: string; message: string }> = [];
+        let loadWarnings: Array<{ file: string; message: string }> = [];
 
-      let lockfile: LockfileData | null = null;
-      if (fs) {
-        // Load lockfile FIRST — needed for file classification
-        lockfile = await loadLockfile(fs);
-        // Classify files using the lockfile's source field
-        const result = await loadProjectLocal(fs, lockfile);
-        authored = result.nodeDefs;
-        remoteInstalled = result.remoteInstalledNodeDefs;
-        remoteOfficialNodeDefs = result.remoteOfficialNodeDefs;
-        loadErrors = result.errors;
-        loadWarnings = result.warnings;
-      }
-
-      // When a newer load (another open, or a reload of this project) has published since this one
-      // started, its result stands; after a reload of this project, this open still sets `loaded`
-      // below, which starts the project's follow-up work.
-      let lockfileToWrite: LockfileData | null = null;
-      if (mayPublish(load, fs)) {
-        const own = createRegistry(builtins, authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
-
-        // A lockfile is generated when none existed (from this project's own types only). It is
-        // written after the types are published: opening waits for them, not for the write.
-        if (!lockfile && fs) {
-          lockfile = generateLockfile(own.registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), remoteOfficialNodeDefs);
-          // A view-only project keeps the generated lockfile in memory only.
-          if (writable) lockfileToWrite = lockfile;
+        let lockfile: LockfileData | null = null;
+        if (fs) {
+          // Load lockfile FIRST — needed for file classification
+          lockfile = await loadLockfile(fs);
+          // Classify files using the lockfile's source field
+          const result = await loadProjectLocal(fs, lockfile);
+          authored = result.nodeDefs;
+          remoteInstalled = result.remoteInstalledNodeDefs;
+          remoteOfficialNodeDefs = result.remoteOfficialNodeDefs;
+          loadErrors = result.errors;
+          loadWarnings = result.warnings;
         }
 
-        const inherited = get().inherited;
-        const { registry, warnings } = inherited.size === 0
-          ? own
-          : createRegistry(withInherited(builtins, inherited), authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
+        // When a newer load (another open, or a reload of this project) has published since this one
+        // started, its result stands; after a reload of this project, this open still sets `loaded`
+        // below, which starts the project's follow-up work.
+        let lockfileToWrite: LockfileData | null = null;
+        if (mayPublish(load, fs)) {
+          const own = createRegistry(builtins, authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
+
+          // A lockfile is generated when none existed (from this project's own types only). It is
+          // written after the types are published: opening waits for them, not for the write.
+          if (!lockfile && fs) {
+            lockfile = generateLockfile(own.registry, new Set(authored.keys()), new Set(remoteInstalled.keys()), remoteOfficialNodeDefs);
+            // A view-only project keeps the generated lockfile in memory only.
+            if (writable) lockfileToWrite = lockfile;
+          }
+
+          const inherited = get().inherited;
+          const { registry, warnings } = inherited.size === 0
+            ? own
+            : createRegistry(withInherited(builtins, inherited), authored, lockfile, remoteOfficialNodeDefs, remoteInstalled);
+          lastTiers = { authored, remoteInstalled, remoteOfficial: remoteOfficialNodeDefs, lockfile };
+
+          const overrides = extractOverrideKeys(warnings);
+
+          set({
+            registry,
+            status: 'ready',
+            builtinCount: builtins.size,
+            builtinKeys: new Set(builtins.keys()),
+            projectLocalCount: authored.size,
+            projectLocalKeys: new Set(authored.keys()),
+            remoteInstalledCount: remoteInstalled.size,
+            remoteInstalledKeys: new Set(remoteInstalled.keys()),
+            remoteInstalledVersions: lockfile
+              ? new Map(
+                  Object.entries(lockfile.entries)
+                    .filter(([, e]) => e.source === 'remote')
+                    .map(([k, e]) => [k, e.version]),
+                )
+              : new Map(),
+            overrides,
+            loadErrors,
+            loadWarnings,
+            lockfile,
+          });
+          publishedLoad = load;
+
+          if (loadErrors.length > 0) {
+            console.warn('[registryStore] NodeDef load errors:', loadErrors);
+          }
+          if (loadWarnings.length > 0 || warnings.length > 0) {
+            console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
+          }
+        }
+        onPublished?.();
+
+        if (lockfileToWrite) {
+          try {
+            await saveLockfile(fs!, lockfileToWrite);
+          } catch (err) {
+            // The types are loaded either way; the next reload writes the lockfile again.
+            console.warn('[registryStore] Could not write the registry lockfile:', err);
+          }
+        }
+
+        // The registry service starts this project's follow-up work from here (update check, official
+        // sync, status fetch and poll), unless another project has been opened since.
+        if (fs && writable && !disposed) set({ loaded: { fs, writable, seq: load } });
+      } catch (err) {
+        if (!mayPublish(load, fs)) return;
+        set({ status: 'error' });
+        throw err;
+      }
+    },
+
+    reloadProjectLocal: async (fs: FileSystem) => {
+      // The registry holds the types of the project opened last; a reload of another one is stale.
+      if (registryFs !== undefined && fs !== registryFs) return;
+      const load = ++typeLoads;
+      try {
+        const builtins = builtinTypes();
+
+        // Step 1: Load existing lockfile BEFORE loadProjectLocal (for classification)
+        const existingLockfile = await loadLockfile(fs);
+
+        // Step 2: Classify files using existing lockfile
+        const { nodeDefs: authored, remoteInstalledNodeDefs: remoteInstalled, remoteOfficialNodeDefs, errors: loadErrors, warnings: loadWarnings } =
+          await loadProjectLocal(fs, existingLockfile);
+
+        // Step 3: Generate fresh lockfile — pass remoteInstalled and remoteOfficialNodeDefs to temp registry
+        //         so generateLockfile sees ALL defs via registry.list()
+        const { registry: tempRegistry } = createRegistry(
+          builtins, authored, undefined, remoteOfficialNodeDefs, remoteInstalled,
+        );
+        const lockfile = generateLockfile(
+          tempRegistry,
+          new Set(authored.keys()),
+          new Set(remoteInstalled.keys()),  // preserves source:'remote' entries
+          remoteOfficialNodeDefs,  // preserves source:'remote-official' entries
+        );
+        // A newer load (another reload, or another project's open) has published: its result stands.
+        if (!mayPublish(load, fs)) return;
+        // A view-only project's lockfile stays the one in memory.
+        if (isWritable(fs)) await saveLockfile(fs, lockfile);
+        if (!mayPublish(load, fs)) return;
+
+        // Step 4: Final registry with lockfile for resolveVersioned()
+        const { registry, warnings } = createRegistry(
+          withInherited(builtins, get().inherited), authored, lockfile, remoteOfficialNodeDefs, remoteInstalled,
+        );
         lastTiers = { authored, remoteInstalled, remoteOfficial: remoteOfficialNodeDefs, lockfile };
 
         const overrides = extractOverrideKeys(warnings);
@@ -242,126 +332,36 @@ export function createTypesStore(session: Session): StoreApi<RegistryStoreState>
         });
         publishedLoad = load;
 
-        if (loadErrors.length > 0) {
-          console.warn('[registryStore] NodeDef load errors:', loadErrors);
-        }
         if (loadWarnings.length > 0 || warnings.length > 0) {
           console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
         }
+      } catch (err) {
+        if (!mayPublish(load, fs)) return;
+        // Surface the error in loadErrors so the UI can display it.
+        // Keep the previous registry working for continuity.
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        set({
+          loadErrors: [{ file: '(reload)', message: errorMessage }],
+        });
+        console.error('[registryStore] Reload failed:', err);
       }
-      onPublished?.();
+    },
 
-      if (lockfileToWrite) {
-        try {
-          await saveLockfile(fs!, lockfileToWrite);
-        } catch (err) {
-          // The types are loaded either way; the next reload writes the lockfile again.
-          console.warn('[registryStore] Could not write the registry lockfile:', err);
-        }
-      }
+    resolve: (type: string): NodeDef | undefined => {
+      return get().registry?.resolve(type);
+    },
 
-      // The registry service starts this project's follow-up work from here (update check, official
-      // sync, status fetch and poll), unless another project has been opened since.
-      if (fs && writable && !disposed) set({ loaded: { fs, writable, seq: load } });
-    } catch (err) {
-      if (!mayPublish(load, fs)) return;
-      set({ status: 'error' });
-      throw err;
-    }
-  },
+    list: (): NodeDef[] => {
+      return get().registry?.list() ?? [];
+    },
 
-  reloadProjectLocal: async (fs: FileSystem) => {
-    // The registry holds the types of the project opened last; a reload of another one is stale.
-    if (registryFs !== undefined && fs !== registryFs) return;
-    const load = ++typeLoads;
-    try {
-      const builtins = builtinTypes();
+    search: (query: string): NodeDef[] => {
+      return get().registry?.search(query) ?? [];
+    },
 
-      // Step 1: Load existing lockfile BEFORE loadProjectLocal (for classification)
-      const existingLockfile = await loadLockfile(fs);
-
-      // Step 2: Classify files using existing lockfile
-      const { nodeDefs: authored, remoteInstalledNodeDefs: remoteInstalled, remoteOfficialNodeDefs, errors: loadErrors, warnings: loadWarnings } =
-        await loadProjectLocal(fs, existingLockfile);
-
-      // Step 3: Generate fresh lockfile — pass remoteInstalled and remoteOfficialNodeDefs to temp registry
-      //         so generateLockfile sees ALL defs via registry.list()
-      const { registry: tempRegistry } = createRegistry(
-        builtins, authored, undefined, remoteOfficialNodeDefs, remoteInstalled,
-      );
-      const lockfile = generateLockfile(
-        tempRegistry,
-        new Set(authored.keys()),
-        new Set(remoteInstalled.keys()),  // preserves source:'remote' entries
-        remoteOfficialNodeDefs,  // preserves source:'remote-official' entries
-      );
-      // A newer load (another reload, or another project's open) has published: its result stands.
-      if (!mayPublish(load, fs)) return;
-      // A view-only project's lockfile stays the one in memory.
-      if (isWritable(fs)) await saveLockfile(fs, lockfile);
-      if (!mayPublish(load, fs)) return;
-
-      // Step 4: Final registry with lockfile for resolveVersioned()
-      const { registry, warnings } = createRegistry(
-        withInherited(builtins, get().inherited), authored, lockfile, remoteOfficialNodeDefs, remoteInstalled,
-      );
-      lastTiers = { authored, remoteInstalled, remoteOfficial: remoteOfficialNodeDefs, lockfile };
-
-      const overrides = extractOverrideKeys(warnings);
-
-      set({
-        registry,
-        status: 'ready',
-        builtinCount: builtins.size,
-        builtinKeys: new Set(builtins.keys()),
-        projectLocalCount: authored.size,
-        projectLocalKeys: new Set(authored.keys()),
-        remoteInstalledCount: remoteInstalled.size,
-        remoteInstalledKeys: new Set(remoteInstalled.keys()),
-        remoteInstalledVersions: lockfile
-          ? new Map(
-              Object.entries(lockfile.entries)
-                .filter(([, e]) => e.source === 'remote')
-                .map(([k, e]) => [k, e.version]),
-            )
-          : new Map(),
-        overrides,
-        loadErrors,
-        loadWarnings,
-        lockfile,
-      });
-      publishedLoad = load;
-
-      if (loadWarnings.length > 0 || warnings.length > 0) {
-        console.warn('[registryStore] Registry warnings:', [...loadWarnings.map((w) => w.message), ...warnings]);
-      }
-    } catch (err) {
-      if (!mayPublish(load, fs)) return;
-      // Surface the error in loadErrors so the UI can display it.
-      // Keep the previous registry working for continuity.
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      set({
-        loadErrors: [{ file: '(reload)', message: errorMessage }],
-      });
-      console.error('[registryStore] Reload failed:', err);
-    }
-  },
-
-  resolve: (type: string): NodeDef | undefined => {
-    return get().registry?.resolve(type);
-  },
-
-  list: (): NodeDef[] => {
-    return get().registry?.list() ?? [];
-  },
-
-  search: (query: string): NodeDef[] => {
-    return get().registry?.search(query) ?? [];
-  },
-
-  listByNamespace: (namespace: string): NodeDef[] => {
-    return get().registry?.listByNamespace(namespace) ?? [];
-  },
+    listByNamespace: (namespace: string): NodeDef[] => {
+      return get().registry?.listByNamespace(namespace) ?? [];
+    },
   }));
 }
 
