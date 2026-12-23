@@ -617,7 +617,9 @@ describe('registryStore — type loads', () => {
       slowRead.release();
       await first;
 
-      expect(sync).toHaveBeenCalledWith(currentSession(), b);
+      const synced = sync.mock.calls.find((c) => c[1] === b);
+      expect(synced).toBeDefined();
+      expect(synced![0]).toBe(currentSession());
       expect(sync).not.toHaveBeenCalledWith(expect.anything(), a);
     } finally {
       stopService();
@@ -689,7 +691,9 @@ describe('registryStore — type loads', () => {
 
         expect(described()).toBe('Edited on disk');
         expect(currentSession().types.getState().status).toBe('ready');
-        expect(sync).toHaveBeenCalledWith(currentSession(), fs);
+        const synced = sync.mock.calls.find((c) => c[1] === fs);
+        expect(synced).toBeDefined();
+        expect(synced![0]).toBe(currentSession());
       } finally {
         stopService();
       }

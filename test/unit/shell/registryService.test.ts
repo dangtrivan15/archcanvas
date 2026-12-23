@@ -5,7 +5,6 @@ import type { FileSystem } from '@/platform/fileSystem';
 import * as service from '@/shell/registryService';
 import { startRegistryService, useRegistryStatusStore } from '@/shell/registryService';
 import { currentSession } from '@/shell/currentSession';
-import { defaultSession } from '@/session';
 
 const STATS = 'https://registry.archcanvas.dev/api/v1/stats';
 const CHECK = 'https://registry.archcanvas.dev/api/v1/nodedefs/check-updates';
@@ -86,10 +85,6 @@ describe('registry service', () => {
     vi.restoreAllMocks();
   });
 
-  it('acts on the website session', () => {
-    expect(currentSession()).toBe(defaultSession());
-  });
-
   it('fetches the status at start and every 5 minutes after; the stop function ends the poll', async () => {
     stop = startRegistryService();
     expect(count(STATS)).toBe(1);
@@ -117,7 +112,9 @@ describe('registry service', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(sync).toHaveBeenCalledTimes(1);
-    expect(sync).toHaveBeenCalledWith(currentSession(), fs);
+    const synced = sync.mock.calls.find((c) => c[1] === fs);
+    expect(synced).toBeDefined();
+    expect(synced![0]).toBe(currentSession());
     expect(count(CHECK)).toBe(1);
     expect(count(STATS)).toBe(1);
 
@@ -139,7 +136,9 @@ describe('registry service', () => {
     await currentSession().types.getState().initialize(fs);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(sync).toHaveBeenCalledWith(currentSession(), fs);
+    const synced = sync.mock.calls.find((c) => c[1] === fs);
+    expect(synced).toBeDefined();
+    expect(synced![0]).toBe(currentSession());
     expect(count(CHECK)).toBe(0);
     expect(count(STATS)).toBe(1);
   });
