@@ -56,18 +56,24 @@ describe('placement store', () => {
 });
 
 describe('validation auto-run', () => {
+  const made: Session[] = [];
+  const defaultCanvasId = useNavigationStore.getState().currentCanvasId;
+
   afterEach(() => {
     vi.useRealTimers();
+    for (const s of made.splice(0)) s.dispose();
+    useNavigationStore.setState({ currentCanvasId: defaultCanvasId });
   });
 
   it('debounces per session and stops on dispose', () => {
     vi.useFakeTimers();
     const a = createSession();
     const b = createSession();
+    made.push(a, b);
     const runA = vi.spyOn(a.validation.getState(), 'runValidation').mockImplementation(() => null as never);
     const runB = vi.spyOn(b.validation.getState(), 'runValidation').mockImplementation(() => null as never);
     subscribeValidationAutoRun(a);
-    const stopB = subscribeValidationAutoRun(b);
+    subscribeValidationAutoRun(b);
 
     useNavigationStore.setState({ currentCanvasId: 'first' });
     vi.advanceTimersByTime(400);
@@ -79,9 +85,6 @@ describe('validation auto-run', () => {
     vi.advanceTimersByTime(400);
     expect(runA).toHaveBeenCalledTimes(1);
     expect(runB).toHaveBeenCalledTimes(2);
-
-    stopB();
-    useNavigationStore.setState({ currentCanvasId: 'root' });
   });
 
   it('calling subscribeValidationAutoRun twice for one session returns the same disposer', () => {
@@ -114,8 +117,10 @@ describe('zone dialog store', () => {
     const a: Session = createSession();
     const b: Session = createSession();
     void a.zoneDialog.getState().ask({ kind: 'create', title: 't', rows: [], confirmLabel: 'ok', declineLabel: 'no' });
+    expect(a.zoneDialog.getState().pending).not.toBeNull();
     expect(b.zoneDialog.getState().pending).toBeNull();
     a.dispose();
+    expect(b.zoneDialog.getState().pending).toBeNull();
   });
 });
 

@@ -7,6 +7,9 @@ import { createPlacementStore, type PlacementStoreState } from '@/store/placemen
 import { createValidationStore, type ValidationStoreState } from '@/store/validationStore';
 import { createZoneDialogStore, type ZoneDialogState } from '@/store/zoneDialogStore';
 import { createDiffStore, type DiffStoreState } from '@/store/diffStore';
+import { createHistoryStore, type HistoryStoreState } from '@/store/historyStore';
+import { createNavigationStore, type NavigationStoreState } from '@/store/navigationStore';
+import { createCanvasStore, type CanvasStoreState } from '@/store/canvasStore';
 
 /** One zustand store per key, each holding one open project's state. */
 export interface SessionStores {
@@ -18,6 +21,9 @@ export interface SessionStores {
   validation: StoreApi<ValidationStoreState>;
   zoneDialog: StoreApi<ZoneDialogState>;
   diff: StoreApi<DiffStoreState>;
+  history: StoreApi<HistoryStoreState>;
+  navigation: StoreApi<NavigationStoreState>;
+  canvas: StoreApi<CanvasStoreState>;
 }
 
 /**
@@ -33,6 +39,9 @@ const builders: { [K in keyof SessionStores]: (session: Session) => SessionStore
   validation: (s) => createValidationStore(s),
   zoneDialog: (s) => createZoneDialogStore(s),
   diff: (s) => createDiffStore(s),
+  history: (s) => createHistoryStore(s),
+  navigation: (s) => createNavigationStore(s),
+  canvas: (s) => createCanvasStore(s),
 };
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */

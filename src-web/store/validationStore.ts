@@ -29,7 +29,7 @@ function emptyReport(canvasId: string): ValidationReport {
 }
 
 /** The latest validation report of one open project. */
-export function createValidationStore(_session: Session): StoreApi<ValidationStoreState> {
+export function createValidationStore(session: Session): StoreApi<ValidationStoreState> {
   return createStore<ValidationStoreState>()((set) => ({
     report: null,
     status: 'idle',
@@ -37,7 +37,7 @@ export function createValidationStore(_session: Session): StoreApi<ValidationSto
     runValidation: (canvasId) => {
       set({ status: 'running' });
 
-      const resolvedCanvasId = canvasId ?? useNavigationStore.getState().currentCanvasId;
+      const resolvedCanvasId = canvasId ?? session.navigation.getState().currentCanvasId;
       // An extending project is validated as the combined canvas it shows, not as its patch file.
       const canvas = viewOf(resolvedCanvasId);
       const registry = useRegistryStore.getState().registry;
