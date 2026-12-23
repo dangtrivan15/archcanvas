@@ -259,9 +259,9 @@ describe('a page failure clears with the project failure line, as before the spl
   });
 
   it('cancelling onboarding clears it', async () => {
-    file.getState().cancelOnboarding();
+    useOpenStore.getState().cancelOnboarding();
     useOpenStore.setState({ error: failure, errorCard: true });
-    file.getState().cancelOnboarding();
+    useOpenStore.getState().cancelOnboarding();
     expect(useOpenStore.getState().error).toBeNull();
     expect(useOpenStore.getState().errorCard).toBe(false);
   });

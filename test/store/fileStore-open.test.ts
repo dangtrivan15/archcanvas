@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useFileStore, setSnapshotStore, COPY_GONE_TEXT, COPY_NO_SPACE_TEXT, COPY_PRIVATE_WINDOW_TEXT } from '@/store/fileStore';
-import { useOpenStore, setFilePicker, setLocalStorage, registerCopyPicker, type RecentProject } from '@/shell/openStore';
+import { useFileStore } from '@/store/fileStore';
+import { useOpenStore, setFilePicker, setLocalStorage, registerCopyPicker, setSnapshotStore, COPY_GONE_TEXT, COPY_NO_SPACE_TEXT, COPY_PRIVATE_WINDOW_TEXT, type RecentProject } from '@/shell/openStore';
 import { useUiStore } from '@/store/uiStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
@@ -571,9 +571,8 @@ describe('view-only copies', () => {
       error: null,
       source: null,
       fs: null,
-      pendingReplace: null,
     });
-    useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
+    useOpenStore.setState({ recentProjects: [], error: null, errorCard: false, pendingReplace: null });
     storage = createMockStorage();
     setLocalStorage(storage);
     root = new InMemoryFileSystem('origin');
@@ -595,7 +594,7 @@ describe('view-only copies', () => {
   });
 
   it('pickCopy opens the copy view-only and records a recent of kind copy', async () => {
-    await useFileStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(shopFolder());
 
     const s = useFileStore.getState();
     expect(s.status).toBe('loaded');
@@ -614,23 +613,27 @@ describe('view-only copies', () => {
   });
 
   it('a refused pick shows the reason on the start screen, and records no recent', async () => {
-    await useFileStore.getState().pickCopy(pick({ 'notes/todo.md': '- nothing here' }));
+    await useOpenStore.getState().pickCopy(pick({ 'notes/todo.md': '- nothing here' }));
 
-    const s = useFileStore.getState();
-    expect(s.status).toBe('error');
-    expect(s.error).toBe(NO_PROJECT_TEXT);
+    // A page failure: the start screen's card, and the session is left alone.
+    expect(useFileStore.getState().status).toBe('idle');
+    expect(useFileStore.getState().error).toBeNull();
+    expect(useOpenStore.getState().error).toBe(NO_PROJECT_TEXT);
+    expect(useOpenStore.getState().errorCard).toBe(true);
     expect(useOpenStore.getState().recentProjects).toEqual([]);
     expect(await store.list()).toEqual([]);
   });
 
   it('a refused pick with a copy open keeps the copy and shows the reason in the banner', async () => {
-    await useFileStore.getState().pickCopy(shopFolder());
-    await useFileStore.getState().pickCopy(pick({ 'notes/todo.md': '- nothing here' }));
+    await useOpenStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(pick({ 'notes/todo.md': '- nothing here' }));
 
     const s = useFileStore.getState();
     expect(s.status).toBe('loaded');
     expect(s.project?.root.data.project?.name).toBe('Shop');
-    expect(s.error).toBe(NO_PROJECT_TEXT);
+    expect(s.error).toBeNull();
+    expect(useOpenStore.getState().error).toBe(NO_PROJECT_TEXT);
+    expect(useOpenStore.getState().errorCard).toBe(false);
   });
 
   it('a storage error while copying is shown, not swallowed', async () => {
@@ -640,20 +643,22 @@ describe('view-only copies', () => {
     };
     setSnapshotStore(full);
 
-    await useFileStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(shopFolder());
 
-    expect(useFileStore.getState().status).toBe('error');
-    expect(useFileStore.getState().error).toBe(COPY_NO_SPACE_TEXT);
+    expect(useFileStore.getState().status).toBe('idle');
+    expect(useOpenStore.getState().error).toBe(COPY_NO_SPACE_TEXT);
+    expect(useOpenStore.getState().errorCard).toBe(true);
     expect(useOpenStore.getState().recentProjects).toEqual([]);
   });
 
   it('any other failure while copying is shown with its message', async () => {
     setSnapshotStore({ ...store, create: () => Promise.reject(new Error('The disk went away.')) });
 
-    await useFileStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(shopFolder());
 
-    expect(useFileStore.getState().status).toBe('error');
-    expect(useFileStore.getState().error).toBe("Couldn't copy the project: The disk went away.");
+    expect(useFileStore.getState().status).toBe('idle');
+    expect(useOpenStore.getState().error).toBe("Couldn't copy the project: The disk went away.");
+    expect(useOpenStore.getState().errorCard).toBe(true);
   });
 
   describe("the browser's private storage", () => {
@@ -680,10 +685,11 @@ describe('view-only copies', () => {
       it(`refused with ${name}, says a private window can't keep a copy`, async () => {
         useBrowserStorage(() => Promise.reject(new DOMException('The operation failed.', name)));
 
-        await useFileStore.getState().pickCopy(shopFolder());
+        await useOpenStore.getState().pickCopy(shopFolder());
 
-        expect(useFileStore.getState().status).toBe('error');
-        expect(useFileStore.getState().error).toBe(COPY_PRIVATE_WINDOW_TEXT);
+        expect(useFileStore.getState().status).toBe('idle');
+        expect(useOpenStore.getState().error).toBe(COPY_PRIVATE_WINDOW_TEXT);
+        expect(useOpenStore.getState().errorCard).toBe(true);
         expect(useOpenStore.getState().recentProjects).toEqual([]);
       });
     }
@@ -691,9 +697,9 @@ describe('view-only copies', () => {
     it('refused for another reason, shows that reason', async () => {
       useBrowserStorage(() => Promise.reject(new TypeError('getDirectory is not a function')));
 
-      await useFileStore.getState().pickCopy(shopFolder());
+      await useOpenStore.getState().pickCopy(shopFolder());
 
-      expect(useFileStore.getState().error).toBe("Couldn't copy the project: getDirectory is not a function");
+      expect(useOpenStore.getState().error).toBe("Couldn't copy the project: getDirectory is not a function");
     });
 
     it('full while the copy is written, says there is not enough storage', async () => {
@@ -713,10 +719,11 @@ describe('view-only copies', () => {
       };
       useBrowserStorage(async () => dir);
 
-      await useFileStore.getState().pickCopy(shopFolder());
+      await useOpenStore.getState().pickCopy(shopFolder());
 
-      expect(useFileStore.getState().status).toBe('error');
-      expect(useFileStore.getState().error).toBe(COPY_NO_SPACE_TEXT);
+      expect(useFileStore.getState().status).toBe('idle');
+      expect(useOpenStore.getState().error).toBe(COPY_NO_SPACE_TEXT);
+      expect(useOpenStore.getState().errorCard).toBe(true);
     });
   });
 
@@ -724,26 +731,26 @@ describe('view-only copies', () => {
     let first: CopyMeta;
 
     beforeEach(async () => {
-      await useFileStore.getState().pickCopy(shopFolder());
+      await useOpenStore.getState().pickCopy(shopFolder());
       [first] = await store.list();
       now = T0 + 60_000;
     });
 
     it('asks before copying: pendingReplace names the project and its copies', async () => {
-      await useFileStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
+      await useOpenStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
 
-      expect(useFileStore.getState().pendingReplace).toEqual({ name: 'Shop', existing: [first] });
+      expect(useOpenStore.getState().pendingReplace).toEqual({ name: 'Shop', existing: [first] });
       expect(await store.list()).toEqual([first]);
       expect(nodeIds()).toEqual(['api']);
     });
 
     it('replace keeps one copy, with the new files', async () => {
-      await useFileStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
-      await useFileStore.getState().resolveReplace('replace');
+      await useOpenStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
+      await useOpenStore.getState().resolveReplace('replace');
 
       const copies = await store.list();
       expect(copies).toEqual([{ ...first, copiedAt: T0 + 60_000 }]);
-      expect(useFileStore.getState().pendingReplace).toBeNull();
+      expect(useOpenStore.getState().pendingReplace).toBeNull();
       expect(useFileStore.getState().source?.kind).toBe('snapshot');
       expect(nodeIds()).toEqual(['api', 'db']);
       expect(useOpenStore.getState().recentProjects).toEqual([
@@ -752,8 +759,8 @@ describe('view-only copies', () => {
     });
 
     it('keep both keeps two copies with distinct dates', async () => {
-      await useFileStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
-      await useFileStore.getState().resolveReplace('keep-both');
+      await useOpenStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
+      await useOpenStore.getState().resolveReplace('keep-both');
 
       const copies = await store.list();
       expect(copies).toHaveLength(2);
@@ -774,24 +781,24 @@ describe('view-only copies', () => {
 
     it('cancel changes nothing', async () => {
       const before = useOpenStore.getState().recentProjects;
-      await useFileStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
-      await useFileStore.getState().resolveReplace('cancel');
+      await useOpenStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
+      await useOpenStore.getState().resolveReplace('cancel');
 
-      expect(useFileStore.getState().pendingReplace).toBeNull();
+      expect(useOpenStore.getState().pendingReplace).toBeNull();
       expect(await store.list()).toEqual([first]);
       expect(useOpenStore.getState().recentProjects).toEqual(before);
       expect(nodeIds()).toEqual(['api']);
     });
 
     it('with two copies already, Replace refreshes the newest', async () => {
-      await useFileStore.getState().pickCopy(shopFolder());
-      await useFileStore.getState().resolveReplace('keep-both');
+      await useOpenStore.getState().pickCopy(shopFolder());
+      await useOpenStore.getState().resolveReplace('keep-both');
       const [newest] = await store.list();
       now = T0 + 120_000;
 
-      await useFileStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
-      expect(useFileStore.getState().pendingReplace?.existing.map((m) => m.id)).toEqual([newest.id, first.id]);
-      await useFileStore.getState().resolveReplace('replace');
+      await useOpenStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
+      expect(useOpenStore.getState().pendingReplace?.existing.map((m) => m.id)).toEqual([newest.id, first.id]);
+      await useOpenStore.getState().resolveReplace('replace');
 
       const copies = await store.list();
       expect(copies.map((m) => [m.id, m.copiedAt])).toEqual([
@@ -802,11 +809,11 @@ describe('view-only copies', () => {
   });
 
   it('openCopy reopens a copy from Recent with no pick', async () => {
-    await useFileStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(shopFolder());
     const [meta] = await store.list();
     toStartScreen();
 
-    await useFileStore.getState().openCopy(meta.id);
+    await useOpenStore.getState().openCopy(meta.id);
 
     expect(useFileStore.getState().status).toBe('loaded');
     expect(useFileStore.getState().source?.kind).toBe('snapshot');
@@ -814,28 +821,28 @@ describe('view-only copies', () => {
   });
 
   it('openCopy of a gone copy says so, and removes the recent', async () => {
-    await useFileStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(shopFolder());
     const [meta] = await store.list();
     toStartScreen();
     // The browser cleared the site's storage behind the app's back.
     for (const file of await root.listFilesRecursive(`snapshots/${meta.id}`)) await root.deleteFile(file);
 
-    await useFileStore.getState().openCopy(meta.id);
+    await useOpenStore.getState().openCopy(meta.id);
 
-    const s = useFileStore.getState();
-    expect(s.status).toBe('error');
-    expect(s.error).toBe(COPY_GONE_TEXT);
+    expect(useFileStore.getState().status).toBe('idle');
+    expect(useOpenStore.getState().error).toBe(COPY_GONE_TEXT);
+    expect(useOpenStore.getState().errorCard).toBe(true);
     expect(useOpenStore.getState().recentProjects).toEqual([]);
     expect(storedRecents()).toEqual([]);
     expect(records.size).toBe(0);
   });
 
   it('removeCopy deletes the copy and its recent', async () => {
-    await useFileStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(shopFolder());
     const [meta] = await store.list();
     toStartScreen();
 
-    await useFileStore.getState().removeCopy(meta.id);
+    await useOpenStore.getState().removeCopy(meta.id);
 
     expect(await store.list()).toEqual([]);
     expect(await root.listFilesRecursive('snapshots')).toEqual([]);
@@ -844,19 +851,19 @@ describe('view-only copies', () => {
   });
 
   it('a copy that fails to be removed keeps its entry and says why', async () => {
-    await useFileStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(shopFolder());
     const [meta] = await store.list();
     toStartScreen();
     setSnapshotStore({ ...store, remove: () => Promise.reject(new Error('The storage is locked.')) });
 
-    await useFileStore.getState().removeCopy(meta.id);
+    await useOpenStore.getState().removeCopy(meta.id);
 
     expect(useOpenStore.getState().recentProjects).toHaveLength(1);
-    expect(useFileStore.getState().error).toBe("Couldn't remove the copy: The storage is locked.");
+    expect(useOpenStore.getState().error).toBe("Couldn't remove the copy: The storage is locked.");
   });
 
   it('later folders never push a copy out of Recent: its entry is the only way back to it', async () => {
-    await useFileStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().pickCopy(shopFolder());
     for (let i = 0; i < 6; i++) {
       await useOpenStore.getState().openPickedFolder(localFolderSource(createSeededFs(`Folder ${i}`)));
     }

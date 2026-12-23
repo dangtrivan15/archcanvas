@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useFileStore } from '@/store/fileStore';
+import { useOpenStore } from '@/shell/openStore';
 import { InitMethodStep } from './InitMethodStep';
 import { AgentSetupStep } from './AgentSetupStep';
 import { TemplatePickerStep } from './TemplatePickerStep';
@@ -34,7 +34,7 @@ export function OnboardingWizard() {
   }
 
   function handleTemplateSelect(template: ArchTemplate) {
-    useFileStore.getState().completeOnboarding('template', template);
+    useOpenStore.getState().completeOnboarding('template', template);
   }
 
   return (
@@ -53,8 +53,8 @@ export function OnboardingWizard() {
         >
           {step === 'init-method' && (
             <InitMethodStep
-              onExit={() => useFileStore.getState().cancelOnboarding()}
-              onBlankCanvas={() => useFileStore.getState().completeOnboarding('blank')}
+              onExit={() => useOpenStore.getState().cancelOnboarding()}
+              onBlankCanvas={() => useOpenStore.getState().completeOnboarding('blank')}
               onAgentSetup={() => goForward('agent-setup')}
               onTemplate={() => goForward('template-picker')}
             />
@@ -62,7 +62,7 @@ export function OnboardingWizard() {
           {step === 'agent-setup' && (
             <AgentSetupStep
               onBack={goBack}
-              onOpen={() => useFileStore.getState().completeOnboarding('agent')}
+              onOpen={() => useOpenStore.getState().completeOnboarding('agent')}
             />
           )}
           {step === 'template-picker' && (

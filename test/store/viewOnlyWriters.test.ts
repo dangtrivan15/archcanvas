@@ -90,7 +90,7 @@ describe('writers on a view-only source', () => {
   it('completeOnboarding refuses and writes nothing', async () => {
     const { source, writeCount } = await snapshot({});
     useFileStore.setState({ source, fs: source.fs, status: 'needs_onboarding' });
-    await useFileStore.getState().completeOnboarding('blank');
+    await useOpenStore.getState().completeOnboarding('blank');
     expect(writeCount()).toBe(0);
     expect(useFileStore.getState().status).toBe('needs_onboarding');
   });

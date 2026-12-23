@@ -11,13 +11,11 @@ vi.mock('@/store/fileStore', () => ({
   useFileStore: Object.assign(
     vi.fn((sel: any) =>
       sel({
-        completeOnboarding: mockCompleteOnboarding,
         fs: null,
       }),
     ),
     {
       getState: () => ({
-        completeOnboarding: mockCompleteOnboarding,
         fs: null,
       }),
     },
@@ -28,7 +26,7 @@ vi.mock('@/store/fileStore', () => ({
 vi.mock('@/shell/openStore', () => ({
   useOpenStore: Object.assign(
     vi.fn((sel: any) => sel({ error: null, errorCard: false })),
-    { getState: () => ({ error: null, errorCard: false }) },
+    { getState: () => ({ error: null, errorCard: false, completeOnboarding: mockCompleteOnboarding }) },
   ),
 }));
 

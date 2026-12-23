@@ -267,7 +267,7 @@ function RecentCopy({
       <button
         className="min-w-0 flex-1 px-3 py-2 text-left text-sm text-foreground disabled:opacity-50"
         title={copiedAt === undefined ? undefined : `Copied ${new Date(copiedAt).toLocaleString()}`}
-        onClick={() => useFileStore.getState().openCopy(copyId)}
+        onClick={() => useOpenStore.getState().openCopy(copyId)}
         disabled={disabled}
       >
         <span className="block truncate">{name}</span>
@@ -280,7 +280,7 @@ function RecentCopy({
         aria-label={when === undefined ? `Remove ${name}` : `Remove ${name}, copied ${when}`}
         title="Remove this copy"
         className="flex shrink-0 items-center justify-center rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50 pointer-coarse:min-w-11"
-        onClick={() => useFileStore.getState().removeCopy(copyId)}
+        onClick={() => useOpenStore.getState().removeCopy(copyId)}
         disabled={disabled}
       >
         <X className="h-4 w-4" aria-hidden />

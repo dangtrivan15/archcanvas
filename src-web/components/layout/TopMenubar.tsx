@@ -68,7 +68,7 @@ export function TopMenubar() {
                     <MenubarItem
                       key={rp.path}
                       title={rp.copiedAt === undefined ? undefined : `Copied ${new Date(rp.copiedAt).toLocaleString()}`}
-                      onClick={() => useFileStore.getState().openCopy(rp.copyId!)}
+                      onClick={() => useOpenStore.getState().openCopy(rp.copyId!)}
                     >
                       {rp.name}
                       {rp.copiedAt !== undefined && (

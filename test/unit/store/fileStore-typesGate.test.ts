@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useFileStore, TYPE_LOAD_WAIT_MS } from '@/store/fileStore';
+import { useOpenStore } from '@/shell/openStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { NODE_FONTS, NODE_FONT_WAIT_MS } from '@/lib/nodeFonts';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -182,7 +183,7 @@ describe('opening a project waits for its own types', () => {
     const read = fs.hold(TYPE_FILE);
     useFileStore.setState({ fs, status: 'needs_onboarding' });
 
-    const done = useFileStore.getState().completeOnboarding('blank');
+    const done = useOpenStore.getState().completeOnboarding('blank');
     await read.reached;
     expect(useFileStore.getState().status).toBe('needs_onboarding');
     read.release();

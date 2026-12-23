@@ -10,9 +10,6 @@ import {
   VIEW_ONLY_TEXT,
 } from '../platform/projectSource';
 import { projectWritable } from './editGate';
-import type { CopyMeta, Selection, SnapshotStore } from '../shell/snapshot';
-import { useOpenStore, type RecentProject } from '../shell/openStore';
-import { useUiStore } from './uiStore';
 import { PatchCanvas, type Canvas } from '../types';
 import {
   loadProject as loadProjectFile,
@@ -22,69 +19,18 @@ import {
   type LoadIssue,
   type ResolvedProject,
 } from '../storage/fileResolver';
-import { parseCanvas, serializeCanvas } from '../storage/yamlCodec';
+import { parseCanvas } from '../storage/yamlCodec';
 import { contentHash } from '../storage/contentHash';
 import { declaredBaseEntry, pinIdentity } from './baseStore';
 import { settleWithin } from '../lib/settleWithin';
 import { loadNodeFonts } from '../lib/nodeFonts';
-import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest, PROJECT_API_VERSION } from '../core/projectFolder';
+import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest } from '../core/projectFolder';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
-/** Opening a copy whose files the browser has cleared. */
-export const COPY_GONE_TEXT = 'This copy is gone — pick the folder again';
-/** Copying a project with the site's storage full. */
-export const COPY_NO_SPACE_TEXT =
-  "There isn't enough storage for this copy. Remove a copy from Recent, then pick the folder again.";
-/** Copying a project in a browser that gives the site no private storage, as in a private window. */
-export const COPY_PRIVATE_WINDOW_TEXT =
-  "This browser can't keep a copy in a private window. Open ArchCanvas in a normal window and pick the folder again.";
-
-const copyPath = (copyId: string) => `copy:${copyId}`;
-
-function copyEntry(meta: CopyMeta): Omit<RecentProject, 'lastOpened'> {
-  return { name: meta.name, path: copyPath(meta.id), kind: 'copy', copyId: meta.id, copiedAt: meta.copiedAt };
-}
-
-// ---------------------------------------------------------------------------
-// View-only copies (browsers without folder access)
-// ---------------------------------------------------------------------------
-
-let _snapshotStore: SnapshotStore | null = null;
-
-/** Inject the copies' store (primarily for testing). With null, the browser's store is made on next use. */
-export function setSnapshotStore(store: SnapshotStore | null): void {
-  _snapshotStore = store;
-}
-
-/**
- * One store for the page: it asks the browser to keep the site's storage on its first copy only, so a
- * declined prompt doesn't come back with every copy. Loaded on demand, like the folder reader.
- */
-async function snapshotStore(): Promise<SnapshotStore> {
-  if (!_snapshotStore) {
-    const { browserSnapshotStore } = await import('../shell/snapshot');
-    _snapshotStore ??= browserSnapshotStore();
-  }
-  return _snapshotStore;
-}
-
-type PickedCopy = Extract<Selection, { ok: true }>;
-
-/** The pick waiting on "Replace the copy of …?". */
-let _pendingPick: PickedCopy | null = null;
-
-function copyFailure(err: unknown): string {
-  const name = (err as { name?: unknown } | null)?.name;
-  if (name === 'QuotaExceededError') return COPY_NO_SPACE_TEXT;
-  // By name: the class is in the copies' module, which loads on demand (snapshotStore.ts).
-  if (name === 'StorageUnavailableError') return COPY_PRIVATE_WINDOW_TEXT;
-  return `Couldn't copy the project: ${err instanceof Error ? err.message : String(err)}`;
-}
 
 // ---------------------------------------------------------------------------
 // Store definition
@@ -136,32 +82,15 @@ export interface FileStoreState {
     data: Canvas,
   ) => { ok: true } | { ok: false; error: { code: 'CANVAS_ALREADY_EXISTS'; canvasId: string } };
 
-  // New persistence methods (UI-only — CLI never calls these)
-  /**
-   * What a browser without folder access does with a picked folder: copies its project into the site's
-   * storage and opens the copy view only. The same project name asks first (`pendingReplace`).
-   */
-  pickCopy: (files: File[]) => Promise<void>;
-  /** Opens a copy from Recent, with no pick. A copy whose files are gone says so and leaves Recent. */
-  openCopy: (copyId: string) => Promise<void>;
-  /** Deletes a copy and its Recent entry. */
-  removeCopy: (copyId: string) => Promise<void>;
-  /** A pick whose project already has copies (newest first), waiting on "Replace the copy of …?". */
-  pendingReplace: { name: string; existing: CopyMeta[] } | null;
-  /** Replace refreshes the newest copy; Keep both adds another; cancel changes nothing. */
-  resolveReplace: (choice: 'replace' | 'keep-both' | 'cancel') => Promise<void>;
   save: () => Promise<void>;
   isDirty: () => boolean;
-  completeOnboarding: (type: 'blank' | 'agent' | 'template', template?: import('../core/templates/schema').ArchTemplate) => Promise<void>;
   /** Reload path keeps its signature; `openProject` passes `source` so it lands in the same `set` as `fs`. */
   loadProject: (fs: FileSystem, source?: ProjectSource) => Promise<void>;
   /**
-   * Abandon onboarding and return to the ProjectGate. Used when the user
-   * opened the wrong folder and wants to pick a different project. Because
-   * nothing is written to disk until an onboarding option is chosen, this is
-   * a pure in-memory reset — no `archcanvas` cleanup is needed.
+   * Back to the start screen with no project: the session's project fields reset, as before a first open.
+   * Nothing is written to disk, so there's nothing to clean up. The page's choices (recents) are not the session's.
    */
-  cancelOnboarding: () => void;
+  closeProject: () => void;
 }
 
 // Expose store on window for E2E test access (Playwright can't import bundled modules)
@@ -190,7 +119,7 @@ async function isProjectFolderItself(fs: FileSystem): Promise<boolean> {
 }
 
 /** True when `path` does not exist or holds only whitespace. */
-async function isMissingOrEmpty(fs: FileSystem, path: string): Promise<boolean> {
+export async function isMissingOrEmpty(fs: FileSystem, path: string): Promise<boolean> {
   if (!(await fs.exists(path))) return true;
   return (await fs.readFile(path)).trim() === '';
 }
@@ -275,30 +204,6 @@ async function endDiffViews(session: Session): Promise<void> {
   session.diff.getState().clear();
 }
 
-/** A copy that can't be made or opened: an open project stays, with the reason in its banner; the start screen shows it. */
-function reportCopyFailure(session: Session, error: string): void {
-  const file = session.file;
-  file.setState(file.getState().status === 'loaded' ? { error } : { status: 'error', error });
-}
-
-/** Makes the copy (over copy `replaceId` when given), lists it in Recent, and opens it. */
-async function copyAndOpen(session: Session, picked: PickedCopy, replaceId: string | null): Promise<void> {
-  const { getState, setState } = session.file;
-  // The start screen says it's working; an open project stays on screen until the copy opens.
-  if (getState().status !== 'loaded') setState({ status: 'loading', error: null, errorsCleared: getState().errorsCleared + 1 });
-  let meta: CopyMeta;
-  try {
-    const store = await snapshotStore();
-    meta = replaceId === null ? await store.create(picked) : await store.replace(replaceId, picked);
-  } catch (err) {
-    reportCopyFailure(session, copyFailure(err));
-    return;
-  }
-  // Listed as soon as it exists: the entry is the way to reopen, replace or remove it, even if it then fails to open.
-  useOpenStore.getState().addRecent(copyEntry(meta));
-  await getState().openCopy(meta.id);
-}
-
 export function createFileStore(session: Session): StoreApi<FileStoreState> {
   return createStore<FileStoreState>()((set, get) => ({
     project: null,
@@ -308,7 +213,6 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
     errorsCleared: 0,
     source: null,
     fs: null,
-    pendingReplace: null,
     projectPath: null,
     extendsBase: undefined,
 
@@ -582,80 +486,6 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       return { ok: true };
     },
 
-    // -----------------------------------------------------------------------
-    // Persistence UI methods (C7)
-    // -----------------------------------------------------------------------
-
-    pickCopy: async (files) => {
-      let picked: PickedCopy;
-      try {
-        const { selectProjectFiles } = await import('../shell/snapshot');
-        const selection = await selectProjectFiles(files);
-        if (!selection.ok) {
-          reportCopyFailure(session, selection.reason);
-          return;
-        }
-        picked = selection;
-        const existing = await (await snapshotStore()).findByName(picked.name);
-        if (existing.length > 0) {
-          _pendingPick = picked;
-          set({ pendingReplace: { name: picked.name, existing } });
-          return;
-        }
-      } catch (err) {
-        // After an update the banner explains it (AppUpdatedBanner).
-        if (useUiStore.getState().appUpdated) return;
-        reportCopyFailure(session, copyFailure(err));
-        return;
-      }
-      await copyAndOpen(session, picked, null);
-    },
-
-    resolveReplace: async (choice) => {
-      const pending = get().pendingReplace;
-      const picked = _pendingPick;
-      // Cleared before anything else, so the prompt closes once, whatever the choice.
-      _pendingPick = null;
-      set({ pendingReplace: null });
-      if (!pending || !picked || choice === 'cancel') return;
-      // Copies of one name are listed newest first; Replace refreshes the newest, the one the prompt names.
-      await copyAndOpen(session, picked, choice === 'replace' ? pending.existing[0].id : null);
-    },
-
-    openCopy: async (copyId) => {
-      let store: SnapshotStore;
-      let opened: Awaited<ReturnType<SnapshotStore['open']>>;
-      try {
-        store = await snapshotStore();
-        opened = await store.open(copyId);
-      } catch (err) {
-        if (useUiStore.getState().appUpdated) return;
-        reportCopyFailure(session, `Couldn't open the copy: ${err instanceof Error ? err.message : String(err)}`);
-        return;
-      }
-      if (!opened.ok) {
-        useOpenStore.getState().removeRecent(copyPath(copyId));
-        // What is left of it (its record, or files the browser kept) goes too. Failing that changes nothing
-        // the person sees: the copy is gone either way.
-        await store.remove(copyId).catch((err: unknown) => console.error('[fileStore] Removing a gone copy failed:', err));
-        reportCopyFailure(session, COPY_GONE_TEXT);
-        return;
-      }
-      await get().openProject(opened.source);
-    },
-
-    removeCopy: async (copyId) => {
-      try {
-        await (await snapshotStore()).remove(copyId);
-      } catch (err) {
-        if (useUiStore.getState().appUpdated) return;
-        // The entry stays, so removing can be tried again.
-        set({ error: `Couldn't remove the copy: ${err instanceof Error ? err.message : String(err)}` });
-        return;
-      }
-      useOpenStore.getState().removeRecent(copyPath(copyId));
-    },
-
     save: async () => {
       const { fs } = get();
       if (!fs) return; // No FileSystem — project guard ensures this is unreachable
@@ -721,11 +551,9 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       }
     },
 
-    cancelOnboarding: () => {
-      // Return to the ProjectGate (App renders it whenever fs === null).
-      // recentProjects is deliberately preserved so the gate still shows
-      // history. No disk cleanup: the misclicked folder was only bound in
-      // memory — archcanvas is created lazily in completeOnboarding().
+    closeProject: () => {
+      // Back to the start screen (App renders ProjectGate whenever fs === null). No disk cleanup: a folder
+      // abandoned at onboarding was only bound in memory, and `archcanvas` is created lazily by completeOnboarding.
       set({
         source: null,
         fs: null,
@@ -737,55 +565,6 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         extendsBase: undefined,
         dirtyCanvases: new Set(),
       });
-    },
-
-    completeOnboarding: async (type, template) => {
-      const { fs } = get();
-      if (!fs) return;
-      // Scaffolding writes `archcanvas/`; a view-only source never gets that far.
-      if (!projectWritable()) return;
-
-      const name = fs.getName();
-
-      // 0. Never write over someone else's main.yaml: one without the project
-      // marker that appeared while the wizard was open is not ours to replace.
-      if (!(await isMissingOrEmpty(fs, MAIN_PATH)) && !isProjectManifest(await fs.readFile(MAIN_PATH))) {
-        set({ status: 'error', error: NOT_A_PROJECT_TEXT });
-        return;
-      }
-
-      // 1. Scaffold archcanvas/
-      if (!(await fs.exists(PROJECT_FOLDER))) {
-        await fs.mkdir(PROJECT_FOLDER);
-      }
-
-      // 2. Write main.yaml
-      if (type === 'template' && template) {
-        // Template path: write the template's canvas data as main.yaml
-        const { applyTemplate } = await import('../core/templates/apply');
-        await applyTemplate(fs, template);
-      } else if (await isMissingOrEmpty(fs, MAIN_PATH)) {
-        // 'blank' and 'agent' never overwrite a main.yaml that has content
-        // (a coding agent may have written one while the wizard was open). A
-        // missing or whitespace-only file is what openProject routes to the wizard.
-        const mainYaml = serializeCanvas({
-          apiVersion: PROJECT_API_VERSION,
-          project: { name, description: '', version: '1.0.0' },
-          nodes: [],
-          edges: [],
-          entities: [],
-        });
-        await fs.writeFile(MAIN_PATH, mainYaml);
-      }
-
-      // 3. Load the project (bypass onboarding checks — user already chose)
-      await get().loadProject(fs);
-
-      // 4. Update recents (only if loaded successfully)
-      if (get().status === 'loaded') {
-        const path = fs.getPath() ?? fs.getName();
-        useOpenStore.getState().addRecent({ name, path });
-      }
     },
   }));
 }

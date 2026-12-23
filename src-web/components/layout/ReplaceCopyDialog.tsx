@@ -9,7 +9,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { clockTime, relativeTime } from '@/lib/relativeTime';
-import { useFileStore } from '@/store/fileStore';
+import { useOpenStore } from '@/shell/openStore';
 
 /**
  * A picked project that already has a copy here: Replace refreshes the newest copy, Keep both adds
@@ -17,8 +17,8 @@ import { useFileStore } from '@/store/fileStore';
  * date, as Recent labels it: how long ago for a single copy, the clock time when there are several.
  */
 export function ReplaceCopyDialog() {
-  const pending = useFileStore((s) => s.pendingReplace);
-  const resolve = (choice: 'replace' | 'keep-both' | 'cancel') => void useFileStore.getState().resolveReplace(choice);
+  const pending = useOpenStore((s) => s.pendingReplace);
+  const resolve = (choice: 'replace' | 'keep-both' | 'cancel') => void useOpenStore.getState().resolveReplace(choice);
   const count = pending?.existing.length ?? 0;
   const newest = pending?.existing[0].copiedAt ?? 0;
   const made = count > 1 ? clockTime(newest) : relativeTime(newest);
