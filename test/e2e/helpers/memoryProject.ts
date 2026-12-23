@@ -54,7 +54,11 @@ async function openWith(
       const under = (dir: string) => [...map.keys()].filter((k) => k.startsWith(dir + '/'));
       const readOnly = detail !== null;
       const writes: string[] = [];
-      w.__writes__ = writes;
+      // A write the app's write gate refuses never reaches this file system: the gate lists it.
+      Object.defineProperty(w, '__writes__', {
+        configurable: true,
+        get: () => [...writes, ...(w.__archcanvas_fileStore__.getState().fs?.refused ?? [])],
+      });
       const refuse = (p: string): never => {
         writes.push(p);
         throw new Error('This project is view only.');

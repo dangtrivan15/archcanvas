@@ -37,6 +37,7 @@ import type { Node } from '@/types';
 import { listNodes } from '@/core/graph/query';
 import { listAllEntities } from '@/core/entity/resolver';
 import { useFileStore } from '@/store/fileStore';
+import { useOpenStore } from '@/shell/openStore';
 import { useProjectWritable } from '@/store/editGate';
 import { NEEDS_CONNECTION, isOnline, useConnectivityStore } from '@/store/connectivityStore';
 import { useRegistryStore } from '@/store/registryStore';
@@ -190,7 +191,7 @@ function createActionProvider(category: string, actions: ActionDef[]): PalettePr
 // ---------------------------------------------------------------------------
 
 const fileActions: ActionDef[] = [
-  { id: 'action:open', title: 'Open…', shortcut: '⌘O', icon: FolderOpen, category: 'File', execute: () => useFileStore.getState().open() },
+  { id: 'action:open', title: 'Open…', shortcut: '⌘O', icon: FolderOpen, category: 'File', execute: () => useOpenStore.getState().open() },
   { id: 'action:save', title: 'Save', shortcut: '⌘S', icon: Save, category: 'File', execute: () => useFileStore.getState().save() },
   { id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
   { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },

@@ -21,7 +21,10 @@ export interface FileSystem {
   deleteFile(path: string): Promise<void>;
 }
 
-/** False for a read-only file system. The one place writability is decided. */
+/**
+ * False for a file system that refuses every write whatever anyone asks (a copy's files, a pinned base). Whether a
+ * project may be written is the session's answer (`Session.canEdit`, and the write gate it puts over the files).
+ */
 export function isWritable(fs: FileSystem): boolean {
   return fs.readOnly !== true;
 }

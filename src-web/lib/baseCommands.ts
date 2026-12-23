@@ -2,11 +2,11 @@ import { useFileStore } from '@/store/fileStore';
 import { usePinActionStore } from '@/store/pinActionStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { useBaseStore, declaredBaseEntry } from '@/store/baseStore';
+import { projectWritable } from '@/store/editGate';
 import { MAIN_CANVAS_FILE } from '@/storage/fileResolver';
 import { PinError, gitHubTreeUrl, parsePin } from '@/storage/pins/pin';
 import { updatePin } from '@/storage/pins/updatePin';
 import type { EnsureDeps } from '@/storage/pins/ensurePin';
-import { isWritable } from '@/platform/fileSystem';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { NEEDS_CONNECTION, isOnline } from '@/store/connectivityStore';
 import { reasonOf } from '@/storage/errorText';
@@ -54,7 +54,7 @@ export async function updatePinnedProject(name: string): Promise<void> {
   const { fs } = useFileStore.getState();
   if (!fs) return;
   usePinActionStore.getState().dismiss();
-  if (!isWritable(fs)) {
+  if (!projectWritable()) {
     usePinActionStore.getState().setError(VIEW_ONLY_TEXT);
     return;
   }

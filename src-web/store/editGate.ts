@@ -1,23 +1,23 @@
+import { defaultSession } from '@/session/bridge';
+import { sourceWritable, type EditGate } from '@/session/session';
 import { useFileStore } from './fileStore';
-import { useDiskSyncStore } from './diskSyncStore';
 
-export type EditRefusal = 'project-view-only' | 'canvas-unreadable';
+export type { EditGate, EditRefusal } from '@/session/session';
 
-const writable = (source: ReturnType<typeof useFileStore.getState>['source']) => !source || source.capabilities.write;
+// The answers here are the session's (`Session.canEdit`). These forms reach the default session, for code that
+// predates sessions; it moves to `session.canEdit()`.
 
 /** False when the project's source can't be written. No project means writable. Read at the moment of use, never cached. */
 export function projectWritable(): boolean {
-  return writable(useFileStore.getState().source);
+  return defaultSession().canEdit().ok;
 }
 
-/** The same answer as `projectWritable`, for components. */
+/** The same answer for the session in context (`useFileStore` reads the provider's), for components. */
 export function useProjectWritable(): boolean {
-  return useFileStore((s) => writable(s.source));
+  return useFileStore((s) => sourceWritable(s.source));
 }
 
-/** The one question every edit asks. The project reason comes first: an unreadable canvas is moot in a view-only project. */
-export function canEdit(canvasId: string): { ok: true } | { ok: false; reason: EditRefusal } {
-  if (!projectWritable()) return { ok: false, reason: 'project-view-only' };
-  if (useDiskSyncStore.getState().readOnly.has(canvasId)) return { ok: false, reason: 'canvas-unreadable' };
-  return { ok: true };
+/** The one question every edit asks: the default session's `canEdit(canvasId)`. */
+export function canEdit(canvasId: string): EditGate {
+  return defaultSession().canEdit(canvasId);
 }

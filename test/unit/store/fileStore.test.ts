@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore';
-import type { RecentProject } from '@/store/fileStore';
+import { useFileStore } from '@/store/fileStore';
+import { useOpenStore, setFilePicker, setLocalStorage } from '@/shell/openStore';
+import type { RecentProject } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas, parseCanvas } from '@/storage/yamlCodec';
@@ -10,6 +11,7 @@ import { useBaseStore } from '@/store/baseStore';
 import { stringify } from 'yaml';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
 import { localFolderSource, memorySource } from '@/platform/projectSource';
+import type { GatedFileSystem } from '@/platform/writeGate';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -68,8 +70,8 @@ describe('fileStore', () => {
       status: 'idle',
       error: null,
       fs: null,
-      recentProjects: [],
     });
+    useOpenStore.setState({ recentProjects: [] });
 
     // Reset injections
     setFilePicker(null);
@@ -125,7 +127,7 @@ describe('fileStore', () => {
       const emptyFs = new InMemoryFileSystem();
       await useFileStore.getState().openProject(memorySource(emptyFs));
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().fs).toBe(emptyFs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(emptyFs);
       expect(useFileStore.getState().error).toBeNull();
     });
 
@@ -361,9 +363,9 @@ describe('fileStore', () => {
       const pickerFs = createSeededFs('Picked Project');
       setFilePicker(createMockPicker(pickerFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
-      expect(useFileStore.getState().fs).toBe(pickerFs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(pickerFs);
       expect(useFileStore.getState().status).toBe('loaded');
       expect(useFileStore.getState().project?.root.data.project?.name).toBe('Picked Project');
     });
@@ -371,7 +373,7 @@ describe('fileStore', () => {
     it('does nothing when user cancels the picker', async () => {
       setFilePicker(createMockPicker(null));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       expect(useFileStore.getState().fs).toBeNull();
       expect(useFileStore.getState().status).toBe('idle');
@@ -382,9 +384,9 @@ describe('fileStore', () => {
       const emptyFs = new InMemoryFileSystem(); // no archcanvas/ → needs_onboarding
       setFilePicker(createMockPicker(emptyFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
-      expect(useFileStore.getState().fs).toBe(emptyFs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(emptyFs);
       expect(useFileStore.getState().status).toBe('needs_onboarding');
     });
 
@@ -393,10 +395,10 @@ describe('fileStore', () => {
       corruptFs.seed({ 'archcanvas/main.yaml': '{{ invalid yaml: [' });
       setFilePicker(createMockPicker(corruptFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       expect(useFileStore.getState().status).toBe('error');
-      expect(useFileStore.getState().recentProjects.length).toBe(0);
+      expect(useOpenStore.getState().recentProjects.length).toBe(0);
     });
 
     it('updates recentProjects after successful open', async () => {
@@ -406,9 +408,9 @@ describe('fileStore', () => {
       const pickerFs = createSeededFs('Recent Test');
       setFilePicker(createMockPicker(pickerFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
-      const recents = useFileStore.getState().recentProjects;
+      const recents = useOpenStore.getState().recentProjects;
       expect(recents.length).toBe(1);
       expect(recents[0].name).toBe('Recent Test');
       expect(recents[0].lastOpened).toBeTruthy();
@@ -421,7 +423,7 @@ describe('fileStore', () => {
       setFilePicker(createMockPicker(pickerFs));
 
       // Open a project first to set fs
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       // Mark something dirty
       useFileStore.getState().markDirty(ROOT_CANVAS_KEY);
@@ -465,9 +467,9 @@ describe('fileStore', () => {
       // Force a re-read by resetting state in a way that triggers loadRecentProjects
       // Since loadRecentProjects is called at store creation time, we test the helper
       // by verifying the round-trip through the store actions
-      useFileStore.setState({ recentProjects: projects });
+      useOpenStore.setState({ recentProjects: projects });
 
-      expect(useFileStore.getState().recentProjects).toEqual(projects);
+      expect(useOpenStore.getState().recentProjects).toEqual(projects);
     });
 
     it('maintains max 5 entries, deduped, most-recent first (C7.6)', async () => {
@@ -480,15 +482,15 @@ describe('fileStore', () => {
         path: `Project ${i}`,
         lastOpened: new Date(2026, 0, 5 - i).toISOString(),
       }));
-      useFileStore.setState({ recentProjects: initialRecents });
+      useOpenStore.setState({ recentProjects: initialRecents });
 
       // Open a 6th project — should push out the last entry (Project 4, the least recent)
       const sixthFs = createSeededFs('New Project');
       setFilePicker(createMockPicker(sixthFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
-      const recents = useFileStore.getState().recentProjects;
+      const recents = useOpenStore.getState().recentProjects;
       expect(recents.length).toBe(5);
       expect(recents[0].name).toBe('New Project');
       // The last entry (Project 4) should be evicted
@@ -505,15 +507,15 @@ describe('fileStore', () => {
         { name: 'Project A', path: 'Project A', lastOpened: '2026-01-02T00:00:00.000Z' },
         { name: 'Project B', path: 'Project B', lastOpened: '2026-01-01T00:00:00.000Z' },
       ];
-      useFileStore.setState({ recentProjects: initialRecents });
+      useOpenStore.setState({ recentProjects: initialRecents });
 
       // Re-open Project B — should move to front (dedup by path)
       const bFs = createSeededFs('Project B');
       setFilePicker(createMockPicker(bFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
-      const recents = useFileStore.getState().recentProjects;
+      const recents = useOpenStore.getState().recentProjects;
       expect(recents.length).toBe(2);
       expect(recents[0].name).toBe('Project B');
       expect(recents[1].name).toBe('Project A');
@@ -526,7 +528,7 @@ describe('fileStore', () => {
       const pickerFs = createSeededFs('Stored Project');
       setFilePicker(createMockPicker(pickerFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       const stored = mockStorage.getItem('archcanvas:recentProjects');
       expect(stored).toBeTruthy();
@@ -676,7 +678,7 @@ describe('fileStore — base loading', () => {
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     expect(useBaseStore.getState().status).toBe('ready');
     expect(useBaseStore.getState().version).toBe(version);
   });
@@ -691,7 +693,7 @@ describe('fileStore — base loading', () => {
     expect(useBaseStore.getState().failureKind).toBe('invalid');
     // The user (or an agent) fixes the entry; the disk reload calls loadProject with the same filesystem.
     await app.writeFile('archcanvas/main.yaml', pinned(REV_A));
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     expect(baseNodes()).toEqual(['api']);
   });
@@ -706,7 +708,7 @@ describe('fileStore — base loading', () => {
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
     reachable = true;
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
   });
 
@@ -720,7 +722,7 @@ describe('fileStore — base loading', () => {
     expect(baseNodes()).toEqual(['api']);
     const version = useBaseStore.getState().version;
     await app.writeFile('archcanvas/main.yaml', pinned(REV_B));
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     await vi.waitFor(() => expect(useBaseStore.getState().version).toBeGreaterThan(version));
     expect(useBaseStore.getState().status).toBe('ready');
     expect(baseNodes()).toEqual(['api', 'web']);
@@ -746,7 +748,7 @@ describe('fileStore — base loading', () => {
         nodes: [{ id: 'x', add: true, type: 'data/database' }],
       }),
     );
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     expect(useFileStore.getState().project!.root.data.nodes!.map((n) => n.id)).toEqual(['x']);
     expect(useBaseStore.getState().status).toBe('ready');
     expect(useBaseStore.getState().version).toBe(version);
@@ -759,7 +761,7 @@ describe('fileStore — base loading', () => {
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
     await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'archcanvas/v1', extends: 'platform', projects: { platform: { path: 'platform' } } }));
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     await vi.waitFor(() => expect(useBaseStore.getState().baseName).toBe('platform'));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     expect(useBaseStore.getState().version).toBeGreaterThan(version);
@@ -770,7 +772,7 @@ describe('fileStore — base loading', () => {
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'archcanvas/v1', project: { name: 'App' }, nodes: [{ id: 'x', type: 'data/database' }] }));
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     expect(useBaseStore.getState().status).toBe('idle');
   });
 });

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useFileStore, setLocalStorage } from '@/store/fileStore';
+import { useFileStore } from '@/store/fileStore';
+import { useOpenStore, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { getTemplateById } from '@/core/templates/loader';
 import { parseCanvas } from '@/storage/yamlCodec';
@@ -26,9 +27,9 @@ describe('fileStore.completeOnboarding with template', () => {
       status: 'idle',
       error: null,
       fs: null,
-      recentProjects: [],
       projectPath: null,
     });
+    useOpenStore.setState({ recentProjects: [] });
   });
 
   it('creates a project from a template', async () => {
@@ -36,7 +37,7 @@ describe('fileStore.completeOnboarding with template', () => {
     useFileStore.setState({ fs, status: 'needs_onboarding' });
 
     const template = getTemplateById('microservices')!;
-    await useFileStore.getState().completeOnboarding('template', template);
+    await useOpenStore.getState().completeOnboarding('template', template);
 
     // Should have loaded the project
     expect(useFileStore.getState().status).toBe('loaded');
@@ -48,7 +49,7 @@ describe('fileStore.completeOnboarding with template', () => {
     useFileStore.setState({ fs, status: 'needs_onboarding' });
 
     const template = getTemplateById('serverless')!;
-    await useFileStore.getState().completeOnboarding('template', template);
+    await useOpenStore.getState().completeOnboarding('template', template);
 
     const content = await fs.readFile('archcanvas/main.yaml');
     const { data } = parseCanvas(content);
@@ -61,7 +62,7 @@ describe('fileStore.completeOnboarding with template', () => {
     useFileStore.setState({ fs, status: 'needs_onboarding' });
 
     const template = getTemplateById('microservices')!;
-    await useFileStore.getState().completeOnboarding('template', template);
+    await useOpenStore.getState().completeOnboarding('template', template);
 
     const root = useFileStore.getState().project!.root;
     expect(root.data.nodes!.length).toBe(template.canvas.nodes!.length);
@@ -73,9 +74,9 @@ describe('fileStore.completeOnboarding with template', () => {
     useFileStore.setState({ fs, status: 'needs_onboarding' });
 
     const template = getTemplateById('monolith')!;
-    await useFileStore.getState().completeOnboarding('template', template);
+    await useOpenStore.getState().completeOnboarding('template', template);
 
-    const recents = useFileStore.getState().recentProjects;
+    const recents = useOpenStore.getState().recentProjects;
     expect(recents.length).toBeGreaterThan(0);
   });
 
@@ -84,7 +85,7 @@ describe('fileStore.completeOnboarding with template', () => {
     useFileStore.setState({ fs, status: 'needs_onboarding' });
 
     const template = getTemplateById('event-driven')!;
-    await useFileStore.getState().completeOnboarding('template', template);
+    await useOpenStore.getState().completeOnboarding('template', template);
 
     expect(useFileStore.getState().status).toBe('loaded');
   });

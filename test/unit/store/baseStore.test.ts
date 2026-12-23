@@ -16,8 +16,7 @@ import { createRegistry } from '@/core/registry/core';
 import { loadBuiltins } from '@/core/registry/loader';
 import { useRegistryStore } from '@/store/registryStore';
 import { PinError, parsePin } from '@/storage/pins/pin';
-import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
-import { memorySource } from '@/platform/projectSource';
+import { memorySource, snapshotSource } from '@/platform/projectSource';
 
 const y = (d: Record<string, unknown>) => stringify(d);
 
@@ -277,11 +276,17 @@ describe('baseStore — pinned bases', () => {
     return app;
   }
 
+  /** The open project becomes a view-only copy of `app`: the session's source says so. */
+  function viewOnly(app: InMemoryFileSystem) {
+    const copy = snapshotSource(app, 'app', 'copied just now');
+    useFileStore.setState({ source: copy, fs: copy.fs });
+  }
+
   beforeEach(() => {
     indexedDB.deleteDatabase('archcanvas');
     useBaseStore.getState().setOpenerOverride(null);
     useBaseStore.getState().reset();
-    useFileStore.setState({ project: null, fs: null, status: 'idle', extendsBase: undefined, dirtyCanvases: new Set() });
+    useFileStore.setState({ project: null, source: null, fs: null, status: 'idle', extendsBase: undefined, dirtyCanvases: new Set() });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -333,13 +338,13 @@ describe('baseStore — pinned bases', () => {
     expect(fake.requests.some((r) => r.includes('/git/blobs/'))).toBe(false);
   });
 
-  it('reaches not-saved for a read-only fs whose base copy is missing, without any request', async () => {
+  it('reaches not-saved for a view-only copy whose base copy is missing, without any request', async () => {
     const fake = github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } });
     const app = await openApp(pin('core'));
     expect(useBaseStore.getState().status).toBe('ready');
     await app.deleteFile(`${copyOf('core')}/archcanvas/complete.json`);
     const before = fake.requests.length;
-    useFileStore.setState({ fs: readOnlyFileSystem(app) });
+    viewOnly(app);
     await useBaseStore.getState().load();
     const s = useBaseStore.getState();
     expect(s.status).toBe('not-saved');
@@ -349,10 +354,10 @@ describe('baseStore — pinned bases', () => {
     expect(fake.requests.length).toBe(before);
   });
 
-  it('a read-only fs loads an intact vendored base', async () => {
+  it('a view-only copy loads an intact vendored base', async () => {
     github({ core: { commits: { [REV_A]: { 'archcanvas/main.yaml': coreYaml } } } });
     const app = await openApp(pin('core'));
-    useFileStore.setState({ fs: readOnlyFileSystem(app) });
+    viewOnly(app);
     await useBaseStore.getState().load();
     expect(useBaseStore.getState().status).toBe('ready');
   });

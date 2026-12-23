@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFileStore } from '@/store/fileStore';
+import { useOpenStore } from '@/shell/openStore';
 import { Shine } from '@/components/ui/shine';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { X } from 'lucide-react';
@@ -30,8 +31,11 @@ import { duration, ease } from '@/lib/motion';
  */
 export function ProjectGate() {
   const status = useFileStore((s) => s.status);
-  const error = useFileStore((s) => s.error);
-  const recentProjects = useFileStore((s) => s.recentProjects);
+  const sessionError = useFileStore((s) => s.error);
+  // The card shows once a failure has put the screen in its error state, and any failure after it: the page's
+  // failure to reach a project, else the project's own load failure.
+  const error = useOpenStore((s) => (s.errorCard || status === 'error' ? s.error : null)) ?? (status === 'error' ? sessionError : null);
+  const recentProjects = useOpenStore((s) => s.recentProjects);
   const sharedNames = sharedCopyNames(recentProjects);
   const actionFired = useRef(false);
   const prefersReduced = useReducedMotion();
@@ -62,52 +66,43 @@ export function ProjectGate() {
           const { getHandle, removeHandle, requestHandlePermission } = await import('../../platform/handleStore');
           const handle = await getHandle(openKey).finally(() => removeHandle(openKey).catch(() => {})); // one use
           if (!handle) {
-            useFileStore.setState({
-              status: 'error',
-              error: 'The folder to open did not reach this tab. Choose it again with Open….',
-            });
+            useOpenStore.getState().reportLoadFailure(
+              'The folder to open did not reach this tab. Choose it again with Open….',
+            );
             return;
           }
           // Granted in the tab where it was picked; the grant holds for the whole site.
           const perm = await requestHandlePermission(handle);
           if (perm !== 'granted') {
-            useFileStore.setState({ status: 'error', error: 'Permission denied for this project folder.' });
+            useOpenStore.getState().reportLoadFailure('Permission denied for this project folder.');
             return;
           }
           const { WebFileSystem } = await import('../../platform/webFileSystem');
-          await useFileStore.getState().openPickedFolder(localFolderSource(new WebFileSystem(handle)));
+          await useOpenStore.getState().openPickedFolder(localFolderSource(new WebFileSystem(handle)));
         } catch (err) {
-          useFileStore.setState({
-            status: 'error',
-            error: `Couldn't open the folder: ${err instanceof Error ? err.message : String(err)}`,
-          });
+          useOpenStore.getState().reportLoadFailure(
+            `Couldn't open the folder: ${err instanceof Error ? err.message : String(err)}`,
+          );
         }
       } else if (recentKey) {
         try {
           const { getHandle, requestHandlePermission } = await import('../../platform/handleStore');
           const handle = await getHandle(recentKey);
           if (!handle) {
-            useFileStore.setState({
-              status: 'error',
-              error: 'Recent project no longer accessible.',
-            });
+            useOpenStore.getState().reportLoadFailure('Recent project no longer accessible.');
             return;
           }
           const perm = await requestHandlePermission(handle);
           if (perm !== 'granted') {
-            useFileStore.setState({
-              status: 'error',
-              error: 'Permission denied for this project folder.',
-            });
+            useOpenStore.getState().reportLoadFailure('Permission denied for this project folder.');
             return;
           }
           const { WebFileSystem } = await import('../../platform/webFileSystem');
           await useFileStore.getState().openProject(localFolderSource(new WebFileSystem(handle)));
         } catch (err) {
-          useFileStore.setState({
-            status: 'error',
-            error: `Failed to open recent project: ${err instanceof Error ? err.message : String(err)}`,
-          });
+          useOpenStore.getState().reportLoadFailure(
+            `Failed to open recent project: ${err instanceof Error ? err.message : String(err)}`,
+          );
         }
       }
     })();
@@ -156,7 +151,7 @@ export function ProjectGate() {
 
         {/* Error banner */}
         <AnimatedBanner
-          visible={status === 'error' && !!error}
+          visible={!!error}
           variant="error"
           className="w-80 rounded-md border px-4 py-3 text-sm"
         >
@@ -184,7 +179,7 @@ export function ProjectGate() {
             <Shine enableOnHover color="white" opacity={0.15} duration={800}>
               <button
                 className="w-64 rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:opacity-50"
-                onClick={() => useFileStore.getState().open()}
+                onClick={() => useOpenStore.getState().open()}
                 disabled={status === 'loading'}
               >
                 Open a folder to view
@@ -200,7 +195,7 @@ export function ProjectGate() {
             <Shine enableOnHover color="white" opacity={0.15} duration={800}>
               <button
                 className="w-64 rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:opacity-50"
-                onClick={() => useFileStore.getState().open()}
+                onClick={() => useOpenStore.getState().open()}
                 disabled={status === 'loading'}
               >
                 <span>Open{'\u2026'}</span>
@@ -230,7 +225,7 @@ export function ProjectGate() {
                 <button
                   key={rp.path}
                   className="w-full rounded-md px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent/40 disabled:opacity-50"
-                  onClick={() => useFileStore.getState().openRecent(rp.path)}
+                  onClick={() => useOpenStore.getState().openRecent(rp.path)}
                   disabled={status === 'loading'}
                 >
                   <span className="block truncate">{rp.name}</span>
@@ -272,7 +267,7 @@ function RecentCopy({
       <button
         className="min-w-0 flex-1 px-3 py-2 text-left text-sm text-foreground disabled:opacity-50"
         title={copiedAt === undefined ? undefined : `Copied ${new Date(copiedAt).toLocaleString()}`}
-        onClick={() => useFileStore.getState().openCopy(copyId)}
+        onClick={() => useOpenStore.getState().openCopy(copyId)}
         disabled={disabled}
       >
         <span className="block truncate">{name}</span>
@@ -285,7 +280,7 @@ function RecentCopy({
         aria-label={when === undefined ? `Remove ${name}` : `Remove ${name}, copied ${when}`}
         title="Remove this copy"
         className="flex shrink-0 items-center justify-center rounded-md px-2 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50 pointer-coarse:min-w-11"
-        onClick={() => useFileStore.getState().removeCopy(copyId)}
+        onClick={() => useOpenStore.getState().removeCopy(copyId)}
         disabled={disabled}
       >
         <X className="h-4 w-4" aria-hidden />

@@ -133,14 +133,13 @@ async function clickCheckForUpdates(page: Page) {
 async function seedOneInstalledType(page: Page, remoteStatus: 'online' | 'offline') {
   await page.waitForFunction(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const state = (window as any).__archcanvas_registryStore__?.getState();
-    return state?.status === 'ready' && state.remoteStatus === 'online';
+    const w = window as any;
+    return w.__archcanvas_registryStore__?.getState().status === 'ready' && w.__archcanvas_registryStatus__?.getState().remoteStatus === 'online';
   });
   await page.evaluate((status) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__archcanvas_registryStore__.setState({
-      remoteInstalledVersions: new Map([['acme/widget', '1.0.0']]),
-      remoteStatus: status,
-    });
+    const w = window as any;
+    w.__archcanvas_registryStore__.setState({ remoteInstalledVersions: new Map([['acme/widget', '1.0.0']]) });
+    w.__archcanvas_registryStatus__.setState({ remoteStatus: status });
   }, remoteStatus);
 }

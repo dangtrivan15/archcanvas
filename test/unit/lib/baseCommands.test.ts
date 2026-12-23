@@ -9,9 +9,8 @@ import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { openDB, STORE_NAME } from '@/platform/handleStore';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
-import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
-import { memorySource } from '@/platform/projectSource';
+import { memorySource, snapshotSource } from '@/platform/projectSource';
 import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 
 const OLD = 'a'.repeat(40);
@@ -36,6 +35,12 @@ async function open(rev: string, dirty = false) {
   return fs;
 }
 
+/** The open project becomes a view-only copy of `fs`: the session's source says so. */
+function viewOnly(fs: InMemoryFileSystem) {
+  const copy = snapshotSource(fs, 'app', 'copied just now');
+  useFileStore.setState({ source: copy, fs: copy.fs } as never);
+}
+
 describe('base commands', () => {
   const applyBatch = vi.fn(async () => {});
   const realApply = useDiskSyncStore.getState().applyBatch;
@@ -50,7 +55,7 @@ describe('base commands', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     useDiskSyncStore.setState({ applyBatch: realApply } as never);
-    useFileStore.setState({ dirtyCanvases: new Set(), error: null });
+    useFileStore.setState({ dirtyCanvases: new Set(), error: null, source: null });
     usePinActionStore.getState().dismiss();
   });
 
@@ -75,9 +80,9 @@ describe('base commands', () => {
     expect(usePinActionStore.getState().error).toBeNull();
   });
 
-  it('Update refuses on a read-only fs, writes nothing and makes no request', async () => {
+  it('Update refuses in a view-only project, writes nothing and makes no request', async () => {
     const fs = await open(OLD);
-    useFileStore.setState({ fs: readOnlyFileSystem(fs) } as never);
+    viewOnly(fs);
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     await updatePinnedProject('core');
@@ -105,7 +110,7 @@ describe('base commands', () => {
 
   it('Update offline in a view-only project says view only: coming back online would not help', async () => {
     const fs = await open(OLD);
-    useFileStore.setState({ fs: readOnlyFileSystem(fs) } as never);
+    viewOnly(fs);
     useConnectivityStore.setState({ online: false });
     try {
       await updatePinnedProject('core');

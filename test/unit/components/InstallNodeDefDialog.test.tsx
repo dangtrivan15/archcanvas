@@ -4,6 +4,7 @@ import { InstallNodeDefDialog } from '@/components/InstallNodeDefDialog';
 import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
+import { defaultSession } from '@/session';
 
 // ---------------------------------------------------------------------------
 // Store mocks
@@ -48,16 +49,13 @@ function setRegistryState(patch: Partial<typeof registryState>) {
 }
 
 vi.mock('@/store/registryStore', () => ({
-  useRegistryStore: Object.assign(
-    vi.fn((selector?: (s: typeof registryState) => unknown) =>
-      selector ? selector(registryState) : registryState,
-    ),
-    {
-      getState: () => ({
-        installRemoteNodeDef: mockInstallRemoteNodeDef,
-      }),
-    },
+  useRegistryStore: vi.fn((selector?: (s: typeof registryState) => unknown) =>
+    selector ? selector(registryState) : registryState,
   ),
+}));
+
+vi.mock('@/shell/registryService', () => ({
+  installRemoteNodeDef: (...args: unknown[]) => mockInstallRemoteNodeDef(...args),
 }));
 
 vi.mock('@/store/fileStore', () => ({
@@ -181,7 +179,9 @@ describe('InstallNodeDefDialog', () => {
       fireEvent.click(screen.getByTestId('install-nodedef-confirm'));
     });
 
-    expect(mockInstallRemoteNodeDef).toHaveBeenCalledWith(mockFs, aSummary);
+    expect(mockInstallRemoteNodeDef).toHaveBeenCalledWith(expect.anything(), mockFs, aSummary);
+    // The session in context (compared by identity: a deep compare would build its stores).
+    expect(mockInstallRemoteNodeDef.mock.lastCall?.[0]).toBe(defaultSession());
   });
 
   it('calls close after successful install', async () => {

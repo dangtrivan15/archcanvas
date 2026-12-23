@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useProjectWritable } from '@/store/editGate';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
-import { getServiceWorkerSignals, subscribeServiceWorker } from '@/platform/serviceWorker';
+import { getServiceWorkerSignals, subscribeServiceWorker } from '@/shell/serviceWorker';
 
 /** Shown, as the reason, on anything that only works with a connection while offline. */
 export const NEEDS_CONNECTION = 'Needs a connection';

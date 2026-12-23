@@ -34,7 +34,7 @@ async function newFromTemplate(template: ArchTemplate) {
   // Refuse before touching anything: a failed write would replace the loaded project with an error screen.
   // The refusal shows in the file error banner, which leaves the project on screen.
   if (!projectWritable()) {
-    useFileStore.setState({ error: VIEW_ONLY_TEXT });
+    useFileStore.setState({ error: VIEW_ONLY_TEXT, errorsRaised: useFileStore.getState().errorsRaised + 1 });
     return;
   }
   const fs = useFileStore.getState().fs;
@@ -51,6 +51,7 @@ async function newFromTemplate(template: ArchTemplate) {
     console.error('[templates] Failed to apply template:', err);
     useFileStore.setState({
       status: 'error',
+      errorsRaised: useFileStore.getState().errorsRaised + 1,
       error: `Failed to apply template: ${err instanceof Error ? err.message : String(err)}`,
     });
   }

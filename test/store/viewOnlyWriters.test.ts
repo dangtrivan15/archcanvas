@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useFileStore, setLocalStorage } from '@/store/fileStore';
+import { useFileStore } from '@/store/fileStore';
+import { useOpenStore, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource, NO_PROJECT_TEXT, VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { watchProjectFiles, watchProjectTypes } from '@/store/diskSyncWatch';
@@ -40,8 +41,9 @@ function mockStorage(): Storage {
 function reset() {
   useFileStore.setState({
     project: null, dirtyCanvases: new Set(), status: 'idle', error: null,
-    fs: null, source: null, recentProjects: [], projectPath: null,
+    fs: null, source: null, projectPath: null,
   });
+  useOpenStore.setState({ recentProjects: [] });
 }
 
 function spy(fs: FileSystem) {
@@ -88,7 +90,7 @@ describe('writers on a view-only source', () => {
   it('completeOnboarding refuses and writes nothing', async () => {
     const { source, writeCount } = await snapshot({});
     useFileStore.setState({ source, fs: source.fs, status: 'needs_onboarding' });
-    await useFileStore.getState().completeOnboarding('blank');
+    await useOpenStore.getState().completeOnboarding('blank');
     expect(writeCount()).toBe(0);
     expect(useFileStore.getState().status).toBe('needs_onboarding');
   });

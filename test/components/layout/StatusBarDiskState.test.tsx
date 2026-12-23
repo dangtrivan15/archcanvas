@@ -25,11 +25,17 @@ vi.mock('@/store/registryStore', () => ({
     vi.fn((selector) =>
       selector({
         builtinCount: 0, projectLocalCount: 0, overrides: [], loadErrors: [],
-        availableUpdates: new Map(), pinnedVersions: new Map(), remoteStatus: 'unknown', communityTotalCount: 0,
+        availableUpdates: new Map(),
       }),
     ),
     { getState: () => ({ setInherited: () => {}, initialize: () => Promise.resolve() }) },
   ),
+  // The session's types store, as the project's open and base reset reach it.
+  createTypesStore: () => ({
+    getState: () => ({ setInherited: () => {}, initialize: () => Promise.resolve() }),
+    setState: () => {},
+    subscribe: () => () => {},
+  }),
   computeEffectiveUpdateCount: () => 0,
 }));
 vi.mock('@/store/uiStore', () => ({

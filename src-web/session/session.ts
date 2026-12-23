@@ -13,7 +13,9 @@ import { createCanvasStore, type CanvasStoreState } from '@/store/canvasStore';
 import { createGraphStore, type GraphStoreState } from '@/store/graphStore';
 import { createBaseStore, type BaseStoreState } from '@/store/baseStore';
 import { createFileStore, type FileStoreState } from '@/store/fileStore';
+import { createTypesStore, type RegistryStoreState } from '@/store/registryStore';
 import { createDiskSyncStore, type DiskSyncState } from '@/store/diskSyncStore';
+import type { ProjectSource } from '@/platform/projectSource';
 
 /** One zustand store per key, each holding one open project's state. */
 export interface SessionStores {
@@ -32,6 +34,7 @@ export interface SessionStores {
   base: StoreApi<BaseStoreState>;
   diskSync: StoreApi<DiskSyncState>;
   file: StoreApi<FileStoreState>;
+  types: StoreApi<RegistryStoreState>;
 }
 
 /**
@@ -54,11 +57,29 @@ const builders: { [K in keyof SessionStores]: (session: Session) => SessionStore
   base: (s) => createBaseStore(s),
   diskSync: (s) => createDiskSyncStore(s),
   file: (s) => createFileStore(s),
+  types: (s) => createTypesStore(s),
 };
+
+/** Why an edit is refused. */
+export type EditRefusal = 'project-view-only' | 'canvas-unreadable';
+
+/** Whether an edit may go ahead, and if not, why. */
+export type EditGate = { ok: true } | { ok: false; reason: EditRefusal };
+
+/** The project half of `Session.canEdit`: no project, or a source that can be written. */
+export function sourceWritable(source: ProjectSource | null): boolean {
+  return !source || source.capabilities.write;
+}
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
 export interface Session extends SessionStores {
   readonly id: string;
+  /**
+   * The one answer to "can this be edited?", read from the session's current source at the moment of asking,
+   * never cached. With a canvas, that canvas too: the disk sync may hold it unreadable. The project reason comes
+   * first: an unreadable canvas is moot in a view-only project. No project means editable.
+   */
+  canEdit(canvasId?: string): EditGate;
   /** Registers cleanup; dispose() runs each once, newest first. */
   own(stop: () => void): void;
   /** Idempotent. Stores keep their last state; nothing the session started keeps running. */
@@ -80,6 +101,13 @@ export function createSession(): Session {
     id: `session-${++lastId}`,
     get disposed() {
       return disposed;
+    },
+    canEdit(canvasId?: string): EditGate {
+      if (!sourceWritable(session.file.getState().source)) return { ok: false, reason: 'project-view-only' };
+      if (canvasId !== undefined && session.diskSync.getState().readOnly.has(canvasId)) {
+        return { ok: false, reason: 'canvas-unreadable' };
+      }
+      return { ok: true };
     },
     own(stop: () => void) {
       if (disposed) stop();

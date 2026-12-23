@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useFileStore, setLocalStorage } from '@/store/fileStore';
+import { useFileStore } from '@/store/fileStore';
+import { useOpenStore, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 
@@ -23,9 +24,9 @@ function resetStore() {
     status: 'idle',
     error: null,
     fs: null,
-    recentProjects: [],
     projectPath: null,
   });
+  useOpenStore.setState({ recentProjects: [] });
 }
 
 describe('onboarding: archcanvas is created only after a choice (invariant)', () => {
@@ -50,7 +51,7 @@ describe('onboarding: archcanvas is created only after a choice (invariant)', ()
     await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().status).toBe('needs_onboarding');
 
-    useFileStore.getState().cancelOnboarding();
+    useOpenStore.getState().cancelOnboarding();
 
     // App renders <ProjectGate/> whenever fs === null.
     expect(useFileStore.getState().fs).toBeNull();
@@ -62,13 +63,11 @@ describe('onboarding: archcanvas is created only after a choice (invariant)', ()
   });
 
   it('cancelling preserves recentProjects so the gate still shows history', () => {
-    useFileStore.setState({
-      recentProjects: [{ name: 'Prev', path: '/prev', lastOpened: '2026-01-01T00:00:00.000Z' }],
-    });
+    useOpenStore.setState({ recentProjects: [{ name: 'Prev', path: '/prev', lastOpened: '2026-01-01T00:00:00.000Z' }] });
 
-    useFileStore.getState().cancelOnboarding();
+    useOpenStore.getState().cancelOnboarding();
 
-    expect(useFileStore.getState().recentProjects).toHaveLength(1);
+    expect(useOpenStore.getState().recentProjects).toHaveLength(1);
   });
 
   it('positive control: choosing Blank Canvas DOES create archcanvas', async () => {
@@ -76,7 +75,7 @@ describe('onboarding: archcanvas is created only after a choice (invariant)', ()
     await useFileStore.getState().openProject(memorySource(fs));
     expect(await fs.exists('archcanvas')).toBe(false);
 
-    await useFileStore.getState().completeOnboarding('blank');
+    await useOpenStore.getState().completeOnboarding('blank');
 
     // Creation is bound to the choice — folder exists once, and only once,
     // an onboarding option is selected.

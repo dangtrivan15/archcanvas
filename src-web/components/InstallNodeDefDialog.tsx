@@ -10,6 +10,8 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useUiStore } from '@/store/uiStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { installRemoteNodeDef } from '@/shell/registryService';
+import { useSession } from '@/session';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryActionBlock } from '@/store/connectivityStore';
 
@@ -18,6 +20,7 @@ export function InstallNodeDefDialog() {
   const summary = useUiStore((s) => s.pendingInstall);
   const close = useUiStore((s) => s.closeInstallNodeDefDialog);
   const fs = useFileStore((s) => s.fs);
+  const session = useSession();
   const builtinKeys = useRegistryStore((s) => s.builtinKeys);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,9 +50,7 @@ export function InstallNodeDefDialog() {
     setInstalling(true);
     setError(null);
     try {
-      await useRegistryStore
-        .getState()
-        .installRemoteNodeDef(fs, displaySummary);
+      await installRemoteNodeDef(session, fs, displaySummary);
       close();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Install failed');

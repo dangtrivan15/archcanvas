@@ -23,6 +23,7 @@ import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { useRegistryStore } from '@/store/registryStore';
+import { startRegistryService } from '@/shell/registryService';
 import { useFileStore } from '@/store/fileStore';
 import { watchProjectFiles, watchProjectTypes } from '@/store/diskSyncWatch';
 import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout, watchWindowWidth } from '@/store/uiStore';
@@ -82,6 +83,8 @@ export function App() {
   useEffect(() => {
     // Fast startup: builtins only (no fs needed)
     useRegistryStore.getState().initialize();
+    // The registry status poll, and each project's registry follow-up work.
+    const stopRegistryService = startRegistryService();
 
     const unwatchProjectFiles = watchProjectFiles();
     // Opening a project loads its own types (fileStore.loadProject); once it is open, watch them.
@@ -90,7 +93,7 @@ export function App() {
     return () => {
       unwatchProjectTypes();
       unwatchProjectFiles();
-      useRegistryStore.getState().disposeRemoteStatus();
+      stopRegistryService();
     };
   }, []);
 

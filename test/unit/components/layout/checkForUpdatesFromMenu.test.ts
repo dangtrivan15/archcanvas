@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useRegistryStore } from '@/store/registryStore';
+import { useRegistryStatusStore } from '@/shell/registryService';
 import { useUiStore } from '@/store/uiStore';
 import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -8,9 +9,6 @@ import { checkForUpdatesFromMenu } from '@/components/layout/checkForUpdatesFrom
 
 const installed = (n: number) =>
   new Map(Array.from({ length: n }, (_, i) => [`acme/t${i}`, '1.0.0'] as const));
-
-/** The store's own update check, restored before each test because some tests replace it. */
-const realCheckForUpdates = useRegistryStore.getState().checkForUpdates;
 
 /** The registry's check-updates endpoint answers with these updates. */
 function registryAnswers(updates: Array<{ namespace: string; name: string; latestVersion: string }>) {
@@ -28,11 +26,9 @@ describe('Registry › Check for Updates', () => {
     useRegistryStore.setState({
       remoteInstalledVersions: new Map(),
       availableUpdates: new Map(),
-      pinnedVersions: new Map(),
       updatesCheckStatus: 'idle',
-      remoteStatus: 'online',
-      checkForUpdates: realCheckForUpdates,
     } as never);
+    useRegistryStatusStore.setState({ pinnedVersions: new Map(), remoteStatus: 'online' });
   });
 
   afterEach(() => {
@@ -66,7 +62,8 @@ describe('Registry › Check for Updates', () => {
   });
 
   it('says the registry could not be reached when the check fails, though the last ping said online', async () => {
-    useRegistryStore.setState({ remoteInstalledVersions: installed(1), remoteStatus: 'online' } as never);
+    useRegistryStore.setState({ remoteInstalledVersions: installed(1) } as never);
+    useRegistryStatusStore.setState({ remoteStatus: 'online' });
     registryUnreachable();
     await checkForUpdatesFromMenu();
     expect(useUiStore.getState().notification).toEqual({
@@ -76,7 +73,8 @@ describe('Registry › Check for Updates', () => {
   });
 
   it('reports what the check found though the last ping said offline', async () => {
-    useRegistryStore.setState({ remoteInstalledVersions: installed(1), remoteStatus: 'offline' } as never);
+    useRegistryStore.setState({ remoteInstalledVersions: installed(1) } as never);
+    useRegistryStatusStore.setState({ remoteStatus: 'offline' });
     registryAnswers([{ namespace: 'acme', name: 't0', latestVersion: '2.0.0' }]);
     await checkForUpdatesFromMenu();
     expect(useUiStore.getState().notification).toEqual({ type: 'success', message: '1 update available.' });

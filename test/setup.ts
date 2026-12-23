@@ -24,8 +24,8 @@ if (typeof realFetch === "function") {
 // "supported" (the common Chromium case) so existing fileStore/store tests
 // that inject a mock FilePicker via setFilePicker() — and don't care about
 // real browser capability detection — aren't affected by the unsupported-
-// browser gate in fileStore.open(). Tests that specifically exercise the
-// unsupported-browser path (e.g. ProjectGate, fileStore.open() guard tests)
+// browser gate in openStore.open(). Tests that specifically exercise the
+// unsupported-browser path (e.g. ProjectGate, openStore.open() guard tests)
 // delete this in their own beforeEach/test and restore it in afterEach.
 if (typeof window !== "undefined" && !("showDirectoryPicker" in window)) {
   (window as unknown as { showDirectoryPicker: () => Promise<unknown> }).showDirectoryPicker =

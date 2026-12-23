@@ -13,8 +13,9 @@ import { waitForViewportToSettle } from './e2e-helpers';
  * network. Each writer and fetcher has its own gate and its own tests; these fail when a gate on the path from
  * opening a copy to browsing it stops holding.
  *
- * - The write spy records every write *attempt* on the project's file system in `window.__writes__`. A
- *   view-only file system refuses a write before storage sees it, so only attempts show a missed gate.
+ * - The write spy records every write *attempt* on the project's file system in `window.__writes__`, the ones
+ *   the app's write gate refused included. A view-only file system refuses a write before storage sees it, so
+ *   only attempts show a missed gate.
  * - The network guard records every request to another origin and lets none leave the machine. Before the
  *   project is handed to the app, the website's start-up registry call (answered by the offline registry
  *   fixture) and a copy's base download at pick time are the shell's. From then on there must be none.
@@ -98,14 +99,19 @@ async function reload(page: Page, guard: NetworkGuard) {
 /**
  * From the moment the app is handed a project, before it reads a byte: the guard counts later requests as
  * the project's, and every write attempt on the project's file system goes to `window.__writes__`. The file
- * system object is patched in place, so every holder of it sees the spy (the registry keeps its own).
+ * system object is patched in place, under the write gate the app puts in front of it; a write the gate
+ * refuses never reaches it, so `__writes__` also lists the gate's refusals.
  */
 async function spyOnOpen(page: Page): Promise<void> {
   await page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const w = window as any;
-    w.__writes__ = [];
     const store = w.__archcanvas_fileStore__;
+    const attempts: string[] = [];
+    Object.defineProperty(w, '__writes__', {
+      configurable: true,
+      get: () => [...attempts, ...(store.getState().fs?.refused ?? [])],
+    });
     const open = store.getState().openProject;
     store.setState({
       openProject: async (source: { fs: Record<string, (...args: unknown[]) => unknown> }) => {
@@ -114,7 +120,7 @@ async function spyOnOpen(page: Page): Promise<void> {
         for (const method of ['writeFile', 'mkdir', 'deleteFile']) {
           const write = fs[method];
           fs[method] = (at: unknown, ...rest: unknown[]) => {
-            w.__writes__.push(`${method} ${at}`);
+            attempts.push(`${method} ${at}`);
             return write.call(fs, at, ...rest);
           };
         }
@@ -169,7 +175,7 @@ const fromMemory: Opening = {
   picks: false,
   async open(page, guard, _testInfo, drop = []) {
     guard.opening();
-    // Its file system records each write attempt in `window.__writes__` itself.
+    // The helper lists each write attempt in `window.__writes__`.
     await openViewOnlyMemoryProject(page, fixtureFiles(drop), 'storefront');
   },
 };
@@ -201,7 +207,7 @@ const storedCopy = (page: Page) =>
   });
 
 /** A store, through the hook the app gives tests. */
-const store = (page: Page, name: 'fileStore' | 'registryStore') =>
+const store = (page: Page, name: 'fileStore' | 'registryStore' | 'registryStatus') =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   page.evaluateHandle((n) => (window as any)[`__archcanvas_${n}__`], name);
 
@@ -275,14 +281,15 @@ async function toggleTheme(page: Page, touch: boolean) {
  */
 async function expectNothingWrittenOrRequested(page: Page, guard: NetworkGuard, via: Opening) {
   if (via.picks) {
-    // The spy is on the file system the app reads the project through: the app was handed it by openProject.
+    // The spy is on the file system the app reads the project through, under its write gate: the app was
+    // handed it by openProject.
     const spied = await (await store(page, 'fileStore')).evaluate(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (s) => s.getState().source.fs === (window as any).__spiedFs__,
+      (s) => s.getState().source.fs.inner === (window as any).__spiedFs__,
     );
     expect(spied).toBe(true);
   }
-  const registry = await store(page, 'registryStore');
+  const registry = await store(page, 'registryStatus');
   await registry.evaluate((s) => s.setState({ remoteStatus: 'unknown' }));
   await page.clock.fastForward('05:01');
   // A poll that ran has set the status ('checking', then the answer): this one is the test's own.

@@ -1,0 +1,257 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import {
+  useOpenStore,
+  setSnapshotStore,
+  setLocalStorage,
+  COPY_NO_SPACE_TEXT,
+} from '@/shell/openStore';
+import { currentSession } from '@/shell/currentSession';
+import { ProjectGate } from '@/components/layout/ProjectGate';
+import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { memorySource, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
+import { TemplatePickerDialogWrapper } from '@/components/templates/TemplatePickerDialogWrapper';
+import { App } from '@/App';
+import { serializeCanvas } from '@/storage/yamlCodec';
+import { createSnapshotStore, memorySnapshotRoot, type CopyMeta, type MetaStore } from '@/shell/snapshot';
+import { pick } from '../../shell/snapshot/pickedFiles';
+import type { GatedFileSystem } from '@/platform/writeGate';
+
+const template = {
+  id: 't', name: 'T', description: '', tags: [],
+  canvas: { project: { name: 'T' }, nodes: [], edges: [], entities: [] },
+};
+vi.mock('@/components/templates/TemplatePickerDialog', () => ({
+  TemplatePickerDialog: ({ onSelect }: { onSelect: (t: unknown) => Promise<void> }) => (
+    <button onClick={() => void onSelect(template)}>Pick template</button>
+  ),
+}));
+
+// The page's side of copies, the replace prompt and onboarding.
+
+const file = currentSession().file;
+
+const SHOP = serializeCanvas({
+  apiVersion: 'archcanvas/v1',
+  project: { name: 'Shop' },
+  nodes: [{ id: 'api', type: 'compute/service' }],
+} as never);
+
+function mockStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value); },
+    removeItem: (key: string) => { store.delete(key); },
+    clear: () => { store.clear(); },
+    get length() { return store.size; },
+    key: (index: number) => [...store.keys()][index] ?? null,
+  };
+}
+
+let records: Map<string, CopyMeta>;
+let root: InMemoryFileSystem;
+const meta: MetaStore = {
+  get: async (id) => records.get(id),
+  put: async (m) => void records.set(m.id, { ...m }),
+  delete: async (id) => void records.delete(id),
+  list: async () => [...records.values()],
+};
+const offline = (() => Promise.reject(new Error('no network in this test'))) as typeof fetch;
+const shopFolder = () => pick({ 'shop/archcanvas/main.yaml': SHOP, 'shop/README.md': '# shop' });
+
+beforeEach(() => {
+  file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null, source: null, projectPath: null });
+  useOpenStore.setState({ recentProjects: [], error: null, errorCard: false, pendingReplace: null });
+  setLocalStorage(mockStorage());
+  records = new Map();
+  root = new InMemoryFileSystem('origin');
+  setSnapshotStore(createSnapshotStore({
+    root: async () => memorySnapshotRoot(root),
+    meta,
+    ensure: { fetch: offline, tokenFor: async () => undefined },
+  }));
+});
+
+afterEach(() => {
+  setSnapshotStore(null);
+  setLocalStorage(null);
+  vi.restoreAllMocks();
+});
+
+describe('copy pick, replace prompt, replace or keep both', () => {
+  it('a second pick of the same project asks first; Replace refreshes the copy, Keep both adds one', async () => {
+    await useOpenStore.getState().pickCopy(shopFolder());
+    const first = useOpenStore.getState().recentProjects.filter((r) => r.kind === 'copy');
+    expect(first).toHaveLength(1);
+    expect(file.getState().status).toBe('loaded');
+
+    await useOpenStore.getState().pickCopy(shopFolder());
+    expect(useOpenStore.getState().pendingReplace?.name).toBe('Shop');
+    expect(useOpenStore.getState().recentProjects.filter((r) => r.kind === 'copy')).toHaveLength(1);
+
+    await useOpenStore.getState().resolveReplace('replace');
+    expect(useOpenStore.getState().pendingReplace).toBeNull();
+    expect(useOpenStore.getState().recentProjects.filter((r) => r.kind === 'copy')).toHaveLength(1);
+
+    await useOpenStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().resolveReplace('keep-both');
+    expect(useOpenStore.getState().recentProjects.filter((r) => r.kind === 'copy')).toHaveLength(2);
+
+    await useOpenStore.getState().pickCopy(shopFolder());
+    await useOpenStore.getState().resolveReplace('cancel');
+    expect(useOpenStore.getState().pendingReplace).toBeNull();
+    expect(useOpenStore.getState().recentProjects.filter((r) => r.kind === 'copy')).toHaveLength(2);
+  });
+});
+
+describe('a copy failure', () => {
+  it('shows on the start screen, with the session idle', async () => {
+    const store = createSnapshotStore({
+      root: async () => memorySnapshotRoot(root),
+      meta: { ...meta, put: async () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } },
+      ensure: { fetch: offline, tokenFor: async () => undefined },
+    });
+    setSnapshotStore(store);
+
+    await useOpenStore.getState().pickCopy(shopFolder());
+
+    expect(useOpenStore.getState().error).toBe(COPY_NO_SPACE_TEXT);
+    expect(useOpenStore.getState().errorCard).toBe(true);
+    expect(file.getState().status).toBe('idle');
+    expect(file.getState().error).toBeNull();
+    render(<ProjectGate />);
+    expect(screen.getByRole('alert')).toHaveTextContent(COPY_NO_SPACE_TEXT);
+    expect(screen.queryByText('Loading project...')).toBeNull();
+  });
+
+  it('with a project open shows in the banner and leaves the project loaded', async () => {
+    const existing = new InMemoryFileSystem('Existing');
+    existing.seed({ 'archcanvas/main.yaml': SHOP });
+    await file.getState().openProject(memorySource(existing));
+    await useOpenStore.getState().openCopy('missing-id');
+
+    expect(file.getState().status).toBe('loaded');
+    expect(file.getState().error).toBeNull();
+    expect(useOpenStore.getState().errorCard).toBe(false);
+    render(<FileErrorBanner />);
+    expect(screen.getByText('This copy is gone — pick the folder again')).toBeTruthy();
+  });
+});
+
+describe('onboarding', () => {
+  async function toOnboarding(name = 'Fresh') {
+    const fs = new InMemoryFileSystem(name);
+    await file.getState().openProject(memorySource(fs));
+    expect(file.getState().status).toBe('needs_onboarding');
+    return fs;
+  }
+
+  it('cancelOnboarding returns to the start screen with the session reset and recents kept', async () => {
+    await toOnboarding();
+    useOpenStore.setState({
+      recentProjects: [{ name: 'Prev', path: '/prev', lastOpened: '2026-01-01T00:00:00.000Z' }],
+      error: 'stale',
+      errorCard: true,
+    });
+
+    useOpenStore.getState().cancelOnboarding();
+
+    expect(file.getState().fs).toBeNull();
+    expect(file.getState().source).toBeNull();
+    expect(file.getState().status).toBe('idle');
+    expect(file.getState().project).toBeNull();
+    expect(file.getState().projectPath).toBeNull();
+    expect(useOpenStore.getState().recentProjects).toHaveLength(1);
+    expect(useOpenStore.getState().error).toBeNull();
+  });
+
+  it('completeOnboarding writes through the session fs and adds a recent', async () => {
+    const fs = await toOnboarding('Fresh');
+
+    await useOpenStore.getState().completeOnboarding('blank');
+
+    expect(await fs.exists('archcanvas/main.yaml')).toBe(true);
+    expect(file.getState().status).toBe('loaded');
+    expect(useOpenStore.getState().recentProjects.map((r) => r.name)).toEqual(['Fresh']);
+  });
+});
+
+describe('a stale page error', () => {
+  it('clears when a copy opens', async () => {
+    useOpenStore.getState();
+    useOpenStore.setState({ error: 'Permission denied. Please try again.', errorCard: false });
+    await useOpenStore.getState().pickCopy(shopFolder());
+    expect(file.getState().status).toBe('loaded');
+    expect(useOpenStore.getState().error).toBeNull();
+  });
+
+  it('clears when a template is applied through the template picker', async () => {
+    const fs = new InMemoryFileSystem('Tpl');
+    fs.seed({ 'archcanvas/main.yaml': SHOP });
+    await file.getState().openProject(memorySource(fs));
+    useOpenStore.setState({ error: 'Permission denied. Please try again.', errorCard: false });
+    render(<TemplatePickerDialogWrapper />);
+
+    fireEvent.click(screen.getByText('Pick template'));
+
+    await waitFor(() => expect(useOpenStore.getState().error).toBeNull());
+    expect(file.getState().status).toBe('loaded');
+  });
+});
+
+describe('a copy failure with a project still bound', () => {
+  it('after a failed load shows the card with its message, not the old workbench', async () => {
+    const first = new InMemoryFileSystem('First');
+    first.seed({ 'archcanvas/main.yaml': SHOP });
+    await file.getState().openProject(memorySource(first));
+    // A second open fails to load: status 'error', the first project's fs still bound.
+    const broken = new InMemoryFileSystem('Broken');
+    broken.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nnodes: [oops' });
+    await file.getState().openProject(memorySource(broken));
+    expect(file.getState().status).toBe('error');
+    expect((file.getState().fs as GatedFileSystem).inner).toBe(first);
+
+    setSnapshotStore(createSnapshotStore({
+      root: async () => memorySnapshotRoot(root),
+      meta: { ...meta, put: async () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } },
+      ensure: { fetch: offline, tokenFor: async () => undefined },
+    }));
+    await useOpenStore.getState().pickCopy(shopFolder());
+
+    expect(file.getState().status).not.toBe('idle');
+    expect(file.getState().status).toBe('error');
+    render(<App />);
+    expect(screen.getByRole('alert')).toHaveTextContent(COPY_NO_SPACE_TEXT);
+  });
+});
+
+describe('onboarding failures replace a stale page error', () => {
+  it('a main.yaml that is not ours shows onboarding\'s message', async () => {
+    const fs = new InMemoryFileSystem('Fresh');
+    await file.getState().openProject(memorySource(fs));
+    fs.seed({ 'archcanvas/main.yaml': 'name: someone else\n' });
+    useOpenStore.setState({ error: "Couldn't open the folder: stale", errorCard: true });
+
+    await useOpenStore.getState().completeOnboarding('blank');
+
+    expect(useOpenStore.getState().error).toBeNull();
+    expect(file.getState().error).toBe(NOT_A_PROJECT_TEXT);
+  });
+
+  it('a load that fails shows the load message', async () => {
+    const fs = new InMemoryFileSystem('Fresh');
+    await file.getState().openProject(memorySource(fs));
+    useOpenStore.setState({ error: "Couldn't open the folder: stale", errorCard: true });
+    vi.spyOn(file.getState(), 'loadProject').mockImplementation(async () => {
+      file.setState({ status: 'error', error: 'load failed' });
+    });
+
+    await useOpenStore.getState().completeOnboarding('blank');
+
+    expect(useOpenStore.getState().error).toBeNull();
+    expect(useOpenStore.getState().errorCard).toBe(false);
+    expect(file.getState().error).toBe('load failed');
+  });
+});

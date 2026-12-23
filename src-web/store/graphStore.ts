@@ -31,7 +31,6 @@ import {
 import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCanvases';
 import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
 import { isSessionFile } from '@/storage/sessionFiles';
-import { useRegistryStore } from './registryStore';
 import type { Session } from '@/session';
 import { defaultSession, sessionStore } from '@/session/bridge';
 import { canEdit } from './editGate';
@@ -83,8 +82,8 @@ function resolveCanvas(session: Session, canvasId: string): ResolveResult {
 }
 
 // null → undefined: engine accepts NodeDefRegistry | undefined
-function getRegistry() {
-  return useRegistryStore.getState().registry ?? undefined;
+function getRegistry(session: Session) {
+  return session.types.getState().registry ?? undefined;
 }
 
 /**
@@ -112,7 +111,7 @@ function patchCtx(session: Session, canvasId: string, patch: Canvas): PatchCtx |
   const combined = getCombined(canvasId);
   const base = session.base.getState().canvases.get(canvasId);
   if (!combined || !base) return undefined;
-  return { patch, base, combined, registry: getRegistry() };
+  return { patch, base, combined, registry: getRegistry(session) };
 }
 
 /** Whether `canvasId` is an extending project's own patch file (edited as it is when the base is not ready). */
@@ -227,7 +226,7 @@ function ensureOwnPatchIn(session: Session, canvasId: string, check?: Check): En
     cur = up.parent;
   }
 
-  const refused = check?.({ patch: {} as unknown as Canvas, base, combined, registry: getRegistry() });
+  const refused = check?.({ patch: {} as unknown as Canvas, base, combined, registry: getRegistry(session) });
   if (refused) return refused;
 
   for (const { id, ref, parent } of chain) {
@@ -417,7 +416,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
       const add = () => {
         const resolved = resolveCanvas(session, canvasId);
         if (resolved.error) return resolved.error;
-        return applyResult(session, canvasId, engineAddNode(resolved.data, created(session, canvasId, node), getRegistry()));
+        return applyResult(session, canvasId, engineAddNode(resolved.data, created(session, canvasId, node), getRegistry(session)));
       };
       return node.position ? withPins(session, canvasId, add) : add();
     },
@@ -440,7 +439,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
       }
       const result = target.ctx
         ? patchUpdateNode(target.ctx, nodeId, updates)
-        : engineUpdateNode(target.data, nodeId, updates, getRegistry());
+        : engineUpdateNode(target.data, nodeId, updates, getRegistry(session));
       return applyResult(session, canvasId, result);
     },
 
@@ -448,7 +447,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
 
     setMembership(canvasId, changes, positions) {
       const dry = (ctx: PatchCtx | undefined, data: Canvas) => (zoneId: string, contains: string[]) =>
-        ctx ? patchUpdateNode(ctx, zoneId, { contains }) : engineUpdateNode(data, zoneId, { contains }, getRegistry());
+        ctx ? patchUpdateNode(ctx, zoneId, { contains }) : engineUpdateNode(data, zoneId, { contains }, getRegistry(session));
       // Checked before ensureOwnPatch creates anything, then again on the real target.
       const target = resolveEdit(session, canvasId, (ctx) =>
         refuseMembership(session, canvasId, ctx.combined.canvas, changes, positions, dry(ctx, ctx.patch), true));
@@ -490,7 +489,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
       const target = resolveEdit(session, canvasId, (ctx) => failure(patchAddEdge(ctx, { ...edge, add: true } as Edge)));
       if (target.error) return target.error;
       const stamped = created(session, canvasId, edge);
-      const result = target.ctx ? patchAddEdge(target.ctx, stamped) : engineAddEdge(target.data, stamped, getRegistry());
+      const result = target.ctx ? patchAddEdge(target.ctx, stamped) : engineAddEdge(target.data, stamped, getRegistry(session));
       return applyResult(session, canvasId, result);
     },
 
@@ -540,7 +539,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
       const resolved = resolveEdit(session, parentCanvasId, (ctx) => {
         const clash = patchCheckNewId(ctx, input.id);
         if (clash) return clash;
-        if (!getRegistry()?.resolve(input.type)) {
+        if (!getRegistry(session)?.resolve(input.type)) {
           return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
         }
         const fileRefusal = refuseFileName(session, input.fileName);
@@ -560,7 +559,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
       }
 
       // 2. Validate type against registry
-      const registry = getRegistry();
+      const registry = getRegistry(session);
       const nodeDef = registry?.resolve(input.type);
       if (!nodeDef) {
         return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
@@ -590,7 +589,7 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
 
       // 5. Add RefNode to parent canvas
       const refNode = created(session, parentCanvasId, { id: input.id, ref: fileName } as Node);
-      const engineResult = engineAddNode(resolved.data, refNode, getRegistry());
+      const engineResult = engineAddNode(resolved.data, refNode, getRegistry(session));
 
       // 6. Apply result (marks parent dirty + pushes undo patches)
       const applied = applyResult(session, parentCanvasId, engineResult);

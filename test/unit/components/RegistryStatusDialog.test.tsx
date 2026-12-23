@@ -35,7 +35,6 @@ let registryState: Record<string, unknown> = {
   registry: null,
   lockfile: null,
   availableUpdates: new Map<string, string>(),
-  pinnedVersions: new Map<string, string>(),
 };
 
 vi.mock('@/store/uiStore', () => ({
@@ -48,8 +47,6 @@ vi.mock('@/store/registryStore', () => ({
     {
       getState: () => ({
         reloadProjectLocal: mockReloadProjectLocal,
-        applyUpdate: vi.fn(),
-        dismissUpdate: vi.fn(),
       }),
     },
   ),

@@ -5,6 +5,7 @@ import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { readOnlyView } from '@/storage/pins/readOnlyView';
 import { localFolderSource, memorySource, snapshotSource } from '@/platform/projectSource';
 import { useFileStore } from '@/store/fileStore';
+import type { GatedFileSystem } from '@/platform/writeGate';
 import { serializeCanvas } from '@/storage/yamlCodec';
 
 function seeded(name: string): InMemoryFileSystem {
@@ -46,11 +47,12 @@ describe('project sources', () => {
     expect(memorySource(readOnlyFileSystem(mem)).capabilities.write).toBe(false);
   });
 
-  it('fileStore keeps the source', async () => {
+  it('fileStore keeps the source, its files behind the session\'s write gate', async () => {
     const fs = new InMemoryFileSystem();
     await useFileStore.getState().openProject(memorySource(fs));
     expect(useFileStore.getState().source?.kind).toBe('memory');
-    expect(useFileStore.getState().fs).toBe(fs);
+    expect(useFileStore.getState().source?.fs).toBe(useFileStore.getState().fs);
+    expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
   });
 
   it('a failed load keeps source and fs together', async () => {
@@ -71,7 +73,7 @@ describe('project sources', () => {
 
     const state = useFileStore.getState();
     expect(state.status).toBe('error');
-    expect(state.fs).toBe(a);
+    expect((state.fs as GatedFileSystem).inner).toBe(a);
     expect(state.source).toBe(sourceA);
     expect(state.source?.fs).toBe(state.fs);
   });

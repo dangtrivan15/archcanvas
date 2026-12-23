@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { useFileStore, setFilePicker, setSnapshotStore, type RecentProject } from '@/store/fileStore';
+import { useFileStore } from '@/store/fileStore';
+import { useOpenStore, setFilePicker, setSnapshotStore, type RecentProject } from '@/shell/openStore';
 import { createSnapshotStore, memorySnapshotRoot, selectProjectFiles, type CopyMeta } from '@/shell/snapshot';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { clockTime } from '@/lib/relativeTime';
@@ -40,17 +41,19 @@ const originalPickerDescriptor = Object.getOwnPropertyDescriptor(
 
 // Tests replace actions with spies; each test starts from the real ones.
 const initialState = useFileStore.getState();
+const initialOpenState = useOpenStore.getState();
 
 beforeEach(() => {
   useFileStore.setState(initialState, true);
+  useOpenStore.setState(initialOpenState, true);
   useFileStore.setState({
     project: null,
     dirtyCanvases: new Set(),
     status: 'idle',
     error: null,
     fs: null,
-    recentProjects: [],
   });
+  useOpenStore.setState({ recentProjects: [] });
   setFilePicker(null);
   // Default to the SUPPORTED (Chromium) path so the gate renders the
   // Open button + Recent list — the assumption every test below relies on.
@@ -133,7 +136,7 @@ describe('ProjectGate', () => {
 
   it('calls fileStore.open() when Open… is clicked', () => {
     const openSpy = vi.fn();
-    useFileStore.setState({ open: openSpy } as any);
+    useOpenStore.setState({ open: openSpy } as any);
 
     render(<ProjectGate />);
     fireEvent.click(screen.getByRole('button', { name: /open…/i }));
@@ -148,7 +151,8 @@ describe('ProjectGate', () => {
   it('does not open anything when there are no URL params', async () => {
     const openProjectMock = vi.fn();
     const openMock = vi.fn();
-    useFileStore.setState({ openProject: openProjectMock, open: openMock } as any);
+    useFileStore.setState({ openProject: openProjectMock } as any);
+    useOpenStore.setState({ open: openMock } as any);
 
     render(<ProjectGate />);
     await Promise.resolve();
@@ -163,7 +167,7 @@ describe('ProjectGate', () => {
     mockGetHandle.mockResolvedValue(handle as any);
     mockRequestPermission.mockResolvedValue('granted');
     const openPickedFolder = vi.fn().mockResolvedValue(undefined);
-    useFileStore.setState({ openPickedFolder } as any);
+    useOpenStore.setState({ openPickedFolder } as any);
     window.history.replaceState({}, '', '/?open=open%3Aabc');
 
     render(<ProjectGate />);
@@ -179,20 +183,22 @@ describe('ProjectGate', () => {
   it('reports a folder that was not handed over for ?open=<key>', async () => {
     mockGetHandle.mockResolvedValue(null);
     const openPickedFolder = vi.fn();
-    useFileStore.setState({ openPickedFolder } as any);
+    useOpenStore.setState({ openPickedFolder } as any);
     window.history.replaceState({}, '', '/?open=open%3Agone');
 
     render(<ProjectGate />);
 
     await waitFor(() =>
-      expect(useFileStore.getState().error).toBe('The folder to open did not reach this tab. Choose it again with Open….'),
+      expect(useOpenStore.getState().error).toBe('The folder to open did not reach this tab. Choose it again with Open….'),
     );
+    expect(useOpenStore.getState().errorCard).toBe(true);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load project');
     expect(openPickedFolder).not.toHaveBeenCalled();
   });
 
   it('no longer opens a picker on load for ?action=open (a tab can only show one after a click)', async () => {
     const openMock = vi.fn();
-    useFileStore.setState({ open: openMock } as any);
+    useOpenStore.setState({ open: openMock } as any);
     window.history.replaceState({}, '', '/?action=open');
 
     render(<ProjectGate />);
@@ -210,12 +216,12 @@ describe('ProjectGate', () => {
   });
 
   it('shows an error that left the start screen as it was (an Open Recent failure), until dismissed', async () => {
-    useFileStore.setState({ status: 'idle', error: 'Permission denied. Please try again.' });
+    useOpenStore.setState({ error: 'Permission denied. Please try again.' });
     render(<ProjectGate />);
     expect(screen.getByText('Permission denied. Please try again.')).toBeTruthy();
     expect(screen.queryByText('Failed to load project')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(useFileStore.getState().error).toBeNull();
+    expect(useOpenStore.getState().error).toBeNull();
   });
 
   it('reopens the stored folder handle for ?recent=<key> after permission is granted', async () => {
@@ -243,8 +249,10 @@ describe('ProjectGate', () => {
     render(<ProjectGate />);
 
     await waitFor(() =>
-      expect(useFileStore.getState().error).toBe('Recent project no longer accessible.'),
+      expect(useOpenStore.getState().error).toBe('Recent project no longer accessible.'),
     );
+    expect(useOpenStore.getState().errorCard).toBe(true);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load project');
     expect(openProjectMock).not.toHaveBeenCalled();
   });
 
@@ -258,8 +266,10 @@ describe('ProjectGate', () => {
     render(<ProjectGate />);
 
     await waitFor(() =>
-      expect(useFileStore.getState().error).toBe('Permission denied for this project folder.'),
+      expect(useOpenStore.getState().error).toBe('Permission denied for this project folder.'),
     );
+    expect(useOpenStore.getState().errorCard).toBe(true);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load project');
     expect(openProjectMock).not.toHaveBeenCalled();
   });
 
@@ -316,7 +326,7 @@ describe('ProjectGate', () => {
 
     it('the folder chosen in the input is copied, and the input is ready for the same folder again', () => {
       const pickCopy = vi.fn().mockResolvedValue(undefined);
-      useFileStore.setState({ pickCopy } as any);
+      useOpenStore.setState({ pickCopy } as any);
       const { container } = render(<ProjectGate />);
       const input = container.querySelector('input[webkitdirectory]') as HTMLInputElement;
       const files = [new File(['x'], 'main.yaml')];
@@ -332,12 +342,11 @@ describe('ProjectGate', () => {
       const openCopy = vi.fn().mockResolvedValue(undefined);
       const removeCopy = vi.fn().mockResolvedValue(undefined);
       const openRecent = vi.fn();
-      useFileStore.setState({
+      useOpenStore.setState({
         openCopy,
         removeCopy,
         openRecent,
-        recentProjects: [copyEntry('c2', NOW - 2 * 3_600_000), copyEntry('c1', NOW - 3 * 86_400_000, 'Docs')],
-      } as any);
+        recentProjects: [copyEntry('c2', NOW - 2 * 3_600_000), copyEntry('c1', NOW - 3 * 86_400_000, 'Docs')] });
 
       render(<ProjectGate />);
 
@@ -360,9 +369,7 @@ describe('ProjectGate', () => {
     it('two copies of one project made within the same minute show their copy times; a copy with its own name keeps "ago"', () => {
       const first = NOW - 30_000;
       const second = NOW - 5_000;
-      useFileStore.setState({
-        recentProjects: [copyEntry('c2', second), copyEntry('c1', first), copyEntry('c0', NOW - 2 * 3_600_000, 'Docs')],
-      } as any);
+      useOpenStore.setState({ recentProjects: [copyEntry('c2', second), copyEntry('c1', first), copyEntry('c0', NOW - 2 * 3_600_000, 'Docs')] });
 
       render(<ProjectGate />);
 
@@ -383,11 +390,10 @@ describe('ProjectGate', () => {
       (window as any).showDirectoryPicker = () => Promise.resolve();
       const openRecent = vi.fn();
       const openCopy = vi.fn();
-      useFileStore.setState({
-        openRecent,
+      useOpenStore.setState({
         openCopy,
-        recentProjects: [{ name: 'Old', path: 'old-folder', lastOpened: '2026-01-01T00:00:00.000Z' }],
-      } as any);
+        openRecent,
+        recentProjects: [{ name: 'Old', path: 'old-folder', lastOpened: '2026-01-01T00:00:00.000Z' }] });
 
       render(<ProjectGate />);
       fireEvent.click(screen.getByText('old-folder'));
@@ -400,7 +406,7 @@ describe('ProjectGate', () => {
     it('the same project picked again asks "Replace the copy of …?" with Replace and Keep both', () => {
       const resolveReplace = vi.fn().mockResolvedValue(undefined);
       const existing = { id: 'c1', name: 'Shop', copiedAt: NOW - 2 * 3_600_000, files: 1 };
-      useFileStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
+      useOpenStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
 
       render(<ProjectGate />);
 
@@ -416,7 +422,7 @@ describe('ProjectGate', () => {
     it('the prompt has a Cancel a tap can reach, focused first', () => {
       const resolveReplace = vi.fn().mockResolvedValue(undefined);
       const existing = { id: 'c1', name: 'Shop', copiedAt: NOW, files: 1 };
-      useFileStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
+      useOpenStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
 
       render(<ProjectGate />);
       const cancel = screen.getByRole('button', { name: 'Cancel' });
@@ -449,15 +455,15 @@ describe('ProjectGate', () => {
       try {
         render(<ProjectGate />);
         await act(() =>
-          useFileStore.getState().pickCopy(pick({ 'shop/archcanvas/main.yaml': `${main}  - { id: db, type: data/database }\n` })),
+          useOpenStore.getState().pickCopy(pick({ 'shop/archcanvas/main.yaml': `${main}  - { id: db, type: data/database }\n` })),
         );
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
         await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-        expect(useFileStore.getState().pendingReplace).toBeNull();
+        expect(useOpenStore.getState().pendingReplace).toBeNull();
         expect(await store.list()).toEqual([first]);
         expect(await root.readFile(`snapshots/${first.id}/archcanvas/main.yaml`)).toBe(main);
-        expect(useFileStore.getState().recentProjects).toEqual([]);
+        expect(useOpenStore.getState().recentProjects).toEqual([]);
         expect(useFileStore.getState().project).toBeNull();
         expect(useFileStore.getState().status).toBe('idle');
       } finally {
@@ -468,7 +474,7 @@ describe('ProjectGate', () => {
     it('with several copies, the prompt gives the clock time of the newest, the one Replace refreshes', () => {
       const newest = { id: 'c2', name: 'Shop', copiedAt: NOW - 5_000, files: 1 };
       const older = { id: 'c1', name: 'Shop', copiedAt: NOW - 30_000, files: 1 };
-      useFileStore.setState({ pendingReplace: { name: 'Shop', existing: [newest, older] } } as any);
+      useOpenStore.setState({ pendingReplace: { name: 'Shop', existing: [newest, older] } } as any);
 
       render(<ProjectGate />);
 
@@ -480,7 +486,7 @@ describe('ProjectGate', () => {
     it('Replace in the prompt replaces', () => {
       const resolveReplace = vi.fn().mockResolvedValue(undefined);
       const existing = { id: 'c1', name: 'Shop', copiedAt: NOW, files: 1 };
-      useFileStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
+      useOpenStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
 
       render(<ProjectGate />);
       fireEvent.click(screen.getByRole('button', { name: 'Replace' }));

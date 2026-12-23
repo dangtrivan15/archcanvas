@@ -145,7 +145,7 @@ describe('the diff views when another project opens', () => {
     const one = plain('one');
     await useFileStore.getState().openProject(memorySource(one));
     showing('HEAD');
-    await useFileStore.getState().loadProject(one);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     expect(useDiffStore.getState().enabled).toBe(true);
     expect(useDiffStore.getState().baselineOwn.size).toBe(1);
   });

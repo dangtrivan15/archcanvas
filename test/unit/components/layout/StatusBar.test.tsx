@@ -47,6 +47,16 @@ vi.mock('@/store/registryStore', () => ({
     [...availableUpdates.entries()].filter(([k, v]) => pinnedVersions.get(k) !== v).length,
 }));
 
+// The registry's page half (pinned versions, remote status, community count) reads the same fake
+// state as the registry store above, so each test sets both halves in one place.
+vi.mock('@/shell/registryService', async () => {
+  const { useRegistryStore: registryHook } = await import('@/store/registryStore');
+  return {
+    useRegistryStatusStore: (selector: (s: unknown) => unknown) =>
+      (registryHook as unknown as (sel: (s: unknown) => unknown) => unknown)(selector),
+  };
+});
+
 const mockOpenRegistryPanel = vi.fn();
 const mockOpenValidationPanel = vi.fn();
 
