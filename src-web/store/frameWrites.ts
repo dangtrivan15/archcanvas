@@ -9,35 +9,34 @@ import { patchCheckNewId } from '@/core/graph/patchEdit';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
 import type { Edge, Node } from '@/types';
 import { viewportDuration } from '@/lib/motion';
-import { getReactFlowInstance } from '@/lib/reactFlowRef';
-import { useCanvasStore } from './canvasStore';
+import type { Session } from '@/session';
 import { getCombined, viewOf } from './combinedCanvas';
-import { canEdit } from './editGate';
 import { getFrameModel } from './frameModel';
-import { useFileStore } from './fileStore';
-import { ensureOwnPatch, useGraphStore } from './graphStore';
-import { useHistoryStore } from './historyStore';
-import { useNodeSizeStore } from './nodeSizeStore';
-import { usePlacementStore } from './placementStore';
+import { ensureOwnPatch } from './graphStore';
 import { writeRefusalText } from './writeRefusal';
-import { useZoneDialogStore, type ZoneDialogAnswer, type ZoneDialogRequest, type ZoneDialogRow } from './zoneDialogStore';
+import type { ZoneDialogAnswer, ZoneDialogRequest, ZoneDialogRow } from './zoneDialogStore';
 
 /** Shows why a zone write was refused, or clears the pill once a write has gone through. */
-function noteWrite(result: EngineResult | null, wrote: boolean): void {
+function noteWrite(session: Session, result: EngineResult | null, wrote: boolean): void {
   const text = result && writeRefusalText(result);
-  if (text) useCanvasStore.getState().setWriteError(text);
-  else if (wrote) useCanvasStore.getState().setWriteError(null);
+  if (text) session.canvas.getState().setWriteError(text);
+  else if (wrote) session.canvas.getState().setWriteError(null);
 }
 
 /**
  * Writes a finished drag and reports it: true when the canvas changed. A refusal sets the "Not
  * saved" pill; a write that changed the canvas clears it.
  */
-export function commitDrop(canvasId: string, positions: ReadonlyMap<string, Point>, changes?: readonly MembershipChange[]): boolean {
-  const before = useFileStore.getState().getCanvas(canvasId)?.data;
-  const result = commitMoves(canvasId, positions, changes);
-  const wrote = result.ok && useFileStore.getState().getCanvas(canvasId)?.data !== before;
-  noteWrite(result, wrote);
+export function commitDrop(
+  session: Session,
+  canvasId: string,
+  positions: ReadonlyMap<string, Point>,
+  changes?: readonly MembershipChange[],
+): boolean {
+  const before = session.file.getState().getCanvas(canvasId)?.data;
+  const result = commitMoves(session, canvasId, positions, changes);
+  const wrote = result.ok && session.file.getState().getCanvas(canvasId)?.data !== before;
+  noteWrite(session, result, wrote);
   return wrote;
 }
 
@@ -46,13 +45,14 @@ export function commitDrop(canvasId: string, positions: ReadonlyMap<string, Poin
  * pushed spot, else the stored position, else the auto-placed spot. A node with none isn't drawn.
  */
 export function displayedBoxes(
+  session: Session,
   canvasId: string,
   model: FrameModel,
 ): { boxes: Map<string, Box>; zoneOrigins: Map<string, Point> } {
-  const { pushed, displayed } = usePlacementStore.getState();
+  const { pushed, displayed } = session.placement.getState();
   const shownPushed = pushed.get(canvasId);
   const shownPlaced = displayed.get(canvasId);
-  const sizes = useNodeSizeStore.getState().sizes.get(canvasId);
+  const sizes = session.nodeSize.getState().sizes.get(canvasId);
   const boxes = new Map<string, Box>();
   const zoneOrigins = new Map<string, Point>();
   for (const n of viewOf(canvasId)?.nodes ?? []) {
@@ -81,11 +81,12 @@ export function movedBy(points: Iterable<[string, Point]>, delta: Point): Map<st
  * (only a drag that leaves the descendant behind), so nothing may be written.
  */
 export function dropOutcome(
+  session: Session,
   canvasId: string,
   model: FrameModel,
   dragged: ReadonlyMap<string, Point>,
 ): { positions: Map<string, Point>; changes: MembershipChange[]; refused: boolean } {
-  const { boxes, zoneOrigins } = displayedBoxes(canvasId, model);
+  const { boxes, zoneOrigins } = displayedBoxes(session, canvasId, model);
   const rects = frameRects(model, boxes, zoneOrigins);
   const dropped = new Map<string, Box>();
   const positions = new Map(dragged);
@@ -111,7 +112,9 @@ export function dropOutcome(
 }
 
 /** One dialog row per change: the node, the zone it leaves and joins, and the trust it ends up under. */
+// `_session` is unused until `viewOf` takes the session; callers already pass it.
 export function describeChanges(
+  _session: Session,
   canvasId: string,
   model: FrameModel,
   changes: readonly MembershipChange[],
@@ -141,14 +144,14 @@ export function describeChanges(
 }
 
 /** Each frame's rectangle where the canvas draws it now. */
-function drawnRects(canvasId: string, model: FrameModel): Map<string, Box> {
-  const { boxes, zoneOrigins } = displayedBoxes(canvasId, model);
+function drawnRects(session: Session, canvasId: string, model: FrameModel): Map<string, Box> {
+  const { boxes, zoneOrigins } = displayedBoxes(session, canvasId, model);
   return frameRects(model, boxes, zoneOrigins);
 }
 
 /** Nodes of the canvas whose position and membership belong to the base. */
-function baseOwnedIds(canvasId: string): Set<string> {
-  const project = useFileStore.getState().project;
+function baseOwnedIds(session: Session, canvasId: string): Set<string> {
+  const project = session.file.getState().project;
   if (!project) return new Set();
   const combined = getCombined(canvasId);
   return new Set(
@@ -156,8 +159,8 @@ function baseOwnedIds(canvasId: string): Set<string> {
   );
 }
 
-function unchanged(canvasId: string): EngineResult {
-  const data = useFileStore.getState().getCanvas(canvasId)?.data ?? viewOf(canvasId);
+function unchanged(session: Session, canvasId: string): EngineResult {
+  const data = session.file.getState().getCanvas(canvasId)?.data ?? viewOf(canvasId);
   if (!data) return { ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId } };
   return { ok: true, data, patches: [], inversePatches: [], warnings: [] };
 }
@@ -174,31 +177,32 @@ function unchanged(canvasId: string): EngineResult {
  * so they make way rather than what was already there.
  */
 export function commitMoves(
+  session: Session,
   canvasId: string,
   positions: ReadonlyMap<string, Point>,
   changes: readonly MembershipChange[] = [],
   created: Iterable<string> = [],
 ): EngineResult {
   const model = getFrameModel(canvasId);
-  const baseIds = baseOwnedIds(canvasId);
+  const baseIds = baseOwnedIds(session, canvasId);
   const joined = new Set(changes.flatMap((ch) => (ch.to === undefined ? [] : [ch.to])));
   const hasMembers = (id: string) => (model?.frames.get(id)?.members.length ?? 0) > 0 || joined.has(id);
   const writable = (id: string) => !baseIds.has(id) && !hasMembers(id);
   const moves = new Map([...positions].filter(([id]) => writable(id)));
   // The frames as drawn before the move (as the drop judged them), for the zones it may leave empty.
   const leaving = new Set(changes.flatMap(({ from }) => (from === undefined || baseIds.has(from) ? [] : [from])));
-  const rectsBefore = model && leaving.size > 0 ? drawnRects(canvasId, model) : undefined;
+  const rectsBefore = model && leaving.size > 0 ? drawnRects(session, canvasId, model) : undefined;
 
   // Before the batch, which holds one canvas: a first edit in a base subsystem also writes its parent.
   // Nothing to move means nothing a canvas without a patch could take, so no patch file is made for it.
   if (moves.size > 0 || changes.length > 0) {
-    const refused = ensureOwnPatch(canvasId);
+    const refused = ensureOwnPatch(session, canvasId);
     if (refused) return refused;
   }
 
-  const graph = useGraphStore.getState();
-  const placement = usePlacementStore.getState();
-  const history = useHistoryStore.getState();
+  const graph = session.graph.getState();
+  const placement = session.placement.getState();
+  const history = session.history.getState();
   history.beginBatch();
   try {
     // The first position write clears the pushed spots, so they are taken now and written below.
@@ -236,11 +240,11 @@ export function commitMoves(
     // Read again: the frames are the ones the move just made.
     const after = getFrameModel(canvasId);
     if (after) {
-      const { boxes, zoneOrigins } = displayedBoxes(canvasId, after);
+      const { boxes, zoneOrigins } = displayedBoxes(session, canvasId, after);
       const first = new Set([...positions.keys(), ...created]);
       for (const [id, p] of resolvePushes(after, boxes, zoneOrigins, baseIds, first)) write(id, p);
     }
-    return last ?? unchanged(canvasId);
+    return last ?? unchanged(session, canvasId);
   } finally {
     history.commitBatch();
   }
@@ -250,8 +254,8 @@ export function commitMoves(
  * The frame each new node would land in, by its box centre, innermost first, as for a drop. Nodes a
  * new zone lists go with that zone, so only the zone is judged, by the box its new members make.
  */
-function landingZones(canvasId: string, model: FrameModel, nodes: readonly Node[]): Map<string, string> {
-  const { boxes, zoneOrigins } = displayedBoxes(canvasId, model);
+function landingZones(session: Session, canvasId: string, model: FrameModel, nodes: readonly Node[]): Map<string, string> {
+  const { boxes, zoneOrigins } = displayedBoxes(session, canvasId, model);
   const rects = frameRects(model, boxes, zoneOrigins);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const listed = (n: Node): string[] =>
@@ -338,16 +342,15 @@ export function viewportToShow(vp: Viewport, size: Size, box: Box, margin = 48):
  * Nodes kept outside a frame land where nobody chose, possibly off screen (a frame bigger than the
  * screen): select them, and bring the first one into view at the current zoom.
  */
-function revealCreated(canvasId: string, nodes: readonly Node[]): void {
+function revealCreated(session: Session, canvasId: string, nodes: readonly Node[]): void {
   const shown = new Map((viewOf(canvasId)?.nodes ?? []).map((n) => [n.id, n]));
   const created = nodes.filter((n) => shown.has(n.id));
   if (created.length === 0) return;
-  useCanvasStore.getState().selectNodes(created.map((n) => n.id));
+  session.canvas.getState().selectNodes(created.map((n) => n.id));
 
   const first = created.find((n) => !isFrameCandidate(n));
   const at = first && shown.get(first.id)!.position;
-  const rf = getReactFlowInstance();
-  const el = document.querySelector<HTMLElement>('[data-testid="main-canvas"]');
+  const { reactFlow: rf, canvasElement: el } = session.view;
   if (!at || !rf || !el) return;
   const { width, height } = el.getBoundingClientRect();
   // Not measured yet: it was only just created.
@@ -361,33 +364,33 @@ function revealCreated(canvasId: string, nodes: readonly Node[]): void {
  * out of every frame. Either is one undo step with the pushes. Resolves to the first refusal or
  * failure, else null; also null, with nothing written, when the dialog is dismissed.
  */
-export async function createInFrames(canvasId: string, nodes: Node[], edges: Edge[]): Promise<EngineResult | null> {
+export async function createInFrames(session: Session, canvasId: string, nodes: Node[], edges: Edge[]): Promise<EngineResult | null> {
   const model = getFrameModel(canvasId);
   // A read-only canvas refuses the create anyway; asking first would only promise a write.
   const landing =
-    model && canEdit(canvasId).ok
-      ? landingZones(canvasId, model, nodes)
+    model && session.canEdit(canvasId).ok
+      ? landingZones(session, canvasId, model, nodes)
       : new Map<string, string>();
   let choice: ZoneDialogAnswer | undefined;
   if (model && landing.size > 0) {
     // Nothing is written before the dialog asks: any change to the canvas dismisses it.
-    choice = await useZoneDialogStore.getState().ask(createRequest(model, nodes, landing));
+    choice = await session.zoneDialog.getState().ask(createRequest(model, nodes, landing));
     if (choice === 'dismissed') return null;
   }
 
   // Before the batch, which holds one canvas, and only when at least one node can be added.
-  const refused = ensureOwnPatch(canvasId, (ctx) => {
+  const refused = ensureOwnPatch(session, canvasId, (ctx) => {
     if (nodes.length === 0) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: '' } };
     const clashes = nodes.map((n) => patchCheckNewId(ctx, n.id));
     return clashes.some((r) => r === null) ? null : clashes[0];
   });
   if (refused) {
-    if (choice === 'confirm') noteWrite(refused, false);
+    if (choice === 'confirm') noteWrite(session, refused, false);
     return refused;
   }
 
-  const graph = useGraphStore.getState();
-  const history = useHistoryStore.getState();
+  const graph = session.graph.getState();
+  const history = session.history.getState();
   let firstFailure: EngineResult | null = null;
   const added = new Set<string>();
   history.beginBatch();
@@ -409,7 +412,7 @@ export async function createInFrames(canvasId: string, nodes: Node[], edges: Edg
         choice === 'confirm'
           ? [...landing].filter(([id]) => added.has(id)).map(([nodeId, to]): MembershipChange => ({ nodeId, to }))
           : undefined;
-      const result = commitMoves(canvasId, new Map(), changes, added);
+      const result = commitMoves(session, canvasId, new Map(), changes, added);
       if (!result.ok) firstFailure ??= result;
     }
   } finally {
@@ -417,8 +420,8 @@ export async function createInFrames(canvasId: string, nodes: Node[], edges: Edg
   }
 
   // Only a refused "Add to <zone>" is the user's to hear about; a failed push after "Keep outside" is not.
-  if (choice === 'confirm') noteWrite(firstFailure, added.size > 0);
-  else if (!firstFailure && added.size > 0) noteWrite(null, true);
-  if (choice === 'decline') revealCreated(canvasId, nodes);
+  if (choice === 'confirm') noteWrite(session, firstFailure, added.size > 0);
+  else if (!firstFailure && added.size > 0) noteWrite(session, null, true);
+  if (choice === 'decline') revealCreated(session, canvasId, nodes);
   return firstFailure;
 }

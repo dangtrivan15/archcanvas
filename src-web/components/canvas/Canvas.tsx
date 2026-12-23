@@ -35,7 +35,7 @@ import { useNavigationStore } from "@/store/navigationStore";
 import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
-import { canEdit, useProjectWritable } from "@/store/editGate";
+import { useProjectWritable } from "@/store/editGate";
 import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
@@ -44,8 +44,8 @@ import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes, layoutGroupsOf 
 import { usePlacementStore } from "@/store/placementStore";
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
-import { setReactFlowInstance } from '@/lib/reactFlowRef';
 import { useSessionView } from './hooks/useSessionView';
+import { useSession } from '@/session';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
@@ -107,6 +107,7 @@ function placeAt(nodes: RFNode<CanvasNodeData>[], held: ReadonlyMap<string, Poin
 }
 
 export function Canvas() {
+  const session = useSession();
   const { nodes: storeNodes, edges, placementPending, autoPlacedCount } = useCanvasRenderer();
   const { diveIn, goUp } = useCanvasNavigation();
   const toolMode = useToolStore((s) => s.mode);
@@ -191,13 +192,13 @@ export function Canvas() {
   const finishDrop = useCallback(
     async (canvasId: string, dragged: ReadonlyMap<string, Point>, held: ReadonlyMap<string, Point> = dragged) => {
       const commit = (positions: ReadonlyMap<string, Point>, changes?: readonly MembershipChange[]) => {
-        if (!commitDrop(canvasId, positions, changes)) restore();
+        if (!commitDrop(session, canvasId, positions, changes)) restore();
       };
       const model = getFrameModel(canvasId);
       // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
       // first would only promise a move that can't be made.
-      if (!model || !canEdit(canvasId).ok) return commit(dragged);
-      const outcome = dropOutcome(canvasId, model, dragged);
+      if (!model || !session.canEdit(canvasId).ok) return commit(dragged);
+      const outcome = dropOutcome(session, canvasId, model, dragged);
       if (outcome.refused) return restore();
       if (outcome.changes.length === 0) return commit(outcome.positions);
 
@@ -205,7 +206,7 @@ export function Canvas() {
       const answer = await useZoneDialogStore.getState().ask({
         kind: 'move',
         title: 'Change zone membership?',
-        rows: describeChanges(canvasId, model, outcome.changes),
+        rows: describeChanges(session, canvasId, model, outcome.changes),
         confirmLabel: 'Move',
         declineLabel: 'Cancel',
       });
@@ -213,7 +214,7 @@ export function Canvas() {
       heldRef.current = null;
       commit(outcome.positions, outcome.changes);
     },
-    [restore],
+    [restore, session],
   );
 
   // -------------------------------------------------------------------------
@@ -221,10 +222,6 @@ export function Canvas() {
   // -------------------------------------------------------------------------
   const reactFlow = useReactFlow();
   const rfStore = useStoreApi();
-
-  useEffect(() => {
-    setReactFlowInstance(reactFlow);
-  }, [reactFlow]);
 
   // ---------------------------------------------------------------------------
   // Auto-fit refs — declared before onNodesChange which references pendingFitRef.
@@ -546,11 +543,11 @@ export function Canvas() {
     }
 
     useCanvasStore.getState().setLayoutError(null);
-    applyLayout(canvasId, positions);
+    applyLayout(session, canvasId, positions);
 
     // Fit view after layout settles
     requestAnimationFrame(() => fitNodes({ duration: viewportDuration(400), padding: 0.15 }));
-  }, [fitNodes]);
+  }, [fitNodes, session]);
 
   useCanvasKeyboard({ onOpenPalette: openPalette, onAutoLayout: handleAutoLayout, onGoUp: goUp });
 

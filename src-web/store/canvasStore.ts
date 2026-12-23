@@ -67,7 +67,7 @@ function withDrawnPositions(session: Session, canvas: Canvas, canvasId: string, 
 
 /** Creates copies the way every new node is created (asking when one lands in a frame), then selects those the canvas now shows. */
 async function createCopies(session: Session, canvasId: string, nodes: Node[], edges: Edge[]): Promise<EngineResult | null> {
-  const result = await createInFrames(canvasId, nodes, edges);
+  const result = await createInFrames(session, canvasId, nodes, edges);
   const shown = new Set((viewOf(canvasId)?.nodes ?? []).map((n) => n.id));
   const copies = nodes.map((n) => n.id).filter((id) => shown.has(id));
   if (copies.length > 0) session.canvas.getState().selectNodes(copies);
@@ -188,7 +188,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       const refused =
         selectedNodeIds.size + selectedEdges.length === 0
           ? null
-          : ensureOwnPatch(canvasId, (ctx) => {
+          : ensureOwnPatch(session, canvasId, (ctx) => {
               const results = [
                 ...[...selectedNodeIds].map((id) => patchRemoveNode(ctx, id)),
                 ...selectedEdges.map((edge) => patchRemoveEdge(ctx, edge)),

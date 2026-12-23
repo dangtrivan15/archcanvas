@@ -57,5 +57,5 @@ export function createNodeFromType(
     position: finalPosition,
   };
 
-  return createInFrames(canvasId, [newNode], []);
+  return createInFrames(session, canvasId, [newNode], []);
 }

@@ -11,6 +11,7 @@ import { usePlacementStore } from '@/store/placementStore';
 import { getCombined } from '@/store/combinedCanvas';
 import { applyLayout } from '@/components/canvas/applyLayout';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
+import { defaultSession } from '@/session/bridge';
 
 enablePatches();
 
@@ -129,7 +130,7 @@ describe('positions in the view shown before the base is ready (1A)', () => {
   it('Auto Layout writes no position for a base entry', () => {
     open(c({ nodes: [{ id: 'api', description: 'mine' }, { id: 'a1', add: true, type: 'compute/service' }] }));
     fallback('failed');
-    applyLayout(ROOT_CANVAS_KEY, new Map([['api', { x: 7, y: 7 }], ['a1', { x: 1, y: 2 }]]));
+    applyLayout(defaultSession(), ROOT_CANVAS_KEY, new Map([['api', { x: 7, y: 7 }], ['a1', { x: 1, y: 2 }]]));
     expect(entry('api').position).toBeUndefined();
     expect(entry('a1').position).toMatchObject({ x: 1, y: 2 });
   });
@@ -173,7 +174,7 @@ describe('Auto Layout on a combined canvas', () => {
     const before = useHistoryStore.getState().undoStack.length;
 
     // What layoutAddedNodes returns: added nodes only. A stray base id writes nothing.
-    applyLayout(ROOT_CANVAS_KEY, new Map([['a1', { x: 1, y: 2 }], ['a2', { x: 3, y: 4 }], ['db', { x: 9, y: 9 }]]));
+    applyLayout(defaultSession(), ROOT_CANVAS_KEY, new Map([['a1', { x: 1, y: 2 }], ['a2', { x: 3, y: 4 }], ['db', { x: 9, y: 9 }]]));
 
     expect(entry('a1').position).toMatchObject({ x: 1, y: 2 });
     expect(entry('a2').position).toMatchObject({ x: 3, y: 4 });

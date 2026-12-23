@@ -32,7 +32,7 @@ import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCa
 import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
 import { isSessionFile } from '@/storage/sessionFiles';
 import type { Session } from '@/session';
-import { defaultSession, sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/bridge';
 import { canEdit } from './editGate';
 import { getCombined } from './combinedCanvas';
 import { isBaseNode } from '@/core/graph/combined';
@@ -193,11 +193,7 @@ const failure = (r: EngineResult): EngineResult | null => (r.ok ? null : r);
  * refused, nothing is created. Does nothing unless the base is ready and
  * `canvasId` is a base canvas this project has no patch for.
  */
-export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | null {
-  return ensureOwnPatchIn(defaultSession(), canvasId, check);
-}
-
-function ensureOwnPatchIn(session: Session, canvasId: string, check?: Check): EngineResult | null {
+export function ensureOwnPatch(session: Session, canvasId: string, check?: Check): EngineResult | null {
   const file = session.file.getState();
   const base = session.base.getState().canvases.get(canvasId);
   const combined = getCombined(canvasId);
@@ -260,7 +256,7 @@ function resolveEdit(
   canvasId: string,
   check?: Check,
 ): { data: Canvas; ctx?: PatchCtx; error?: undefined } | { error: EngineResult } {
-  const refused = ensureOwnPatchIn(session, canvasId, check);
+  const refused = ensureOwnPatch(session, canvasId, check);
   if (refused) return { error: refused };
   const resolved = resolveCanvas(session, canvasId);
   if (resolved.error) return { error: resolved.error };
