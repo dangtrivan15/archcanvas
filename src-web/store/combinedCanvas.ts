@@ -101,6 +101,24 @@ export function useCombined(canvasId: string): Combined | undefined {
 }
 
 /**
+ * The name a canvas shows, for a ref node's label. Returns a string, so a component using it
+ * re-renders only when that name changes. When `enabled` is false nothing is computed and the
+ * base is not subscribed to beyond constant values, so a node that is not a ref never re-renders for it.
+ */
+export function useShownDisplayName(canvasId: string, enabled: boolean): string | undefined {
+  const status = useBaseStore((s) => (enabled ? s.status : undefined));
+  const version = useBaseStore((s) => (enabled ? s.version : undefined));
+  const baseName = useBaseStore((s) => (enabled ? s.baseName : undefined));
+  const canvases = useBaseStore((s) => (enabled ? s.canvases : undefined));
+  return useFileStore((s) => {
+    if (!enabled) return undefined;
+    const base = { status, version, baseName, canvases } as BaseInputs;
+    const shown = combinedOf(s.project, base, canvasId)?.canvas ?? s.getCanvas(canvasId)?.data;
+    return shown?.displayName;
+  });
+}
+
+/**
  * Which of one revision's canvases are patches, and which files some canvas of it
  * names in a `ref`. Read from the revision's own canvases (root first), so a revision
  * other than the open one (HEAD, a disk version) is judged by what it says. A revision
