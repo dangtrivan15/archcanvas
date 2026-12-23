@@ -8,8 +8,25 @@
     <meta name="theme-color" content="#faf4ed" />
     <title>ArchCanvas</title>
     <!--THEME_FLASH_PREVENTION-->
+    <style>
+      /* iPadOS 26 blurs the top of an installed web app unless WebKit's hit test, 4px below the
+         top centre, finds a fixed box that is wide, over 10px tall and opaque. The top bar is
+         rendered by React, too late for the first frame, so this empty band stands in. It
+         paints nothing (background-clip: text with no text) and lets every tap through. */
+      #ios-edge-band {
+        position: fixed;
+        inset: 0 0 auto;
+        height: 12px;
+        background-color: var(--color-background, #faf4ed);
+        -webkit-background-clip: text;
+        background-clip: text;
+        z-index: 2147483647;
+        pointer-events: none;
+      }
+    </style>
   </head>
   <body>
+    <div id="ios-edge-band" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src-web/main.tsx"></script>
   </body>
