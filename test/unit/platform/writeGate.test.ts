@@ -18,7 +18,7 @@ function folder() {
 }
 
 describe('gatedFileSystem', () => {
-  it('refuses every write while mayWrite says no, with the error a read-only file system throws', async () => {
+  it('refuses every write while gateAllows says no, with the error a read-only file system throws', async () => {
     const { inner, writeCount } = folder();
     const gate = gatedFileSystem(inner, () => false);
 
@@ -36,7 +36,7 @@ describe('gatedFileSystem', () => {
     expect(await inner.exists('archcanvas/x.yaml')).toBe(false);
   });
 
-  it('passes every write through while mayWrite says yes', async () => {
+  it('passes every write through while gateAllows says yes', async () => {
     const { inner, writes } = folder();
     const gate = gatedFileSystem(inner, () => true);
 
@@ -52,12 +52,12 @@ describe('gatedFileSystem', () => {
     expect(gate.refused).toEqual([]);
   });
 
-  it('asks mayWrite on every write, never once for all', async () => {
+  it('asks gateAllows on every write, never once for all', async () => {
     const { inner } = folder();
     let allowed = true;
-    const mayWrite = vi.fn(() => allowed);
-    const gate = gatedFileSystem(inner, mayWrite);
-    expect(mayWrite).not.toHaveBeenCalled();
+    const gateAllows = vi.fn(() => allowed);
+    const gate = gatedFileSystem(inner, gateAllows);
+    expect(gateAllows).not.toHaveBeenCalled();
 
     await gate.writeFile('archcanvas/a.yaml', '1');
     allowed = false;
@@ -65,16 +65,16 @@ describe('gatedFileSystem', () => {
     allowed = true;
     await gate.writeFile('archcanvas/c.yaml', '3');
 
-    expect(mayWrite).toHaveBeenCalledTimes(3);
+    expect(gateAllows).toHaveBeenCalledTimes(3);
     expect(await inner.exists('archcanvas/a.yaml')).toBe(true);
     expect(await inner.exists('archcanvas/b.yaml')).toBe(false);
     expect(await inner.exists('archcanvas/c.yaml')).toBe(true);
   });
 
-  it('passes every read through, whatever mayWrite says, without asking it', async () => {
+  it('passes every read through, whatever gateAllows says, without asking it', async () => {
     const { inner } = folder();
-    const mayWrite = vi.fn(() => false);
-    const gate = gatedFileSystem(inner, mayWrite);
+    const gateAllows = vi.fn(() => false);
+    const gate = gatedFileSystem(inner, gateAllows);
 
     expect(gate.getName()).toBe(inner.getName());
     expect(gate.getPath()).toBe(inner.getPath());
@@ -87,7 +87,7 @@ describe('gatedFileSystem', () => {
     expect(await gate.listFilesRecursive('archcanvas', ['nodedefs'])).toEqual(
       await inner.listFilesRecursive('archcanvas', ['nodedefs']),
     );
-    expect(mayWrite).not.toHaveBeenCalled();
+    expect(gateAllows).not.toHaveBeenCalled();
   });
 
   it('carries no read-only flag: whether it writes is only ever the answer of the moment', () => {

@@ -2,7 +2,6 @@ import { useRegistryStore, computeEffectiveUpdateCount } from '@/store/registryS
 import { checkForUpdates, useRegistryStatusStore } from '@/shell/registryService';
 import { currentSession } from '@/shell/currentSession';
 import { useUiStore } from '@/store/uiStore';
-import { projectWritable } from '@/store/editGate';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 
 /**
@@ -14,7 +13,7 @@ export async function checkForUpdatesFromMenu(): Promise<void> {
   ui.openRegistryStatusDialog();
 
   // A view-only project makes no requests, so no check runs; say so rather than "no updates".
-  if (!projectWritable()) {
+  if (!currentSession().canEdit().ok) {
     ui.setNotification({ type: 'error', message: VIEW_ONLY_TEXT });
     return;
   }

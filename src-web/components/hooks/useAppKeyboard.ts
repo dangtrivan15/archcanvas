@@ -5,7 +5,7 @@ import { useUiStore } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
 import { useDiffStore } from '@/store/diffStore';
 import { toggleDiffOverlay } from '@/core/diff/orchestrator';
-import { projectWritable } from '@/store/editGate';
+import { useSession } from '@/session';
 
 /**
  * App-level keyboard shortcuts for persistence operations.
@@ -15,6 +15,7 @@ import { projectWritable } from '@/store/editGate';
  * Contracts: C10.1–C10.5
  */
 export function useAppKeyboard() {
+  const session = useSession();
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -128,7 +129,7 @@ export function useAppKeyboard() {
       if (e.key === 's' && !e.shiftKey) {
         e.preventDefault();
         // A view-only project has nothing to save; ⌘S does nothing rather than showing a refusal.
-        if (projectWritable()) useFileStore.getState().save();
+        if (session.canEdit().ok) useFileStore.getState().save();
         return;
       }
 
@@ -142,5 +143,5 @@ export function useAppKeyboard() {
 
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [session]);
 }

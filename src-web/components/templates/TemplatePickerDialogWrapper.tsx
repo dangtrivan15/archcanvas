@@ -1,6 +1,6 @@
 import { useUiStore } from '@/store/uiStore';
 import { useFileStore } from '@/store/fileStore';
-import { projectWritable } from '@/store/editGate';
+import { useSession, type Session } from '@/session';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { TemplatePickerDialog } from './TemplatePickerDialog';
 import type { ArchTemplate } from '@/core/templates/schema';
@@ -12,9 +12,10 @@ import type { ArchTemplate } from '@/core/templates/schema';
 export function TemplatePickerDialogWrapper() {
   const open = useUiStore((s) => s.showTemplatePickerDialog);
   const close = useUiStore((s) => s.closeTemplatePickerDialog);
+  const session = useSession();
 
   async function handleSelect(template: ArchTemplate) {
-    await newFromTemplate(template);
+    await newFromTemplate(session, template);
     close();
   }
 
@@ -30,10 +31,10 @@ export function TemplatePickerDialogWrapper() {
 /**
  * Applies a template to the current project in-place.
  */
-async function newFromTemplate(template: ArchTemplate) {
+async function newFromTemplate(session: Session, template: ArchTemplate) {
   // Refuse before touching anything: a failed write would replace the loaded project with an error screen.
   // The refusal shows in the file error banner, which leaves the project on screen.
-  if (!projectWritable()) {
+  if (!session.canEdit().ok) {
     useFileStore.setState({ error: VIEW_ONLY_TEXT, errorsRaised: useFileStore.getState().errorsRaised + 1 });
     return;
   }

@@ -1,6 +1,5 @@
 import { createStore, type StoreApi } from 'zustand';
 import { applyPatches, enablePatches, type Patch } from 'immer';
-import { canEdit } from './editGate';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
 
@@ -15,8 +14,8 @@ interface HistoryEntry {
 }
 
 /** A view-only project, or a canvas whose file on disk can't be read, refuses edits, undo and redo included. */
-function isReadOnly(canvasId: string): boolean {
-  return !canEdit(canvasId).ok;
+function isReadOnly(session: Session, canvasId: string): boolean {
+  return !session.canEdit(canvasId).ok;
 }
 
 export interface HistoryStoreState {
@@ -130,7 +129,7 @@ export function createHistoryStore(session: Session): StoreApi<HistoryStoreState
       if (undoStack.length === 0) return;
 
       const entry = undoStack[undoStack.length - 1];
-      if (isReadOnly(entry.canvasId)) return;
+      if (isReadOnly(session, entry.canvasId)) return;
       const canvas = session.file.getState().getCanvas(entry.canvasId);
       if (!canvas) return;
 
@@ -158,7 +157,7 @@ export function createHistoryStore(session: Session): StoreApi<HistoryStoreState
       if (redoStack.length === 0) return;
 
       const entry = redoStack[redoStack.length - 1];
-      if (isReadOnly(entry.canvasId)) return;
+      if (isReadOnly(session, entry.canvasId)) return;
       const canvas = session.file.getState().getCanvas(entry.canvasId);
       if (!canvas) return;
 

@@ -134,7 +134,7 @@ function onTypesLoad(session: Session, { fs, writable }: TypesLoad): void {
 
 /** Refuses a write to a view-only project before anything is tried. The session answers for `fs`. */
 function requireWritable(session: Session, fs: FileSystem): void {
-  if (!session.file.getState().mayWrite(fs)) throw new Error(VIEW_ONLY_TEXT);
+  if (!session.canEdit(fs).ok) throw new Error(VIEW_ONLY_TEXT);
 }
 
 export async function installRemoteNodeDef(session: Session, fs: FileSystem, summary: RemoteNodeDefRef): Promise<void> {
@@ -182,7 +182,7 @@ export async function checkForUpdates(session: Session, signal?: AbortSignal): P
   const types = session.types;
   // A view-only project makes no requests, whoever asks (the menu included).
   const fs = types.getState().projectFs();
-  if (fs && !session.file.getState().mayWrite(fs)) return;
+  if (fs && !session.canEdit(fs).ok) return;
   const { remoteInstalledVersions } = types.getState();
   if (remoteInstalledVersions.size === 0) return;
   types.setState({ updatesCheckStatus: 'checking' });

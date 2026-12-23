@@ -17,6 +17,7 @@ import { createFileStore, type FileStoreState } from '@/store/fileStore';
 import { createTypesStore, type RegistryStoreState } from '@/store/registryStore';
 import { createDiskSyncStore, type DiskSyncState } from '@/store/diskSyncStore';
 import type { ProjectSource } from '@/platform/projectSource';
+import type { FileSystem } from '@/platform/fileSystem';
 
 /** One zustand store per key, each holding one open project's state. */
 export interface SessionStores {
@@ -86,11 +87,15 @@ export interface Session extends SessionStores {
   readonly id: string;
   readonly view: SessionView;
   /**
-   * The one answer to "can this be edited?", read from the session's current source at the moment of asking,
-   * never cached. With a canvas, that canvas too: the disk sync may hold it unreadable. The project reason comes
-   * first: an unreadable canvas is moot in a view-only project. No project means editable.
+   * The one answer to "can this be edited?", read at the moment of asking, never cached. No project means editable.
+   * - no scope: the session's current source;
+   * - a canvas id: that too, and the disk sync may hold the canvas unreadable. The project reason comes first:
+   *   an unreadable canvas is moot in a view-only project;
+   * - a file system: an open still in progress answers with the source it started with, while the session
+   *   still shows the last one (the gate exists before `source` is stored); any other file system answers
+   *   as the open project does.
    */
-  canEdit(canvasId?: string): EditGate;
+  canEdit(scope?: string | FileSystem): EditGate;
   /** Registers cleanup; dispose() runs each once, newest first. */
   own(stop: () => void): void;
   /** Idempotent. Stores keep their last state; nothing the session started keeps running. */
@@ -115,9 +120,10 @@ export function createSession(): Session {
     get disposed() {
       return disposed;
     },
-    canEdit(canvasId?: string): EditGate {
-      if (!sourceWritable(session.file.getState().source)) return { ok: false, reason: 'project-view-only' };
-      if (canvasId !== undefined && session.diskSync.getState().readOnly.has(canvasId)) {
+    canEdit(scope?: string | FileSystem): EditGate {
+      const opening = typeof scope === 'object' ? session.file.getState().openingSource(scope) : undefined;
+      if (!sourceWritable(opening ?? session.file.getState().source)) return { ok: false, reason: 'project-view-only' };
+      if (typeof scope === 'string' && session.diskSync.getState().readOnly.has(scope)) {
         return { ok: false, reason: 'canvas-unreadable' };
       }
       return { ok: true };

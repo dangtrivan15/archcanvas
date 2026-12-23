@@ -5,7 +5,7 @@ import { useRegistryStore } from '@/store/registryStore';
 import { useGraphStore } from '@/store/graphStore';
 import { useHistoryStore } from '@/store/historyStore';
 import { useDiskSyncStore } from '@/store/diskSyncStore';
-import { canEdit, projectWritable } from '@/store/editGate';
+import { defaultSession } from '@/session/bridge';
 import { writeRefusalText } from '@/store/writeRefusal';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource, VIEW_ONLY_TEXT } from '@/platform/projectSource';
@@ -13,6 +13,9 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 
 enablePatches();
+
+const canEdit = (canvasId: string) => defaultSession().canEdit(canvasId);
+const isWritableNow = () => defaultSession().canEdit().ok;
 
 const issue = { code: 'file-unparseable' as const, severity: 'error' as const, file: 'x', message: 'bad' };
 
@@ -45,18 +48,18 @@ describe('canEdit', () => {
   it('allows a writable project with a healthy canvas, and no project at all', () => {
     expect(canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: true });
     useFileStore.setState({ source: null });
-    expect(projectWritable()).toBe(true);
+    expect(isWritableNow()).toBe(true);
   });
 
   it('refuses a view-only source with project-view-only', () => {
     viewOnly(fs);
-    expect(projectWritable()).toBe(false);
+    expect(isWritableNow()).toBe(false);
     expect(canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: false, reason: 'project-view-only' });
   });
 
   it('refuses an unreadable canvas with canvas-unreadable', () => {
     unreadable();
-    expect(projectWritable()).toBe(true);
+    expect(isWritableNow()).toBe(true);
     expect(canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: false, reason: 'canvas-unreadable' });
   });
 

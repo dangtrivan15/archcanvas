@@ -33,7 +33,6 @@ import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
 import { isSessionFile } from '@/storage/sessionFiles';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
-import { canEdit } from './editGate';
 import { getCombined } from './combinedCanvas';
 import { isBaseNode } from '@/core/graph/combined';
 import type { Canvas } from '@/types';
@@ -71,7 +70,7 @@ function resolveCanvas(session: Session, canvasId: string): ResolveResult {
   if (!canvas) {
     return { error: { ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId } } };
   }
-  const gate = canEdit(canvasId);
+  const gate = session.canEdit(canvasId);
   if (!gate.ok) {
     const error: EngineResult = gate.reason === 'project-view-only'
       ? { ok: false, error: { code: 'PROJECT_VIEW_ONLY' } }

@@ -13,11 +13,11 @@ export interface GatedFileSystem extends FileSystem {
 }
 
 /**
- * `inner` behind a write gate. Each write calls `mayWrite()` at that moment: refused, it rejects with the
+ * `inner` behind a write gate. Each write calls `allowed()` at that moment: refused, it rejects with the
  * `ViewOnlyError` a read-only file system throws, and `inner` never sees it. Reads pass straight through. The gate
  * has no `readOnly` flag: a static flag would disagree with a later answer.
  */
-export function gatedFileSystem(inner: FileSystem, mayWrite: () => boolean): GatedFileSystem {
+export function gatedFileSystem(inner: FileSystem, allowed: () => boolean): GatedFileSystem {
   const refused: string[] = [];
   const refuse = (method: string, path: string): Promise<never> => {
     refused.push(`${method} ${path}`);
@@ -35,8 +35,8 @@ export function gatedFileSystem(inner: FileSystem, mayWrite: () => boolean): Gat
     exists: (p) => inner.exists(p),
     listEntries: (p) => inner.listEntries(p),
     listFilesRecursive: (p, ignore) => inner.listFilesRecursive(p, ignore),
-    writeFile: (p, content) => (mayWrite() ? inner.writeFile(p, content) : refuse('writeFile', p)),
-    mkdir: (p) => (mayWrite() ? inner.mkdir(p) : refuse('mkdir', p)),
-    deleteFile: (p) => (mayWrite() ? inner.deleteFile(p) : refuse('deleteFile', p)),
+    writeFile: (p, content) => (allowed() ? inner.writeFile(p, content) : refuse('writeFile', p)),
+    mkdir: (p) => (allowed() ? inner.mkdir(p) : refuse('mkdir', p)),
+    deleteFile: (p) => (allowed() ? inner.deleteFile(p) : refuse('deleteFile', p)),
   };
 }
