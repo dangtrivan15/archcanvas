@@ -51,8 +51,6 @@ async function spyingReadOnlyFs() {
   return { fs, writeCount };
 }
 
-const session = currentSession();
-
 describe('registryStore on a view-only project', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   /** Stops the registry service, when a test started it. */
@@ -96,10 +94,10 @@ describe('registryStore on a view-only project', () => {
   it('install/uninstall/applyUpdate/syncOfficialNodeDefs refuse on a read-only fs', async () => {
     const { fs, writeCount } = await spyingReadOnlyFs();
     await currentSession().types.getState().initialize(fs);
-    await expect(installRemoteNodeDef(session, fs, { namespace: 'a', name: 'b', latestVer: '1.0.0' })).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(uninstallRemoteNodeDef(session, fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(applyUpdate(session, fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(syncOfficialNodeDefs(session, fs)).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(installRemoteNodeDef(currentSession(), fs, { namespace: 'a', name: 'b', latestVer: '1.0.0' })).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(uninstallRemoteNodeDef(currentSession(), fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(applyUpdate(currentSession(), fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(syncOfficialNodeDefs(currentSession(), fs)).rejects.toThrow(VIEW_ONLY_TEXT);
     expect(writeCount()).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -114,7 +112,7 @@ describe('registryStore on a view-only project', () => {
     const { fs } = await spyingReadOnlyFs();
     await currentSession().types.getState().initialize(fs);
     currentSession().types.setState({ remoteInstalledVersions: new Map([['a/b', '1.0.0']]) });
-    await checkForUpdates(session);
+    await checkForUpdates(currentSession());
     expect(fetchMock).not.toHaveBeenCalled();
     expect(currentSession().types.getState().updatesCheckStatus).toBe('idle');
   });
