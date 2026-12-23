@@ -6,7 +6,8 @@ import {
   uninstallRemoteNodeDef,
   useRegistryStatusStore,
 } from '@/shell/registryService';
-import { currentSession } from '@/shell/currentSession';
+import type { Session } from '@/session';
+import { createTestSession } from '../../helpers/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 
 // The registry service's network actions, moved from test/unit/store/registryStore.test.ts with the
@@ -48,10 +49,15 @@ function makeDetailResponse(blob: unknown, version = '1.0.0') {
   };
 }
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 describe('registry service — network actions', () => {
   beforeEach(() => {
     // Reset store state between tests
-    currentSession().types.setState({
+    session.types.setState({
       registry: null,
       status: 'idle',
       builtinCount: 0,
@@ -80,7 +86,7 @@ describe('registry service — network actions', () => {
       }));
 
       const fs = new InMemoryFileSystem();
-      await currentSession().types.getState().initialize(fs);
+      await session.types.getState().initialize(fs);
 
       const summary = {
         namespace: 'community',
@@ -89,10 +95,10 @@ describe('registry service — network actions', () => {
         displayName: 'Kubernetes Deployment',
       };
 
-      await installRemoteNodeDef(currentSession(), fs, summary);
+      await installRemoteNodeDef(session, fs, summary);
 
       // Should now be resolvable
-      const def = currentSession().types.getState().resolve('community/kubernetes-deployment');
+      const def = session.types.getState().resolve('community/kubernetes-deployment');
       expect(def).toBeDefined();
       expect(def?.metadata.name).toBe('kubernetes-deployment');
     });
@@ -104,7 +110,7 @@ describe('registry service — network actions', () => {
       }));
 
       const fs = new InMemoryFileSystem();
-      await currentSession().types.getState().initialize(fs);
+      await session.types.getState().initialize(fs);
 
       const summary = {
         namespace: 'community',
@@ -112,9 +118,9 @@ describe('registry service — network actions', () => {
         latestVer: '1.0.0',
       };
 
-      await installRemoteNodeDef(currentSession(), fs, summary);
+      await installRemoteNodeDef(session, fs, summary);
 
-      const state = currentSession().types.getState();
+      const state = session.types.getState();
       expect(state.remoteInstalledKeys.has('community/kubernetes-deployment')).toBe(true);
       expect(state.remoteInstalledCount).toBe(1);
       expect(state.projectLocalKeys.has('community/kubernetes-deployment')).toBe(false);
@@ -127,7 +133,7 @@ describe('registry service — network actions', () => {
       }));
 
       const fs = new InMemoryFileSystem();
-      await currentSession().types.getState().initialize(fs);
+      await session.types.getState().initialize(fs);
 
       const summary = {
         namespace: 'community',
@@ -136,7 +142,7 @@ describe('registry service — network actions', () => {
       };
 
       await expect(
-        installRemoteNodeDef(currentSession(), fs, summary),
+        installRemoteNodeDef(session, fs, summary),
       ).rejects.toThrow('Failed to fetch NodeDef detail: 503');
     });
   });
@@ -148,8 +154,8 @@ describe('registry service — network actions', () => {
         json: async () => makeDetailResponse(remoteNodeDefBlob),
       }));
       const fs = new InMemoryFileSystem();
-      await currentSession().types.getState().initialize(fs);
-      await installRemoteNodeDef(currentSession(), fs, {
+      await session.types.getState().initialize(fs);
+      await installRemoteNodeDef(session, fs, {
         namespace: 'community',
         name: 'kubernetes-deployment',
         latestVer: '1.0.0',
@@ -163,7 +169,7 @@ describe('registry service — network actions', () => {
       expect(await fs.exists(filePath)).toBe(true);
 
       await uninstallRemoteNodeDef(
-        currentSession(), fs, 'community', 'kubernetes-deployment',
+        session, fs, 'community', 'kubernetes-deployment',
       );
 
       expect(await fs.exists(filePath)).toBe(false);
@@ -171,39 +177,39 @@ describe('registry service — network actions', () => {
 
     it('removes the lockfile entry', async () => {
       const fs = await installFixture();
-      expect(currentSession().types.getState().lockfile?.entries['community/kubernetes-deployment']).toBeDefined();
+      expect(session.types.getState().lockfile?.entries['community/kubernetes-deployment']).toBeDefined();
 
       await uninstallRemoteNodeDef(
-        currentSession(), fs, 'community', 'kubernetes-deployment',
+        session, fs, 'community', 'kubernetes-deployment',
       );
 
-      expect(currentSession().types.getState().lockfile?.entries['community/kubernetes-deployment']).toBeUndefined();
+      expect(session.types.getState().lockfile?.entries['community/kubernetes-deployment']).toBeUndefined();
     });
 
     it('reloads registry so the def is no longer resolvable', async () => {
       const fs = await installFixture();
-      expect(currentSession().types.getState().resolve('community/kubernetes-deployment')).toBeDefined();
+      expect(session.types.getState().resolve('community/kubernetes-deployment')).toBeDefined();
 
       await uninstallRemoteNodeDef(
-        currentSession(), fs, 'community', 'kubernetes-deployment',
+        session, fs, 'community', 'kubernetes-deployment',
       );
 
-      expect(currentSession().types.getState().resolve('community/kubernetes-deployment')).toBeUndefined();
-      expect(currentSession().types.getState().remoteInstalledKeys.has('community/kubernetes-deployment')).toBe(false);
+      expect(session.types.getState().resolve('community/kubernetes-deployment')).toBeUndefined();
+      expect(session.types.getState().remoteInstalledKeys.has('community/kubernetes-deployment')).toBe(false);
     });
 
     it('clears any availableUpdates entry for the uninstalled key', async () => {
       const fs = await installFixture();
       // Simulate an in-flight update notification for this key
-      currentSession().types.setState({
+      session.types.setState({
         availableUpdates: new Map([['community/kubernetes-deployment', '1.1.0']]),
       });
 
       await uninstallRemoteNodeDef(
-        currentSession(), fs, 'community', 'kubernetes-deployment',
+        session, fs, 'community', 'kubernetes-deployment',
       );
 
-      expect(currentSession().types.getState().availableUpdates.has('community/kubernetes-deployment')).toBe(false);
+      expect(session.types.getState().availableUpdates.has('community/kubernetes-deployment')).toBe(false);
     });
 
     it('is tolerant of an already-missing file (lockfile cleanup still runs)', async () => {
@@ -214,11 +220,11 @@ describe('registry service — network actions', () => {
 
       await expect(
         uninstallRemoteNodeDef(
-          currentSession(), fs, 'community', 'kubernetes-deployment',
+          session, fs, 'community', 'kubernetes-deployment',
         ),
       ).resolves.toBeUndefined();
 
-      expect(currentSession().types.getState().lockfile?.entries['community/kubernetes-deployment']).toBeUndefined();
+      expect(session.types.getState().lockfile?.entries['community/kubernetes-deployment']).toBeUndefined();
     });
   });
 
@@ -233,13 +239,13 @@ describe('registry service — network actions', () => {
         }),
       }));
 
-      currentSession().types.setState({
+      session.types.setState({
         remoteInstalledVersions: new Map([['community/kubernetes-deployment', '1.0.0']]),
       });
 
-      await checkForUpdates(currentSession());
+      await checkForUpdates(session);
 
-      const state = currentSession().types.getState();
+      const state = session.types.getState();
       expect(state.availableUpdates.get('community/kubernetes-deployment')).toBe('2.0.0');
       expect(state.updatesCheckStatus).toBe('done');
     });
@@ -247,14 +253,14 @@ describe('registry service — network actions', () => {
     it('marks the check as failed, keeping the updates it already knew, when the registry cannot be reached', async () => {
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
 
-      currentSession().types.setState({
+      session.types.setState({
         remoteInstalledVersions: new Map([['community/kubernetes-deployment', '1.0.0']]),
         availableUpdates: new Map([['community/kubernetes-deployment', '2.0.0']]),
       });
 
-      await expect(checkForUpdates(currentSession())).resolves.toBeUndefined();
+      await expect(checkForUpdates(session)).resolves.toBeUndefined();
 
-      const state = currentSession().types.getState();
+      const state = session.types.getState();
       expect(state.updatesCheckStatus).toBe('error');
       expect(state.availableUpdates.get('community/kubernetes-deployment')).toBe('2.0.0');
     });
@@ -263,12 +269,12 @@ describe('registry service — network actions', () => {
       const fetchMock = vi.fn();
       vi.stubGlobal('fetch', fetchMock);
 
-      currentSession().types.setState({ remoteInstalledVersions: new Map() });
+      session.types.setState({ remoteInstalledVersions: new Map() });
 
-      await checkForUpdates(currentSession());
+      await checkForUpdates(session);
 
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(currentSession().types.getState().availableUpdates.size).toBe(0);
+      expect(session.types.getState().availableUpdates.size).toBe(0);
     });
   });
 
@@ -313,14 +319,14 @@ spec:
         .mockResolvedValue({ ok: true, json: async () => ({ updates: [] }) })
       );
 
-      currentSession().types.setState({
+      session.types.setState({
         availableUpdates: new Map([['community/kubernetes-deployment', '2.0.0']]),
       });
       useRegistryStatusStore.setState({ pinnedVersions: new Map() });
 
-      await applyUpdate(currentSession(), fs, 'community', 'kubernetes-deployment');
+      await applyUpdate(session, fs, 'community', 'kubernetes-deployment');
 
-      const state = currentSession().types.getState();
+      const state = session.types.getState();
       expect(state.availableUpdates.has('community/kubernetes-deployment')).toBe(false);
       expect(useRegistryStatusStore.getState().pinnedVersions.has('community/kubernetes-deployment')).toBe(false);
     });

@@ -1,8 +1,9 @@
 // Which tests may reach the default session (TEST_EXEMPT), and which reach the website's session through
-// the shell (SHELL_TESTS). The session reach guard and the codemod (scripts/codemods/tests-to-sessions.ts)
-// read both lists; the probe config (vitest.config.probe.ts) excludes TEST_EXEMPT only, because under the
-// probe the website's session is its own and SHELL_TESTS files run there. Phase 6 empties them along with
-// the statics.
+// the shell (SHELL_TESTS). The session reach guard reads both lists. The codemod
+// (scripts/codemods/tests-to-sessions.ts) reads TEST_EXEMPT only. The probe config (vitest.config.probe.ts)
+// excludes TEST_EXEMPT only, because under the probe the website's session is its own and SHELL_TESTS files
+// run there. Phase 6 empties TEST_EXEMPT along with the statics; SHELL_TESTS outlives Phase 6, since shell
+// code still acts on the website's session.
 
 /**
  * Tests that keep the default session until Phase 6, because the default session, or text that names
@@ -45,7 +46,6 @@ export const SHELL_TESTS: readonly string[] = [
   'test/store/viewOnlyWriters.test.ts', // completes onboarding through the open store in one test
   'test/unit/shell/openStore.test.tsx', // the open store itself
   'test/unit/shell/openStore-copies.test.tsx', // the open store's copies
-  'test/unit/shell/registryService.actions.test.ts', // the registry service's actions, given the website's session
   'test/unit/shell/registryService.remoteStatus.test.ts', // starts the registry service; it names no session store
   'test/unit/shell/registryService.test.ts', // starts the registry service
   'test/unit/store/fileStore-onboarding.test.ts', // opens and completes onboarding through the open store
@@ -53,3 +53,7 @@ export const SHELL_TESTS: readonly string[] = [
   'test/unit/store/fileStore.test.ts', // opens through the open store in some tests
   'test/unit/store/registryStore.test.ts', // starts the registry service in some tests
 ];
+
+/** The real shell entry points a shell test calls or renders; importing `currentSession` alone is not one. */
+export const SHELL_ENTRY =
+  /useOpenStore\.getState\(\)\.(open|openPickedFolder|openRecent|pickCopy|resolveReplace|openCopy|completeOnboarding|cancelOnboarding)\(|startRegistryService\(|<ProjectGate\b|<App\b/;

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { SHELL_TESTS, TEST_EXEMPT } from '../helpers/sessionExemptions';
+import { SHELL_ENTRY, SHELL_TESTS, TEST_EXEMPT } from '../helpers/sessionExemptions';
 
 // Components and non-React modules act on the session they are given. Reaching a session store hook's state
 // directly, or the default session, would bind them to the one website session and break once a page holds several.
@@ -83,10 +83,6 @@ describe('session reach', () => {
   const testFiles = files(join(ROOT, 'test'))
     .map((f) => relative(ROOT, f).split('\\').join('/'))
     .filter((f) => /\.tsx?$/.test(f));
-  // The calls into shell code that the codemod (scripts/codemods/tests-to-sessions.ts, DRIVES_SHELL) treats as
-  // driving the website's session. Duplicated here: the codemod doesn't export it and is deleted in Phase 6.
-  const DRIVES_SHELL =
-    /useOpenStore\.getState\(\)\.(open|openPickedFolder|openRecent|pickCopy|resolveReplace|openCopy|completeOnboarding|cancelOnboarding)\(|startRegistryService\(|currentSession\(|<ProjectGate\b|<App\b/;
   // The two files whose literals match CURRENT_IMPORT: this guard, and the codemod test whose fixtures hold imports.
   const LITERAL_FILES = ['test/unit/sessionReachGuard.test.ts', 'test/unit/codemods/testsToSessions.test.ts'];
   const reachesTest = (f: string) => REACH.test(text(f));
@@ -113,11 +109,21 @@ describe('session reach', () => {
     // Positive control: the pattern finds real imports and the literal files.
     expect(importing).toContain('test/unit/shell/openStore.test.tsx');
     for (const f of LITERAL_FILES) expect(importing, f).toContain(f);
-    // Self-pruning: a shell test that no longer imports currentSession must still call a shell entry point.
+    // Self-pruning: every shell test calls a real shell entry point; importing currentSession alone does not count.
     for (const f of SHELL_TESTS) {
       expect(testFiles, f).toContain(f);
-      expect(CURRENT_IMPORT.test(text(f)) || DRIVES_SHELL.test(text(f)), f).toBe(true);
+      expect(SHELL_ENTRY.test(text(f)), f).toBe(true);
     }
+  });
+
+  it('no test outside SHELL_TESTS and TEST_EXEMPT calls a shell entry point', () => {
+    // Positive control: a fixture with one entry point matches, and a currentSession call alone does not.
+    expect(SHELL_ENTRY.test('startRegistryService(session);')).toBe(true);
+    expect(SHELL_ENTRY.test('currentSession().types.getState()')).toBe(false);
+    const allowed = [...SHELL_TESTS, ...TEST_EXEMPT];
+    // sessionExemptions.ts holds the pattern as a literal.
+    const holders = testFiles.filter((f) => f !== 'test/helpers/sessionExemptions.ts' && SHELL_ENTRY.test(text(f)));
+    expect(holders.filter((f) => !allowed.includes(f))).toEqual([]);
   });
 
   it('the test pattern catches a mocked static and passes a mock definition and the converted forms', () => {
