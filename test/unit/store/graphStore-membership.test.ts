@@ -3,7 +3,6 @@ import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
 import type { Point } from '@/core/frames/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { useGraphStore } from '@/store/graphStore';
 import { getCombined } from '@/store/combinedCanvas';
 import { createTestSession } from '../../helpers/session';
 import type { Session } from '@/session';
@@ -48,7 +47,7 @@ function open(own: Canvas, base?: Canvas) {
 const data = () => session.file.getState().getCanvas(ROOT)!.data;
 const nodeOf = (id: string) => data().nodes!.find((n) => n.id === id) as Record<string, unknown>;
 const undoDepth = () => session.history.getState().undoStack.length;
-const set = useGraphStore.getState().setMembership;
+const set: ReturnType<Session['graph']['getState']>['setMembership'] = (...a) => session.graph.getState().setMembership(...a);
 
 describe('setMembership', () => {
   beforeEach(() => {

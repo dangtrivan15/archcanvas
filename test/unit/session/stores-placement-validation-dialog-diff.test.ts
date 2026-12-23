@@ -1,16 +1,9 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createSession, type Session } from '@/session';
 import { subscribeValidationAutoRun } from '@/store/validationStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import type { FrameModel } from '@/core/frames/types';
 import type { PlacementInput } from '@/core/layout/placement';
 import type { Canvas, Node } from '@/types';
-import { createTestSession } from '../../helpers/session';
-
-let session: Session;
-beforeEach(() => {
-  session = createTestSession();
-});
 
 const SIZE = { width: 140, height: 60 };
 
@@ -63,12 +56,10 @@ describe('placement store', () => {
 
 describe('validation auto-run', () => {
   const made: Session[] = [];
-  const defaultCanvasId = useNavigationStore.getState().currentCanvasId;
 
   afterEach(() => {
     vi.useRealTimers();
     for (const s of made.splice(0)) s.dispose();
-    session.navigation.setState({ currentCanvasId: defaultCanvasId });
   });
 
   it('debounces per session and stops on dispose', () => {
