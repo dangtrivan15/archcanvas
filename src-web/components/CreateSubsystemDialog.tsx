@@ -5,9 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { deriveId } from '@/lib/deriveId';
 import { duration, ease, modalMotion } from '@/lib/motion';
 import { isFlatYamlName } from '@/core/refName';
-import { useFileStore } from '@/store/fileStore';
-import { useGraphStore } from '@/store/graphStore';
-import { useNavigationStore } from '@/store/navigationStore';
+import { useSession } from '@/session';
 import { projectPath } from '@/core/projectFolder';
 
 interface CreateSubsystemDialogProps {
@@ -17,6 +15,7 @@ interface CreateSubsystemDialogProps {
 }
 
 export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDialogProps) {
+  const session = useSession();
   const [name, setName] = useState('');
   const [idValue, setIdValue] = useState('');
   const [fileName, setFileName] = useState('');
@@ -55,12 +54,12 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
     if (!effectiveFile) return 'File name cannot be empty.';
     if (!isFlatYamlName(effectiveFile)) return "File name must end in .yaml and can't contain folders.";
 
-    const project = useFileStore.getState().project;
+    const project = session.file.getState().project;
     if (!project) return 'No project loaded.';
 
     // ID collision check
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    const parentCanvas = useFileStore.getState().getCanvas(canvasId);
+    const canvasId = session.navigation.getState().currentCanvasId;
+    const parentCanvas = session.file.getState().getCanvas(canvasId);
     if (parentCanvas) {
       const nodes = parentCanvas.data.nodes ?? [];
       if (nodes.some((n) => n.id === effectiveId)) {
@@ -77,7 +76,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
     }
 
     return null;
-  }, [name, effectiveId, effectiveFile]);
+  }, [session, name, effectiveId, effectiveFile]);
 
   const handleSubmit = useCallback(() => {
     const validationError = validate();
@@ -86,8 +85,8 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
       return;
     }
 
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    const result = useGraphStore.getState().createSubsystem(canvasId, {
+    const canvasId = session.navigation.getState().currentCanvasId;
+    const result = session.graph.getState().createSubsystem(canvasId, {
       id: effectiveId,
       type,
       displayName: name.trim(),
@@ -111,7 +110,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
     setFileOverride(false);
     setError(null);
     onClose();
-  }, [validate, effectiveId, effectiveFile, type, name, onClose]);
+  }, [session, validate, effectiveId, effectiveFile, type, name, onClose]);
 
   const handleOpenChange = useCallback((isOpen: boolean) => {
     if (!isOpen) {

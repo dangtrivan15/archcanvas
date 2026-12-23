@@ -3,9 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { CodeRefsTab } from '@/components/panels/CodeRefsTab';
 import { useGraphStore } from '@/store/graphStore';
 
-vi.mock('@/store/graphStore', () => ({
-  useGraphStore: { getState: vi.fn(() => ({ updateNode: vi.fn() })) },
-}));
+vi.mock('@/store/graphStore', () => {
+  const getState = vi.fn(() => ({ updateNode: vi.fn() }));
+  return { useGraphStore: { getState }, createGraphStore: () => ({ getState }) };
+});
 
 describe('CodeRefsTab — codeRefs written as { append } in a patch file', () => {
   let mockUpdateNode: ReturnType<typeof vi.fn>;

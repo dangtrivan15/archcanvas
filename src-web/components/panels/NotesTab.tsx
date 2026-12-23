@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { isAppend, listEntries, withEntries, type Appendable, type EdgeEndpoint, type Note } from '@/types';
-import { useGraphStore } from '@/store/graphStore';
+import { useSession, type Session } from '@/session';
 import { duration, ease } from '@/lib/motion';
 import { AppendCaption } from './AppendCaption';
 import { useProjectWritable } from '@/store/editGate';
@@ -26,12 +26,12 @@ function isNodeProps(p: Props): p is NodeNotesTabProps {
   return 'nodeId' in p;
 }
 
-function saveNotes(props: Props, updatedNotes: Note[]) {
+function saveNotes(session: Session, props: Props, updatedNotes: Note[]) {
   const notes = withEntries(props.notes, updatedNotes);
   if (isNodeProps(props)) {
-    useGraphStore.getState().updateNode(props.canvasId, props.nodeId, { notes });
+    session.graph.getState().updateNode(props.canvasId, props.nodeId, { notes });
   } else {
-    useGraphStore.getState().updateEdge(props.canvasId, { from: props.from, to: props.to }, { notes });
+    session.graph.getState().updateEdge(props.canvasId, { from: props.from, to: props.to }, { notes });
   }
 }
 
@@ -42,6 +42,7 @@ const formKey = (f: typeof emptyForm) =>
   JSON.stringify([f.author.trim() || 'anonymous', f.content.trim(), f.tags.split(',').map((t) => t.trim()).filter(Boolean)]);
 
 export function NotesTab(props: Props) {
+  const session = useSession();
   const prefersReduced = useReducedMotion();
   const writable = useProjectWritable();
   const notes = listEntries(props.notes);
@@ -60,7 +61,7 @@ export function NotesTab(props: Props) {
       tags: form.tags.trim() ? form.tags.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
       createdAt: new Date().toISOString(),
     };
-    saveNotes(props, [...notes, newNote]);
+    saveNotes(session, props, [...notes, newNote]);
     setForm(emptyForm);
     setShowForm(false);
   };
@@ -85,7 +86,7 @@ export function NotesTab(props: Props) {
         tags: form.tags.trim() ? form.tags.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
       };
     });
-    saveNotes(props, updated);
+    saveNotes(session, props, updated);
     cancelForm();
   };
 
@@ -99,7 +100,7 @@ export function NotesTab(props: Props) {
   };
 
   const deleteNote = (index: number) => {
-    saveNotes(props, notes.filter((_, i) => i !== index));
+    saveNotes(session, props, notes.filter((_, i) => i !== index));
   };
 
   const cancelForm = () => {

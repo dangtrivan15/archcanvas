@@ -32,8 +32,8 @@ describe('session reach', () => {
     const reaches = (f: string) => REACH.test(readFileSync(join(ROOT, f), 'utf8'));
     // The walk sees real files, and the pattern matches where the default session is defined and used.
     expect(checked).toContain('src-web/store/fileStore.ts');
-    expect(seen).toContain('src-web/components/CreateSubsystemDialog.tsx');
-    expect(reaches('src-web/components/CreateSubsystemDialog.tsx')).toBe(true);
+    expect(seen).toContain('src-web/shell/currentSession.ts');
+    expect(reaches('src-web/shell/currentSession.ts')).toBe(true);
     expect(checked.filter(reaches)).toEqual([]);
   });
 });

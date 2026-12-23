@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Button } from '@/components/ui/Button';
-import { useGraphStore } from '@/store/graphStore';
+import { useSession } from '@/session';
 import { useDraft } from './useDraft';
 import { useProjectWritable } from '@/store/editGate';
 
@@ -25,15 +25,16 @@ const PRESET_SWATCHES = [
 ] as const;
 
 export function NodeColorPicker({ canvasId, nodeId, currentColor }: Props) {
+  const session = useSession();
   // Follows the node's colour (the base can change it) until the user picks another.
   const writable = useProjectWritable();
   const customColor = useDraft(currentColor ?? '#3b82f6');
 
   const applyColor = useCallback(
     (color: string | undefined) => {
-      useGraphStore.getState().updateNode(canvasId, nodeId, { color });
+      session.graph.getState().updateNode(canvasId, nodeId, { color });
     },
-    [canvasId, nodeId],
+    [session, canvasId, nodeId],
   );
 
   const handleReset = useCallback(() => {

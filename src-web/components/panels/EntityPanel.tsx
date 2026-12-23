@@ -2,8 +2,7 @@ import { useState, useMemo } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useFileStore } from '../../store/fileStore';
 import { useNavigationStore } from '../../store/navigationStore';
-import { useCanvasStore } from '../../store/canvasStore';
-import { useGraphStore } from '../../store/graphStore';
+import { useSession } from '@/session';
 import { useCombined } from '../../store/combinedCanvas';
 import { edgeRefKey, type EntityUpdates } from '../../core/graph/engine';
 import { entityOrigin, type Origin3 } from '../../core/graph/combined';
@@ -25,6 +24,7 @@ function CreateEntityForm({
   canvasId: string;
   onClose: () => void;
 }) {
+  const session = useSession();
   const prefersReduced = useReducedMotion();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -40,7 +40,7 @@ function CreateEntityForm({
     const refs = codeRefsInput.split(',').map((s) => s.trim()).filter(Boolean);
     if (refs.length > 0) entity.codeRefs = refs;
 
-    const result = useGraphStore.getState().addEntity(canvasId, entity);
+    const result = session.graph.getState().addEntity(canvasId, entity);
     if (!result.ok) {
       if (result.error.code === 'DUPLICATE_ENTITY') {
         setError(`Entity "${trimmed}" already exists`);
@@ -122,6 +122,7 @@ function EntityRow({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const session = useSession();
   const prefersReduced = useReducedMotion();
   const writable = useProjectWritable();
   const [isEditing, setIsEditing] = useState(false);
@@ -151,13 +152,13 @@ function EntityRow({
     if (description !== editDescription.loaded.trim()) updates.description = description;
     if (refs.join('\n') !== refsOf(editCodeRefs.loaded).join('\n')) updates.codeRefs = withEntries(entity.codeRefs, refs);
     if (Object.keys(updates).length > 0) {
-      useGraphStore.getState().updateEntity(canvasId, entity.name, updates);
+      session.graph.getState().updateEntity(canvasId, entity.name, updates);
     }
     setIsEditing(false);
   };
 
   const handleDelete = () => {
-    const result = useGraphStore.getState().removeEntity(canvasId, entity.name);
+    const result = session.graph.getState().removeEntity(canvasId, entity.name);
     if (!result.ok && result.error.code === 'ENTITY_IN_USE') {
       setDeleteError(`Entity "${entity.name}" is referenced by edges. Remove edge references first.`);
       setConfirmDelete(false);
@@ -335,6 +336,7 @@ function EntityRow({
 }
 
 export function EntityPanel() {
+  const session = useSession();
   const [filter, setFilter] = useState('');
   const [expandedEntity, setExpandedEntity] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -416,9 +418,9 @@ export function EntityPanel() {
                   const edgeIds = ((combined?.canvas ?? project?.canvases.get(currentCanvasId)?.data)?.edges ?? [])
                     .filter((e) => listEntries(e.entities).includes(entity.name))
                     .map((e) => edgeRefKey(e));
-                  useCanvasStore.getState().highlightEdges(edgeIds);
+                  session.canvas.getState().highlightEdges(edgeIds);
                 } else {
-                  useCanvasStore.getState().clearHighlight();
+                  session.canvas.getState().clearHighlight();
                 }
               }}
             />
