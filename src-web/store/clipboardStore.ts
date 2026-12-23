@@ -1,7 +1,9 @@
-import { create } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
 import type { ClipboardPayload } from '@/core/graph/clipboard';
+import type { Session } from '@/session';
+import { sessionStore } from '@/session/bridge';
 
-interface ClipboardStoreState {
+export interface ClipboardStoreState {
   /** The current clipboard contents, or null if empty. */
   payload: ClipboardPayload | null;
 
@@ -12,14 +14,18 @@ interface ClipboardStoreState {
   clear(): void;
 }
 
-export const useClipboardStore = create<ClipboardStoreState>((set) => ({
-  payload: null,
+export function createClipboardStore(_session: Session): StoreApi<ClipboardStoreState> {
+  return createStore<ClipboardStoreState>()((set) => ({
+    payload: null,
 
-  setPayload(payload) {
-    set({ payload });
-  },
+    setPayload(payload) {
+      set({ payload });
+    },
 
-  clear() {
-    set({ payload: null });
-  },
-}));
+    clear() {
+      set({ payload: null });
+    },
+  }));
+}
+
+export const useClipboardStore = sessionStore('clipboard');

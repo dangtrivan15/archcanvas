@@ -5,6 +5,7 @@ import { deleteSavedGitHubTokens } from "./platform/githubTokens";
 import { watchForAppUpdates } from "./platform/appUpdate";
 import { registerServiceWorker } from "./platform/serviceWorker";
 import { watchWindowControls } from "./platform/windowControls";
+import { defaultSession, SessionProvider } from "./session";
 import { useUiStore } from "./store/uiStore";
 import "./index.css";
 
@@ -17,6 +18,8 @@ deleteSavedGitHubTokens().catch(() => {});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <SessionProvider session={defaultSession()}>
+      <App />
+    </SessionProvider>
   </StrictMode>,
 );

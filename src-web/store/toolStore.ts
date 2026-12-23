@@ -1,13 +1,19 @@
-import { create } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
+import type { Session } from '@/session';
+import { sessionStore } from '@/session/bridge';
 
 export type ToolMode = 'select' | 'pan';
 
-interface ToolState {
+export interface ToolState {
   mode: ToolMode;
   setMode: (mode: ToolMode) => void;
 }
 
-export const useToolStore = create<ToolState>((set) => ({
-  mode: 'select',
-  setMode: (mode) => set({ mode }),
-}));
+export function createToolStore(_session: Session): StoreApi<ToolState> {
+  return createStore<ToolState>()((set) => ({
+    mode: 'select',
+    setMode: (mode) => set({ mode }),
+  }));
+}
+
+export const useToolStore = sessionStore('tool');
