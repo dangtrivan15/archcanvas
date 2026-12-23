@@ -31,7 +31,8 @@ export function TopMenubar() {
   const online = useConnectivityStore((s) => s.online);
 
   return (
-    <Menubar className="rounded-none border-b border-border bg-background px-2">
+    // In an iPad window the system's controls take the bar's leading end, as in native toolbars.
+    <Menubar className="rounded-none border-b border-border bg-background px-2 window-controls:pl-[68px]">
       {/* Logo */}
       <div className="flex items-center px-1">
         <img src="/favicon.svg" alt="ArchCanvas" width={20} height={20} className="rounded" />
