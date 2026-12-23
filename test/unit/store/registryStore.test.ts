@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { useRegistryStore, computeEffectiveUpdateCount } from '@/store/registryStore';
+import { computeEffectiveUpdateCount } from '@/store/registryStore';
 import * as registryService from '@/shell/registryService';
 import { startRegistryService, useRegistryStatusStore } from '@/shell/registryService';
 import { currentSession } from '@/shell/currentSession';
@@ -67,7 +67,7 @@ spec:
 describe('registryStore', () => {
   beforeEach(() => {
     // Reset store state between tests
-    useRegistryStore.setState({
+    currentSession().types.setState({
       registry: null,
       status: 'idle',
       builtinCount: 0,
@@ -89,35 +89,35 @@ describe('registryStore', () => {
 
   describe('before initialization — safe no-ops', () => {
     it('resolve returns undefined', () => {
-      expect(useRegistryStore.getState().resolve('compute/service')).toBeUndefined();
+      expect(currentSession().types.getState().resolve('compute/service')).toBeUndefined();
     });
 
     it('list returns empty array', () => {
-      expect(useRegistryStore.getState().list()).toEqual([]);
+      expect(currentSession().types.getState().list()).toEqual([]);
     });
 
     it('search returns empty array', () => {
-      expect(useRegistryStore.getState().search('service')).toEqual([]);
+      expect(currentSession().types.getState().search('service')).toEqual([]);
     });
 
     it('listByNamespace returns empty array', () => {
-      expect(useRegistryStore.getState().listByNamespace('compute')).toEqual([]);
+      expect(currentSession().types.getState().listByNamespace('compute')).toEqual([]);
     });
 
     it('initial status is idle', () => {
-      expect(useRegistryStore.getState().status).toBe('idle');
+      expect(currentSession().types.getState().status).toBe('idle');
     });
   });
 
   describe('initialize', () => {
     it('transitions from idle → loading → ready', async () => {
       // Capture all status values seen during the lifecycle
-      const statusHistory: string[] = [useRegistryStore.getState().status];
-      const unsub = useRegistryStore.subscribe((state) => {
+      const statusHistory: string[] = [currentSession().types.getState().status];
+      const unsub = currentSession().types.subscribe((state) => {
         statusHistory.push(state.status);
       });
 
-      await useRegistryStore.getState().initialize();
+      await currentSession().types.getState().initialize();
       unsub();
 
       // Verify correct ordering: idle → loading → ready
@@ -127,32 +127,32 @@ describe('registryStore', () => {
       expect(idleIdx).toBeLessThan(loadingIdx);
       expect(loadingIdx).toBeLessThan(readyIdx);
       // Final state must be ready
-      expect(useRegistryStore.getState().status).toBe('ready');
+      expect(currentSession().types.getState().status).toBe('ready');
     });
 
     it('populates registry after initialization', async () => {
-      await useRegistryStore.getState().initialize();
-      expect(useRegistryStore.getState().registry).not.toBeNull();
+      await currentSession().types.getState().initialize();
+      expect(currentSession().types.getState().registry).not.toBeNull();
     });
 
     it('accepts optional fs parameter without error (forward-compat)', async () => {
-      await expect(useRegistryStore.getState().initialize(undefined)).resolves.toBeUndefined();
+      await expect(currentSession().types.getState().initialize(undefined)).resolves.toBeUndefined();
     });
   });
 
   describe('after initialization', () => {
     beforeEach(async () => {
-      await useRegistryStore.getState().initialize();
+      await currentSession().types.getState().initialize();
     });
 
     describe('list', () => {
       it('returns all 40 built-in NodeDefs', () => {
-        const defs = useRegistryStore.getState().list();
+        const defs = currentSession().types.getState().list();
         expect(defs).toHaveLength(40);
       });
 
       it('returns NodeDef objects with metadata', () => {
-        const defs = useRegistryStore.getState().list();
+        const defs = currentSession().types.getState().list();
         expect(defs[0]).toHaveProperty('metadata');
         expect(defs[0].metadata).toHaveProperty('name');
         expect(defs[0].metadata).toHaveProperty('namespace');
@@ -161,24 +161,24 @@ describe('registryStore', () => {
 
     describe('resolve', () => {
       it('returns a NodeDef for known built-in type', () => {
-        const def = useRegistryStore.getState().resolve('compute/service');
+        const def = currentSession().types.getState().resolve('compute/service');
         expect(def).toBeDefined();
         expect(def?.metadata.namespace).toBe('compute');
         expect(def?.metadata.name).toBe('service');
       });
 
       it('returns undefined for unknown type', () => {
-        expect(useRegistryStore.getState().resolve('nonexistent/type')).toBeUndefined();
+        expect(currentSession().types.getState().resolve('nonexistent/type')).toBeUndefined();
       });
 
       it('returns undefined for empty string', () => {
-        expect(useRegistryStore.getState().resolve('')).toBeUndefined();
+        expect(currentSession().types.getState().resolve('')).toBeUndefined();
       });
     });
 
     describe('search', () => {
       it('finds matching defs by name substring', () => {
-        const results = useRegistryStore.getState().search('service');
+        const results = currentSession().types.getState().search('service');
         expect(results.length).toBeGreaterThan(0);
         // Every result should relate to "service"
         for (const def of results) {
@@ -190,19 +190,19 @@ describe('registryStore', () => {
       });
 
       it('returns empty array for a query with no matches', () => {
-        expect(useRegistryStore.getState().search('zzznomatch999')).toEqual([]);
+        expect(currentSession().types.getState().search('zzznomatch999')).toEqual([]);
       });
 
       it('search is case-insensitive', () => {
-        const lower = useRegistryStore.getState().search('service');
-        const upper = useRegistryStore.getState().search('SERVICE');
+        const lower = currentSession().types.getState().search('service');
+        const upper = currentSession().types.getState().search('SERVICE');
         expect(lower).toHaveLength(upper.length);
       });
     });
 
     describe('listByNamespace', () => {
       it('filters defs by namespace', () => {
-        const results = useRegistryStore.getState().listByNamespace('compute');
+        const results = currentSession().types.getState().listByNamespace('compute');
         expect(results.length).toBeGreaterThan(0);
         for (const def of results) {
           expect(def.metadata.namespace).toBe('compute');
@@ -210,14 +210,14 @@ describe('registryStore', () => {
       });
 
       it('returns empty array for unknown namespace', () => {
-        expect(useRegistryStore.getState().listByNamespace('nonexistent')).toEqual([]);
+        expect(currentSession().types.getState().listByNamespace('nonexistent')).toEqual([]);
       });
 
       it('results from all namespaces add up to full list', () => {
-        const all = useRegistryStore.getState().list();
+        const all = currentSession().types.getState().list();
         const namespaces = [...new Set(all.map((d) => d.metadata.namespace))];
         const total = namespaces.reduce(
-          (sum, ns) => sum + useRegistryStore.getState().listByNamespace(ns).length,
+          (sum, ns) => sum + currentSession().types.getState().listByNamespace(ns).length,
           0,
         );
         expect(total).toBe(all.length);
@@ -232,9 +232,9 @@ describe('registryStore', () => {
         'archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
       });
 
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
 
-      const state = useRegistryStore.getState();
+      const state = currentSession().types.getState();
       expect(state.status).toBe('ready');
       expect(state.builtinCount).toBe(40);
       expect(state.builtinKeys.size).toBe(40);
@@ -250,9 +250,9 @@ describe('registryStore', () => {
         'archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
       });
 
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
 
-      const state = useRegistryStore.getState();
+      const state = currentSession().types.getState();
       expect(state.status).toBe('ready');
       expect(state.projectLocalCount).toBe(0);
       expect(state.loadErrors.length).toBeGreaterThan(0);
@@ -265,17 +265,17 @@ describe('registryStore', () => {
         'archcanvas/nodedefs/service.yaml': overrideNodeDefYaml,
       });
 
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
 
-      const state = useRegistryStore.getState();
+      const state = currentSession().types.getState();
       expect(state.overrides.length).toBeGreaterThan(0);
     });
 
     it('initializes cleanly when archcanvas/nodedefs/ does not exist', async () => {
       const fs = new InMemoryFileSystem();
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
 
-      const state = useRegistryStore.getState();
+      const state = currentSession().types.getState();
       expect(state.status).toBe('ready');
       expect(state.projectLocalCount).toBe(0);
       expect(state.projectLocalKeys.size).toBe(0);
@@ -308,21 +308,21 @@ spec:
       const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const fs = new InMemoryFileSystem();
       fs.seed({ 'archcanvas/nodedefs/old.yaml': outdated });
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
       expect(warned(spy)).toBe(true);
-      expect(useRegistryStore.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
-      expect(useRegistryStore.getState().resolve('compute/service')?.metadata.version).not.toBe('0.0.1');
+      expect(currentSession().types.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
+      expect(currentSession().types.getState().resolve('compute/service')?.metadata.version).not.toBe('0.0.1');
       spy.mockRestore();
     });
 
     it('reloadProjectLocal warns too', async () => {
       const fs = new InMemoryFileSystem();
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
       const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       fs.seed({ 'archcanvas/nodedefs/old.yaml': outdated });
-      await useRegistryStore.getState().reloadProjectLocal(fs);
+      await currentSession().types.getState().reloadProjectLocal(fs);
       expect(warned(spy)).toBe(true);
-      expect(useRegistryStore.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
+      expect(currentSession().types.getState().loadWarnings.map((w) => w.file)).toEqual(['old.yaml']);
       spy.mockRestore();
     });
   });
@@ -331,30 +331,30 @@ spec:
     it('updates counts and registry', async () => {
       const fs = new InMemoryFileSystem();
       // Start with no project-local defs
-      await useRegistryStore.getState().initialize(fs);
-      expect(useRegistryStore.getState().projectLocalCount).toBe(0);
+      await currentSession().types.getState().initialize(fs);
+      expect(currentSession().types.getState().projectLocalCount).toBe(0);
 
       // Add a file and reload
       fs.seed({
         'archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
       });
-      await useRegistryStore.getState().reloadProjectLocal(fs);
+      await currentSession().types.getState().reloadProjectLocal(fs);
 
-      expect(useRegistryStore.getState().projectLocalCount).toBe(1);
-      expect(useRegistryStore.getState().projectLocalKeys.has('custom/custom-node')).toBe(true);
+      expect(currentSession().types.getState().projectLocalCount).toBe(1);
+      expect(currentSession().types.getState().projectLocalKeys.has('custom/custom-node')).toBe(true);
     });
 
     it('surfaces errors in loadErrors without crashing', async () => {
       const fs = new InMemoryFileSystem();
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
 
       // Trigger reload with a bad file
       fs.seed({
         'archcanvas/nodedefs/bad.yaml': invalidNodeDefYaml,
       });
-      await useRegistryStore.getState().reloadProjectLocal(fs);
+      await currentSession().types.getState().reloadProjectLocal(fs);
 
-      const state = useRegistryStore.getState();
+      const state = currentSession().types.getState();
       // Should still be ready (previous registry preserved if partial)
       expect(state.status).toBe('ready');
       expect(state.loadErrors.length).toBeGreaterThan(0);
@@ -365,18 +365,18 @@ spec:
       fs.seed({
         'archcanvas/nodedefs/custom.yaml': validNodeDefYaml,
       });
-      await useRegistryStore.getState().initialize(fs);
-      const prevCount = useRegistryStore.getState().list().length;
+      await currentSession().types.getState().initialize(fs);
+      const prevCount = currentSession().types.getState().list().length;
 
       // The project's folder starts failing on exists
       vi.spyOn(fs, 'exists').mockRejectedValue(new Error('disk error'));
 
-      await useRegistryStore.getState().reloadProjectLocal(fs);
+      await currentSession().types.getState().reloadProjectLocal(fs);
 
       // Previous registry should still work
-      expect(useRegistryStore.getState().list().length).toBe(prevCount);
-      expect(useRegistryStore.getState().loadErrors).toHaveLength(1);
-      expect(useRegistryStore.getState().loadErrors[0].file).toBe('(reload)');
+      expect(currentSession().types.getState().list().length).toBe(prevCount);
+      expect(currentSession().types.getState().loadErrors).toHaveLength(1);
+      expect(currentSession().types.getState().loadErrors[0].file).toBe('(reload)');
     });
 
     it('preserves remoteInstalledKeys across reload (regression test)', async () => {
@@ -397,13 +397,13 @@ spec:
         'archcanvas/registry.lock.yaml': lockfileYaml,
       });
 
-      await useRegistryStore.getState().initialize(fs);
-      expect(useRegistryStore.getState().remoteInstalledCount).toBe(1);
+      await currentSession().types.getState().initialize(fs);
+      expect(currentSession().types.getState().remoteInstalledCount).toBe(1);
 
       // Reload should preserve the remote classification
-      await useRegistryStore.getState().reloadProjectLocal(fs);
-      expect(useRegistryStore.getState().remoteInstalledCount).toBe(1);
-      expect(useRegistryStore.getState().remoteInstalledKeys.has('community/kubernetes-deployment')).toBe(true);
+      await currentSession().types.getState().reloadProjectLocal(fs);
+      expect(currentSession().types.getState().remoteInstalledCount).toBe(1);
+      expect(currentSession().types.getState().remoteInstalledKeys.has('community/kubernetes-deployment')).toBe(true);
     });
 
     it('populates remoteInstalledVersions from lockfile entries with source:remote', async () => {
@@ -422,16 +422,16 @@ spec:
         'archcanvas/registry.lock.yaml': lockfileYaml,
       });
 
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
 
-      const state = useRegistryStore.getState();
+      const state = currentSession().types.getState();
       expect(state.remoteInstalledVersions.get('community/kubernetes-deployment')).toBe('1.0.0');
     });
   });
 
   describe('effectiveUpdateCount', () => {
     it('excludes pinned entries from update count', () => {
-      useRegistryStore.setState({
+      currentSession().types.setState({
         availableUpdates: new Map([
           ['ns/a', '2.0.0'],
           ['ns/b', '3.0.0'],
@@ -439,7 +439,7 @@ spec:
       });
       useRegistryStatusStore.setState({ pinnedVersions: new Map([['ns/a', '2.0.0']]) }); // ns/a is pinned to latest
 
-      const { availableUpdates } = useRegistryStore.getState();
+      const { availableUpdates } = currentSession().types.getState();
       const { pinnedVersions } = useRegistryStatusStore.getState();
       const effectiveUpdateCount = computeEffectiveUpdateCount(availableUpdates, pinnedVersions);
 
@@ -447,14 +447,14 @@ spec:
     });
 
     it('re-shows badge after newer version available despite existing pin', () => {
-      useRegistryStore.setState({
+      currentSession().types.setState({
         availableUpdates: new Map([
           ['ns/a', '3.0.0'], // registry now has v3
         ]),
       });
       useRegistryStatusStore.setState({ pinnedVersions: new Map([['ns/a', '2.0.0']]) }); // user dismissed v2
 
-      const { availableUpdates } = useRegistryStore.getState();
+      const { availableUpdates } = currentSession().types.getState();
       const { pinnedVersions } = useRegistryStatusStore.getState();
       const effectiveUpdateCount = computeEffectiveUpdateCount(availableUpdates, pinnedVersions);
 
@@ -485,7 +485,7 @@ spec:
   const own = def('shared', 'the project own');
 
   beforeEach(() => {
-    useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map() });
+    currentSession().types.setState({ registry: null, status: 'idle', inherited: new Map() });
   });
 
   /** Defs as a base's `archcanvas/nodedefs/` loads them, through the same registry path. */
@@ -497,33 +497,33 @@ spec:
   }
 
   it("a base project's local nodedef resolves in the extending project", async () => {
-    await useRegistryStore.getState().initialize(new InMemoryFileSystem());
-    expect(useRegistryStore.getState().resolve('custom/only-in-base')).toBeUndefined();
-    useRegistryStore.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
-    expect(useRegistryStore.getState().resolve('custom/only-in-base')?.metadata.description).toBe('from the base');
-    expect(useRegistryStore.getState().resolve('compute/service')).toBeDefined();
+    await currentSession().types.getState().initialize(new InMemoryFileSystem());
+    expect(currentSession().types.getState().resolve('custom/only-in-base')).toBeUndefined();
+    currentSession().types.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
+    expect(currentSession().types.getState().resolve('custom/only-in-base')?.metadata.description).toBe('from the base');
+    expect(currentSession().types.getState().resolve('compute/service')).toBeDefined();
   });
 
   it("the project's own nodedef wins over the base's", async () => {
     const fs = new InMemoryFileSystem();
     fs.seed({ 'archcanvas/nodedefs/shared.yaml': own });
-    await useRegistryStore.getState().initialize(fs);
-    useRegistryStore.getState().setInherited(await inheritedFrom({ 'shared.yaml': def('shared', 'from the base') }));
-    expect(useRegistryStore.getState().resolve('custom/shared')?.metadata.description).toBe('the project own');
+    await currentSession().types.getState().initialize(fs);
+    currentSession().types.getState().setInherited(await inheritedFrom({ 'shared.yaml': def('shared', 'from the base') }));
+    expect(currentSession().types.getState().resolve('custom/shared')?.metadata.description).toBe('the project own');
   });
 
   it('inherited types survive initialize and clear with an empty set', async () => {
-    useRegistryStore.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
-    await useRegistryStore.getState().initialize(new InMemoryFileSystem());
-    expect(useRegistryStore.getState().resolve('custom/only-in-base')).toBeDefined();
-    useRegistryStore.getState().setInherited(new Map());
-    expect(useRegistryStore.getState().resolve('custom/only-in-base')).toBeUndefined();
+    currentSession().types.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
+    await currentSession().types.getState().initialize(new InMemoryFileSystem());
+    expect(currentSession().types.getState().resolve('custom/only-in-base')).toBeDefined();
+    currentSession().types.getState().setInherited(new Map());
+    expect(currentSession().types.getState().resolve('custom/only-in-base')).toBeUndefined();
   });
 
   it('inherited types never enter the lockfile', async () => {
-    useRegistryStore.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
-    await useRegistryStore.getState().initialize(new InMemoryFileSystem());
-    expect(Object.keys(useRegistryStore.getState().lockfile?.entries ?? {})).not.toContain('custom/only-in-base');
+    currentSession().types.getState().setInherited(await inheritedFrom({ 'b.yaml': def('only-in-base', 'from the base') }));
+    await currentSession().types.getState().initialize(new InMemoryFileSystem());
+    expect(Object.keys(currentSession().types.getState().lockfile?.entries ?? {})).not.toContain('custom/only-in-base');
   });
 });
 
@@ -576,7 +576,7 @@ describe('registryStore — type loads', () => {
   }
 
   beforeEach(() => {
-    useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map(), lockfile: null });
+    currentSession().types.setState({ registry: null, status: 'idle', inherited: new Map(), lockfile: null });
   });
 
   afterEach(() => {
@@ -588,14 +588,14 @@ describe('registryStore — type loads', () => {
     const b = new HeldFs('from-b');
     const slowRead = a.hold('read', 'archcanvas/nodedefs/from-a.yaml');
 
-    const first = useRegistryStore.getState().initialize(a);
-    await useRegistryStore.getState().initialize(b);
-    expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
+    const first = currentSession().types.getState().initialize(a);
+    await currentSession().types.getState().initialize(b);
+    expect(currentSession().types.getState().resolve('custom/from-b')).toBeDefined();
 
     slowRead.release();
     await first;
 
-    const state = useRegistryStore.getState();
+    const state = currentSession().types.getState();
     expect(state.resolve('custom/from-b')).toBeDefined();
     expect(state.resolve('custom/from-a')).toBeUndefined();
     expect([...state.projectLocalKeys]).toEqual(['custom/from-b']);
@@ -611,9 +611,9 @@ describe('registryStore — type loads', () => {
     const sync = vi.spyOn(registryService, 'syncOfficialNodeDefs').mockResolvedValue();
     const stopService = startRegistryService();
     try {
-      const first = useRegistryStore.getState().initialize(a);
+      const first = currentSession().types.getState().initialize(a);
       await slowRead.reached;
-      await useRegistryStore.getState().initialize(b);
+      await currentSession().types.getState().initialize(b);
       slowRead.release();
       await first;
 
@@ -628,11 +628,11 @@ describe('registryStore — type loads', () => {
     const fs = new HeldFs('own');
     const write = fs.hold('write', LOCK);
 
-    const load = useRegistryStore.getState().initialize(fs);
+    const load = currentSession().types.getState().initialize(fs);
     await write.reached;
-    expect(useRegistryStore.getState().resolve('custom/own')).toBeDefined();
-    expect(useRegistryStore.getState().status).toBe('ready');
-    expect(useRegistryStore.getState().lockfile?.entries['custom/own']).toBeDefined();
+    expect(currentSession().types.getState().resolve('custom/own')).toBeDefined();
+    expect(currentSession().types.getState().status).toBe('ready');
+    expect(currentSession().types.getState().lockfile?.entries['custom/own']).toBeDefined();
 
     write.release();
     await load;
@@ -644,31 +644,31 @@ describe('registryStore — type loads', () => {
     fs.writeFailure = new Error('read-only folder');
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(useRegistryStore.getState().initialize(fs)).resolves.toBeUndefined();
+    await expect(currentSession().types.getState().initialize(fs)).resolves.toBeUndefined();
 
-    expect(useRegistryStore.getState().resolve('custom/own')).toBeDefined();
-    expect(useRegistryStore.getState().status).toBe('ready');
+    expect(currentSession().types.getState().resolve('custom/own')).toBeDefined();
+    expect(currentSession().types.getState().status).toBe('ready');
     expect(warned).toHaveBeenCalledWith(expect.stringContaining('lockfile'), fs.writeFailure);
   });
 
   it('a reload of an earlier project that ends after another opens is dropped', async () => {
     const a = new HeldFs('from-a');
-    await useRegistryStore.getState().initialize(a);
+    await currentSession().types.getState().initialize(a);
     const slowRead = a.hold('read', 'archcanvas/nodedefs/from-a.yaml');
-    const reload = useRegistryStore.getState().reloadProjectLocal(a);
+    const reload = currentSession().types.getState().reloadProjectLocal(a);
 
     const b = new HeldFs('from-b');
-    await useRegistryStore.getState().initialize(b);
+    await currentSession().types.getState().initialize(b);
     slowRead.release();
     await reload;
 
-    expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
-    expect(useRegistryStore.getState().resolve('custom/from-a')).toBeUndefined();
+    expect(currentSession().types.getState().resolve('custom/from-b')).toBeDefined();
+    expect(currentSession().types.getState().resolve('custom/from-a')).toBeUndefined();
   });
 
   describe('two loads of the same project', () => {
     const TYPE = 'archcanvas/nodedefs/own.yaml';
-    const described = () => useRegistryStore.getState().resolve('custom/own')?.metadata.description;
+    const described = () => currentSession().types.getState().resolve('custom/own')?.metadata.description;
     const edit = (fs: HeldFs) => fs.seed({ [TYPE]: typeYaml('own').replace('A custom node', 'Edited on disk') });
 
     it("an open that timed out never lands on top of a newer reload, and still starts the project's follow-up work", async () => {
@@ -678,17 +678,17 @@ describe('registryStore — type loads', () => {
       const sync = vi.spyOn(registryService, 'syncOfficialNodeDefs').mockResolvedValue();
       const stopService = startRegistryService();
       try {
-        const open = useRegistryStore.getState().initialize(fs);
+        const open = currentSession().types.getState().initialize(fs);
         await slowRead.reached;
         edit(fs);
-        await useRegistryStore.getState().reloadProjectLocal(fs);
+        await currentSession().types.getState().reloadProjectLocal(fs);
         expect(described()).toBe('Edited on disk');
 
         slowRead.release();
         await open;
 
         expect(described()).toBe('Edited on disk');
-        expect(useRegistryStore.getState().status).toBe('ready');
+        expect(currentSession().types.getState().status).toBe('ready');
         expect(sync).toHaveBeenCalledWith(currentSession(), fs);
       } finally {
         stopService();
@@ -702,27 +702,27 @@ describe('registryStore — type loads', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-      const open = useRegistryStore.getState().initialize(fs);
+      const open = currentSession().types.getState().initialize(fs);
       await slowRead.reached;
-      await useRegistryStore.getState().reloadProjectLocal(fs);
-      expect(useRegistryStore.getState().loadErrors.map((e) => e.file)).toEqual(['(reload)']);
+      await currentSession().types.getState().reloadProjectLocal(fs);
+      expect(currentSession().types.getState().loadErrors.map((e) => e.file)).toEqual(['(reload)']);
 
       slowRead.release();
       await open;
 
       expect(described()).toBe('A custom node');
-      expect(useRegistryStore.getState().status).toBe('ready');
+      expect(currentSession().types.getState().status).toBe('ready');
     });
 
     it("of two reloads, the newer one's result stays whichever finishes last", async () => {
       const fs = new HeldFs('own');
-      await useRegistryStore.getState().initialize(fs);
+      await currentSession().types.getState().initialize(fs);
       const slowRead = fs.hold('read', TYPE);
 
-      const older = useRegistryStore.getState().reloadProjectLocal(fs);
+      const older = currentSession().types.getState().reloadProjectLocal(fs);
       await slowRead.reached;
       edit(fs);
-      await useRegistryStore.getState().reloadProjectLocal(fs);
+      await currentSession().types.getState().reloadProjectLocal(fs);
       slowRead.release();
       await older;
 
@@ -732,12 +732,12 @@ describe('registryStore — type loads', () => {
     it('a reload of a project other than the open one is ignored', async () => {
       const a = new HeldFs('from-a');
       const b = new HeldFs('from-b');
-      await useRegistryStore.getState().initialize(b);
+      await currentSession().types.getState().initialize(b);
 
-      await useRegistryStore.getState().reloadProjectLocal(a);
+      await currentSession().types.getState().reloadProjectLocal(a);
 
-      expect(useRegistryStore.getState().resolve('custom/from-a')).toBeUndefined();
-      expect(useRegistryStore.getState().resolve('custom/from-b')).toBeDefined();
+      expect(currentSession().types.getState().resolve('custom/from-a')).toBeUndefined();
+      expect(currentSession().types.getState().resolve('custom/from-b')).toBeDefined();
     });
   });
 });

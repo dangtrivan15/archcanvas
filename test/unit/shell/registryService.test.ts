@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { snapshotSource } from '@/platform/projectSource';
 import type { FileSystem } from '@/platform/fileSystem';
-import { useRegistryStore } from '@/store/registryStore';
 import * as service from '@/shell/registryService';
 import { startRegistryService, useRegistryStatusStore } from '@/shell/registryService';
 import { currentSession } from '@/shell/currentSession';
@@ -75,7 +74,7 @@ describe('registry service', () => {
       }),
     );
     useRegistryStatusStore.setState({ remoteStatus: 'unknown', communityTotalCount: 0 });
-    useRegistryStore.setState({ registry: null, status: 'idle', lockfile: null, updatesCheckStatus: 'idle' });
+    currentSession().types.setState({ registry: null, status: 'idle', lockfile: null, updatesCheckStatus: 'idle' });
   });
 
   afterEach(() => {
@@ -114,7 +113,7 @@ describe('registry service', () => {
     requests = [];
 
     const fs = writableProject();
-    await useRegistryStore.getState().initialize(fs);
+    await currentSession().types.getState().initialize(fs);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(sync).toHaveBeenCalledTimes(1);
@@ -137,7 +136,7 @@ describe('registry service', () => {
     requests = [];
 
     const fs = new InMemoryFileSystem('plain');
-    await useRegistryStore.getState().initialize(fs);
+    await currentSession().types.getState().initialize(fs);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(sync).toHaveBeenCalledWith(currentSession(), fs);
@@ -152,26 +151,26 @@ describe('registry service', () => {
     expect(vi.getTimerCount()).toBe(1);
     requests = [];
 
-    const load = useRegistryStore.getState().initialize(viewOnlyProject());
+    const load = currentSession().types.getState().initialize(viewOnlyProject());
     expect(vi.getTimerCount()).toBe(0);
     await load;
     await vi.advanceTimersByTimeAsync(3 * FIVE_MINUTES);
 
     expect(requests).toEqual([]);
     expect(sync).not.toHaveBeenCalled();
-    expect(useRegistryStore.getState().status).toBe('ready');
+    expect(currentSession().types.getState().status).toBe('ready');
   });
 
   it('a load of a project that another open has replaced runs nothing', async () => {
     const sync = vi.spyOn(service, 'syncOfficialNodeDefs').mockResolvedValue();
     stop = startRegistryService();
     const replaced = writableProject('a');
-    await useRegistryStore.getState().initialize(writableProject('b'));
+    await currentSession().types.getState().initialize(writableProject('b'));
     await vi.advanceTimersByTimeAsync(0);
     sync.mockClear();
     requests = [];
 
-    useRegistryStore.setState({ loaded: { fs: replaced, writable: true, seq: 1_000_000 } });
+    currentSession().types.setState({ loaded: { fs: replaced, writable: true, seq: 1_000_000 } });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(sync).not.toHaveBeenCalled();
@@ -180,14 +179,14 @@ describe('registry service', () => {
 
   it('nothing reacts to a load before the service starts or after it stops', async () => {
     const sync = vi.spyOn(service, 'syncOfficialNodeDefs').mockResolvedValue();
-    await useRegistryStore.getState().initialize(writableProject());
+    await currentSession().types.getState().initialize(writableProject());
     await vi.advanceTimersByTimeAsync(FIVE_MINUTES);
     expect(sync).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
 
     startRegistryService()();
     requests = [];
-    await useRegistryStore.getState().initialize(writableProject());
+    await currentSession().types.getState().initialize(writableProject());
     await vi.advanceTimersByTimeAsync(FIVE_MINUTES);
     expect(sync).not.toHaveBeenCalled();
     expect(requests).toEqual([]);

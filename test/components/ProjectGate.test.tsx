@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { useFileStore } from '@/store/fileStore';
 import { useOpenStore, setFilePicker, setSnapshotStore, type RecentProject } from '@/shell/openStore';
 import { createSnapshotStore, memorySnapshotRoot, selectProjectFiles, type CopyMeta } from '@/shell/snapshot';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -9,6 +8,7 @@ import { pick } from '../shell/snapshot/pickedFiles';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { getHandle, removeHandle, requestHandlePermission } from '@/platform/handleStore';
 import { useUiStore } from '@/store/uiStore';
+import { currentSession } from '@/shell/currentSession';
 
 // Mock the stored-folder-handle store (web Open Recent)
 vi.mock('@/platform/handleStore', () => ({
@@ -40,13 +40,13 @@ const originalPickerDescriptor = Object.getOwnPropertyDescriptor(
 );
 
 // Tests replace actions with spies; each test starts from the real ones.
-const initialState = useFileStore.getState();
+const initialState = currentSession().file.getState();
 const initialOpenState = useOpenStore.getState();
 
 beforeEach(() => {
-  useFileStore.setState(initialState, true);
+  currentSession().file.setState(initialState, true);
   useOpenStore.setState(initialOpenState, true);
-  useFileStore.setState({
+  currentSession().file.setState({
     project: null,
     dirtyCanvases: new Set(),
     status: 'idle',
@@ -98,7 +98,7 @@ describe('ProjectGate', () => {
   // -------------------------------------------------------------------------
 
   it('shows error banner when status is error', () => {
-    useFileStore.setState({ status: 'error', error: 'File not found: archcanvas/main.yaml' });
+    currentSession().file.setState({ status: 'error', error: 'File not found: archcanvas/main.yaml' });
 
     render(<ProjectGate />);
     const alert = screen.getByRole('alert');
@@ -117,14 +117,14 @@ describe('ProjectGate', () => {
   // -------------------------------------------------------------------------
 
   it('shows loading indicator when status is loading', () => {
-    useFileStore.setState({ status: 'loading' });
+    currentSession().file.setState({ status: 'loading' });
 
     render(<ProjectGate />);
     expect(screen.getByText(/loading project/i)).toBeInTheDocument();
   });
 
   it('disables button when loading', () => {
-    useFileStore.setState({ status: 'loading' });
+    currentSession().file.setState({ status: 'loading' });
 
     render(<ProjectGate />);
     expect(screen.getByRole('button', { name: /open…/i })).toBeDisabled();
@@ -151,7 +151,7 @@ describe('ProjectGate', () => {
   it('does not open anything when there are no URL params', async () => {
     const openProjectMock = vi.fn();
     const openMock = vi.fn();
-    useFileStore.setState({ openProject: openProjectMock } as any);
+    currentSession().file.setState({ openProject: openProjectMock } as any);
     useOpenStore.setState({ open: openMock } as any);
 
     render(<ProjectGate />);
@@ -229,7 +229,7 @@ describe('ProjectGate', () => {
     mockGetHandle.mockResolvedValue(handle as any);
     mockRequestPermission.mockResolvedValue('granted');
     const openProjectMock = vi.fn().mockResolvedValue(undefined);
-    useFileStore.setState({ openProject: openProjectMock } as any);
+    currentSession().file.setState({ openProject: openProjectMock } as any);
     window.history.replaceState({}, '', '/?recent=my-key');
 
     render(<ProjectGate />);
@@ -243,7 +243,7 @@ describe('ProjectGate', () => {
   it('reports a missing handle for ?recent=<key>', async () => {
     mockGetHandle.mockResolvedValue(undefined as any);
     const openProjectMock = vi.fn();
-    useFileStore.setState({ openProject: openProjectMock } as any);
+    currentSession().file.setState({ openProject: openProjectMock } as any);
     window.history.replaceState({}, '', '/?recent=gone');
 
     render(<ProjectGate />);
@@ -260,7 +260,7 @@ describe('ProjectGate', () => {
     mockGetHandle.mockResolvedValue({} as any);
     mockRequestPermission.mockResolvedValue('denied');
     const openProjectMock = vi.fn();
-    useFileStore.setState({ openProject: openProjectMock } as any);
+    currentSession().file.setState({ openProject: openProjectMock } as any);
     window.history.replaceState({}, '', '/?recent=denied-key');
 
     render(<ProjectGate />);
@@ -464,8 +464,8 @@ describe('ProjectGate', () => {
         expect(await store.list()).toEqual([first]);
         expect(await root.readFile(`snapshots/${first.id}/archcanvas/main.yaml`)).toBe(main);
         expect(useOpenStore.getState().recentProjects).toEqual([]);
-        expect(useFileStore.getState().project).toBeNull();
-        expect(useFileStore.getState().status).toBe('idle');
+        expect(currentSession().file.getState().project).toBeNull();
+        expect(currentSession().file.getState().status).toBe('idle');
       } finally {
         setSnapshotStore(null);
       }

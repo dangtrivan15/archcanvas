@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useFileStore } from '@/store/fileStore';
 import { useOpenStore, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource, NO_PROJECT_TEXT, VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { watchProjectFiles, watchProjectTypes } from '@/store/diskSyncWatch';
-import { defaultSession } from '@/session';
 import type { FileSystem } from '@/platform/fileSystem';
+import { currentSession } from '@/shell/currentSession';
 
 const NODEDEF = `
 kind: NodeDef
@@ -40,7 +39,7 @@ function mockStorage(): Storage {
 }
 
 function reset() {
-  useFileStore.setState({
+  currentSession().file.setState({
     project: null, dirtyCanvases: new Set(), status: 'idle', error: null,
     fs: null, source: null, projectPath: null,
   });
@@ -71,8 +70,8 @@ describe('a view-only folder without a project', () => {
   for (const [name, files] of Object.entries(cases)) {
     it(`ends in an error for ${name}, never onboarding`, async () => {
       const { source, writeCount } = await snapshot(files);
-      await useFileStore.getState().openProject(source);
-      const s = useFileStore.getState();
+      await currentSession().file.getState().openProject(source);
+      const s = currentSession().file.getState();
       expect(s.status).toBe('error');
       expect(s.error).toBe(NO_PROJECT_TEXT);
       expect(writeCount()).toBe(0);
@@ -80,8 +79,8 @@ describe('a view-only folder without a project', () => {
   }
 
   it('a writable folder without a project still onboards', async () => {
-    await useFileStore.getState().openProject(memorySource(new InMemoryFileSystem('empty')));
-    expect(useFileStore.getState().status).toBe('needs_onboarding');
+    await currentSession().file.getState().openProject(memorySource(new InMemoryFileSystem('empty')));
+    expect(currentSession().file.getState().status).toBe('needs_onboarding');
   });
 });
 
@@ -90,29 +89,29 @@ describe('writers on a view-only source', () => {
 
   it('completeOnboarding refuses and writes nothing', async () => {
     const { source, writeCount } = await snapshot({});
-    useFileStore.setState({ source, fs: source.fs, status: 'needs_onboarding' });
+    currentSession().file.setState({ source, fs: source.fs, status: 'needs_onboarding' });
     await useOpenStore.getState().completeOnboarding('blank');
     expect(writeCount()).toBe(0);
-    expect(useFileStore.getState().status).toBe('needs_onboarding');
+    expect(currentSession().file.getState().status).toBe('needs_onboarding');
   });
 
   it('save is silent: resolves, no writes, no error', async () => {
     const { source, writeCount } = await snapshot({ 'archcanvas/main.yaml': MAIN });
-    await useFileStore.getState().openProject(source);
-    expect(useFileStore.getState().status).toBe('loaded');
-    useFileStore.getState().markDirty('__root__');
-    await expect(useFileStore.getState().save()).resolves.toBeUndefined();
+    await currentSession().file.getState().openProject(source);
+    expect(currentSession().file.getState().status).toBe('loaded');
+    currentSession().file.getState().markDirty('__root__');
+    await expect(currentSession().file.getState().save()).resolves.toBeUndefined();
     expect(writeCount()).toBe(0);
-    expect(useFileStore.getState().error).toBeNull();
+    expect(currentSession().file.getState().error).toBeNull();
   });
 
   it('saveAll is silent too', async () => {
     const { source, writeCount } = await snapshot({ 'archcanvas/main.yaml': MAIN });
-    await useFileStore.getState().openProject(source);
-    useFileStore.getState().markDirty('__root__');
-    await useFileStore.getState().saveAll(source.fs);
+    await currentSession().file.getState().openProject(source);
+    currentSession().file.getState().markDirty('__root__');
+    await currentSession().file.getState().saveAll(source.fs);
     expect(writeCount()).toBe(0);
-    expect(useFileStore.getState().error).toBeNull();
+    expect(currentSession().file.getState().error).toBeNull();
     expect(VIEW_ONLY_TEXT).toBeTruthy();
   });
 });
@@ -123,7 +122,7 @@ describe('watchers follow the source', () => {
     vi.useFakeTimers();
     setLocalStorage(mockStorage());
     reset();
-    stops = [watchProjectFiles(defaultSession()), watchProjectTypes(defaultSession())];
+    stops = [watchProjectFiles(currentSession()), watchProjectTypes(currentSession())];
   });
   afterEach(() => {
     stops.forEach((s) => s());
@@ -134,8 +133,8 @@ describe('watchers follow the source', () => {
     const { source } = await snapshot({ 'archcanvas/main.yaml': MAIN, 'archcanvas/nodedefs/x.yaml': NODEDEF });
     const reads = (['readFile', 'stat', 'listFiles', 'exists'] as const).map((m) => vi.spyOn(source.fs, m));
     const timers = vi.getTimerCount();
-    await useFileStore.getState().openProject(source);
-    expect(useFileStore.getState().status).toBe('loaded');
+    await currentSession().file.getState().openProject(source);
+    expect(currentSession().file.getState().status).toBe('loaded');
     const before = reads.map((r) => r.mock.calls.length);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(reads.map((r) => r.mock.calls.length)).toEqual(before);
@@ -144,7 +143,7 @@ describe('watchers follow the source', () => {
 
   it('opening a writable project after a copy restarts both watchers, once each', async () => {
     const { source } = await snapshot({ 'archcanvas/main.yaml': MAIN });
-    await useFileStore.getState().openProject(source);
+    await currentSession().file.getState().openProject(source);
     await vi.advanceTimersByTimeAsync(5_000);
     const idle = vi.getTimerCount();
 
@@ -163,8 +162,8 @@ describe('watchers follow the source', () => {
     };
 
     const a = await live('live');
-    await useFileStore.getState().openProject(memorySource(a.mem));
-    expect(useFileStore.getState().status).toBe('loaded');
+    await currentSession().file.getState().openProject(memorySource(a.mem));
+    expect(currentSession().file.getState().status).toBe('loaded');
     const [disk0, types0] = [a.disk(), a.types()];
     await vi.advanceTimersByTimeAsync(4_000);
     expect(a.disk()).toBeGreaterThan(disk0);
@@ -174,7 +173,7 @@ describe('watchers follow the source', () => {
     // A second writable open replaces the watchers: the first stops, the second runs, one of each.
     const running = vi.getTimerCount();
     const b = await live('live2');
-    await useFileStore.getState().openProject(memorySource(b.mem));
+    await currentSession().file.getState().openProject(memorySource(b.mem));
     const [aDisk, aTypes, bDisk0, bTypes0] = [a.disk(), a.types(), b.disk(), b.types()];
     await vi.advanceTimersByTimeAsync(4_000);
     expect(a.disk()).toBe(aDisk);
@@ -185,7 +184,7 @@ describe('watchers follow the source', () => {
 
     // Back to a copy: both stop, nothing is left running.
     const { source: copy } = await snapshot({ 'archcanvas/main.yaml': MAIN });
-    await useFileStore.getState().openProject(copy);
+    await currentSession().file.getState().openProject(copy);
     await vi.advanceTimersByTimeAsync(1_000);
     const [bDisk, bTypes] = [b.disk(), b.types()];
     await vi.advanceTimersByTimeAsync(10_000);
