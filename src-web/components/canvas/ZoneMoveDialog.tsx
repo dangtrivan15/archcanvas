@@ -9,9 +9,8 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog';
+import { useSession } from '@/session';
 import { useZoneDialogStore, zoneRowText, type ZoneDialogRequest, type ZoneDialogRow } from '@/store/zoneDialogStore';
-
-const answer = (choice: 'confirm' | 'decline') => useZoneDialogStore.getState().answer(choice);
 
 /** A new node comes from no zone: only where it would go, and the trust it would be under there. */
 const createRowText = ({ nodeName, toName, trustAfter }: ZoneDialogRow) =>
@@ -22,6 +21,8 @@ const createRowText = ({ nodeName, toName, trustAfter }: ZoneDialogRow) =>
  * would change), and its two buttons.
  */
 export function ZoneMoveDialog() {
+  const session = useSession();
+  const answer = (choice: 'confirm' | 'decline') => session.zoneDialog.getState().answer(choice);
   const pending = useZoneDialogStore((s) => s.pending);
   // The closing dialog keeps its text while it animates out.
   const [shown, setShown] = useState<ZoneDialogRequest | null>(pending);

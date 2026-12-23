@@ -1,12 +1,13 @@
 import { useCallback } from 'react';
 import type { Node as RFNode, Connection } from '@xyflow/react';
-import { useCanvasStore } from '@/store/canvasStore';
-import { useNavigationStore } from '@/store/navigationStore';
+import { useSession } from '@/session';
 import { edgeRefKey } from '@/core/graph/engine';
 import { isMultiSelectClick } from '../multiSelect';
 import type { CanvasEdgeData, CanvasNodeData } from '../types';
 
 export function useCanvasInteractions() {
+  const session = useSession();
+
   // NOTE: onNodesChange is handled in Canvas.tsx (needs applyNodeChanges +
   // local state for smooth drag). This hook only handles click/connect events.
 
@@ -15,10 +16,10 @@ export function useCanvasInteractions() {
   const onNodeClick = useCallback((event: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
     if (isMultiSelectClick(event)) {
       // Toggle-additive: add or remove this node from the current selection
-      const { selectedNodeIds, selectedEdgeKeys } = useCanvasStore.getState();
+      const { selectedNodeIds, selectedEdgeKeys } = session.canvas.getState();
       // If there are selected edges, clear them and start fresh with node selection
       if (selectedEdgeKeys.size > 0) {
-        useCanvasStore.getState().selectNodes([node.id]);
+        session.canvas.getState().selectNodes([node.id]);
         return;
       }
       const next = new Set(selectedNodeIds);
@@ -27,11 +28,11 @@ export function useCanvasInteractions() {
       } else {
         next.add(node.id);
       }
-      useCanvasStore.getState().selectNodes([...next]);
+      session.canvas.getState().selectNodes([...next]);
     } else {
-      useCanvasStore.getState().selectNodes([node.id]);
+      session.canvas.getState().selectNodes([node.id]);
     }
-  }, []);
+  }, [session]);
 
   const onEdgeClick = useCallback(
     (event: React.MouseEvent, rfEdge: { data?: CanvasEdgeData }) => {
@@ -39,10 +40,10 @@ export function useCanvasInteractions() {
       if (!edge) return;
       if (isMultiSelectClick(event)) {
         // Toggle-additive: add or remove this edge from the current selection
-        const { selectedEdgeKeys, selectedNodeIds } = useCanvasStore.getState();
+        const { selectedEdgeKeys, selectedNodeIds } = session.canvas.getState();
         // If there are selected nodes, clear them and start fresh with edge selection
         if (selectedNodeIds.size > 0) {
-          useCanvasStore.getState().selectEdge(edge);
+          session.canvas.getState().selectEdge(edge);
           return;
         }
         const edgeKey = edgeRefKey(edge);
@@ -53,45 +54,45 @@ export function useCanvasInteractions() {
           next.add(edgeKey);
         }
         // Use setState directly for multi-edge selection (selectEdge only accepts a single edge)
-        useCanvasStore.setState({ selectedEdgeKeys: next, selectedNodeIds: new Set() });
+        session.canvas.setState({ selectedEdgeKeys: next, selectedNodeIds: new Set() });
       } else {
-        useCanvasStore.getState().selectEdge(edge);
+        session.canvas.getState().selectEdge(edge);
       }
     },
-    [],
+    [session],
   );
 
   const onConnect = useCallback((connection: Connection) => {
     if (connection.source && connection.target) {
-      const canvasId = useNavigationStore.getState().currentCanvasId;
-      useCanvasStore.getState().completeDraftEdge(
+      const canvasId = session.navigation.getState().currentCanvasId;
+      session.canvas.getState().completeDraftEdge(
         canvasId,
         { node: connection.target },
         { node: connection.source },
       );
     }
-  }, []);
+  }, [session]);
 
   const onConnectStart = useCallback(
     (_: MouseEvent | TouchEvent, params: { nodeId: string | null }) => {
       if (params.nodeId) {
-        useCanvasStore.getState().startDraftEdge({ node: params.nodeId });
+        session.canvas.getState().startDraftEdge({ node: params.nodeId });
       }
     },
-    [],
+    [session],
   );
 
   const onConnectEnd = useCallback(() => {
-    const { draftEdge } = useCanvasStore.getState();
+    const { draftEdge } = session.canvas.getState();
     if (draftEdge) {
-      useCanvasStore.getState().cancelDraftEdge();
+      session.canvas.getState().cancelDraftEdge();
     }
-  }, []);
+  }, [session]);
 
   const onPaneClick = useCallback(() => {
-    useCanvasStore.getState().clearSelection();
-    useCanvasStore.getState().clearHighlight();
-  }, []);
+    session.canvas.getState().clearSelection();
+    session.canvas.getState().clearHighlight();
+  }, [session]);
 
   return {
     onNodeClick, onEdgeClick,

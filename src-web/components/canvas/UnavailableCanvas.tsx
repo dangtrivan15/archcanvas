@@ -1,3 +1,4 @@
+import { useSession } from '@/session';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { useFileStore } from '@/store/fileStore';
 import { useCombined } from '@/store/combinedCanvas';
@@ -11,6 +12,7 @@ const BUTTON =
 
 /** Shown over the canvas when the subsystem on screen has no loaded file: deleted, broken, or never found. */
 export function UnavailableCanvas() {
+  const session = useSession();
   const canvasId = useNavigationStore((s) => s.currentCanvasId);
   const project = useFileStore((s) => s.project);
   const combined = useCombined(canvasId);
@@ -22,7 +24,7 @@ export function UnavailableCanvas() {
     : "This subsystem's file isn't loaded.";
 
   function goToParent() {
-    const { breadcrumb, goToBreadcrumb, navigateTo } = useNavigationStore.getState();
+    const { breadcrumb, goToBreadcrumb, navigateTo } = session.navigation.getState();
     const parentId = ref?.parentId ?? breadcrumb[breadcrumb.length - 2]?.canvasId ?? ROOT_CANVAS_KEY;
     const index = breadcrumb.findIndex((e) => e.canvasId === parentId);
     if (index >= 0 && index < breadcrumb.length - 1) goToBreadcrumb(index);
