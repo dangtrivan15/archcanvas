@@ -262,6 +262,46 @@ test.describe('iPad layout @view', () => {
     expect(await leftOf(logo)).toBeLessThan(24);
   });
 
+  test('a fixed band at the top of the first HTML frame turns off the iPadOS edge blur', async ({ page, request }) => {
+    // WebKit hit-tests 4px below the top centre of an installed web app and drops its blur only when
+    // the first fixed box there is >= 90% of the viewport wide, > 10px tall and opaque, with no backdrop-filter.
+    const html = await (await request.get('/')).text();
+    expect(html).toContain('id="ios-edge-band"');
+
+    await page.setViewportSize(PORTRAIT);
+    await openCopy(page);
+    const band = page.locator('#ios-edge-band');
+    const look = () =>
+      band.evaluate((e) => {
+        const s = getComputedStyle(e);
+        const r = e.getBoundingClientRect();
+        const alpha = Number(/rgba?\([^,]+,[^,]+,[^,]+(?:,\s*([\d.]+))?\)/.exec(s.backgroundColor)?.[1] ?? 1);
+        return { position: s.position, top: r.top, width: r.width, height: r.height, color: s.backgroundColor, alpha, backdrop: s.backdropFilter };
+      });
+    const menubarColor = () => page.locator('[data-slot="menubar"]').evaluate((e) => getComputedStyle(e).backgroundColor);
+
+    const seen = await look();
+    expect(seen.position).toBe('fixed');
+    expect(seen.top).toBe(0);
+    expect(seen.width).toBeGreaterThanOrEqual(PORTRAIT.width * 0.9);
+    expect(seen.height).toBeGreaterThan(10);
+    expect(seen.alpha).toBeGreaterThanOrEqual(0.75);
+    expect(seen.backdrop).toBe('none');
+    expect(seen.color).toBe(await menubarColor());
+
+    // Invisible to the page: taps in the strip reach the top bar, and the page gains no scroll.
+    const hit = await page.evaluate(() => document.elementFromPoint(innerWidth / 2, 4)?.closest('[data-slot="menubar"]') !== null);
+    expect(hit).toBe(true);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= document.scrollingElement!.clientHeight)).toBe(true);
+
+    // It follows the theme, as the top bar does.
+    await page.getByRole('menuitem', { name: 'View', exact: true }).tap();
+    await page.getByRole('menuitem', { name: 'Appearance' }).tap();
+    await page.locator('[data-palette="archcanvas"]').tap();
+    await expect.poll(async () => (await look()).color).not.toBe(seen.color);
+    expect((await look()).color).toBe(await menubarColor());
+  });
+
   test('what the user folded stays folded through a turn', async ({ page }) => {
     // The details panel folded in an earlier session, and the copy opened in portrait.
     await page.goto('/');
