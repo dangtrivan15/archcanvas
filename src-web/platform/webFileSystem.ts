@@ -51,9 +51,11 @@ export class WebFileSystem implements FileSystem {
       const file = await fileHandle.getFile();
       return { type: 'file', size: file.size, mtimeMs: file.lastModified };
     } catch (fileErr) {
-      // Only fall through to the directory attempt when the file genuinely does
-      // not exist. Any other failure (e.g. NotAllowedError) must propagate.
-      if ((fileErr as { name?: string })?.name !== 'NotFoundError') {
+      // Try a directory only when there is no file by this name: the browser says
+      // NotFoundError when nothing is there and TypeMismatchError when a folder is.
+      // Any other failure (e.g. NotAllowedError) must propagate.
+      const fileErrName = (fileErr as { name?: string })?.name;
+      if (fileErrName !== 'NotFoundError' && fileErrName !== 'TypeMismatchError') {
         throw fileErr;
       }
       try {
