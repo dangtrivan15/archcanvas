@@ -14,10 +14,9 @@ import { openCommandPalette } from './helpers/keyboard';
  * to `false`. This exercises the real "no repo available" path end to end
  * through a production build (no mocking of diffStore/orchestrator).
  *
- * The "shown when available" path is covered by the Task 2/3 unit and
- * integration tests (diffStore, orchestrator, GitProvider) — this file only
- * asserts the "hidden" half of the gate, since standing up a real `.git`
- * fixture inside the web preview's virtual filesystem is impractical.
+ * This file asserts the "hidden" half of the gate. The "shown when available"
+ * half is `git-diff-real-folder.spec.ts`, which opens a picked folder holding
+ * a real `.git`.
  */
 test.describe('git diff availability gate', () => {
   test('Diff Overlay button is absent from the toolbar when no git repo is available', async ({ page }) => {
