@@ -3,6 +3,10 @@ import { createToolStore, type ToolState } from '@/store/toolStore';
 import { createClipboardStore, type ClipboardStoreState } from '@/store/clipboardStore';
 import { createPinActionStore, type PinActionState } from '@/store/pinActionStore';
 import { createNodeSizeStore, type NodeSizeStoreState } from '@/store/nodeSizeStore';
+import { createPlacementStore, type PlacementStoreState } from '@/store/placementStore';
+import { createValidationStore, type ValidationStoreState } from '@/store/validationStore';
+import { createZoneDialogStore, type ZoneDialogState } from '@/store/zoneDialogStore';
+import { createDiffStore, type DiffStoreState } from '@/store/diffStore';
 
 /** One zustand store per key, each holding one open project's state. */
 export interface SessionStores {
@@ -10,7 +14,26 @@ export interface SessionStores {
   clipboard: StoreApi<ClipboardStoreState>;
   pinAction: StoreApi<PinActionState>;
   nodeSize: StoreApi<NodeSizeStoreState>;
+  placement: StoreApi<PlacementStoreState>;
+  validation: StoreApi<ValidationStoreState>;
+  zoneDialog: StoreApi<ZoneDialogState>;
+  diff: StoreApi<DiffStoreState>;
 }
+
+/**
+ * One builder per key: a key added to `SessionStores` without one fails typecheck. The arrows
+ * read each factory only when a store is first built, so import order doesn't matter.
+ */
+const builders: { [K in keyof SessionStores]: (session: Session) => SessionStores[K] } = {
+  tool: (s) => createToolStore(s),
+  clipboard: (s) => createClipboardStore(s),
+  pinAction: (s) => createPinActionStore(s),
+  nodeSize: (s) => createNodeSizeStore(s),
+  placement: (s) => createPlacementStore(s),
+  validation: (s) => createValidationStore(s),
+  zoneDialog: (s) => createZoneDialogStore(s),
+  diff: (s) => createDiffStore(s),
+};
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
 export interface Session extends SessionStores {
@@ -56,11 +79,9 @@ export function createSession(): Session {
     },
   } as Session;
 
-  // The arrows read each factory only when the store is first built.
-  lazy(session, 'tool', () => createToolStore(session));
-  lazy(session, 'clipboard', () => createClipboardStore(session));
-  lazy(session, 'pinAction', () => createPinActionStore(session));
-  lazy(session, 'nodeSize', () => createNodeSizeStore(session));
+  for (const key of Object.keys(builders) as Array<keyof SessionStores>) {
+    lazy(session, key, () => builders[key](session));
+  }
 
   return session;
 }

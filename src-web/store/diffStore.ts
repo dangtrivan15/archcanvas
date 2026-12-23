@@ -1,4 +1,6 @@
-import { create } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
+import type { Session } from '@/session';
+import { sessionStore } from '@/session/bridge';
 import type { Canvas } from '@/types';
 import type { CanvasDiff, DiffOptions, DiffStatus, ProjectDiff } from '@/core/diff/types';
 import { diffProject } from '@/core/diff/engine';
@@ -16,7 +18,7 @@ export interface DiffFilter {
   showModified: boolean;
 }
 
-interface DiffStoreState {
+export interface DiffStoreState {
   /** Whether diff overlay is active */
   enabled: boolean;
   /** The base ref being compared (e.g. "HEAD", "main", or a manual label) */
@@ -59,7 +61,13 @@ interface DiffStoreState {
   // Selectors (getters)
   getCanvasDiff: (canvasId: string) => CanvasDiff | undefined;
   getNodeStatus: (canvasId: string, nodeId: string) => DiffStatus | undefined;
-  getEdgeStatus: (canvasId: string, fromNode: string, toNode: string, fromPort?: string, toPort?: string) => DiffStatus | undefined;
+  getEdgeStatus: (
+    canvasId: string,
+    fromNode: string,
+    toNode: string,
+    fromPort?: string,
+    toPort?: string,
+  ) => DiffStatus | undefined;
   isVisible: (status: DiffStatus) => boolean;
 }
 
@@ -73,157 +81,166 @@ const DEFAULT_OPTIONS: DiffOptions = {
   includePosition: false,
 };
 
-export const useDiffStore = create<DiffStoreState>((set, get) => ({
-  enabled: false,
-  baseRef: 'HEAD',
-  canvasDiffs: new Map(),
-  projectDiff: null,
-  filter: { ...DEFAULT_FILTER },
-  loading: false,
-  error: null,
-  baseCanvases: new Map(),
-  baselineOwn: new Map(),
-  available: false,
+/** The git-diff overlay state of one open project. */
+export function createDiffStore(_session: Session): StoreApi<DiffStoreState> {
+  return createStore<DiffStoreState>()((set, get) => ({
+    enabled: false,
+    baseRef: 'HEAD',
+    canvasDiffs: new Map(),
+    projectDiff: null,
+    filter: { ...DEFAULT_FILTER },
+    loading: false,
+    error: null,
+    baseCanvases: new Map(),
+    baselineOwn: new Map(),
+    available: false,
 
-  toggle: () => {
-    const { enabled } = get();
-    if (enabled) {
-      get().disable();
-    } else {
-      get().enable();
-    }
-  },
-
-  enable: () => {
-    set({ enabled: true });
-  },
-
-  disable: () => {
-    set({
-      enabled: false,
-      canvasDiffs: new Map(),
-      projectDiff: null,
-      error: null,
-      baseCanvases: new Map(),
-      baselineOwn: new Map(),
-    });
-  },
-
-  setAvailable: (v) => set({ available: v }),
-
-  setFilter: (partial) => {
-    set({ filter: { ...get().filter, ...partial } });
-  },
-
-  computeFromYaml: (baseYamls, ref = 'HEAD') => {
-    set({ loading: true, error: null });
-
-    try {
-      const baseCanvases = new Map<string, Canvas>();
-      for (const [canvasId, yaml] of baseYamls) {
-        try {
-          const parsed = parseCanvas(yaml);
-          baseCanvases.set(canvasId, parsed.data);
-        } catch {
-          // If a base YAML is malformed, treat it as empty canvas
-          baseCanvases.set(canvasId, { nodes: [], edges: [], entities: [] });
-        }
+    toggle: () => {
+      const { enabled } = get();
+      if (enabled) {
+        get().disable();
+      } else {
+        get().enable();
       }
-      get().computeFromCanvases(baseCanvases, ref);
-    } catch (err) {
+    },
+
+    enable: () => {
+      set({ enabled: true });
+    },
+
+    disable: () => {
       set({
-        loading: false,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  },
-
-  computeFromCanvases: (ownBaseline, ref = 'HEAD') => {
-    set({ loading: true, error: null });
-
-    try {
-      // Gather current canvases from fileStore
-      const project = useFileStore.getState().project;
-      if (!project) {
-        set({ loading: false, error: 'No project loaded' });
-        return;
-      }
-
-      const currentOwn = new Map<string, Canvas>();
-      for (const [id, loaded] of project.canvases) {
-        currentOwn.set(id, loaded.data);
-      }
-      // An extending project is compared as what it shows: both revisions combined with
-      // the base, so a base node is never marked for a patch entry that came or went.
-      const currentCanvases = toCombined(currentOwn);
-      const baseCanvases = toCombined(ownBaseline);
-
-      // Compute project-level diff
-      const projectDiff = diffProject(baseCanvases, currentCanvases, DEFAULT_OPTIONS);
-
-      set({
-        enabled: true,
-        baseRef: ref,
-        canvasDiffs: projectDiff.canvases,
-        projectDiff,
-        baseCanvases,
-        baselineOwn: ownBaseline,
-        loading: false,
+        enabled: false,
+        canvasDiffs: new Map(),
+        projectDiff: null,
         error: null,
+        baseCanvases: new Map(),
+        baselineOwn: new Map(),
       });
-    } catch (err) {
+    },
+
+    setAvailable: (v) => set({ available: v }),
+
+    setFilter: (partial) => {
+      set({ filter: { ...get().filter, ...partial } });
+    },
+
+    computeFromYaml: (baseYamls, ref = 'HEAD') => {
+      set({ loading: true, error: null });
+
+      try {
+        const baseCanvases = new Map<string, Canvas>();
+        for (const [canvasId, yaml] of baseYamls) {
+          try {
+            const parsed = parseCanvas(yaml);
+            baseCanvases.set(canvasId, parsed.data);
+          } catch {
+            // If a base YAML is malformed, treat it as empty canvas
+            baseCanvases.set(canvasId, { nodes: [], edges: [], entities: [] });
+          }
+        }
+        get().computeFromCanvases(baseCanvases, ref);
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+
+    computeFromCanvases: (ownBaseline, ref = 'HEAD') => {
+      set({ loading: true, error: null });
+
+      try {
+        // Gather current canvases from fileStore
+        const project = useFileStore.getState().project;
+        if (!project) {
+          set({ loading: false, error: 'No project loaded' });
+          return;
+        }
+
+        const currentOwn = new Map<string, Canvas>();
+        for (const [id, loaded] of project.canvases) {
+          currentOwn.set(id, loaded.data);
+        }
+        // An extending project is compared as what it shows: both revisions combined with
+        // the base, so a base node is never marked for a patch entry that came or went.
+        const currentCanvases = toCombined(currentOwn);
+        const baseCanvases = toCombined(ownBaseline);
+
+        // Compute project-level diff
+        const projectDiff = diffProject(baseCanvases, currentCanvases, DEFAULT_OPTIONS);
+
+        set({
+          enabled: true,
+          baseRef: ref,
+          canvasDiffs: projectDiff.canvases,
+          projectDiff,
+          baseCanvases,
+          baselineOwn: ownBaseline,
+          loading: false,
+          error: null,
+        });
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+
+    recompute: () => {
+      const { enabled, baselineOwn, baseRef } = get();
+      if (!enabled || baselineOwn.size === 0 || !useFileStore.getState().project) return;
+      get().computeFromCanvases(baselineOwn, baseRef);
+    },
+
+    clear: () => {
       set({
-        loading: false,
-        error: err instanceof Error ? err.message : String(err),
+        enabled: false,
+        canvasDiffs: new Map(),
+        projectDiff: null,
+        error: null,
+        baseCanvases: new Map(),
+        baselineOwn: new Map(),
+        baseRef: 'HEAD',
       });
-    }
-  },
+    },
 
-  recompute: () => {
-    const { enabled, baselineOwn, baseRef } = get();
-    if (!enabled || baselineOwn.size === 0 || !useFileStore.getState().project) return;
-    get().computeFromCanvases(baselineOwn, baseRef);
-  },
+    getCanvasDiff: (canvasId) => {
+      return get().canvasDiffs.get(canvasId);
+    },
 
-  clear: () => {
-    set({
-      enabled: false,
-      canvasDiffs: new Map(),
-      projectDiff: null,
-      error: null,
-      baseCanvases: new Map(),
-      baselineOwn: new Map(),
-      baseRef: 'HEAD',
-    });
-  },
+    getNodeStatus: (canvasId, nodeId) => {
+      const diff = get().canvasDiffs.get(canvasId);
+      return diff?.nodes.get(nodeId)?.status;
+    },
 
-  getCanvasDiff: (canvasId) => {
-    return get().canvasDiffs.get(canvasId);
-  },
+    getEdgeStatus: (canvasId, fromNode, toNode, fromPort = '', toPort = '') => {
+      const diff = get().canvasDiffs.get(canvasId);
+      if (!diff) return undefined;
+      const key = `${fromNode}:${fromPort}→${toNode}:${toPort}`;
+      return diff.edges.get(key)?.status;
+    },
 
-  getNodeStatus: (canvasId, nodeId) => {
-    const diff = get().canvasDiffs.get(canvasId);
-    return diff?.nodes.get(nodeId)?.status;
-  },
+    isVisible: (status) => {
+      const { filter, enabled } = get();
+      if (!enabled) return false;
+      switch (status) {
+        case 'added':
+          return filter.showAdded;
+        case 'removed':
+          return filter.showRemoved;
+        case 'modified':
+          return filter.showModified;
+        default:
+          return false;
+      }
+    },
+  }));
+}
 
-  getEdgeStatus: (canvasId, fromNode, toNode, fromPort = '', toPort = '') => {
-    const diff = get().canvasDiffs.get(canvasId);
-    if (!diff) return undefined;
-    const key = `${fromNode}:${fromPort}→${toNode}:${toPort}`;
-    return diff.edges.get(key)?.status;
-  },
-
-  isVisible: (status) => {
-    const { filter, enabled } = get();
-    if (!enabled) return false;
-    switch (status) {
-      case 'added': return filter.showAdded;
-      case 'removed': return filter.showRemoved;
-      case 'modified': return filter.showModified;
-      default: return false;
-    }
-  },
-}));
+export const useDiffStore = sessionStore('diff');
 
 // Expose for E2E tests
 if (typeof window !== 'undefined') {
