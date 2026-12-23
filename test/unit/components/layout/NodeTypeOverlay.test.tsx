@@ -97,7 +97,6 @@ vi.mock('@/components/nodes/iconMap', () => ({
 import type { Session } from '@/session';
 import { NodeTypeOverlay } from '@/components/layout/NodeTypeOverlay';
 import { createNodeFromType } from '@/lib/createNodeFromType';
-import { useRegistryStore } from '@/store/registryStore';
 import { createTestSession, renderInSession } from '../../../helpers/session';
 
 let session: Session;
@@ -118,7 +117,7 @@ describe('NodeTypeOverlay', () => {
     };
     allNodeDefs.push(own);
     try {
-      act(() => { useRegistryStore.setState({ registry: {} as never }); });
+      act(() => { session.types.setState({ registry: {} as never }); });
       expect(screen.getByTestId('node-type-overlay').textContent).toContain('Queue');
     } finally {
       allNodeDefs.pop();
