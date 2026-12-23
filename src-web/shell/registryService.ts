@@ -7,7 +7,7 @@ import type { FileSystem } from '@/platform/fileSystem';
 import { isWritable } from '@/platform/fileSystem';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { Session } from '@/session';
-import { useRegistryStore, type TypesLoad } from '@/store/registryStore';
+import type { TypesLoad } from '@/store/registryStore';
 import { loadLockfile, saveLockfile } from '@/core/registry/lockfile';
 import { downloadAndInstallNodeDef } from '@/core/registry/installer';
 import { fetchRegistryStats, type RemoteNodeDefRef } from '@/core/registry/remoteRegistry';
@@ -71,14 +71,6 @@ export const useRegistryStatusStore = create<RegistryStatusState>((set, get) => 
   },
 }));
 
-/**
- * The registry store holding `session`'s types. There is one per page until the registry store is
- * built per session; it holds the website session's types.
- */
-function typesOf(_session: Session): typeof useRegistryStore {
-  return useRegistryStore;
-}
-
 // ---------------------------------------------------------------------------
 // The status poll: one per page
 // ---------------------------------------------------------------------------
@@ -110,7 +102,7 @@ function pollStatus(): void {
 export function startRegistryService(): () => void {
   const session = currentSession();
   pollStatus();
-  const unsubscribe = typesOf(session).subscribe((state, prev) => {
+  const unsubscribe = session.types.subscribe((state, prev) => {
     if (state.loaded && state.loaded !== prev.loaded) onTypesLoad(session, state.loaded);
   });
   return () => {
@@ -126,11 +118,12 @@ function onTypesLoad(session: Session, { fs, writable }: TypesLoad): void {
     stopPoll();
     return;
   }
-  const types = typesOf(session).getState();
+  const types = session.types.getState();
   // Another project has been opened since: this one's follow-up work would act on a closed project.
   if (types.projectFs() !== fs) return;
 
   // Fire-and-forget; errors are silent.
+  // Deliberately the published count: a type the load just installed counts, one still downloading doesn't.
   if (types.remoteInstalledCount > 0) service.checkForUpdates(session).catch(() => {});
   service.syncOfficialNodeDefs(session, fs).catch(() => {});
   pollStatus();
@@ -148,13 +141,13 @@ function requireWritable(fs: FileSystem): void {
 export async function installRemoteNodeDef(session: Session, fs: FileSystem, summary: RemoteNodeDefRef): Promise<void> {
   requireWritable(fs);
   await downloadAndInstallNodeDef(fs, summary);
-  await typesOf(session).getState().reloadProjectLocal(fs);
+  await session.types.getState().reloadProjectLocal(fs);
   service.checkForUpdates(session).catch(() => {});
 }
 
 export async function uninstallRemoteNodeDef(session: Session, fs: FileSystem, namespace: string, name: string): Promise<void> {
   requireWritable(fs);
-  const types = typesOf(session);
+  const types = session.types;
   const filename = `${namespace}-${name}.yaml`;
   // Path is relative to the FileSystem root (resolved by the platform layer).
   const filePath = projectPath(`nodedefs/${filename}`);
@@ -187,7 +180,7 @@ export async function uninstallRemoteNodeDef(session: Session, fs: FileSystem, n
 }
 
 export async function checkForUpdates(session: Session, signal?: AbortSignal): Promise<void> {
-  const types = typesOf(session);
+  const types = session.types;
   // A view-only project makes no requests, whoever asks (the menu included).
   const fs = types.getState().projectFs();
   if (fs && !isWritable(fs)) return;
@@ -206,7 +199,7 @@ export async function checkForUpdates(session: Session, signal?: AbortSignal): P
 
 export async function applyUpdate(session: Session, fs: FileSystem, namespace: string, name: string): Promise<void> {
   requireWritable(fs);
-  const types = typesOf(session);
+  const types = session.types;
   const key = `${namespace}/${name}`;
   const latestVersion = types.getState().availableUpdates.get(key);
   if (!latestVersion) return;
@@ -231,7 +224,7 @@ export async function applyUpdate(session: Session, fs: FileSystem, namespace: s
 
 export async function syncOfficialNodeDefs(session: Session, fs: FileSystem, signal?: AbortSignal): Promise<void> {
   requireWritable(fs);
-  const types = typesOf(session);
+  const types = session.types;
   const changed = await syncOfficialNodeDefsFn(fs, types.getState().lockfile, signal);
   if (changed) {
     await types.getState().reloadProjectLocal(fs);

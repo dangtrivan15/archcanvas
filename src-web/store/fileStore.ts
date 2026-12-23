@@ -27,7 +27,6 @@ import {
 import { parseCanvas, serializeCanvas } from '../storage/yamlCodec';
 import { contentHash } from '../storage/contentHash';
 import { declaredBaseEntry, pinIdentity } from './baseStore';
-import { useRegistryStore } from './registryStore';
 import { settleWithin } from '../lib/settleWithin';
 import { loadNodeFonts } from '../lib/nodeFonts';
 import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest, PROJECT_API_VERSION } from '../core/projectFolder';
@@ -365,10 +364,10 @@ export const TYPE_LOAD_WAIT_MS = 2000;
  * lockfile written after that and the registry's follow-up work go on without the open. A load that
  * fails doesn't stop the open: the project opens with the built-ins, as it does after the limit.
  */
-function loadOwnTypes(fs: FileSystem): Promise<void> {
+function loadOwnTypes(session: Session, fs: FileSystem): Promise<void> {
   let published!: () => void;
   const shown = new Promise<void>((resolve) => (published = resolve));
-  const load = useRegistryStore.getState().initialize(fs, published);
+  const load = session.types.getState().initialize(fs, published);
   load.catch((err: unknown) => console.error("[fileStore] Loading the project's own types failed:", err));
   return settleWithin(Promise.race([shown, load]), TYPE_LOAD_WAIT_MS);
 }
@@ -903,7 +902,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         const project = await loadProjectFile(fs);
         // Every file already under `archcanvas`, loaded or not: a new file must not take one.
         for (const name of await filesOnDisk(fs)) noteSessionFile(name);
-        if (!typesLoaded) await Promise.all([loadOwnTypes(fs), nodeFonts]);
+        if (!typesLoaded) await Promise.all([loadOwnTypes(session, fs), nodeFonts]);
         set({ project, ...(source ? { source } : {}), fs, status: 'loaded', dirtyCanvases: new Set(), extendsBase: project.extends, error: null });
 
         // The base loads in the background: the project opens even when the base is slow or unreachable.

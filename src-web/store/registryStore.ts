@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import { isWritable } from '../platform/fileSystem';
 import type { NodeDef } from '@/types/nodeDefSchema';
@@ -6,6 +6,8 @@ import type { NodeDefRegistry } from '@/core/registry/core';
 import { loadBuiltins, loadProjectLocal, createRegistry } from '@/core/registry';
 import { loadLockfile, saveLockfile, generateLockfile } from '@/core/registry/lockfile';
 import type { LockfileData } from '@/core/registry/lockfile';
+import type { Session } from '@/session';
+import { sessionStore } from '@/session/bridge';
 
 export type RegistryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -17,7 +19,7 @@ export interface TypesLoad {
   seq: number;
 }
 
-interface RegistryStoreState {
+export interface RegistryStoreState {
   registry: NodeDefRegistry | null;
   status: RegistryStatus;
   /** Types inherited from the projects this one extends; they rank above built-ins and below every tier of this project. */
@@ -42,10 +44,12 @@ interface RegistryStoreState {
   updatesCheckStatus: 'idle' | 'checking' | 'done' | 'error';
 
   /**
-   * Set by `initialize(fs)` for the website's registry service, which starts or stops the registry's
-   * network work from it. A view-only load sets it as it starts, before anything is read. A writable
-   * one sets it once its types are in the registry (this load's, or a newer one's) and a missing
-   * lockfile is written; a load that fails doesn't.
+   * The latest signal `initialize(fs)` gave the website's registry service, which starts or stops
+   * the registry's network work from it; each signal is a new value (`seq`). A view-only load sets
+   * it as it starts, before anything is read. A writable one sets it once its types are in the
+   * registry (this load's, or a newer one's) and a missing lockfile is written; a load that fails
+   * doesn't. It can name a load a newer open has overtaken: the service drops that signal by
+   * comparing `fs` with `projectFs()`.
    */
   loaded: TypesLoad | null;
   /** The project the latest `initialize` was for; undefined while only the built-ins are loaded. */
@@ -72,23 +76,11 @@ interface Tiers {
   remoteOfficial: Map<string, NodeDef>;
   lockfile: LockfileData | null;
 }
-let lastTiers: Tiers | null = null;
 
-/**
- * Counts type loads: every `initialize` and `reloadProjectLocal` call takes the next number. A load
- * publishes unless a newer one already has, so an older read never replaces a newer result, of the
- * same project (a slow open under a reload) or not. A newer load that fails publishes nothing, and
- * so never costs an older one its result.
- */
-let typeLoads = 0;
-/** The number of the load whose types the registry holds. */
-let publishedLoad = 0;
-/** The project the latest `initialize` was for. The registry holds its types, and reloads only of it. */
-let registryFs: FileSystem | undefined;
-
-/** Whether load number `load`, of `fs`, may still publish: it is of the open project and nothing newer has published. */
-function mayPublish(load: number, fs: FileSystem | undefined): boolean {
-  return (registryFs === undefined || fs === registryFs) && load > publishedLoad;
+let builtinsMemo: Map<string, NodeDef> | undefined;
+/** The built-in types: the same for every session on the page, loaded once and never modified. */
+function builtinTypes(): Map<string, NodeDef> {
+  return (builtinsMemo ??= loadBuiltins());
 }
 
 /** Built-ins overridden by inherited types, outermost base first so the nearest base wins. */
@@ -115,7 +107,32 @@ function extractOverrideKeys(warnings: string[]): string[] {
     .filter((k): k is string => k !== null);
 }
 
-export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
+/** One open project's node types over the shared built-ins. */
+export function createTypesStore(session: Session): StoreApi<RegistryStoreState> {
+  let lastTiers: Tiers | null = null;
+  /**
+   * Counts type loads: every `initialize` and `reloadProjectLocal` call takes the next number. A load
+   * publishes unless a newer one already has, so an older read never replaces a newer result, of the
+   * same project (a slow open under a reload) or not. A newer load that fails publishes nothing, and
+   * so never costs an older one its result.
+   */
+  let typeLoads = 0;
+  /** The number of the load whose types the registry holds. */
+  let publishedLoad = 0;
+  /** The project the latest `initialize` was for. The registry holds its types, and reloads only of it. */
+  let registryFs: FileSystem | undefined;
+  /** A disposed session takes no late result. */
+  let disposed = false;
+  session.own(() => {
+    disposed = true;
+  });
+
+  /** Whether load number `load`, of `fs`, may still publish: it is of the open project and nothing newer has published. */
+  function mayPublish(load: number, fs: FileSystem | undefined): boolean {
+    return !disposed && (registryFs === undefined || fs === registryFs) && load > publishedLoad;
+  }
+
+  return createStore<RegistryStoreState>()((set, get) => ({
   registry: null,
   status: 'idle',
   inherited: new Map(),
@@ -142,7 +159,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
     if (!lastTiers || !get().registry) return;
     const { authored, remoteInstalled, remoteOfficial, lockfile } = lastTiers;
     const { registry, warnings } = createRegistry(
-      withInherited(loadBuiltins(), defs), authored, lockfile, remoteOfficial, remoteInstalled,
+      withInherited(builtinTypes(), defs), authored, lockfile, remoteOfficial, remoteInstalled,
     );
     set({ registry, overrides: extractOverrideKeys(warnings) });
   },
@@ -158,7 +175,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
     set({ status: 'loading' });
     lastTiers = null;
     try {
-      const builtins = loadBuiltins();
+      const builtins = builtinTypes();
 
       let authored = new Map<string, NodeDef>();
       let remoteInstalled = new Map<string, NodeDef>();
@@ -245,7 +262,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
 
       // The registry service starts this project's follow-up work from here (update check, official
       // sync, status fetch and poll), unless another project has been opened since.
-      if (fs && writable) set({ loaded: { fs, writable, seq: load } });
+      if (fs && writable && !disposed) set({ loaded: { fs, writable, seq: load } });
     } catch (err) {
       if (!mayPublish(load, fs)) return;
       set({ status: 'error' });
@@ -258,7 +275,7 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
     if (registryFs !== undefined && fs !== registryFs) return;
     const load = ++typeLoads;
     try {
-      const builtins = loadBuiltins();
+      const builtins = builtinTypes();
 
       // Step 1: Load existing lockfile BEFORE loadProjectLocal (for classification)
       const existingLockfile = await loadLockfile(fs);
@@ -345,7 +362,10 @@ export const useRegistryStore = create<RegistryStoreState>((set, get) => ({
   listByNamespace: (namespace: string): NodeDef[] => {
     return get().registry?.listByNamespace(namespace) ?? [];
   },
-}));
+  }));
+}
+
+export const useRegistryStore = sessionStore('types');
 
 // Expose for E2E tests
 if (typeof window !== 'undefined') {

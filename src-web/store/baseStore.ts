@@ -12,7 +12,6 @@ import type { NodeDef } from '../types/nodeDefSchema';
 import { loadProjectLocal } from '../core/registry';
 import { loadBuiltins } from '../core/registry/loader';
 import { loadLockfile } from '../core/registry/lockfile';
-import { useRegistryStore } from './registryStore';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/bridge';
 
@@ -208,7 +207,7 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
         for (const h of chain) for (const [k, d] of await typesOf(h.fs)) inherited.set(k, d);
         const baseFiles = new Set([...view.project.byFile.keys()].map((f) => f.slice(f.lastIndexOf('/') + 1)));
         if (!current()) return;
-        useRegistryStore.getState().setInherited(inherited);
+        session.types.getState().setInherited(inherited);
         set((s) => ({
           status: 'ready',
           baseName: extendsName,
@@ -259,7 +258,7 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
             downloading: false,
           });
         }
-        useRegistryStore.getState().setInherited(new Map());
+        session.types.getState().setInherited(new Map());
         refreshDiff();
       }
     }
@@ -276,7 +275,7 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
       reset() {
         generation++;
         set({ status: 'idle', baseName: undefined, ...NO_FAILURE, downloading: false, ...EMPTY, version: 0 });
-        useRegistryStore.getState().setInherited(new Map());
+        session.types.getState().setInherited(new Map());
       },
 
       setOpenerOverride(opener) {
