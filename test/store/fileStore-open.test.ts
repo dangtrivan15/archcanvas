@@ -22,6 +22,7 @@ import {
   type SnapshotStore,
 } from '@/shell/snapshot';
 import { pick } from '../shell/snapshot/pickedFiles';
+import type { GatedFileSystem } from '@/platform/writeGate';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -102,7 +103,7 @@ describe('fileStore.open()', () => {
 
     // Should route to needs_onboarding so the wizard can handle setup
     expect(useFileStore.getState().status).toBe('needs_onboarding');
-    expect(useFileStore.getState().fs).toBe(emptyFs);
+    expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(emptyFs);
   });
 
   it('opens existing project when archcanvas/main.yaml already exists', async () => {
@@ -116,7 +117,7 @@ describe('fileStore.open()', () => {
 
     // Should have loaded the existing project (not overwritten it)
     expect(useFileStore.getState().status).toBe('loaded');
-    expect(useFileStore.getState().fs).toBe(existingFs);
+    expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(existingFs);
     expect(useFileStore.getState().project?.root.data.project?.name).toBe('Existing Project');
 
     // Recents should be updated after a successful load
@@ -219,7 +220,7 @@ describe('fileStore.open()', () => {
 
     await useOpenStore.getState().open();
 
-    expect(useFileStore.getState().fs).toBe(emptyFs);
+    expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(emptyFs);
   });
 
   it('dirty canvases remain unchanged on needs_onboarding (no project loaded)', async () => {

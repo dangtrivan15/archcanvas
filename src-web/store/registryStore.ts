@@ -1,6 +1,5 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
-import { isWritable } from '../platform/fileSystem';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import { loadBuiltins, loadProjectLocal, createRegistry } from '@/core/registry';
@@ -168,8 +167,9 @@ export function createTypesStore(session: Session): StoreApi<RegistryStoreState>
       const load = ++typeLoads;
       registryFs = fs;
       // A view-only project is a pure read: no writes, no requests, and no poll left over from the
-      // start-up call that ran before any project was open. Read at call time, never cached.
-      const writable = !fs || isWritable(fs);
+      // start-up call that ran before any project was open. Asked of the session at call time, never cached:
+      // it answers for the source an open is for, before that source is the session's.
+      const writable = !fs || session.file.getState().mayWrite(fs);
       // The registry service stops the status poll on this, before anything is read.
       if (fs && !writable) set({ loaded: { fs, writable, seq: load } });
       set({ status: 'loading' });
@@ -298,7 +298,7 @@ export function createTypesStore(session: Session): StoreApi<RegistryStoreState>
         // A newer load (another reload, or another project's open) has published: its result stands.
         if (!mayPublish(load, fs)) return;
         // A view-only project's lockfile stays the one in memory.
-        if (isWritable(fs)) await saveLockfile(fs, lockfile);
+        if (session.file.getState().mayWrite(fs)) await saveLockfile(fs, lockfile);
         if (!mayPublish(load, fs)) return;
 
         // Step 4: Final registry with lockfile for resolveVersioned()

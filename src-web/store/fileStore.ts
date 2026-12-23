@@ -10,6 +10,7 @@ import {
   VIEW_ONLY_TEXT,
 } from '../platform/projectSource';
 import { projectWritable } from './editGate';
+import { gatedFileSystem, type GatedFileSystem } from '../platform/writeGate';
 import { PatchCanvas, type Canvas } from '../types';
 import {
   loadProject as loadProjectFile,
@@ -46,7 +47,10 @@ export interface FileStoreState {
    * is cancelled). The page clears what it shows when it changes: one failure line served both, once.
    */
   errorsCleared: number;
-  /** Where the open project comes from. `fs` is always `source?.fs`. Read `source.capabilities` at the moment of use. */
+  /**
+   * Where the open project comes from. `fs` is always `source?.fs`: the session's write gate over the source's
+   * files, built once when they are opened. Read `source.capabilities` at the moment of use.
+   */
   source: ProjectSource | null;
   fs: FileSystem | null;
   /** Absolute filesystem path to the project root. Null until set (Web users must set manually). */
@@ -56,6 +60,13 @@ export interface FileStoreState {
 
   // Existing methods
   openProject: (source: ProjectSource) => Promise<void>;
+  /**
+   * Whether a write to `fs` may go ahead now; the session's gate asks this on every write. The open project's
+   * files answer with the session's current source (`session.canEdit()`). Files this session opened that aren't
+   * the open project's, because their open hasn't finished or another project replaced them, answer with the
+   * source they were opened with. Any other file system answers as the open project does.
+   */
+  mayWrite: (fs: FileSystem) => boolean;
   initializeEmptyProject: (name?: string) => void;
   saveCanvas: (fs: FileSystem, canvasId: string) => Promise<void>;
   saveAll: (fs: FileSystem) => Promise<void>;
@@ -199,6 +210,10 @@ async function endDiffViews(session: Session): Promise<void> {
 }
 
 export function createFileStore(session: Session): StoreApi<FileStoreState> {
+  /** Each write gate this session built, and the source its files were last opened with. */
+  const openedWith = new WeakMap<FileSystem, ProjectSource>();
+  const isGate = (fs: FileSystem | null): fs is GatedFileSystem => fs !== null && openedWith.has(fs);
+
   return createStore<FileStoreState>()((set, get) => ({
     project: null,
     dirtyCanvases: new Set(),
@@ -224,8 +239,14 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       set({ project: { root, canvases, byFile, errors: [] }, status: 'loaded', dirtyCanvases: new Set(), error: null, errorsCleared: get().errorsCleared + 1, extendsBase: undefined });
     },
 
-    openProject: async (source) => {
-      const { fs } = source;
+    openProject: async (picked) => {
+      // The session reads and writes the source's files through one gate, built here once. Opening the open
+      // project's files again keeps its gate, so the identity checks see a reload of the same project.
+      const files = isGate(picked.fs) ? picked.fs.inner : picked.fs;
+      const held = get().fs;
+      const fs: FileSystem = isGate(held) && held.inner === files ? held : gatedFileSystem(files, () => get().mayWrite(fs));
+      const source: ProjectSource = { ...picked, fs };
+      openedWith.set(fs, source);
       session.placement.getState().reset();
       session.base.getState().reset();
       set({ status: 'loading', error: null, errorsCleared: get().errorsCleared + 1 });
@@ -298,6 +319,11 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
           error: err instanceof Error ? err.message : String(err),
         });
       }
+    },
+
+    mayWrite: (fs) => {
+      const opened = fs === get().fs ? undefined : openedWith.get(fs);
+      return opened ? opened.capabilities.write : session.canEdit().ok;
     },
 
     saveCanvas: async (fs, canvasId) => {

@@ -4,7 +4,6 @@
 // follow-up work, or for a view-only project stops the poll.
 import { create } from 'zustand';
 import type { FileSystem } from '@/platform/fileSystem';
-import { isWritable } from '@/platform/fileSystem';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { Session } from '@/session';
 import type { TypesLoad } from '@/store/registryStore';
@@ -133,20 +132,20 @@ function onTypesLoad(session: Session, { fs, writable }: TypesLoad): void {
 // Network actions on one session's project
 // ---------------------------------------------------------------------------
 
-/** Refuses a write to a view-only project before anything is tried. */
-function requireWritable(fs: FileSystem): void {
-  if (!isWritable(fs)) throw new Error(VIEW_ONLY_TEXT);
+/** Refuses a write to a view-only project before anything is tried. The session answers for `fs`. */
+function requireWritable(session: Session, fs: FileSystem): void {
+  if (!session.file.getState().mayWrite(fs)) throw new Error(VIEW_ONLY_TEXT);
 }
 
 export async function installRemoteNodeDef(session: Session, fs: FileSystem, summary: RemoteNodeDefRef): Promise<void> {
-  requireWritable(fs);
+  requireWritable(session, fs);
   await downloadAndInstallNodeDef(fs, summary);
   await session.types.getState().reloadProjectLocal(fs);
   service.checkForUpdates(session).catch(() => {});
 }
 
 export async function uninstallRemoteNodeDef(session: Session, fs: FileSystem, namespace: string, name: string): Promise<void> {
-  requireWritable(fs);
+  requireWritable(session, fs);
   const types = session.types;
   const filename = `${namespace}-${name}.yaml`;
   // Path is relative to the FileSystem root (resolved by the platform layer).
@@ -183,7 +182,7 @@ export async function checkForUpdates(session: Session, signal?: AbortSignal): P
   const types = session.types;
   // A view-only project makes no requests, whoever asks (the menu included).
   const fs = types.getState().projectFs();
-  if (fs && !isWritable(fs)) return;
+  if (fs && !session.file.getState().mayWrite(fs)) return;
   const { remoteInstalledVersions } = types.getState();
   if (remoteInstalledVersions.size === 0) return;
   types.setState({ updatesCheckStatus: 'checking' });
@@ -198,7 +197,7 @@ export async function checkForUpdates(session: Session, signal?: AbortSignal): P
 }
 
 export async function applyUpdate(session: Session, fs: FileSystem, namespace: string, name: string): Promise<void> {
-  requireWritable(fs);
+  requireWritable(session, fs);
   const types = session.types;
   const key = `${namespace}/${name}`;
   const latestVersion = types.getState().availableUpdates.get(key);
@@ -223,7 +222,7 @@ export async function applyUpdate(session: Session, fs: FileSystem, namespace: s
 }
 
 export async function syncOfficialNodeDefs(session: Session, fs: FileSystem, signal?: AbortSignal): Promise<void> {
-  requireWritable(fs);
+  requireWritable(session, fs);
   const types = session.types;
   const changed = await syncOfficialNodeDefsFn(fs, types.getState().lockfile, signal);
   if (changed) {

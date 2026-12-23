@@ -1,6 +1,6 @@
 import { mergeBaseTiers } from '@/core/registry/inherited';
 import { createStore, type StoreApi } from 'zustand';
-import { isWritable, type FileSystem } from '../platform/fileSystem';
+import type { FileSystem } from '../platform/fileSystem';
 import type { Canvas } from '../types';
 import { loadResolvedProject, type ProjectOpener, type ResolvedView } from '../storage/extendsResolver';
 import { ProjectLoadError, type LoadIssue, type ResolvedProject } from '../storage/fileResolver';
@@ -165,8 +165,8 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
         fetch: ((input, init) => globalThis.fetch(input, init)) as typeof fetch,
         // Page scripts and extensions could read any token the app held, so it never has one.
         tokenFor: async () => undefined,
-        // Read now, never cached: the file system decides whether this load may download.
-        mayDownload: isWritable(fs),
+        // Read now, never cached: the session decides whether this load may download.
+        mayDownload: session.canEdit().ok,
         onDownload() {
           if (current()) set({ downloading: true });
         },

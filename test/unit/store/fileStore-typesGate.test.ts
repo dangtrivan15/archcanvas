@@ -159,7 +159,7 @@ describe('opening a project waits for its own types', () => {
     const initialize = vi.spyOn(useRegistryStore.getState(), 'initialize');
     fs.hold(TYPE_FILE); // never released: a reload that waited would never finish
 
-    await useFileStore.getState().loadProject(fs);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
 
     expect(initialize).not.toHaveBeenCalled();
     expect(useFileStore.getState().status).toBe('loaded');
@@ -269,7 +269,7 @@ describe('opening a project waits for the fonts its nodes are set in', () => {
     await useFileStore.getState().openProject(memorySource(fs));
     fonts.load.mockClear();
 
-    await useFileStore.getState().loadProject(fs);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
 
     expect(fonts.load).not.toHaveBeenCalled();
   });

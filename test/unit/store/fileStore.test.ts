@@ -11,6 +11,7 @@ import { useBaseStore } from '@/store/baseStore';
 import { stringify } from 'yaml';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
 import { localFolderSource, memorySource } from '@/platform/projectSource';
+import type { GatedFileSystem } from '@/platform/writeGate';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -126,7 +127,7 @@ describe('fileStore', () => {
       const emptyFs = new InMemoryFileSystem();
       await useFileStore.getState().openProject(memorySource(emptyFs));
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().fs).toBe(emptyFs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(emptyFs);
       expect(useFileStore.getState().error).toBeNull();
     });
 
@@ -364,7 +365,7 @@ describe('fileStore', () => {
 
       await useOpenStore.getState().open();
 
-      expect(useFileStore.getState().fs).toBe(pickerFs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(pickerFs);
       expect(useFileStore.getState().status).toBe('loaded');
       expect(useFileStore.getState().project?.root.data.project?.name).toBe('Picked Project');
     });
@@ -385,7 +386,7 @@ describe('fileStore', () => {
 
       await useOpenStore.getState().open();
 
-      expect(useFileStore.getState().fs).toBe(emptyFs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(emptyFs);
       expect(useFileStore.getState().status).toBe('needs_onboarding');
     });
 
@@ -677,7 +678,7 @@ describe('fileStore — base loading', () => {
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     expect(useBaseStore.getState().status).toBe('ready');
     expect(useBaseStore.getState().version).toBe(version);
   });
@@ -692,7 +693,7 @@ describe('fileStore — base loading', () => {
     expect(useBaseStore.getState().failureKind).toBe('invalid');
     // The user (or an agent) fixes the entry; the disk reload calls loadProject with the same filesystem.
     await app.writeFile('archcanvas/main.yaml', pinned(REV_A));
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     expect(baseNodes()).toEqual(['api']);
   });
@@ -707,7 +708,7 @@ describe('fileStore — base loading', () => {
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('failed'));
     reachable = true;
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
   });
 
@@ -721,7 +722,7 @@ describe('fileStore — base loading', () => {
     expect(baseNodes()).toEqual(['api']);
     const version = useBaseStore.getState().version;
     await app.writeFile('archcanvas/main.yaml', pinned(REV_B));
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     await vi.waitFor(() => expect(useBaseStore.getState().version).toBeGreaterThan(version));
     expect(useBaseStore.getState().status).toBe('ready');
     expect(baseNodes()).toEqual(['api', 'web']);
@@ -747,7 +748,7 @@ describe('fileStore — base loading', () => {
         nodes: [{ id: 'x', add: true, type: 'data/database' }],
       }),
     );
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     expect(useFileStore.getState().project!.root.data.nodes!.map((n) => n.id)).toEqual(['x']);
     expect(useBaseStore.getState().status).toBe('ready');
     expect(useBaseStore.getState().version).toBe(version);
@@ -760,7 +761,7 @@ describe('fileStore — base loading', () => {
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     const version = useBaseStore.getState().version;
     await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'archcanvas/v1', extends: 'platform', projects: { platform: { path: 'platform' } } }));
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     await vi.waitFor(() => expect(useBaseStore.getState().baseName).toBe('platform'));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     expect(useBaseStore.getState().version).toBeGreaterThan(version);
@@ -771,7 +772,7 @@ describe('fileStore — base loading', () => {
     await useFileStore.getState().openProject(memorySource(app));
     await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
     await app.writeFile('archcanvas/main.yaml', y({ apiVersion: 'archcanvas/v1', project: { name: 'App' }, nodes: [{ id: 'x', type: 'data/database' }] }));
-    await useFileStore.getState().loadProject(app);
+    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
     expect(useBaseStore.getState().status).toBe('idle');
   });
 });

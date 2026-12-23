@@ -6,6 +6,7 @@ import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { localFolderSource, memorySource, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
 import { isProjectManifest } from '@/core/projectFolder';
+import type { GatedFileSystem } from '@/platform/writeGate';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -95,7 +96,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().fs).toBe(fs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
       expect(useFileStore.getState().error).toBeNull();
     });
 
@@ -108,7 +109,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().fs).toBe(fs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
     });
 
     it('sets needs_onboarding when main.yaml is empty', async () => {
@@ -120,7 +121,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().fs).toBe(fs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
     });
 
     it('sets needs_onboarding when main.yaml is whitespace-only', async () => {
@@ -132,7 +133,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().fs).toBe(fs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
     });
 
     it('sets needs_onboarding when main.yaml is valid but canvas is empty', async () => {
@@ -150,7 +151,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().fs).toBe(fs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
     });
 
     it('loads, not onboarding, when a root with no entries extends another project', async () => {
@@ -173,7 +174,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().openProject(memorySource(fs));
 
       expect(useFileStore.getState().status).toBe('loaded');
-      expect(useFileStore.getState().fs).toBe(fs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
       expect(useFileStore.getState().project).not.toBeNull();
       expect(useFileStore.getState().project?.root.data.project?.name).toBe('Valid Project');
     });
@@ -196,7 +197,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().openProject(memorySource(fs));
 
       // fs should be set after loaded
-      expect(useFileStore.getState().fs).toBe(fs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
       expect(useFileStore.getState().status).toBe('loaded');
     });
   });
@@ -401,7 +402,7 @@ describe('fileStore — onboarding', () => {
       await useOpenStore.getState().open();
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().fs).toBe(bareFs);
+      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(bareFs);
       // Should NOT be error status
       expect(useFileStore.getState().error).toBeNull();
     });

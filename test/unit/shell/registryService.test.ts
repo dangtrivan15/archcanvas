@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
+import { snapshotSource } from '@/platform/projectSource';
 import type { FileSystem } from '@/platform/fileSystem';
 import { useRegistryStore } from '@/store/registryStore';
 import * as service from '@/shell/registryService';
@@ -47,9 +47,11 @@ function writableProject(name = 'w'): FileSystem {
   return fs;
 }
 
-/** The same project, opened view only. */
+/** The same project, as the session's open view-only copy. */
 function viewOnlyProject(): FileSystem {
-  return readOnlyFileSystem(writableProject('v'));
+  const copy = snapshotSource(writableProject('v'), 'v', 'copied just now');
+  currentSession().file.setState({ source: copy, fs: copy.fs });
+  return copy.fs;
 }
 
 /** Every request the registry got, by URL. */
@@ -79,6 +81,7 @@ describe('registry service', () => {
   afterEach(() => {
     stop?.();
     stop = undefined;
+    currentSession().file.setState({ source: null, fs: null });
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();

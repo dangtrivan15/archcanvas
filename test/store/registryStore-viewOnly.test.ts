@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
-import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
-import type { FileSystem } from '@/platform/fileSystem';
+import { memorySource, snapshotSource, VIEW_ONLY_TEXT } from '@/platform/projectSource';
+import type { GatedFileSystem } from '@/platform/writeGate';
+import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import {
   applyUpdate,
@@ -32,23 +32,30 @@ spec:
       protocol: [HTTP]
 `;
 
+/**
+ * A view-only copy, opened in the session: `fs` is the session's write gate over the copy's files. Every write
+ * attempt counts, whether the gate refused it or it reached the copy's read-only file system.
+ */
 async function spyingReadOnlyFs() {
   const mem = new InMemoryFileSystem('proj');
-  await mem.writeFile('main.yaml', 'name: p\n');
+  await mem.writeFile('archcanvas/main.yaml', 'apiVersion: archcanvas/v1\nproject: { name: p }\nnodes:\n  - { id: a, type: mine/x }\n');
   await mem.writeFile('archcanvas/nodedefs/x.yaml', NODEDEF);
-  const fs = readOnlyFileSystem(mem);
+  const source = snapshotSource(mem, 'proj', 'copied just now');
   const writes = {
-    writeFile: vi.spyOn(fs, 'writeFile'),
-    mkdir: vi.spyOn(fs, 'mkdir'),
-    deleteFile: vi.spyOn(fs, 'deleteFile'),
+    writeFile: vi.spyOn(source.fs, 'writeFile'),
+    mkdir: vi.spyOn(source.fs, 'mkdir'),
+    deleteFile: vi.spyOn(source.fs, 'deleteFile'),
   };
-  const writeCount = () => writes.writeFile.mock.calls.length + writes.mkdir.mock.calls.length + writes.deleteFile.mock.calls.length;
+  await useFileStore.getState().openProject(source);
+  const fs = useFileStore.getState().fs as GatedFileSystem;
+  const writeCount = () =>
+    fs.refused.length + writes.writeFile.mock.calls.length + writes.mkdir.mock.calls.length + writes.deleteFile.mock.calls.length;
   return { fs, writeCount };
 }
 
 const session = currentSession();
 
-describe('registryStore on a read-only file system', () => {
+describe('registryStore on a view-only project', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   /** Stops the registry service, when a test started it. */
   let stopService: (() => void) | undefined;
@@ -60,6 +67,7 @@ describe('registryStore on a read-only file system', () => {
   afterEach(() => {
     stopService?.();
     stopService = undefined;
+    useFileStore.getState().closeProject();
     vi.useRealTimers();
   });
 
@@ -130,8 +138,9 @@ describe('registryStore on a read-only file system', () => {
     stopService = startRegistryService();
     const { fs } = await spyingReadOnlyFs();
     await useRegistryStore.getState().initialize(fs);
-    const writable: FileSystem = new InMemoryFileSystem('w');
-    await useRegistryStore.getState().initialize(writable);
+    const writable = new InMemoryFileSystem('w');
+    writable.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject: { name: w }\nnodes:\n  - { id: a, type: compute/service }\n' });
+    await useFileStore.getState().openProject(memorySource(writable));
     fetchMock.mockClear();
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1000);
     expect(fetchMock).toHaveBeenCalled();

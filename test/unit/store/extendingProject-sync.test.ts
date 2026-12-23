@@ -83,7 +83,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
     await openApp([]);
     expect((getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'db') as { displayName?: string }).displayName).toBeUndefined();
     app.seed({ [M]: ownYaml({ id: 'db', displayName: 'Theirs' }) });
-    await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
+    await sync().applyBatch([{ path: M, content: await app.readFile(M) }], file().fs!);
     expect((getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'db') as { displayName?: string }).displayName).toBe('Theirs');
     expect(sync().conflicts.size).toBe(0);
   });
@@ -92,7 +92,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
     await openApp([]);
     useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'mine', add: true, type: 'data/cache' } as never);
     app.seed({ [M]: ownYaml({ id: 'db', displayName: 'Theirs' }) });
-    await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
+    await sync().applyBatch([{ path: M, content: await app.readFile(M) }], file().fs!);
     expect(sync().conflicts.get(ROOT_CANVAS_KEY)).toMatchObject({ kind: 'changed', origin: 'watch' });
 
     sync().compare(ROOT_CANVAS_KEY);
@@ -141,7 +141,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
     file().registerCanvas('fresh', 'archcanvas/fresh.yaml', { nodes: [], edges: [], entities: [] } as never);
     useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'fresh', ref: 'fresh.yaml' } as never);
     app.seed({ [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db, { id: 'x', type: 'data/cache' }] }) });
-    await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
+    await sync().applyBatch([{ path: M, content: await app.readFile(M) }], file().fs!);
     expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
     expect(await app.exists('archcanvas/fresh.yaml')).toBe(false);
     await sync().overwrite(ROOT_CANVAS_KEY);
@@ -156,7 +156,7 @@ describe('an extending project: disk sync, diff and combined view', () => {
       return async () => {
         useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' } as never);
         app.seed({ [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes: [db, { id: 'theirs', type: 'data/cache' }] }) });
-        await sync().applyBatch([{ path: M, content: await app.readFile(M) }], app);
+        await sync().applyBatch([{ path: M, content: await app.readFile(M) }], file().fs!);
         expect(sync().conflicts.has(ROOT_CANVAS_KEY)).toBe(true);
       };
     }

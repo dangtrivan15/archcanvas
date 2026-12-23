@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createSession, type Session } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
+import { snapshotSource } from '@/platform/projectSource';
 import { checkForUpdates, uninstallRemoteNodeDef } from '@/shell/registryService';
 import { useRegistryStore } from '@/store/registryStore';
 
@@ -117,7 +117,10 @@ describe('session types store', () => {
     const a = make();
     const b = make();
     const fsA = new InMemoryFileSystem('a');
-    const fsB = readOnlyFileSystem(new InMemoryFileSystem('b'));
+    // B's open project is a view-only copy: the session says so.
+    const copy = snapshotSource(new InMemoryFileSystem('b'), 'b', 'copied just now');
+    const fsB = copy.fs;
+    b.file.setState({ source: copy, fs: fsB });
     await a.types.getState().initialize(fsA);
     await b.types.getState().initialize(fsB);
 

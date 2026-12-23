@@ -16,6 +16,7 @@ import { App } from '@/App';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { createSnapshotStore, memorySnapshotRoot, type CopyMeta, type MetaStore } from '@/shell/snapshot';
 import { pick } from '../../shell/snapshot/pickedFiles';
+import type { GatedFileSystem } from '@/platform/writeGate';
 
 const template = {
   id: 't', name: 'T', description: '', tags: [],
@@ -210,7 +211,7 @@ describe('a copy failure with a project still bound', () => {
     broken.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nnodes: [oops' });
     await file.getState().openProject(memorySource(broken));
     expect(file.getState().status).toBe('error');
-    expect(file.getState().fs).toBe(first);
+    expect((file.getState().fs as GatedFileSystem).inner).toBe(first);
 
     setSnapshotStore(createSnapshotStore({
       root: async () => memorySnapshotRoot(root),
