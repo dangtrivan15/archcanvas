@@ -14,6 +14,7 @@ import { useHistoryStore } from "@/store/historyStore";
 import { useCanvasStore } from "@/store/canvasStore";
 import { useNavigationStore } from "@/store/navigationStore";
 import { useFileStore } from "@/store/fileStore";
+import { useOpenStore } from "@/shell/openStore";
 import { useUiStore } from "@/store/uiStore";
 import { useProjectWritable } from "@/store/editGate";
 import { checkForUpdatesFromMenu } from "./checkForUpdatesFromMenu";
@@ -24,7 +25,7 @@ import { copiedWhen, sharedCopyNames } from "@/lib/relativeTime";
 
 export function TopMenubar() {
   const projectName = useFileStore((s) => s.project?.root.data.project?.name ?? null);
-  const recentProjects = useFileStore((s) => s.recentProjects);
+  const recentProjects = useOpenStore((s) => s.recentProjects);
   const sharedNames = sharedCopyNames(recentProjects);
   // A view-only project hides what would change it; a command that can't work here isn't shown at all.
   const writable = useProjectWritable();
@@ -52,7 +53,7 @@ export function TopMenubar() {
       <MenubarMenu>
         <MenubarTrigger className="text-sm">File</MenubarTrigger>
         <MenubarContent>
-          <MenubarItem onClick={() => useFileStore.getState().open()}>
+          <MenubarItem onClick={() => useOpenStore.getState().open()}>
             Open… <MenubarShortcut>⌘O</MenubarShortcut>
           </MenubarItem>
           <MenubarSub>
@@ -77,7 +78,7 @@ export function TopMenubar() {
                   ) : (
                     <MenubarItem
                       key={rp.path}
-                      onClick={() => useFileStore.getState().openRecent(rp.path)}
+                      onClick={() => useOpenStore.getState().openRecent(rp.path)}
                     >
                       {rp.name}
                     </MenubarItem>

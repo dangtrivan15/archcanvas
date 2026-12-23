@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useFileStore, setLocalStorage } from '@/store/fileStore';
+import { useFileStore } from '@/store/fileStore';
+import { useOpenStore, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { getTemplateById } from '@/core/templates/loader';
 import { parseCanvas } from '@/storage/yamlCodec';
@@ -26,9 +27,9 @@ describe('fileStore.completeOnboarding with template', () => {
       status: 'idle',
       error: null,
       fs: null,
-      recentProjects: [],
       projectPath: null,
     });
+    useOpenStore.setState({ recentProjects: [] });
   });
 
   it('creates a project from a template', async () => {
@@ -75,7 +76,7 @@ describe('fileStore.completeOnboarding with template', () => {
     const template = getTemplateById('monolith')!;
     await useFileStore.getState().completeOnboarding('template', template);
 
-    const recents = useFileStore.getState().recentProjects;
+    const recents = useOpenStore.getState().recentProjects;
     expect(recents.length).toBeGreaterThan(0);
   });
 

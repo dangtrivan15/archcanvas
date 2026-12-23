@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { useFileStore } from '@/store/fileStore';
+import { useOpenStore } from '@/shell/openStore';
 import { useThemeStore } from '@/store/themeStore';
 
 function press(key: string, opts: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean } = {}) {
@@ -18,11 +19,12 @@ function press(key: string, opts: { metaKey?: boolean; ctrlKey?: boolean; shiftK
 }
 
 describe('useAppKeyboard — persistence shortcuts and browser zoom', () => {
-  const original = { save: useFileStore.getState().save, open: useFileStore.getState().open };
+  const original = { save: useFileStore.getState().save, open: useOpenStore.getState().open };
 
   afterEach(() => {
     cleanup();
-    useFileStore.setState(original);
+    useFileStore.setState({ save: original.save });
+    useOpenStore.setState({ open: original.open });
     vi.restoreAllMocks();
   });
 
@@ -39,7 +41,7 @@ describe('useAppKeyboard — persistence shortcuts and browser zoom', () => {
 
   it('Ctrl+O calls open()', () => {
     const open = vi.fn();
-    useFileStore.setState({ open } as any);
+    useOpenStore.setState({ open } as any);
     renderHook(() => useAppKeyboard());
 
     const event = press('o', { ctrlKey: true });

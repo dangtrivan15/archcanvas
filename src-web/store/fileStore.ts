@@ -4,16 +4,14 @@ import { createStore, type StoreApi } from 'zustand';
 import type { FileSystem } from '../platform/fileSystem';
 import type { ProjectSource } from '../platform/projectSource';
 import {
-  localFolderSource,
   NO_PROJECT_TEXT,
   NOT_A_PROJECT_TEXT,
   PROJECT_FOLDER_PICKED_TEXT,
   VIEW_ONLY_TEXT,
 } from '../platform/projectSource';
 import { projectWritable } from './editGate';
-import type { FilePicker } from '../platform/filePicker';
 import type { CopyMeta, Selection, SnapshotStore } from '../shell/snapshot';
-import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
+import { useOpenStore, type RecentProject } from '../shell/openStore';
 import { useUiStore } from './uiStore';
 import { PatchCanvas, type Canvas } from '../types';
 import {
@@ -37,21 +35,6 @@ import { sessionStore } from '@/session/bridge';
 // Types
 // ---------------------------------------------------------------------------
 
-export interface RecentProject {
-  name: string;
-  path: string;       // fs path (Node) or handle name (Web, informational only); `copy:<id>` for a copy
-  lastOpened: string;  // ISO timestamp
-  /** A folder, or a view-only copy in the site's storage. Entries saved before copies existed have none: folders. */
-  kind?: 'folder' | 'copy';
-  copyId?: string;
-  /** When the copy was made, in ms since the epoch. */
-  copiedAt?: number;
-}
-
-const RECENT_PROJECTS_KEY = 'archcanvas:recentProjects';
-/** Folders kept in Recent. Copies don't count: a copy's entry is the only way back to it, so it stays until removed. */
-const MAX_RECENT_PROJECTS = 5;
-
 /** Opening a copy whose files the browser has cleared. */
 export const COPY_GONE_TEXT = 'This copy is gone — pick the folder again';
 /** Copying a project with the site's storage full. */
@@ -61,85 +44,10 @@ export const COPY_NO_SPACE_TEXT =
 export const COPY_PRIVATE_WINDOW_TEXT =
   "This browser can't keep a copy in a private window. Open ArchCanvas in a normal window and pick the folder again.";
 
-// ---------------------------------------------------------------------------
-// localStorage helpers (safe for SSR / Node / test environments)
-// ---------------------------------------------------------------------------
-
-let _localStorage: Storage | null = null;
-
-/** Allow tests to inject a mock localStorage */
-export function setLocalStorage(storage: Storage | null): void {
-  _localStorage = storage;
-}
-
-function getStorage(): Storage | null {
-  if (_localStorage) return _localStorage;
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
-function loadRecentProjects(): RecentProject[] {
-  const storage = getStorage();
-  if (!storage) return [];
-  try {
-    const raw = storage.getItem(RECENT_PROJECTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed as RecentProject[];
-  } catch {
-    return [];
-  }
-}
-
-function persistRecentProjects(projects: RecentProject[]): void {
-  const storage = getStorage();
-  if (!storage) return;
-  try {
-    storage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(projects));
-  } catch {
-    // Quota exceeded or storage unavailable — silently ignore
-  }
-}
-
-function addToRecent(current: RecentProject[], entry: Omit<RecentProject, 'lastOpened'>): RecentProject[] {
-  // Remove existing entry with the same path (dedup), add to the front, keep at most MAX_RECENT_PROJECTS folders.
-  // Copies don't count: dropping one would orphan its stored files, so a copy stays until the person removes it.
-  let folders = 0;
-  const next = [{ ...entry, lastOpened: new Date().toISOString() }, ...current.filter((p) => p.path !== entry.path)]
-    .filter((p) => p.kind === 'copy' || ++folders <= MAX_RECENT_PROJECTS);
-  persistRecentProjects(next);
-  return next;
-}
-
-function removeFromRecent(current: RecentProject[], path: string): RecentProject[] {
-  const next = current.filter((p) => p.path !== path);
-  persistRecentProjects(next);
-  return next;
-}
-
 const copyPath = (copyId: string) => `copy:${copyId}`;
 
 function copyEntry(meta: CopyMeta): Omit<RecentProject, 'lastOpened'> {
   return { name: meta.name, path: copyPath(meta.id), kind: 'copy', copyId: meta.id, copiedAt: meta.copiedAt };
-}
-
-// ---------------------------------------------------------------------------
-// FilePicker injection (configurable for tests)
-// ---------------------------------------------------------------------------
-
-let _filePicker: FilePicker | null = null;
-
-/** Inject a custom FilePicker (primarily for testing) */
-export function setFilePicker(picker: FilePicker | null): void {
-  _filePicker = picker;
-}
-
-function getFilePicker(): FilePicker {
-  return _filePicker ?? createFilePicker();
 }
 
 // ---------------------------------------------------------------------------
@@ -163,19 +71,6 @@ async function snapshotStore(): Promise<SnapshotStore> {
     _snapshotStore ??= browserSnapshotStore();
   }
   return _snapshotStore;
-}
-
-let _copyPicker: (() => void) | null = null;
-
-/**
- * Registers what shows the folder input Open… uses on a browser without folder access (the input on
- * screen). Returns the unregister, which leaves a newer registration in place.
- */
-export function registerCopyPicker(show: () => void): () => void {
-  _copyPicker = show;
-  return () => {
-    if (_copyPicker === show) _copyPicker = null;
-  };
 }
 
 type PickedCopy = Extract<Selection, { ok: true }>;
@@ -203,7 +98,6 @@ export interface FileStoreState {
   /** Where the open project comes from. `fs` is always `source?.fs`. Read `source.capabilities` at the moment of use. */
   source: ProjectSource | null;
   fs: FileSystem | null;
-  recentProjects: RecentProject[];
   /** Absolute filesystem path to the project root. Null until set (Web users must set manually). */
   projectPath: string | null;
   /** Set when the open project's root says `extends: <name>` (patch mode). */
@@ -238,10 +132,6 @@ export interface FileStoreState {
   ) => { ok: true } | { ok: false; error: { code: 'CANVAS_ALREADY_EXISTS'; canvasId: string } };
 
   // New persistence methods (UI-only — CLI never calls these)
-  open: () => Promise<void>;
-  /** What a successful Open does once the folder is chosen: load it, list it in recents, keep its handle. */
-  openPickedFolder: (source: ProjectSource) => Promise<void>;
-  openRecent: (path: string) => Promise<void>;
   /**
    * What a browser without folder access does with a picked folder: copies its project into the site's
    * storage and opens the copy view only. The same project name asks first (`pendingReplace`).
@@ -400,7 +290,7 @@ async function copyAndOpen(session: Session, picked: PickedCopy, replaceId: stri
     return;
   }
   // Listed as soon as it exists: the entry is the way to reopen, replace or remove it, even if it then fails to open.
-  setState({ recentProjects: addToRecent(getState().recentProjects, copyEntry(meta)) });
+  useOpenStore.getState().addRecent(copyEntry(meta));
   await getState().openCopy(meta.id);
 }
 
@@ -412,7 +302,6 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
     error: null,
     source: null,
     fs: null,
-    recentProjects: loadRecentProjects(),
     pendingReplace: null,
     projectPath: null,
     extendsBase: undefined,
@@ -691,108 +580,6 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
     // Persistence UI methods (C7)
     // -----------------------------------------------------------------------
 
-    open: async () => {
-      if (get().error) set({ error: null });
-      // Without folder access, Open… copies a folder to view. The input shows in this call, while the click or
-      // key press still allows it; the folder arrives in `pickCopy`.
-      if (!isDirectoryPickerSupported()) {
-        _copyPicker?.();
-        return;
-      }
-
-      let picked: ProjectSource | null;
-      try {
-        picked = await getFilePicker().pickDirectory();
-        if (!picked) return; // user cancelled
-        const fs = picked.fs;
-
-        // One project per tab: with one already loaded, the folder opens in a new tab. The picker
-        // shows here, where the click was (a new tab can't show one on load); the folder goes over
-        // through IndexedDB, as Open Recent's handles do.
-        if (get().fs !== null && typeof window !== 'undefined' && typeof window.open === 'function') {
-          if (!('getRootHandle' in fs)) return;
-          const handle = (fs as { getRootHandle(): FileSystemDirectoryHandle }).getRootHandle();
-          const key = `open:${crypto.randomUUID()}`;
-          const { storeHandle } = await import('../platform/handleStore');
-          await storeHandle(key, handle);
-          const tab = window.open(`${window.location.origin}${window.location.pathname}?open=${encodeURIComponent(key)}`, '_blank');
-          if (!tab) {
-            const { removeHandle } = await import('../platform/handleStore');
-            await removeHandle(key).catch(() => {});
-            set({ error: 'The browser blocked the new tab. Allow pop-ups for this site, then use Open… again.' });
-          }
-          return;
-        }
-      } catch (err) {
-        // After an update the banner explains it (AppUpdatedBanner).
-        if (useUiStore.getState().appUpdated) return;
-        const error = `Couldn't open the folder: ${err instanceof Error ? err.message : String(err)}`;
-        // A tab with a project keeps it, and shows the failure in a banner (FileErrorBanner).
-        set(get().fs !== null ? { error } : { status: 'error', error });
-        return;
-      }
-
-      await get().openPickedFolder(picked);
-    },
-
-    openPickedFolder: async (source: ProjectSource) => {
-      const fs = source.fs;
-      await get().openProject(source);
-
-      // Update recents only on successful load (not needs_onboarding)
-      if (get().status === 'loaded') {
-        const projectName = get().project?.root.data.project?.name ?? 'Unknown';
-        const path = fs.getPath() ?? fs.getName();
-        set({
-          recentProjects: addToRecent(get().recentProjects, { name: projectName, path }),
-        });
-
-        // Persist directory handle in IndexedDB for web Open Recent
-        if ('getRootHandle' in fs) {
-          import('../platform/handleStore')
-            .then(({ storeHandle }) =>
-              storeHandle(path, (fs as { getRootHandle(): FileSystemDirectoryHandle }).getRootHandle()),
-            )
-            .catch(() => {}); // IndexedDB unavailable — ignore
-        }
-      }
-    },
-
-    openRecent: async (path: string) => {
-      const hasProject = get().fs !== null;
-
-      try {
-        const { getHandle, requestHandlePermission } = await import('../platform/handleStore');
-        const handle = await getHandle(path);
-        if (!handle) {
-          // Handle expired or deleted — remove from recents
-          const recents = get().recentProjects.filter((r) => r.path !== path);
-          persistRecentProjects(recents);
-          set({ recentProjects: recents, error: 'Project no longer accessible. Removed from recents.' });
-          return;
-        }
-        // Request permission (requires user gesture from the menu click)
-        const perm = await requestHandlePermission(handle);
-        if (perm !== 'granted') {
-          set({ error: 'Permission denied. Please try again.' });
-          return;
-        }
-        if (hasProject) {
-          // Project loaded — open in new tab
-          window.open(
-            `${window.location.origin}${window.location.pathname}?recent=${encodeURIComponent(path)}`,
-            '_blank',
-          );
-        } else {
-          // No project — load in-place
-          const { WebFileSystem } = await import('../platform/webFileSystem');
-          await get().openProject(localFolderSource(new WebFileSystem(handle)));
-        }
-      } catch {
-        set({ error: 'Failed to open recent project.' });
-      }
-    },
-
     pickCopy: async (files) => {
       let picked: PickedCopy;
       try {
@@ -841,7 +628,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         return;
       }
       if (!opened.ok) {
-        set({ recentProjects: removeFromRecent(get().recentProjects, copyPath(copyId)) });
+        useOpenStore.getState().removeRecent(copyPath(copyId));
         // What is left of it (its record, or files the browser kept) goes too. Failing that changes nothing
         // the person sees: the copy is gone either way.
         await store.remove(copyId).catch((err: unknown) => console.error('[fileStore] Removing a gone copy failed:', err));
@@ -860,7 +647,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         set({ error: `Couldn't remove the copy: ${err instanceof Error ? err.message : String(err)}` });
         return;
       }
-      set({ recentProjects: removeFromRecent(get().recentProjects, copyPath(copyId)) });
+      useOpenStore.getState().removeRecent(copyPath(copyId));
     },
 
     save: async () => {
@@ -990,7 +777,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       // 4. Update recents (only if loaded successfully)
       if (get().status === 'loaded') {
         const path = fs.getPath() ?? fs.getName();
-        set({ recentProjects: addToRecent(get().recentProjects, { name, path }) });
+        useOpenStore.getState().addRecent({ name, path });
       }
     },
   }));

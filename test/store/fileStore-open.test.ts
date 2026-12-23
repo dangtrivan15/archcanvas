@@ -1,15 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import {
-  useFileStore,
-  setFilePicker,
-  setLocalStorage,
-  setSnapshotStore,
-  registerCopyPicker,
-  COPY_GONE_TEXT,
-  COPY_NO_SPACE_TEXT,
-  COPY_PRIVATE_WINDOW_TEXT,
-  type RecentProject,
-} from '@/store/fileStore';
+import { useFileStore, setSnapshotStore, COPY_GONE_TEXT, COPY_NO_SPACE_TEXT, COPY_PRIVATE_WINDOW_TEXT } from '@/store/fileStore';
+import { useOpenStore, setFilePicker, setLocalStorage, registerCopyPicker, type RecentProject } from '@/shell/openStore';
 import { useUiStore } from '@/store/uiStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
@@ -78,8 +69,8 @@ describe('fileStore.open()', () => {
       status: 'idle',
       error: null,
       fs: null,
-      recentProjects: [],
     });
+    useOpenStore.setState({ recentProjects: [] });
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -92,7 +83,7 @@ describe('fileStore.open()', () => {
   it('does nothing when user cancels the picker', async () => {
     setFilePicker(createMockPicker(null));
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     expect(useFileStore.getState().fs).toBeNull();
     expect(useFileStore.getState().status).toBe('idle');
@@ -103,7 +94,7 @@ describe('fileStore.open()', () => {
     const emptyFs = new InMemoryFileSystem('NewProject');
     setFilePicker(createMockPicker(emptyFs));
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     // Should NOT scaffold — that's now completeOnboarding's job
     const exists = await emptyFs.exists('archcanvas/main.yaml');
@@ -121,7 +112,7 @@ describe('fileStore.open()', () => {
     const existingFs = createSeededFs('Existing Project');
     setFilePicker(createMockPicker(existingFs));
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     // Should have loaded the existing project (not overwritten it)
     expect(useFileStore.getState().status).toBe('loaded');
@@ -129,8 +120,8 @@ describe('fileStore.open()', () => {
     expect(useFileStore.getState().project?.root.data.project?.name).toBe('Existing Project');
 
     // Recents should be updated after a successful load
-    expect(useFileStore.getState().recentProjects.length).toBe(1);
-    expect(useFileStore.getState().recentProjects[0].name).toBe('Existing Project');
+    expect(useOpenStore.getState().recentProjects.length).toBe(1);
+    expect(useOpenStore.getState().recentProjects[0].name).toBe('Existing Project');
   });
 
   it('does not overwrite existing archcanvas/main.yaml', async () => {
@@ -138,7 +129,7 @@ describe('fileStore.open()', () => {
     const originalContent = await existingFs.readFile('archcanvas/main.yaml');
     setFilePicker(createMockPicker(existingFs));
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     // File content should be unchanged
     const currentContent = await existingFs.readFile('archcanvas/main.yaml');
@@ -216,17 +207,17 @@ describe('fileStore.open()', () => {
     const emptyFs = new InMemoryFileSystem('NewProject');
     setFilePicker(createMockPicker(emptyFs));
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     // Recents should NOT be updated yet — that happens in completeOnboarding
-    expect(useFileStore.getState().recentProjects.length).toBe(0);
+    expect(useOpenStore.getState().recentProjects.length).toBe(0);
   });
 
   it('sets fs after picking a directory (even for needs_onboarding)', async () => {
     const emptyFs = new InMemoryFileSystem('NewProject');
     setFilePicker(createMockPicker(emptyFs));
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     expect(useFileStore.getState().fs).toBe(emptyFs);
   });
@@ -237,7 +228,7 @@ describe('fileStore.open()', () => {
     const emptyFs = new InMemoryFileSystem('NewProject');
     setFilePicker(createMockPicker(emptyFs));
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     // needs_onboarding doesn't clear dirty canvases (no project load happened)
     expect(useFileStore.getState().status).toBe('needs_onboarding');
@@ -249,7 +240,7 @@ describe('fileStore.open()', () => {
     const existingFs = createSeededFs('Existing');
     setFilePicker(createMockPicker(existingFs));
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     expect(useFileStore.getState().status).toBe('loaded');
     expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
@@ -288,7 +279,7 @@ describe('fileStore.open()', () => {
       const handle = { name: 'next-project' };
       setFilePicker({ pickDirectory: vi.fn().mockResolvedValue(memorySource({ getRootHandle: () => handle } as never, 'proj')) });
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       expect(storeHandle).toHaveBeenCalledTimes(1);
       const [key, stored] = storeHandle.mock.calls[0];
@@ -304,31 +295,31 @@ describe('fileStore.open()', () => {
       mockWindowOpen.mockReturnValue(null);
       setFilePicker({ pickDirectory: vi.fn().mockResolvedValue(memorySource({ getRootHandle: () => ({ name: 'next' }) } as never, 'next')) });
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       expect(removeHandle).toHaveBeenCalledWith(storeHandle.mock.calls[0][0]);
-      expect(useFileStore.getState().error).toBe('The browser blocked the new tab. Allow pop-ups for this site, then use Open… again.');
+      expect(useOpenStore.getState().error).toBe('The browser blocked the new tab. Allow pop-ups for this site, then use Open… again.');
       expect(useFileStore.getState().status).toBe('loaded');
     });
 
     it('clears the last failure when Open… is used again', async () => {
       useFileStore.setState({ error: "Couldn't open the folder: earlier" });
       setFilePicker(createMockPicker(null));
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
       expect(useFileStore.getState().error).toBeNull();
     });
 
     it('keeps its project and reports a failure in a banner, not the start screen', async () => {
       setFilePicker({ pickDirectory: vi.fn().mockRejectedValue(new Error('Storage is full.')) });
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
       expect(useFileStore.getState().status).toBe('loaded');
-      expect(useFileStore.getState().error).toBe("Couldn't open the folder: Storage is full.");
+      expect(useOpenStore.getState().error).toBe("Couldn't open the folder: Storage is full.");
       expect(mockWindowOpen).not.toHaveBeenCalled();
     });
 
     it('opens no tab when the user cancels', async () => {
       setFilePicker(createMockPicker(null));
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
       expect(storeHandle).not.toHaveBeenCalled();
       expect(mockWindowOpen).not.toHaveBeenCalled();
     });
@@ -351,20 +342,21 @@ describe('fileStore.open()', () => {
   it('reports a picker failure instead of taking it for a cancel', async () => {
     setFilePicker({ pickDirectory: vi.fn().mockRejectedValue(new Error('The folder is not allowed.')) });
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
-    expect(useFileStore.getState().status).toBe('error');
-    expect(useFileStore.getState().error).toBe("Couldn't open the folder: The folder is not allowed.");
+    // A failure to reach a project is the page's: the session's status stays as it was.
+    expect(useFileStore.getState().status).toBe('idle');
+    expect(useOpenStore.getState().error).toBe("Couldn't open the folder: The folder is not allowed.");
   });
 
   it('leaves a failure after an app update to the update notice', async () => {
     useUiStore.setState({ appUpdated: true });
     setFilePicker({ pickDirectory: vi.fn().mockRejectedValue(new TypeError('Failed to fetch dynamically imported module')) });
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     expect(useFileStore.getState().status).toBe('idle');
-    expect(useFileStore.getState().error).toBeNull();
+    expect(useOpenStore.getState().error).toBeNull();
     useUiStore.setState({ appUpdated: false });
   });
 });
@@ -383,8 +375,8 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
       status: 'idle',
       error: null,
       fs: null,
-      recentProjects: [],
     });
+    useOpenStore.setState({ recentProjects: [] });
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -407,7 +399,7 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
     const showInput = vi.fn();
     const unregister = registerCopyPicker(showInput);
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
     unregister();
 
     expect(showInput).toHaveBeenCalledTimes(1);
@@ -421,7 +413,7 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
     const showInput = vi.fn();
     const unregister = registerCopyPicker(showInput);
 
-    void useFileStore.getState().open();
+    void useOpenStore.getState().open();
     unregister();
 
     expect(showInput).toHaveBeenCalledTimes(1);
@@ -436,7 +428,7 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
     // The first one unmounting after the second mounted leaves the second in place.
     unregisterFirst();
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
     unregisterSecond();
 
     expect(first).not.toHaveBeenCalled();
@@ -449,7 +441,7 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
     const pickDirectory = vi.fn().mockResolvedValue(localFolderSource(createSeededFs('Loaded')));
     setFilePicker({ pickDirectory });
 
-    await useFileStore.getState().open();
+    await useOpenStore.getState().open();
 
     expect(pickDirectory).toHaveBeenCalled();
     expect(useFileStore.getState().status).toBe('loaded');
@@ -468,8 +460,8 @@ describe('fileStore.openRecent()', () => {
       status: 'idle',
       error: null,
       fs: null,
-      recentProjects: [],
     });
+    useOpenStore.setState({ recentProjects: [] });
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -482,9 +474,9 @@ describe('fileStore.openRecent()', () => {
   it('loads project in-place when no project is loaded (web path)', async () => {
     // openRecent on web without existing project => attempts in-place load
     // (will error on getHandle since no real IndexedDB, which is fine)
-    await useFileStore.getState().openRecent('/some/path');
+    await useOpenStore.getState().openRecent('/some/path');
     // Verify it attempted to load (error from missing handle is expected)
-    expect(useFileStore.getState().error).toBeTruthy();
+    expect(useOpenStore.getState().error).toBeTruthy();
   });
 
   it('opens new tab when a project is already loaded (web path)', async () => {
@@ -509,7 +501,7 @@ describe('fileStore.openRecent()', () => {
       requestHandlePermission: vi.fn().mockResolvedValue('granted'),
     }));
 
-    await useFileStore.getState().openRecent('/some/recent/path');
+    await useOpenStore.getState().openRecent('/some/recent/path');
 
     expect(mockWindowOpen).toHaveBeenCalledWith(
       'http://localhost:5173/?recent=%2Fsome%2Frecent%2Fpath',
@@ -566,8 +558,10 @@ describe('view-only copies', () => {
   const nodeIds = () => useFileStore.getState().project?.root.data.nodes?.map((n) => n.id);
   const storedRecents = (): RecentProject[] => JSON.parse(storage.getItem('archcanvas:recentProjects') ?? '[]');
   /** Back to the start screen, as after a reload: nothing open, recents as stored. */
-  const toStartScreen = () =>
-    useFileStore.setState({ project: null, source: null, fs: null, status: 'idle', error: null, recentProjects: storedRecents() });
+  const toStartScreen = () => {
+    useFileStore.setState({ project: null, source: null, fs: null, status: 'idle', error: null });
+    useOpenStore.setState({ recentProjects: storedRecents() });
+  };
 
   beforeEach(() => {
     useFileStore.setState({
@@ -577,9 +571,9 @@ describe('view-only copies', () => {
       error: null,
       source: null,
       fs: null,
-      recentProjects: [],
       pendingReplace: null,
     });
+    useOpenStore.setState({ recentProjects: [] });
     storage = createMockStorage();
     setLocalStorage(storage);
     root = new InMemoryFileSystem('origin');
@@ -612,11 +606,11 @@ describe('view-only copies', () => {
 
     const [meta] = await store.list();
     expect(meta).toMatchObject({ name: 'Shop', copiedAt: T0 });
-    expect(s.recentProjects).toEqual([
+    expect(useOpenStore.getState().recentProjects).toEqual([
       { name: 'Shop', path: `copy:${meta.id}`, kind: 'copy', copyId: meta.id, copiedAt: T0, lastOpened: expect.any(String) },
     ]);
     // Kept where folder recents are kept, so it is there after a reload.
-    expect(storedRecents()).toEqual(s.recentProjects);
+    expect(storedRecents()).toEqual(useOpenStore.getState().recentProjects);
   });
 
   it('a refused pick shows the reason on the start screen, and records no recent', async () => {
@@ -625,7 +619,7 @@ describe('view-only copies', () => {
     const s = useFileStore.getState();
     expect(s.status).toBe('error');
     expect(s.error).toBe(NO_PROJECT_TEXT);
-    expect(s.recentProjects).toEqual([]);
+    expect(useOpenStore.getState().recentProjects).toEqual([]);
     expect(await store.list()).toEqual([]);
   });
 
@@ -650,7 +644,7 @@ describe('view-only copies', () => {
 
     expect(useFileStore.getState().status).toBe('error');
     expect(useFileStore.getState().error).toBe(COPY_NO_SPACE_TEXT);
-    expect(useFileStore.getState().recentProjects).toEqual([]);
+    expect(useOpenStore.getState().recentProjects).toEqual([]);
   });
 
   it('any other failure while copying is shown with its message', async () => {
@@ -690,7 +684,7 @@ describe('view-only copies', () => {
 
         expect(useFileStore.getState().status).toBe('error');
         expect(useFileStore.getState().error).toBe(COPY_PRIVATE_WINDOW_TEXT);
-        expect(useFileStore.getState().recentProjects).toEqual([]);
+        expect(useOpenStore.getState().recentProjects).toEqual([]);
       });
     }
 
@@ -752,7 +746,7 @@ describe('view-only copies', () => {
       expect(useFileStore.getState().pendingReplace).toBeNull();
       expect(useFileStore.getState().source?.kind).toBe('snapshot');
       expect(nodeIds()).toEqual(['api', 'db']);
-      expect(useFileStore.getState().recentProjects).toEqual([
+      expect(useOpenStore.getState().recentProjects).toEqual([
         expect.objectContaining({ kind: 'copy', copyId: first.id, copiedAt: T0 + 60_000 }),
       ]);
     });
@@ -770,7 +764,7 @@ describe('view-only copies', () => {
       const reopened = await store.open(first.id);
       expect(reopened.ok && (await reopened.source.fs.readFile('archcanvas/main.yaml'))).toBe(SHOP);
 
-      const recents = useFileStore.getState().recentProjects;
+      const recents = useOpenStore.getState().recentProjects;
       expect(recents.map((r) => [r.kind, r.copyId, r.copiedAt])).toEqual([
         ['copy', copies[0].id, T0 + 60_000],
         ['copy', first.id, T0],
@@ -779,13 +773,13 @@ describe('view-only copies', () => {
     });
 
     it('cancel changes nothing', async () => {
-      const before = useFileStore.getState().recentProjects;
+      const before = useOpenStore.getState().recentProjects;
       await useFileStore.getState().pickCopy(shopFolder(SHOP_CHANGED));
       await useFileStore.getState().resolveReplace('cancel');
 
       expect(useFileStore.getState().pendingReplace).toBeNull();
       expect(await store.list()).toEqual([first]);
-      expect(useFileStore.getState().recentProjects).toEqual(before);
+      expect(useOpenStore.getState().recentProjects).toEqual(before);
       expect(nodeIds()).toEqual(['api']);
     });
 
@@ -831,7 +825,7 @@ describe('view-only copies', () => {
     const s = useFileStore.getState();
     expect(s.status).toBe('error');
     expect(s.error).toBe(COPY_GONE_TEXT);
-    expect(s.recentProjects).toEqual([]);
+    expect(useOpenStore.getState().recentProjects).toEqual([]);
     expect(storedRecents()).toEqual([]);
     expect(records.size).toBe(0);
   });
@@ -845,7 +839,7 @@ describe('view-only copies', () => {
 
     expect(await store.list()).toEqual([]);
     expect(await root.listFilesRecursive('snapshots')).toEqual([]);
-    expect(useFileStore.getState().recentProjects).toEqual([]);
+    expect(useOpenStore.getState().recentProjects).toEqual([]);
     expect(storedRecents()).toEqual([]);
   });
 
@@ -857,17 +851,17 @@ describe('view-only copies', () => {
 
     await useFileStore.getState().removeCopy(meta.id);
 
-    expect(useFileStore.getState().recentProjects).toHaveLength(1);
+    expect(useOpenStore.getState().recentProjects).toHaveLength(1);
     expect(useFileStore.getState().error).toBe("Couldn't remove the copy: The storage is locked.");
   });
 
   it('later folders never push a copy out of Recent: its entry is the only way back to it', async () => {
     await useFileStore.getState().pickCopy(shopFolder());
     for (let i = 0; i < 6; i++) {
-      await useFileStore.getState().openPickedFolder(localFolderSource(createSeededFs(`Folder ${i}`)));
+      await useOpenStore.getState().openPickedFolder(localFolderSource(createSeededFs(`Folder ${i}`)));
     }
 
-    const recents = useFileStore.getState().recentProjects;
+    const recents = useOpenStore.getState().recentProjects;
     expect(recents.filter((r) => r.kind !== 'copy')).toHaveLength(5);
     expect(recents.filter((r) => r.kind === 'copy').map((r) => r.name)).toEqual(['Shop']);
   });

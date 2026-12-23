@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useFileStore } from '@/store/fileStore';
+import { useOpenStore } from '@/shell/openStore';
 import { useUiStore } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
 import { useDiffStore } from '@/store/diffStore';
@@ -134,7 +135,7 @@ export function useAppKeyboard() {
       // C10.2: Cmd+O → open()
       if ((e.key === 'o' || e.key === 'O') && !e.shiftKey) {
         e.preventDefault();
-        useFileStore.getState().open();
+        useOpenStore.getState().open();
         return;
       }
     };

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useFileStore, setFilePicker, setLocalStorage } from '@/store/fileStore';
+import { useFileStore } from '@/store/fileStore';
+import { useOpenStore, setFilePicker, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
 import { serializeCanvas } from '@/storage/yamlCodec';
@@ -69,9 +70,9 @@ describe('fileStore — onboarding', () => {
       status: 'idle',
       error: null,
       fs: null,
-      recentProjects: [],
       projectPath: null,
     });
+    useOpenStore.setState({ recentProjects: [] });
 
     setFilePicker(null);
     setLocalStorage(null);
@@ -397,7 +398,7 @@ describe('fileStore — onboarding', () => {
       const bareFs = new InMemoryFileSystem('BareOpen');
       setFilePicker(createMockPicker(bareFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
       expect(useFileStore.getState().fs).toBe(bareFs);
@@ -412,10 +413,10 @@ describe('fileStore — onboarding', () => {
       const bareFs = new InMemoryFileSystem('Bare');
       setFilePicker(createMockPicker(bareFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().recentProjects.length).toBe(0);
+      expect(useOpenStore.getState().recentProjects.length).toBe(0);
     });
 
     it('updates recents on successful load', async () => {
@@ -425,11 +426,11 @@ describe('fileStore — onboarding', () => {
       const seededFs = createSeededFs('RecentProject');
       setFilePicker(createMockPicker(seededFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       expect(useFileStore.getState().status).toBe('loaded');
-      expect(useFileStore.getState().recentProjects.length).toBe(1);
-      expect(useFileStore.getState().recentProjects[0].name).toBe('RecentProject');
+      expect(useOpenStore.getState().recentProjects.length).toBe(1);
+      expect(useOpenStore.getState().recentProjects[0].name).toBe('RecentProject');
     });
   });
 
@@ -446,7 +447,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().openProject(memorySource(bareFs));
 
       expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect(useFileStore.getState().recentProjects.length).toBe(0);
+      expect(useOpenStore.getState().recentProjects.length).toBe(0);
     });
 
     it('recents updated after completeOnboarding', async () => {
@@ -459,7 +460,7 @@ describe('fileStore — onboarding', () => {
       await useFileStore.getState().completeOnboarding('blank');
 
       expect(useFileStore.getState().status).toBe('loaded');
-      const recents = useFileStore.getState().recentProjects;
+      const recents = useOpenStore.getState().recentProjects;
       expect(recents.length).toBe(1);
       expect(recents[0].name).toBe('OnboardedProject');
     });
@@ -504,7 +505,7 @@ describe('fileStore — onboarding', () => {
       const seededFs = createSeededFs('Normal');
       setFilePicker(createMockPicker(seededFs));
 
-      await useFileStore.getState().open();
+      await useOpenStore.getState().open();
 
       expect(useFileStore.getState().status).toBe('loaded');
     });

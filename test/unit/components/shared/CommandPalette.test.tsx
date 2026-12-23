@@ -174,12 +174,16 @@ const mockFileState = {
     ]),
   },
   getCanvas: (id: string) => mockFileState.project.canvases.get(id),
-  open: vi.fn(),
   save: vi.fn(),
 };
 vi.mock('@/store/fileStore', () => ({
   useFileStore: {
     getState: () => mockFileState,
+  },
+}));
+vi.mock('@/shell/openStore', () => ({
+  useOpenStore: {
+    getState: () => ({ open: vi.fn() }),
   },
 }));
 

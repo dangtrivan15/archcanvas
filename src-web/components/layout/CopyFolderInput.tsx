@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { registerCopyPicker, useFileStore } from '@/store/fileStore';
+import { useFileStore } from '@/store/fileStore';
+import { registerCopyPicker } from '@/shell/openStore';
 
 /** `webkitdirectory` isn't in React's input props; as an attribute it makes the chooser pick a folder. */
 const PICKS_A_FOLDER = { webkitdirectory: '' } as Record<string, string>;
