@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { SHELL_TESTS, TEST_EXEMPT } from '../helpers/sessionExemptions';
 
 // Components and non-React modules act on the session they are given. Reaching a session store hook's state
 // directly, or the default session, would bind them to the one website session and break once a page holds several.
@@ -74,5 +75,55 @@ describe('session reach', () => {
     expect(CURRENT_IMPORT.test("import { useOpenStore } from '@/shell/openStore';")).toBe(false);
     expect(CURRENT_IMPORT.test(text('src-web/main.tsx'))).toBe(true);
     expect(checked.filter((f) => CURRENT_IMPORT.test(text(f)))).toEqual([]);
+  });
+
+  // Tests act on a session they made or were given. TEST_EXEMPT lists the ones that keep the default session
+  // on purpose (the default session, or text that names it, is what they test); SHELL_TESTS lists the ones that
+  // reach the website's session the way the shell does, through currentSession().
+  const testFiles = files(join(ROOT, 'test'))
+    .map((f) => relative(ROOT, f).split('\\').join('/'))
+    .filter((f) => /\.tsx?$/.test(f));
+  // The calls into shell code that the codemod (scripts/codemods/tests-to-sessions.ts, DRIVES_SHELL) treats as
+  // driving the website's session. Duplicated here: the codemod doesn't export it and is deleted in Phase 6.
+  const DRIVES_SHELL =
+    /useOpenStore\.getState\(\)\.(open|openPickedFolder|openRecent|pickCopy|resolveReplace|openCopy|completeOnboarding|cancelOnboarding)\(|startRegistryService\(|currentSession\(|<ProjectGate\b|<App\b/;
+  // The two files whose literals match CURRENT_IMPORT: this guard, and the codemod test whose fixtures hold imports.
+  const LITERAL_FILES = ['test/unit/sessionReachGuard.test.ts', 'test/unit/codemods/testsToSessions.test.ts'];
+  const reachesTest = (f: string) => REACH.test(text(f));
+
+  it('no test outside TEST_EXEMPT reaches a session store hook or the default session, and each exempt test still does', () => {
+    const checked = testFiles.filter((f) => !TEST_EXEMPT.includes(f));
+    // Positive controls: the walk sees a store test, a component test, a mocked test and a shell test.
+    expect(checked).toContain('test/unit/store/graphStore.test.ts');
+    expect(checked).toContain('test/components/canvas/UnavailableCanvas.test.tsx');
+    expect(checked).toContain('test/unit/components/shared/CommandPalette.test.tsx');
+    expect(checked).toContain('test/store/fileStore-open.test.ts');
+    // Self-pruning: every exemption is still needed, so a converted file leaves the list.
+    for (const f of TEST_EXEMPT) {
+      expect(testFiles, f).toContain(f);
+      expect(reachesTest(f), f).toBe(true);
+    }
+    expect(checked.filter(reachesTest)).toEqual([]);
+  });
+
+  it('only tests of the shell import shell/currentSession, and each shell test still drives the shell', () => {
+    const importing = testFiles.filter((f) => CURRENT_IMPORT.test(text(f)));
+    const allowed = [...SHELL_TESTS, ...LITERAL_FILES];
+    expect(importing.filter((f) => !allowed.includes(f))).toEqual([]);
+    // Positive control: the pattern finds real imports and the literal files.
+    expect(importing).toContain('test/unit/shell/openStore.test.tsx');
+    for (const f of LITERAL_FILES) expect(importing, f).toContain(f);
+    // Self-pruning: a shell test that no longer imports currentSession must still call a shell entry point.
+    for (const f of SHELL_TESTS) {
+      expect(testFiles, f).toContain(f);
+      expect(CURRENT_IMPORT.test(text(f)) || DRIVES_SHELL.test(text(f)), f).toBe(true);
+    }
+  });
+
+  it('the test pattern catches a mocked static and passes a mock definition and the converted forms', () => {
+    expect(REACH.test('vi.mocked(useGraphStore.getState)')).toBe(true);
+    expect(REACH.test('useGraphStore: { getState }')).toBe(false);
+    expect(REACH.test('session.graph.getState()')).toBe(false);
+    expect(REACH.test('currentSession().file.getState()')).toBe(false);
   });
 });
