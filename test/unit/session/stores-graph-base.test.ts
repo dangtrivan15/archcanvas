@@ -1,14 +1,19 @@
 import 'fake-indexeddb/auto';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { stringify } from 'yaml';
 import { createSession, defaultSession, type Session } from '@/session';
-import { useRegistryStore } from '@/store/registryStore';
 import { useBaseStore } from '@/store/baseStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import type { FileSystem } from '@/platform/fileSystem';
 import type { ProjectOpener } from '@/storage/extendsResolver';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { createTestSession } from '../../helpers/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const sessions: Session[] = [];
 function make(): Session {
@@ -19,8 +24,8 @@ function make(): Session {
 
 afterEach(() => {
   for (const s of sessions.splice(0)) s.dispose();
-  defaultSession().base.getState().setOpenerOverride(null);
-  defaultSession().base.getState().reset();
+  session.base.getState().setOpenerOverride(null);
+  session.base.getState().reset();
 });
 
 const y = (d: Record<string, unknown>) => stringify(d);
@@ -146,7 +151,7 @@ describe('graph store', () => {
     const b = make();
     await a.file.getState().openProject(memorySource(seeded('A')));
     await b.file.getState().openProject(memorySource(seeded('B')));
-    await useRegistryStore.getState().initialize();
+    await session.types.getState().initialize();
     const nodeIds = (s: Session) => s.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.map((n) => n.id);
 
     const result = a.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'n', type: 'compute/service' });

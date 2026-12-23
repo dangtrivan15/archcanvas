@@ -1,12 +1,18 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { isWritable } from '@/platform/fileSystem';
 import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { readOnlyView } from '@/storage/pins/readOnlyView';
 import { localFolderSource, memorySource, snapshotSource } from '@/platform/projectSource';
-import { useFileStore } from '@/store/fileStore';
 import type { GatedFileSystem } from '@/platform/writeGate';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { createTestSession } from '../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 function seeded(name: string): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
@@ -49,17 +55,17 @@ describe('project sources', () => {
 
   it('fileStore keeps the source, its files behind the session\'s write gate', async () => {
     const fs = new InMemoryFileSystem();
-    await useFileStore.getState().openProject(memorySource(fs));
-    expect(useFileStore.getState().source?.kind).toBe('memory');
-    expect(useFileStore.getState().source?.fs).toBe(useFileStore.getState().fs);
-    expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
+    await session.file.getState().openProject(memorySource(fs));
+    expect(session.file.getState().source?.kind).toBe('memory');
+    expect(session.file.getState().source?.fs).toBe(session.file.getState().fs);
+    expect((session.file.getState().fs as GatedFileSystem).inner).toBe(fs);
   });
 
   it('a failed load keeps source and fs together', async () => {
     const a = seeded('a');
-    await useFileStore.getState().openProject(memorySource(a));
-    const sourceA = useFileStore.getState().source;
-    expect(useFileStore.getState().status).toBe('loaded');
+    await session.file.getState().openProject(memorySource(a));
+    const sourceA = session.file.getState().source;
+    expect(session.file.getState().status).toBe('loaded');
 
     // Passes openProject's checks, then fails inside the load.
     const b = seeded('b');
@@ -69,9 +75,9 @@ describe('project sources', () => {
       if (path === 'archcanvas/main.yaml' && ++reads > 1) throw new Error('boom');
       return read(path);
     };
-    await useFileStore.getState().openProject(memorySource(b));
+    await session.file.getState().openProject(memorySource(b));
 
-    const state = useFileStore.getState();
+    const state = session.file.getState();
     expect(state.status).toBe('error');
     expect((state.fs as GatedFileSystem).inner).toBe(a);
     expect(state.source).toBe(sourceA);

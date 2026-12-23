@@ -1,12 +1,15 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useFileStore } from '@/store/fileStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { useBaseStore } from '@/store/baseStore';
-import { useCanvasStore } from '@/store/canvasStore';
 import { memorySource } from '@/platform/projectSource';
+import { createTestSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,20 +33,20 @@ async function seedMultiCanvas(): Promise<void> {
       displayName: 'API Service',
     }),
   });
-  await useFileStore.getState().openProject(memorySource(fs));
+  await session.file.getState().openProject(memorySource(fs));
 }
 
 describe('navigationStore', () => {
   beforeEach(() => {
     // Reset fileStore
-    useFileStore.setState({
+    session.file.setState({
       project: null,
       dirtyCanvases: new Set(),
       status: 'idle',
       error: null,
     });
     // Reset navigationStore
-    useNavigationStore.setState({
+    session.navigation.setState({
       currentCanvasId: ROOT_CANVAS_KEY,
       breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }],
       parentCanvasId: null,
@@ -54,11 +57,11 @@ describe('navigationStore', () => {
 
   describe('initial state', () => {
     it('starts at ROOT_CANVAS_KEY', () => {
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
     });
 
     it('has breadcrumb with a single root entry', () => {
-      const { breadcrumb } = useNavigationStore.getState();
+      const { breadcrumb } = session.navigation.getState();
       expect(breadcrumb).toHaveLength(1);
       expect(breadcrumb[0].canvasId).toBe(ROOT_CANVAS_KEY);
       expect(breadcrumb[0].displayName).toBe('Root');
@@ -69,17 +72,17 @@ describe('navigationStore', () => {
     it('navigates into a RefNode and updates currentCanvasId', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
+      session.navigation.getState().diveIn('svc-api');
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe('svc-api');
+      expect(session.navigation.getState().currentCanvasId).toBe('svc-api');
     });
 
     it('pushes a new breadcrumb entry with the canvas displayName', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
+      session.navigation.getState().diveIn('svc-api');
 
-      const { breadcrumb } = useNavigationStore.getState();
+      const { breadcrumb } = session.navigation.getState();
       expect(breadcrumb).toHaveLength(2);
       expect(breadcrumb[0].canvasId).toBe(ROOT_CANVAS_KEY);
       expect(breadcrumb[1].canvasId).toBe('svc-api');
@@ -89,19 +92,19 @@ describe('navigationStore', () => {
     it('is a no-op when node id does not exist', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('nonexistent-node');
+      session.navigation.getState().diveIn('nonexistent-node');
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     });
 
     it('is a no-op when the node is not a RefNode (InlineNode)', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('db');
+      session.navigation.getState().diveIn('db');
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     });
 
     it("opens a ref whose file isn't loaded, so the canvas area can say why", async () => {
@@ -116,13 +119,13 @@ describe('navigationStore', () => {
           ],
         }),
       });
-      await useFileStore.getState().openProject(memorySource(fs));
+      await session.file.getState().openProject(memorySource(fs));
 
-      useNavigationStore.getState().diveIn('ghost');
+      session.navigation.getState().diveIn('ghost');
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe('ghost');
-      expect(useNavigationStore.getState().breadcrumb.map((e) => e.displayName)).toEqual(['Root', 'ghost']);
-      expect(useNavigationStore.getState().parentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().currentCanvasId).toBe('ghost');
+      expect(session.navigation.getState().breadcrumb.map((e) => e.displayName)).toEqual(['Root', 'ghost']);
+      expect(session.navigation.getState().parentCanvasId).toBe(ROOT_CANVAS_KEY);
     });
 
     it('falls back to refNodeId as displayName when canvas has no displayName', async () => {
@@ -139,11 +142,11 @@ describe('navigationStore', () => {
           // no displayName
         }),
       });
-      await useFileStore.getState().openProject(memorySource(fs));
+      await session.file.getState().openProject(memorySource(fs));
 
-      useNavigationStore.getState().diveIn('worker');
+      session.navigation.getState().diveIn('worker');
 
-      const { breadcrumb } = useNavigationStore.getState();
+      const { breadcrumb } = session.navigation.getState();
       expect(breadcrumb[1].displayName).toBe('worker');
     });
   });
@@ -152,20 +155,20 @@ describe('navigationStore', () => {
     it('pops breadcrumb and restores parent canvasId', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      expect(useNavigationStore.getState().currentCanvasId).toBe('svc-api');
+      session.navigation.getState().diveIn('svc-api');
+      expect(session.navigation.getState().currentCanvasId).toBe('svc-api');
 
-      useNavigationStore.getState().goUp();
+      session.navigation.getState().goUp();
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     });
 
     it('is a no-op at root (breadcrumb length 1)', () => {
-      useNavigationStore.getState().goUp();
+      session.navigation.getState().goUp();
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     });
   });
 
@@ -173,19 +176,19 @@ describe('navigationStore', () => {
     it('resets to root from a nested canvas', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      useNavigationStore.getState().goToRoot();
+      session.navigation.getState().diveIn('svc-api');
+      session.navigation.getState().goToRoot();
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
-      expect(useNavigationStore.getState().breadcrumb[0].canvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(1);
+      expect(session.navigation.getState().breadcrumb[0].canvasId).toBe(ROOT_CANVAS_KEY);
     });
 
     it('is a no-op when already at root', () => {
-      useNavigationStore.getState().goToRoot();
+      session.navigation.getState().goToRoot();
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     });
   });
 
@@ -193,44 +196,44 @@ describe('navigationStore', () => {
     it('truncates breadcrumb to the specified index', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(2);
+      session.navigation.getState().diveIn('svc-api');
+      expect(session.navigation.getState().breadcrumb).toHaveLength(2);
 
-      useNavigationStore.getState().goToBreadcrumb(0);
+      session.navigation.getState().goToBreadcrumb(0);
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     });
 
     it('navigates to the canvas at the given index', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      useNavigationStore.getState().goToBreadcrumb(1);
+      session.navigation.getState().diveIn('svc-api');
+      session.navigation.getState().goToBreadcrumb(1);
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe('svc-api');
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(2);
+      expect(session.navigation.getState().currentCanvasId).toBe('svc-api');
+      expect(session.navigation.getState().breadcrumb).toHaveLength(2);
     });
 
     it('is a no-op for out-of-bounds index', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      const stateBefore = useNavigationStore.getState();
+      session.navigation.getState().diveIn('svc-api');
+      const stateBefore = session.navigation.getState();
 
-      useNavigationStore.getState().goToBreadcrumb(99);
+      session.navigation.getState().goToBreadcrumb(99);
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(stateBefore.currentCanvasId);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(stateBefore.breadcrumb.length);
+      expect(session.navigation.getState().currentCanvasId).toBe(stateBefore.currentCanvasId);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(stateBefore.breadcrumb.length);
     });
 
     it('is a no-op for negative index', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      useNavigationStore.getState().goToBreadcrumb(-1);
+      session.navigation.getState().diveIn('svc-api');
+      session.navigation.getState().goToBreadcrumb(-1);
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe('svc-api');
+      expect(session.navigation.getState().currentCanvasId).toBe('svc-api');
     });
   });
 
@@ -256,11 +259,11 @@ describe('navigationStore', () => {
           nodes: [{ id: 'handler', type: 'compute/function' }],
         }),
       });
-      await useFileStore.getState().openProject(memorySource(fs));
+      await session.file.getState().openProject(memorySource(fs));
 
-      useNavigationStore.getState().diveIn('svc-api');
+      session.navigation.getState().diveIn('svc-api');
 
-      const state = useNavigationStore.getState();
+      const state = session.navigation.getState();
       expect(state.parentCanvasId).toBe(ROOT_CANVAS_KEY);
       expect(state.parentEdges).toHaveLength(1);
       expect(state.parentEdges[0].label).toBe('persist');
@@ -286,14 +289,14 @@ describe('navigationStore', () => {
           nodes: [{ id: 'handler', type: 'compute/function' }],
         }),
       });
-      await useFileStore.getState().openProject(memorySource(fs));
+      await session.file.getState().openProject(memorySource(fs));
 
-      useNavigationStore.getState().diveIn('svc-api');
-      expect(useNavigationStore.getState().parentEdges).toHaveLength(1);
+      session.navigation.getState().diveIn('svc-api');
+      expect(session.navigation.getState().parentEdges).toHaveLength(1);
 
-      useNavigationStore.getState().goUp();
+      session.navigation.getState().goUp();
 
-      const state = useNavigationStore.getState();
+      const state = session.navigation.getState();
       expect(state.parentCanvasId).toBeNull();
       expect(state.parentEdges).toHaveLength(0);
     });
@@ -301,10 +304,10 @@ describe('navigationStore', () => {
     it('goToRoot clears parentCanvasId and parentEdges', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      useNavigationStore.getState().goToRoot();
+      session.navigation.getState().diveIn('svc-api');
+      session.navigation.getState().goToRoot();
 
-      const state = useNavigationStore.getState();
+      const state = session.navigation.getState();
       expect(state.parentCanvasId).toBeNull();
       expect(state.parentEdges).toHaveLength(0);
     });
@@ -312,10 +315,10 @@ describe('navigationStore', () => {
     it('goToBreadcrumb clears parentCanvasId and parentEdges', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      useNavigationStore.getState().goToBreadcrumb(0);
+      session.navigation.getState().diveIn('svc-api');
+      session.navigation.getState().goToBreadcrumb(0);
 
-      const state = useNavigationStore.getState();
+      const state = session.navigation.getState();
       expect(state.parentCanvasId).toBeNull();
       expect(state.parentEdges).toHaveLength(0);
     });
@@ -323,16 +326,16 @@ describe('navigationStore', () => {
     it('navigateTo clears parentCanvasId and parentEdges', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      useNavigationStore.getState().navigateTo(ROOT_CANVAS_KEY);
+      session.navigation.getState().diveIn('svc-api');
+      session.navigation.getState().navigateTo(ROOT_CANVAS_KEY);
 
-      const state = useNavigationStore.getState();
+      const state = session.navigation.getState();
       expect(state.parentCanvasId).toBeNull();
       expect(state.parentEdges).toHaveLength(0);
     });
 
     it('initial state has null parentCanvasId and empty parentEdges', () => {
-      const state = useNavigationStore.getState();
+      const state = session.navigation.getState();
       expect(state.parentCanvasId).toBeNull();
       expect(state.parentEdges).toHaveLength(0);
     });
@@ -340,9 +343,9 @@ describe('navigationStore', () => {
     it('diveIn stores empty parentEdges when parent has no edges', async () => {
       await seedMultiCanvas(); // seedMultiCanvas has no edges
 
-      useNavigationStore.getState().diveIn('svc-api');
+      session.navigation.getState().diveIn('svc-api');
 
-      const state = useNavigationStore.getState();
+      const state = session.navigation.getState();
       expect(state.parentCanvasId).toBe(ROOT_CANVAS_KEY);
       expect(state.parentEdges).toHaveLength(0);
     });
@@ -352,11 +355,11 @@ describe('navigationStore', () => {
     it('jumps directly to a canvas with root + target breadcrumb', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().navigateTo('svc-api');
+      session.navigation.getState().navigateTo('svc-api');
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe('svc-api');
+      expect(session.navigation.getState().currentCanvasId).toBe('svc-api');
 
-      const { breadcrumb } = useNavigationStore.getState();
+      const { breadcrumb } = session.navigation.getState();
       expect(breadcrumb).toHaveLength(2);
       expect(breadcrumb[0].canvasId).toBe(ROOT_CANVAS_KEY);
       expect(breadcrumb[1].canvasId).toBe('svc-api');
@@ -365,79 +368,79 @@ describe('navigationStore', () => {
     it('navigates to root when given ROOT_CANVAS_KEY', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().diveIn('svc-api');
-      useNavigationStore.getState().navigateTo(ROOT_CANVAS_KEY);
+      session.navigation.getState().diveIn('svc-api');
+      session.navigation.getState().navigateTo(ROOT_CANVAS_KEY);
 
-      expect(useNavigationStore.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
-      expect(useNavigationStore.getState().breadcrumb).toHaveLength(1);
+      expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+      expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     });
 
     it('uses canvas displayName in breadcrumb', async () => {
       await seedMultiCanvas();
 
-      useNavigationStore.getState().navigateTo('svc-api');
+      session.navigation.getState().navigateTo('svc-api');
 
-      const { breadcrumb } = useNavigationStore.getState();
+      const { breadcrumb } = session.navigation.getState();
       expect(breadcrumb[1].displayName).toBe('API Service');
     });
 
     it('falls back to canvasId as displayName when canvas is not loaded', () => {
       // No project open — fileStore returns undefined for any canvas
 
-      useNavigationStore.getState().navigateTo('orphan-canvas');
+      session.navigation.getState().navigateTo('orphan-canvas');
 
-      const { breadcrumb } = useNavigationStore.getState();
+      const { breadcrumb } = session.navigation.getState();
       expect(breadcrumb[1].displayName).toBe('orphan-canvas');
     });
   });
 
   describe('savedViewports', () => {
     it('starts with an empty savedViewports map', () => {
-      expect(useNavigationStore.getState().savedViewports).toEqual({});
+      expect(session.navigation.getState().savedViewports).toEqual({});
     });
 
     it('saveViewport stores viewport for a canvas', () => {
-      useNavigationStore.getState().saveViewport(ROOT_CANVAS_KEY, { x: 100, y: 200, zoom: 1.5 });
+      session.navigation.getState().saveViewport(ROOT_CANVAS_KEY, { x: 100, y: 200, zoom: 1.5 });
 
-      expect(useNavigationStore.getState().savedViewports[ROOT_CANVAS_KEY]).toEqual({
+      expect(session.navigation.getState().savedViewports[ROOT_CANVAS_KEY]).toEqual({
         x: 100, y: 200, zoom: 1.5,
       });
     });
 
     it('getSavedViewport retrieves a saved viewport', () => {
-      useNavigationStore.getState().saveViewport('canvas-a', { x: 50, y: 75, zoom: 2 });
+      session.navigation.getState().saveViewport('canvas-a', { x: 50, y: 75, zoom: 2 });
 
-      const vp = useNavigationStore.getState().getSavedViewport('canvas-a');
+      const vp = session.navigation.getState().getSavedViewport('canvas-a');
       expect(vp).toEqual({ x: 50, y: 75, zoom: 2 });
     });
 
     it('getSavedViewport returns undefined for unsaved canvas', () => {
-      expect(useNavigationStore.getState().getSavedViewport('unknown')).toBeUndefined();
+      expect(session.navigation.getState().getSavedViewport('unknown')).toBeUndefined();
     });
 
     it('saveViewport overwrites previous viewport for the same canvas', () => {
-      const store = useNavigationStore.getState();
+      const store = session.navigation.getState();
       store.saveViewport('canvas-a', { x: 10, y: 20, zoom: 1 });
       store.saveViewport('canvas-a', { x: 99, y: 88, zoom: 3 });
 
-      expect(useNavigationStore.getState().getSavedViewport('canvas-a')).toEqual({
+      expect(session.navigation.getState().getSavedViewport('canvas-a')).toEqual({
         x: 99, y: 88, zoom: 3,
       });
     });
 
     it('saveViewport does not affect other canvases', () => {
-      const store = useNavigationStore.getState();
+      const store = session.navigation.getState();
       store.saveViewport('canvas-a', { x: 1, y: 2, zoom: 1 });
       store.saveViewport('canvas-b', { x: 3, y: 4, zoom: 2 });
 
-      expect(useNavigationStore.getState().getSavedViewport('canvas-a')).toEqual({ x: 1, y: 2, zoom: 1 });
-      expect(useNavigationStore.getState().getSavedViewport('canvas-b')).toEqual({ x: 3, y: 4, zoom: 2 });
+      expect(session.navigation.getState().getSavedViewport('canvas-a')).toEqual({ x: 1, y: 2, zoom: 1 });
+      expect(session.navigation.getState().getSavedViewport('canvas-b')).toEqual({ x: 3, y: 4, zoom: 2 });
     });
   });
 
   // A node of the same id on the canvas entered is another node: the selection stays behind.
   describe('every route to another canvas leaves the selection behind', () => {
-    const nav = () => useNavigationStore.getState();
+    const nav = () => session.navigation.getState();
     const routes: [string, 'root' | 'subsystem', () => void][] = [
       ['diveIn', 'root', () => nav().diveIn('svc-api')],
       ['goUp', 'subsystem', () => nav().goUp()],
@@ -452,13 +455,13 @@ describe('navigationStore', () => {
         await seedMultiCanvas();
         if (from === 'subsystem') nav().diveIn('svc-api');
         const before = nav().currentCanvasId;
-        useCanvasStore.setState({ selectedNodeIds: new Set(['db']), selectedEdgeKeys: new Set(['db→svc-api']) });
+        session.canvas.setState({ selectedNodeIds: new Set(['db']), selectedEdgeKeys: new Set(['db→svc-api']) });
 
         go();
 
         expect(nav().currentCanvasId).not.toBe(before);
-        expect(useCanvasStore.getState().selectedNodeIds.size).toBe(0);
-        expect(useCanvasStore.getState().selectedEdgeKeys.size).toBe(0);
+        expect(session.canvas.getState().selectedNodeIds.size).toBe(0);
+        expect(session.canvas.getState().selectedEdgeKeys.size).toBe(0);
       });
     }
   });
@@ -466,7 +469,7 @@ describe('navigationStore', () => {
   describe('an extending project', () => {
     it('dives into a base subsystem the patch never mentions, and takes its name from the base', () => {
       const loaded = { filePath: 'archcanvas/main.yaml', data: { nodes: [] } };
-      useFileStore.setState({
+      session.file.setState({
         project: {
           root: loaded,
           canvases: new Map([[ROOT_CANVAS_KEY, loaded]]),
@@ -475,7 +478,7 @@ describe('navigationStore', () => {
           extends: 'core',
         } as never,
       });
-      useBaseStore.setState({
+      session.base.setState({
         status: 'ready',
         baseName: 'core',
         version: 1,
@@ -484,12 +487,12 @@ describe('navigationStore', () => {
           ['svc', { displayName: 'Service', nodes: [] } as never],
         ]),
       });
-      useNavigationStore.getState().diveIn('svc');
-      const nav = useNavigationStore.getState();
+      session.navigation.getState().diveIn('svc');
+      const nav = session.navigation.getState();
       expect(nav.currentCanvasId).toBe('svc');
       expect(nav.breadcrumb[1].displayName).toBe('Service');
       expect(nav.parentEdges).toHaveLength(1);
-      useBaseStore.getState().reset();
+      session.base.getState().reset();
     });
   });
 });

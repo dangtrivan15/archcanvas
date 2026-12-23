@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import path from 'node:path';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,9 +11,15 @@ import { loadBuiltins } from '@/core/registry/loader';
 import { ProjectLoadError } from '@/storage/fileResolver';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
 import { buildProjectModel, validateProject, engineWarningId } from '@/core/overlay';
-import { useFileStore } from '@/store/fileStore';
 import { fixtureOpener } from '../../../helpers/fixturePins';
 import { memorySource } from '@/platform/projectSource';
+import { createTestSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const FIXTURES = path.resolve(__dirname, '../../../fixtures/format-v1');
 const { registry } = createRegistry(loadBuiltins(), new Map());
@@ -698,9 +704,9 @@ describe('file-unreferenced', () => {
       'archcanvas/settings.yaml': settings,
     });
 
-    await useFileStore.getState().openProject(memorySource(fs));
+    await session.file.getState().openProject(memorySource(fs));
 
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(session.file.getState().status).toBe('loaded');
     expect(await fs.readFile('archcanvas/settings.yaml')).toBe(settings);
     expect(unref(await validateView(fs, null))).toEqual([]);
   });

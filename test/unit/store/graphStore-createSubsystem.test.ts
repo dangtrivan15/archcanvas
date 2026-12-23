@@ -1,14 +1,17 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { enablePatches } from 'immer';
-import { useFileStore } from '@/store/fileStore';
-import { useRegistryStore } from '@/store/registryStore';
-import { useGraphStore } from '@/store/graphStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { watchProjectFiles } from '@/store/diskSyncWatch';
-import { defaultSession } from '@/session';
+import type { Session } from '@/session';
 import { memorySource } from '@/platform/projectSource';
+import { createTestSession } from '../../helpers/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 enablePatches();
 
@@ -24,7 +27,7 @@ function makeMainYaml() {
 }
 
 async function setupStores() {
-  useFileStore.setState({
+  session.file.setState({
     project: null,
     dirtyCanvases: new Set(),
     status: 'idle',
@@ -32,8 +35,8 @@ async function setupStores() {
   });
   const fs = new InMemoryFileSystem();
   fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
-  await useFileStore.getState().openProject(memorySource(fs));
-  await useRegistryStore.getState().initialize();
+  await session.file.getState().openProject(memorySource(fs));
+  await session.types.getState().initialize();
   return fs;
 }
 
@@ -43,7 +46,7 @@ describe('graphStore.createSubsystem', () => {
   });
 
   it('creates subsystem: RefNode in parent + child canvas registered', () => {
-    const result = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, {
       id: 'order-svc',
       type: 'compute/service',
       displayName: 'Order Service',
@@ -51,13 +54,13 @@ describe('graphStore.createSubsystem', () => {
     expect(result.ok).toBe(true);
 
     // RefNode in parent
-    const root = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const root = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const refNode = root.data.nodes!.find((n) => n.id === 'order-svc');
     expect(refNode).toBeDefined();
     expect('ref' in refNode!).toBe(true);
 
     // Child canvas registered
-    const child = useFileStore.getState().getCanvas('order-svc');
+    const child = session.file.getState().getCanvas('order-svc');
     expect(child).toBeDefined();
     expect(child!.data.type).toBe('compute/service');
     expect(child!.data.displayName).toBe('Order Service');
@@ -65,17 +68,17 @@ describe('graphStore.createSubsystem', () => {
   });
 
   it('marks both parent and child as dirty', () => {
-    useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+    session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, {
       id: 'order-svc',
       type: 'compute/service',
     });
-    const dirty = useFileStore.getState().dirtyCanvases;
+    const dirty = session.file.getState().dirtyCanvases;
     expect(dirty.has(ROOT_CANVAS_KEY)).toBe(true);
     expect(dirty.has('order-svc')).toBe(true);
   });
 
   it('returns CANVAS_NOT_FOUND for invalid parent', () => {
-    const result = useGraphStore.getState().createSubsystem('nonexistent', {
+    const result = session.graph.getState().createSubsystem('nonexistent', {
       id: 'order-svc',
       type: 'compute/service',
     });
@@ -85,12 +88,12 @@ describe('graphStore.createSubsystem', () => {
 
   it('returns CANVAS_ALREADY_EXISTS on canvas ID collision', () => {
     // Create first
-    useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+    session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, {
       id: 'order-svc',
       type: 'compute/service',
     });
     // Try duplicate
-    const result = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, {
       id: 'order-svc',
       type: 'compute/service',
     });
@@ -100,7 +103,7 @@ describe('graphStore.createSubsystem', () => {
 
   it('returns DUPLICATE_NODE_ID when RefNode ID collides with existing node', () => {
     // 'node-a' already exists as an InlineNode
-    const result = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, {
       id: 'node-a',
       type: 'compute/service',
     });
@@ -110,7 +113,7 @@ describe('graphStore.createSubsystem', () => {
   });
 
   it('returns UNKNOWN_SUBSYSTEM_TYPE for invalid type', () => {
-    const result = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, {
       id: 'order-svc',
       type: 'nonexistent/type',
     });
@@ -119,18 +122,18 @@ describe('graphStore.createSubsystem', () => {
   });
 
   it('resolves displayName from NodeDef when omitted', () => {
-    useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+    session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, {
       id: 'order-svc',
       type: 'compute/service',
     });
-    const child = useFileStore.getState().getCanvas('order-svc');
+    const child = session.file.getState().getCanvas('order-svc');
     // compute/service NodeDef has displayName "Service"
     expect(child!.data.displayName).toBe('Service');
   });
 
   describe('fileName', () => {
     const make = (fileName?: string) =>
-      useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, {
+      session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, {
         id: 'order-svc',
         type: 'compute/service',
         fileName,
@@ -138,8 +141,8 @@ describe('graphStore.createSubsystem', () => {
 
     it('creates the file the caller named and points the ref at it', () => {
       expect(make('billing.yaml').ok).toBe(true);
-      expect(useFileStore.getState().getCanvas('order-svc')!.filePath).toBe('archcanvas/billing.yaml');
-      const node = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === 'order-svc');
+      expect(session.file.getState().getCanvas('order-svc')!.filePath).toBe('archcanvas/billing.yaml');
+      const node = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.find((n) => n.id === 'order-svc');
       expect(node).toMatchObject({ ref: 'billing.yaml' });
     });
 
@@ -147,8 +150,8 @@ describe('graphStore.createSubsystem', () => {
       const result = make(name);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.code).toBe('INVALID_FILE_NAME');
-      expect(useFileStore.getState().getCanvas('order-svc')).toBeUndefined();
-      expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+      expect(session.file.getState().getCanvas('order-svc')).toBeUndefined();
+      expect(session.file.getState().dirtyCanvases.size).toBe(0);
     });
 
     it('refuses a name another canvas already uses', () => {
@@ -165,36 +168,36 @@ describe('graphStore.createSubsystem in a plain project with files on disk', () 
   let fs: InMemoryFileSystem;
 
   beforeEach(async () => {
-    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
-    defaultSession().files.clear();
+    session.file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    session.files.clear();
     fs = new InMemoryFileSystem();
     fs.seed({ 'archcanvas/main.yaml': makeMainYaml(), 'archcanvas/stray.yaml': STRAY });
-    await useFileStore.getState().openProject(memorySource(fs));
-    await useRegistryStore.getState().initialize();
+    await session.file.getState().openProject(memorySource(fs));
+    await session.types.getState().initialize();
   });
 
   it.each(['stray.yaml', 'STRAY.yaml', 'registry.lock.yaml', 'main.yaml', 'settings.yaml'])(
     'refuses the typed name %s and creates and writes nothing',
     (fileName) => {
       const before = fs.getAll();
-      const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'billing', type: 'compute/service', fileName });
+      const r = session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'billing', type: 'compute/service', fileName });
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).toBe('FILE_NAME_TAKEN');
-      expect(useFileStore.getState().getCanvas('billing')).toBeUndefined();
-      expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+      expect(session.file.getState().getCanvas('billing')).toBeUndefined();
+      expect(session.file.getState().dirtyCanvases.size).toBe(0);
       expect(fs.getAll()).toEqual(before);
     },
   );
 
   it('a derived id that matches a file on disk gets a -2 name; save and reload stay clean', async () => {
-    const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'stray', type: 'compute/service' });
+    const r = session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'stray', type: 'compute/service' });
     expect(r.ok).toBe(true);
-    expect(useFileStore.getState().getCanvas('stray')!.filePath).toBe('archcanvas/stray-2.yaml');
-    await useFileStore.getState().saveAll(fs);
-    expect(useFileStore.getState().error).toBeNull();
-    await useFileStore.getState().openProject(memorySource(fs));
-    expect(useFileStore.getState().project!.errors).toEqual([]);
-    expect(useFileStore.getState().getCanvas('stray')!.data.type).toBe('compute/service');
+    expect(session.file.getState().getCanvas('stray')!.filePath).toBe('archcanvas/stray-2.yaml');
+    await session.file.getState().saveAll(fs);
+    expect(session.file.getState().error).toBeNull();
+    await session.file.getState().openProject(memorySource(fs));
+    expect(session.file.getState().project!.errors).toEqual([]);
+    expect(session.file.getState().getCanvas('stray')!.data.type).toBe('compute/service');
     expect(fs.getAll()['archcanvas/stray.yaml']).toBe(STRAY);
   });
 });
@@ -202,19 +205,19 @@ describe('graphStore.createSubsystem in a plain project with files on disk', () 
 describe('a file an agent adds under archcanvas after the project opened', () => {
   it('is not taken by a new subsystem once the watcher has polled', async () => {
     vi.useFakeTimers();
-    useFileStore.setState({ project: null, fs: null, dirtyCanvases: new Set(), status: 'idle', error: null });
-    const unwatch = watchProjectFiles(defaultSession());
+    session.file.setState({ project: null, fs: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    const unwatch = watchProjectFiles(session);
     try {
       const fs = new InMemoryFileSystem();
       fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
-      await useFileStore.getState().openProject(memorySource(fs));
-      await useRegistryStore.getState().initialize();
+      await session.file.getState().openProject(memorySource(fs));
+      await session.types.getState().initialize();
       // Referenced by nothing yet, so only a listing of the folder can know the name is taken.
       await fs.writeFile('archcanvas/late.yaml', 'type: compute/service\n');
       await vi.advanceTimersByTimeAsync(3000 + 50);
-      const r = useGraphStore.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'late', type: 'compute/service' });
+      const r = session.graph.getState().createSubsystem(ROOT_CANVAS_KEY, { id: 'late', type: 'compute/service' });
       expect(r.ok).toBe(true);
-      expect(useFileStore.getState().getCanvas('late')!.filePath).toBe('archcanvas/late-2.yaml');
+      expect(session.file.getState().getCanvas('late')!.filePath).toBe('archcanvas/late-2.yaml');
     } finally {
       unwatch();
       vi.useRealTimers();

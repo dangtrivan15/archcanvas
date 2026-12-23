@@ -15,11 +15,16 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { ViewOnlyError } from '@/platform/readOnlyFileSystem';
 import { NO_PROJECT_TEXT } from '@/platform/projectSource';
 import { getHandle, storeHandle } from '@/platform/handleStore';
-import { useFileStore } from '@/store/fileStore';
 import { setLocalStorage } from '@/shell/openStore';
-import { useBaseStore } from '@/store/baseStore';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
 import { fileAt, pick } from './pickedFiles';
+import { createTestSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const MAIN = stringify({ apiVersion: 'archcanvas/v1', project: { name: 'Shop' }, nodes: [{ id: 'a', type: 'compute/service' }] });
 const NODEDEF = `kind: NodeDef
@@ -164,10 +169,10 @@ describe('snapshot store', () => {
     const opened = await store.open(copy.id);
     if (!opened.ok) throw new Error('expected the copy to open');
     setLocalStorage(mockStorage());
-    useFileStore.setState({ project: null, fs: null, source: null, status: 'idle', error: null, dirtyCanvases: new Set() });
-    await useFileStore.getState().openProject(opened.source);
-    expect(useFileStore.getState().status).toBe('loaded');
-    expect(useFileStore.getState().project?.root.data.nodes?.map((n) => n.id)).toEqual(['a']);
+    session.file.setState({ project: null, fs: null, source: null, status: 'idle', error: null, dirtyCanvases: new Set() });
+    await session.file.getState().openProject(opened.source);
+    expect(session.file.getState().status).toBe('loaded');
+    expect(session.file.getState().project?.root.data.nodes?.map((n) => n.id)).toEqual(['a']);
 
     // A replace leaves them out the same way.
     const again = await store.replace(copy.id, sel);
@@ -219,9 +224,9 @@ describe('snapshot store', () => {
     await expect(source.fs.readFile('../other/x')).rejects.toThrow(/escapes/);
 
     setLocalStorage(mockStorage());
-    useFileStore.setState({ project: null, fs: null, source: null, status: 'idle', error: null, dirtyCanvases: new Set() });
-    await useFileStore.getState().openProject(source);
-    expect(useFileStore.getState().status).toBe('loaded');
+    session.file.setState({ project: null, fs: null, source: null, status: 'idle', error: null, dirtyCanvases: new Set() });
+    await session.file.getState().openProject(source);
+    expect(session.file.getState().status).toBe('loaded');
     expect(writes()).toBe(0);
     expect(await root.readFile(`snapshots/${copy.id}/archcanvas/main.yaml`)).toBe(MAIN);
   });
@@ -380,12 +385,12 @@ describe('snapshot store', () => {
     if (!opened.ok) throw new Error('expected the copy to open');
 
     setLocalStorage(mockStorage());
-    useBaseStore.getState().reset();
-    useFileStore.setState({ project: null, fs: null, source: null, status: 'idle', error: null, dirtyCanvases: new Set() });
-    await useFileStore.getState().openProject(opened.source);
-    expect(useFileStore.getState().status).toBe('loaded');
-    await useBaseStore.getState().load();
-    expect(useBaseStore.getState().status).toBe('ready');
+    session.base.getState().reset();
+    session.file.setState({ project: null, fs: null, source: null, status: 'idle', error: null, dirtyCanvases: new Set() });
+    await session.file.getState().openProject(opened.source);
+    expect(session.file.getState().status).toBe('loaded');
+    await session.base.getState().load();
+    expect(session.base.getState().status).toBe('ready');
 
     expect(writes()).toBe(0);
     expect(fake.requests.length).toBe(requests);

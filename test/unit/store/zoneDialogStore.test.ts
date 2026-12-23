@@ -1,10 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Canvas } from '@/types';
 import { ROOT_CANVAS_KEY, type LoadedCanvas } from '@/storage/fileResolver';
-import { useFileStore } from '@/store/fileStore';
-import { useBaseStore } from '@/store/baseStore';
-import { useNavigationStore } from '@/store/navigationStore';
-import { useZoneDialogStore, zoneRowText, type ZoneDialogRequest } from '@/store/zoneDialogStore';
+import { zoneRowText, type ZoneDialogRequest } from '@/store/zoneDialogStore';
+import { createTestSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const ROOT = ROOT_CANVAS_KEY;
 const c = (x: Record<string, unknown>) => x as unknown as Canvas;
@@ -20,7 +24,7 @@ const REQ: ZoneDialogRequest = {
 function open() {
   const root: LoadedCanvas = { filePath: 'archcanvas/main.yaml', data: c({ nodes: [{ id: 'sub', ref: 'sub.yaml' }] }) };
   const sub: LoadedCanvas = { filePath: 'archcanvas/sub.yaml', data: c({ nodes: [] }) };
-  useFileStore.setState({
+  session.file.setState({
     project: {
       root,
       canvases: new Map([[ROOT, root], ['sub', sub]]),
@@ -31,29 +35,29 @@ function open() {
   });
 }
 
-const pending = () => useZoneDialogStore.getState().pending;
-const ask = (req: ZoneDialogRequest = REQ) => useZoneDialogStore.getState().ask(req);
+const pending = () => session.zoneDialog.getState().pending;
+const ask = (req: ZoneDialogRequest = REQ) => session.zoneDialog.getState().ask(req);
 
 describe('zoneDialogStore', () => {
   beforeEach(() => {
-    useZoneDialogStore.getState().dismiss();
+    session.zoneDialog.getState().dismiss();
     open();
-    useNavigationStore.setState({ currentCanvasId: ROOT });
+    session.navigation.setState({ currentCanvasId: ROOT });
   });
 
   it('ask shows the request; answer settles it and clears it', async () => {
     const answer = ask();
     expect(pending()).toBe(REQ);
-    useZoneDialogStore.getState().answer('confirm');
+    session.zoneDialog.getState().answer('confirm');
     await expect(answer).resolves.toBe('confirm');
     expect(pending()).toBeNull();
   });
 
   it('decline resolves decline; an answer with nothing pending does nothing', async () => {
     const answer = ask();
-    useZoneDialogStore.getState().answer('decline');
+    session.zoneDialog.getState().answer('decline');
     await expect(answer).resolves.toBe('decline');
-    expect(() => useZoneDialogStore.getState().answer('confirm')).not.toThrow();
+    expect(() => session.zoneDialog.getState().answer('confirm')).not.toThrow();
     expect(pending()).toBeNull();
   });
 
@@ -63,28 +67,28 @@ describe('zoneDialogStore', () => {
     const p2 = ask(second);
     await expect(p1).resolves.toBe('dismissed');
     expect(pending()).toBe(second);
-    useZoneDialogStore.getState().answer('decline');
+    session.zoneDialog.getState().answer('decline');
     await expect(p2).resolves.toBe('decline');
   });
 
   it('a disk reload of the current canvas dismisses it', async () => {
     const answer = ask();
-    useFileStore.getState().replaceFromDisk(ROOT, c({ nodes: [] }), 'h2');
+    session.file.getState().replaceFromDisk(ROOT, c({ nodes: [] }), 'h2');
     await expect(answer).resolves.toBe('dismissed');
     expect(pending()).toBeNull();
   });
 
   it('navigating to another canvas dismisses it', async () => {
     const answer = ask();
-    useNavigationStore.getState().navigateTo('sub');
+    session.navigation.getState().navigateTo('sub');
     await expect(answer).resolves.toBe('dismissed');
     expect(pending()).toBeNull();
   });
 
   it('an edit to another canvas leaves it pending', () => {
     void ask();
-    useFileStore.getState().updateCanvasData('sub', c({ nodes: [{ id: 'x', type: 'compute/service' }] }));
-    useNavigationStore.getState().saveViewport(ROOT, { x: 1, y: 2, zoom: 1 });
+    session.file.getState().updateCanvasData('sub', c({ nodes: [{ id: 'x', type: 'compute/service' }] }));
+    session.navigation.getState().saveViewport(ROOT, { x: 1, y: 2, zoom: 1 });
     expect(pending()).toBe(REQ);
   });
 
@@ -92,30 +96,30 @@ describe('zoneDialogStore', () => {
     const base = (name: string) => c({ nodes: [{ id: 'core', type: 'zone/network', displayName: name, contains: ['api'] }, { id: 'api', type: 'compute/service' }] });
     beforeEach(() => {
       const root: LoadedCanvas = { filePath: 'archcanvas/main.yaml', data: c({ extends: 'core', nodes: [] }) };
-      useFileStore.setState({
+      session.file.setState({
         project: { root, canvases: new Map([[ROOT, root]]), byFile: new Map([[root.filePath, root]]), errors: [], extends: 'core' } as never,
         dirtyCanvases: new Set(),
       });
-      useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: new Map([[ROOT, base('Core')]]), version: 1 });
+      session.base.setState({ status: 'ready', baseName: 'core', canvases: new Map([[ROOT, base('Core')]]), version: 1 });
     });
-    afterEach(() => useBaseStore.getState().reset());
+    afterEach(() => session.base.getState().reset());
 
     it('a base update while it asks dismisses it: the frames it was asked from are gone', async () => {
       const answer = ask();
-      useBaseStore.setState({ canvases: new Map([[ROOT, base('Core v2')]]), version: 2 });
+      session.base.setState({ canvases: new Map([[ROOT, base('Core v2')]]), version: 2 });
       await expect(answer).resolves.toBe('dismissed');
       expect(pending()).toBeNull();
     });
 
     it('the base going away (reloading) dismisses it', async () => {
       const answer = ask();
-      useBaseStore.setState({ status: 'loading' });
+      session.base.setState({ status: 'loading' });
       await expect(answer).resolves.toBe('dismissed');
     });
 
     it('a base store change that leaves the canvas as shown leaves it pending', () => {
       void ask();
-      useBaseStore.setState({ downloading: true });
+      session.base.setState({ downloading: true });
       expect(pending()).toBe(REQ);
     });
   });

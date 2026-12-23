@@ -1,10 +1,16 @@
 import 'fake-indexeddb/auto';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { createSession, defaultSession, type Session } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { snapshotSource } from '@/platform/projectSource';
 import { checkForUpdates, uninstallRemoteNodeDef } from '@/shell/registryService';
 import { useRegistryStore } from '@/store/registryStore';
+import { createTestSession } from '../../helpers/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const sessions: Session[] = [];
 function make(): Session {
@@ -128,7 +134,7 @@ describe('session types store', () => {
     expect(b.types.getState().loaded).toMatchObject({ fs: fsB, writable: false });
     expect(a.types.getState().projectFs()).toBe(fsA);
     expect(b.types.getState().projectFs()).toBe(fsB);
-    expect(useRegistryStore.getState().loaded).toBeNull();
+    expect(session.types.getState().loaded).toBeNull();
   });
 
   it('a load that resolves after dispose publishes nothing', async () => {
@@ -165,6 +171,6 @@ describe('session types store', () => {
     await uninstallRemoteNodeDef(b, new InMemoryFileSystem('b'), 'acme', 'widget');
     expect(b.types.getState().availableUpdates.has('acme/widget')).toBe(false);
     expect(a.types.getState().lockfile).not.toBe(b.types.getState().lockfile);
-    expect(useRegistryStore.getState().updatesCheckStatus).toBe('idle');
+    expect(session.types.getState().updatesCheckStatus).toBe('idle');
   });
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,8 +7,14 @@ import { cliIo } from '../helpers/fixturePins';
 import { parseCanvas, serializeCanvas } from '@/storage/yamlCodec';
 import { PatchCanvas } from '@/types';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
-import { useFileStore } from '@/store/fileStore';
 import { memorySource } from '@/platform/projectSource';
+import { createTestSession } from '../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -140,9 +146,9 @@ describe('archcanvas fmt', () => {
 
       const viaApp = project(files);
       const fs = new NodeFileSystem(viaApp);
-      await useFileStore.getState().openProject(memorySource(fs));
-      for (const id of useFileStore.getState().project!.canvases.keys()) useFileStore.getState().markDirty(id);
-      await useFileStore.getState().saveAll(fs);
+      await session.file.getState().openProject(memorySource(fs));
+      for (const id of session.file.getState().project!.canvases.keys()) session.file.getState().markDirty(id);
+      await session.file.getState().saveAll(fs);
 
       for (const file of Object.keys(files)) expect(read(viaFmt, file)).toBe(read(viaApp, file));
     }

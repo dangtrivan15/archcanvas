@@ -1,15 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { defaultSession } from '@/session/bridge';
 import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
 import type { Point } from '@/core/frames/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { useBaseStore } from '@/store/baseStore';
-import { useFileStore } from '@/store/fileStore';
 import { useGraphStore } from '@/store/graphStore';
-import { useHistoryStore } from '@/store/historyStore';
-import { usePlacementStore } from '@/store/placementStore';
 import { getCombined } from '@/store/combinedCanvas';
+import { createTestSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 enablePatches();
 
@@ -28,7 +30,7 @@ const PATCH = c({ nodes: [{ id: 'dmz', description: 'edge', contains: { append: 
 /** A project holding `own` as its root; it extends a base only when `base` is given (and ready). */
 function open(own: Canvas, base?: Canvas) {
   const loaded = { filePath: 'archcanvas/main.yaml', data: own };
-  useFileStore.setState({
+  session.file.setState({
     project: {
       root: loaded,
       canvases: new Map([[ROOT, loaded]]),
@@ -38,25 +40,25 @@ function open(own: Canvas, base?: Canvas) {
     } as never,
     dirtyCanvases: new Set(),
   });
-  useBaseStore.setState(base
+  session.base.setState(base
     ? { status: 'ready', baseName: 'core', canvases: new Map([[ROOT, base]]), version: 1 }
     : { status: 'idle', baseName: undefined, canvases: new Map(), version: 1 } as never);
 }
 
-const data = () => useFileStore.getState().getCanvas(ROOT)!.data;
+const data = () => session.file.getState().getCanvas(ROOT)!.data;
 const nodeOf = (id: string) => data().nodes!.find((n) => n.id === id) as Record<string, unknown>;
-const undoDepth = () => useHistoryStore.getState().undoStack.length;
+const undoDepth = () => session.history.getState().undoStack.length;
 const set = useGraphStore.getState().setMembership;
 
 describe('setMembership', () => {
   beforeEach(() => {
-    useHistoryStore.getState().clear();
-    usePlacementStore.setState({ results: new Map(), displayed: new Map() });
+    session.history.getState().clear();
+    session.placement.setState({ results: new Map(), displayed: new Map() });
   });
 
   it('own file: membership, positions and pins are one undo step', () => {
     open(OWN);
-    usePlacementStore.setState({ displayed: new Map([[ROOT, new Map([['cache', { x: 400, y: 300 }]])]]) });
+    session.placement.setState({ displayed: new Map([[ROOT, new Map([['cache', { x: 400, y: 300 }]])]]) });
     const before = data();
 
     const r = set(ROOT, [{ nodeId: 'api', from: 'dmz', to: 'ops' }], P(['api', { x: 700, y: 40 }], ['web', { x: 0, y: 120 }]));
@@ -70,19 +72,19 @@ describe('setMembership', () => {
     expect(undoDepth()).toBe(1);
 
     const after = data();
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(data()).toEqual(before);
-    useHistoryStore.getState().redo();
+    session.history.getState().redo();
     expect(data()).toEqual(after);
   });
 
   it('own file: the whole move is one undo step inside a caller batch', () => {
     open(OWN);
     const before = data();
-    const hs = useHistoryStore.getState();
+    const hs = session.history.getState();
     hs.beginBatch();
     set(ROOT, [{ nodeId: 'api', from: 'dmz', to: 'ops' }], P(['api', { x: 700, y: 40 }]));
-    useGraphStore.getState().updateNode(ROOT, 'cache', { displayName: 'Cache' });
+    session.graph.getState().updateNode(ROOT, 'cache', { displayName: 'Cache' });
     hs.commitBatch();
     expect(undoDepth()).toBe(1);
     hs.undo();
@@ -110,7 +112,7 @@ describe('setMembership', () => {
     expect(r.ok).toBe(true);
     expect(nodeOf('dmz')).toEqual({ id: 'dmz', description: 'edge', contains: { append: ['api', 'worker'] } });
     expect(nodeOf('worker').position).toEqual({ x: 40, y: 60 });
-    const dmz = getCombined(defaultSession(), ROOT)!.canvas.nodes!.find((n) => n.id === 'dmz') as { contains?: string[] };
+    const dmz = getCombined(session, ROOT)!.canvas.nodes!.find((n) => n.id === 'dmz') as { contains?: string[] };
     expect(dmz.contains).toEqual(['web', 'legacy', 'api', 'worker']);
   });
 
@@ -122,7 +124,7 @@ describe('setMembership', () => {
     expect(nodeOf('dmz')).toEqual({ id: 'dmz', description: 'edge' });
     expect(nodeOf('vendor').contains).toEqual(['api']);
     expect(undoDepth()).toBe(1);
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(data()).toEqual(before);
   });
 
@@ -142,7 +144,7 @@ describe('setMembership', () => {
 
   it('patch refusal before the base is ready: nothing is written', () => {
     open(PATCH, BASE);
-    useBaseStore.setState({ status: 'loading', canvases: new Map() });
+    session.base.setState({ status: 'loading', canvases: new Map() });
     const before = data();
     expect(set(ROOT, [{ nodeId: 'worker', to: 'dmz' }], P())).toEqual({ ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId: 'dmz' } });
     expect(data()).toBe(before);

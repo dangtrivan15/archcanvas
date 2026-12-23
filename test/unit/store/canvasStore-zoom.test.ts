@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useCanvasStore, zoomToTier } from '@/store/canvasStore';
+import { zoomToTier } from '@/store/canvasStore';
+import { createTestSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 describe('zoomToTier', () => {
   it('returns "far" for zoom < 0.4', () => {
@@ -23,27 +30,27 @@ describe('zoomToTier', () => {
 
 describe('canvasStore — zoomTier', () => {
   beforeEach(() => {
-    useCanvasStore.setState({ zoomTier: 'close' });
+    session.canvas.setState({ zoomTier: 'close' });
   });
 
   it('defaults to "close"', () => {
-    expect(useCanvasStore.getState().zoomTier).toBe('close');
+    expect(session.canvas.getState().zoomTier).toBe('close');
   });
 
   it('setZoomTier updates the tier', () => {
-    useCanvasStore.getState().setZoomTier('far');
-    expect(useCanvasStore.getState().zoomTier).toBe('far');
+    session.canvas.getState().setZoomTier('far');
+    expect(session.canvas.getState().zoomTier).toBe('far');
   });
 
   it('setZoomTier does not update when tier is the same', () => {
     // Set up a spy to watch state changes
     let updateCount = 0;
-    const unsub = useCanvasStore.subscribe(() => { updateCount++; });
+    const unsub = session.canvas.subscribe(() => { updateCount++; });
 
-    useCanvasStore.getState().setZoomTier('close'); // same as default
+    session.canvas.getState().setZoomTier('close'); // same as default
     expect(updateCount).toBe(0); // no state change
 
-    useCanvasStore.getState().setZoomTier('medium'); // different
+    session.canvas.getState().setZoomTier('medium'); // different
     expect(updateCount).toBe(1);
 
     unsub();

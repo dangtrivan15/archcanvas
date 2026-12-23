@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter, shouldRefitForLateTypes, resolveArrivalAction, DEFAULT_VIEWPORT, type AutoFitAction } from '@/components/canvas/autoFitAction';
-import { useNavigationStore } from '@/store/navigationStore';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import { createTestSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 // ---------------------------------------------------------------------------
 // Pure decision function tests — each branch of resolveAutoFitAction
@@ -133,7 +139,7 @@ describe('resolveAutoFitAction', () => {
 
 describe('auto-fit store integration', () => {
   beforeEach(() => {
-    useNavigationStore.setState({
+    session.navigation.setState({
       currentCanvasId: ROOT_CANVAS_KEY,
       breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }],
       parentCanvasId: null,
@@ -143,28 +149,28 @@ describe('auto-fit store integration', () => {
   });
 
   it('getSavedViewport returns undefined for a fresh canvas', () => {
-    const vp = useNavigationStore.getState().getSavedViewport(ROOT_CANVAS_KEY);
+    const vp = session.navigation.getState().getSavedViewport(ROOT_CANVAS_KEY);
     expect(vp).toBeUndefined();
   });
 
   it('getSavedViewport returns saved viewport when present', () => {
     const saved = { x: 100, y: 200, zoom: 1.5 };
-    useNavigationStore.getState().saveViewport(ROOT_CANVAS_KEY, saved);
-    expect(useNavigationStore.getState().getSavedViewport(ROOT_CANVAS_KEY)).toEqual(saved);
+    session.navigation.getState().saveViewport(ROOT_CANVAS_KEY, saved);
+    expect(session.navigation.getState().getSavedViewport(ROOT_CANVAS_KEY)).toEqual(saved);
   });
 
   it('getSavedViewport uses canvasId as key (different canvases are independent)', () => {
-    useNavigationStore.getState().saveViewport('child-canvas', { x: 50, y: 60, zoom: 2 });
-    expect(useNavigationStore.getState().getSavedViewport(ROOT_CANVAS_KEY)).toBeUndefined();
-    expect(useNavigationStore.getState().getSavedViewport('child-canvas')).toEqual({
+    session.navigation.getState().saveViewport('child-canvas', { x: 50, y: 60, zoom: 2 });
+    expect(session.navigation.getState().getSavedViewport(ROOT_CANVAS_KEY)).toBeUndefined();
+    expect(session.navigation.getState().getSavedViewport('child-canvas')).toEqual({
       x: 50, y: 60, zoom: 2,
     });
   });
 
   it('latest saveViewport wins (overwrite)', () => {
-    useNavigationStore.getState().saveViewport(ROOT_CANVAS_KEY, { x: 0, y: 0, zoom: 1 });
-    useNavigationStore.getState().saveViewport(ROOT_CANVAS_KEY, { x: 99, y: 88, zoom: 3 });
-    expect(useNavigationStore.getState().getSavedViewport(ROOT_CANVAS_KEY)).toEqual({
+    session.navigation.getState().saveViewport(ROOT_CANVAS_KEY, { x: 0, y: 0, zoom: 1 });
+    session.navigation.getState().saveViewport(ROOT_CANVAS_KEY, { x: 99, y: 88, zoom: 3 });
+    expect(session.navigation.getState().getSavedViewport(ROOT_CANVAS_KEY)).toEqual({
       x: 99, y: 88, zoom: 3,
     });
   });
@@ -179,7 +185,7 @@ describe('auto-fit store integration', () => {
 
   it('decision function integrates with store: fresh load → fitView', () => {
     const canvasId = ROOT_CANVAS_KEY;
-    const saved = useNavigationStore.getState().getSavedViewport(canvasId);
+    const saved = session.navigation.getState().getSavedViewport(canvasId);
     // Simulating: hasFitted=false, 5 nodes, mounted with nodes, no saved viewport
     expect(resolveAutoFitAction(false, 5, true, saved)).toEqual({ type: 'fitView' });
   });
@@ -187,8 +193,8 @@ describe('auto-fit store integration', () => {
   it('decision function integrates with store: saved viewport → restore', () => {
     const canvasId = ROOT_CANVAS_KEY;
     const vp = { x: 42, y: 84, zoom: 1.2 };
-    useNavigationStore.getState().saveViewport(canvasId, vp);
-    const saved = useNavigationStore.getState().getSavedViewport(canvasId);
+    session.navigation.getState().saveViewport(canvasId, vp);
+    const saved = session.navigation.getState().getSavedViewport(canvasId);
     expect(resolveAutoFitAction(false, 5, true, saved)).toEqual({
       type: 'restoreViewport',
       viewport: vp,

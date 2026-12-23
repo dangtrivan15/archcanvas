@@ -1,12 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { defaultSession } from '@/session';
-import { useRegistryStore } from '@/store/registryStore';
+import type { Session } from '@/session';
 import { useRegistryStatusStore } from '@/shell/registryService';
 import { useUiStore } from '@/store/uiStore';
-import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { snapshotSource, VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { checkForUpdatesFromMenu } from '@/components/layout/checkForUpdatesFromMenu';
+import { createTestSession } from '../../../helpers/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const installed = (n: number) =>
   new Map(Array.from({ length: n }, (_, i) => [`acme/t${i}`, '1.0.0'] as const));
@@ -24,7 +28,7 @@ function registryUnreachable() {
 describe('Registry › Check for Updates', () => {
   beforeEach(() => {
     useUiStore.setState({ showRegistryStatusDialog: false, notification: null } as never);
-    useRegistryStore.setState({
+    session.types.setState({
       remoteInstalledVersions: new Map(),
       availableUpdates: new Map(),
       updatesCheckStatus: 'idle',
@@ -37,7 +41,7 @@ describe('Registry › Check for Updates', () => {
   });
 
   it('opens the dialog and says there is nothing to check when nothing is installed', async () => {
-    await checkForUpdatesFromMenu(defaultSession());
+    await checkForUpdatesFromMenu(session);
     expect(useUiStore.getState().showRegistryStatusDialog).toBe(true);
     expect(useUiStore.getState().notification).toEqual({
       type: 'success',
@@ -46,16 +50,16 @@ describe('Registry › Check for Updates', () => {
   });
 
   it('reports how many updates the check found', async () => {
-    useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
+    session.types.setState({ remoteInstalledVersions: installed(2) } as never);
     registryAnswers([{ namespace: 'acme', name: 't0', latestVersion: '1.1.0' }]);
-    await checkForUpdatesFromMenu(defaultSession());
+    await checkForUpdatesFromMenu(session);
     expect(useUiStore.getState().notification).toEqual({ type: 'success', message: '1 update available.' });
   });
 
   it('says none were found when the check comes back empty', async () => {
-    useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
+    session.types.setState({ remoteInstalledVersions: installed(2) } as never);
     registryAnswers([]);
-    await checkForUpdatesFromMenu(defaultSession());
+    await checkForUpdatesFromMenu(session);
     expect(useUiStore.getState().notification).toEqual({
       type: 'success',
       message: 'No updates found for your 2 community node types.',
@@ -63,10 +67,10 @@ describe('Registry › Check for Updates', () => {
   });
 
   it('says the registry could not be reached when the check fails, though the last ping said online', async () => {
-    useRegistryStore.setState({ remoteInstalledVersions: installed(1) } as never);
+    session.types.setState({ remoteInstalledVersions: installed(1) } as never);
     useRegistryStatusStore.setState({ remoteStatus: 'online' });
     registryUnreachable();
-    await checkForUpdatesFromMenu(defaultSession());
+    await checkForUpdatesFromMenu(session);
     expect(useUiStore.getState().notification).toEqual({
       type: 'error',
       message: "Couldn't reach the community registry, so updates weren't checked.",
@@ -74,14 +78,14 @@ describe('Registry › Check for Updates', () => {
   });
 
   it('reports what the check found though the last ping said offline', async () => {
-    useRegistryStore.setState({ remoteInstalledVersions: installed(1) } as never);
+    session.types.setState({ remoteInstalledVersions: installed(1) } as never);
     useRegistryStatusStore.setState({ remoteStatus: 'offline' });
     registryAnswers([{ namespace: 'acme', name: 't0', latestVersion: '2.0.0' }]);
-    await checkForUpdatesFromMenu(defaultSession());
+    await checkForUpdatesFromMenu(session);
     expect(useUiStore.getState().notification).toEqual({ type: 'success', message: '1 update available.' });
 
     registryAnswers([]);
-    await checkForUpdatesFromMenu(defaultSession());
+    await checkForUpdatesFromMenu(session);
     expect(useUiStore.getState().notification).toEqual({
       type: 'success',
       message: 'No updates found for your 1 community node type.',
@@ -89,7 +93,7 @@ describe('Registry › Check for Updates', () => {
   });
 
   it('leaves no message behind when the dialog is closed before the check finishes', async () => {
-    useRegistryStore.setState({ remoteInstalledVersions: installed(1) } as never);
+    session.types.setState({ remoteInstalledVersions: installed(1) } as never);
     let answer!: () => void;
     vi.stubGlobal(
       'fetch',
@@ -101,7 +105,7 @@ describe('Registry › Check for Updates', () => {
       ),
     );
 
-    const check = checkForUpdatesFromMenu(defaultSession());
+    const check = checkForUpdatesFromMenu(session);
     useUiStore.getState().closeRegistryStatusDialog();
     answer();
     await check;
@@ -113,16 +117,16 @@ describe('Registry › Check for Updates', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const source = snapshotSource(new InMemoryFileSystem('p'), 'p', 'd');
-    useFileStore.setState({ source } as never);
+    session.file.setState({ source } as never);
     try {
-      useRegistryStore.setState({ remoteInstalledVersions: installed(2) } as never);
-      await checkForUpdatesFromMenu(defaultSession());
+      session.types.setState({ remoteInstalledVersions: installed(2) } as never);
+      await checkForUpdatesFromMenu(session);
       const n = useUiStore.getState().notification;
       expect(n).toEqual({ type: 'error', message: VIEW_ONLY_TEXT });
       expect(n?.message).not.toMatch(/No updates found/);
       expect(fetchMock).toHaveBeenCalledTimes(0);
     } finally {
-      useFileStore.setState({ source: null } as never);
+      session.file.setState({ source: null } as never);
     }
   });
 });

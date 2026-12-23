@@ -3,13 +3,7 @@ import { enablePatches } from 'immer';
 import type { Canvas, Node } from '@/types';
 import type { Box, Point } from '@/core/frames/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { useBaseStore } from '@/store/baseStore';
-import { useFileStore } from '@/store/fileStore';
-import { useHistoryStore } from '@/store/historyStore';
-import { usePlacementStore } from '@/store/placementStore';
 import { getFrameModel } from '@/store/frameModel';
-import { useCanvasStore } from '@/store/canvasStore';
-import { useDiskSyncStore } from '@/store/diskSyncStore';
 import {
   commitDrop,
   commitMoves,
@@ -19,17 +13,19 @@ import {
   dropOutcome,
   viewportToShow,
 } from '@/store/frameWrites';
-import { useGraphStore } from '@/store/graphStore';
 import { writeRefusalText } from '@/store/writeRefusal';
-import { useNodeSizeStore } from '@/store/nodeSizeStore';
-import { useZoneDialogStore } from '@/store/zoneDialogStore';
 
 import { createSession, type Session } from '@/session';
-import { defaultSession } from '@/session/bridge';
+import { createTestSession } from '../../helpers/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 enablePatches();
 
-const sess = (): Session => defaultSession();
+const sess = (): Session => session;
 
 const ROOT = ROOT_CANVAS_KEY;
 const TRUST = ['public', 'internal'];
@@ -62,7 +58,7 @@ const Z = (extra: Record<string, unknown> = {}, nodes: unknown[] = []) =>
 /** A project holding `own` as its root; it extends a base only when `base` is given (and ready). */
 function open(own: Canvas, base?: Canvas) {
   const loaded = { filePath: 'archcanvas/main.yaml', data: own };
-  useFileStore.setState({
+  session.file.setState({
     project: {
       root: loaded,
       canvases: new Map([[ROOT, loaded]]),
@@ -72,24 +68,24 @@ function open(own: Canvas, base?: Canvas) {
     } as never,
     dirtyCanvases: new Set(),
   });
-  if (base) useBaseStore.setState({ status: 'ready', baseName: 'core', canvases: new Map([[ROOT, base]]), version: 1 });
-  else useBaseStore.getState().reset();
+  if (base) session.base.setState({ status: 'ready', baseName: 'core', canvases: new Map([[ROOT, base]]), version: 1 });
+  else session.base.getState().reset();
 }
 
-const data = () => useFileStore.getState().getCanvas(ROOT)!.data;
+const data = () => session.file.getState().getCanvas(ROOT)!.data;
 const nodeOf = (id: string) => data().nodes!.find((n) => n.id === id) as Record<string, unknown> | undefined;
 const pos = (id: string) => nodeOf(id)?.position as Point | undefined;
-const undoDepth = () => useHistoryStore.getState().undoStack.length;
+const undoDepth = () => session.history.getState().undoStack.length;
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 /** Every box here is unmeasured, so 120 × 52. */
 const expectClear = (id: string, rect: Box) => expect(overlaps({ ...pos(id)!, width: 120, height: 52 }, rect)).toBe(false);
-const model = () => getFrameModel(defaultSession(), ROOT)!;
+const model = () => getFrameModel(session, ROOT)!;
 
 describe('commitMoves', () => {
   beforeEach(() => {
-    useHistoryStore.getState().clear();
-    usePlacementStore.getState().reset();
-    useZoneDialogStore.getState().dismiss();
+    session.history.getState().clear();
+    session.placement.getState().reset();
+    session.zoneDialog.getState().dismiss();
   });
 
   it('a move that makes a frame cover a non-member pushes it out in the same undo step', () => {
@@ -99,14 +95,14 @@ describe('commitMoves', () => {
     expectClear('other', { x: 276, y: -36, width: 168, height: 112 });
     expect(undoDepth()).toBe(1);
 
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(pos('svc')).toEqual({ x: 0, y: 0 });
     expect(pos('other')).toEqual({ x: 400, y: 0 });
   });
 
   it('membership, positions, pushes and a pin are one undo step; Redo re-applies them exactly, with no dialog', () => {
     open(B());
-    usePlacementStore.getState().setDisplayed(ROOT, P(['loose', { x: 900, y: 900 }]));
+    session.placement.getState().setDisplayed(ROOT, P(['loose', { x: 900, y: 900 }]));
     const before = data();
 
     expect(commitMoves(sess(), ROOT, P(['mover', { x: 150, y: 0 }]), [{ nodeId: 'mover', to: 'vendor' }]).ok).toBe(true);
@@ -117,11 +113,11 @@ describe('commitMoves', () => {
     expect(undoDepth()).toBe(1);
 
     const after = data();
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(data()).toEqual(before);
-    useHistoryStore.getState().redo();
+    session.history.getState().redo();
     expect(data()).toEqual(after);
-    expect(useZoneDialogStore.getState().pending).toBeNull();
+    expect(session.zoneDialog.getState().pending).toBeNull();
   });
 
   it("never writes a zone's own position while it has members", () => {
@@ -144,30 +140,30 @@ describe('commitMoves', () => {
     const r = commitMoves(sess(), ROOT, new Map());
     expect(r).toMatchObject({ ok: true, data: before, patches: [], inversePatches: [] });
     expect(undoDepth()).toBe(0);
-    expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
+    expect(session.file.getState().dirtyCanvases.size).toBe(0);
   });
 
   it('writes screen-only pushes with the move, never over a spot the move sets', () => {
-    const pushedHere = () => usePlacementStore.getState().pushed.get(ROOT)?.size ?? 0;
+    const pushedHere = () => session.placement.getState().pushed.get(ROOT)?.size ?? 0;
 
     open(A({ x: 100, y: 0 }));
-    usePlacementStore.getState().setPushed(ROOT, P(['other', { x: 160, y: 0 }]));
+    session.placement.getState().setPushed(ROOT, P(['other', { x: 160, y: 0 }]));
     expect(commitMoves(sess(), ROOT, P(['svc', { x: 0, y: 10 }])).ok).toBe(true);
     expect(pos('other')).toEqual({ x: 160, y: 0 });
     expect(pushedHere()).toBe(0);
     expect(undoDepth()).toBe(1);
 
-    useHistoryStore.getState().clear();
+    session.history.getState().clear();
     open(A({ x: 100, y: 0 }));
-    usePlacementStore.getState().setPushed(ROOT, P(['other', { x: 160, y: 0 }]));
+    session.placement.getState().setPushed(ROOT, P(['other', { x: 160, y: 0 }]));
     expect(commitMoves(sess(), ROOT, P(['svc', { x: 0, y: 10 }], ['other', { x: 500, y: 300 }])).ok).toBe(true);
     expect(pos('other')).toEqual({ x: 500, y: 300 });
     expect(pushedHere()).toBe(0);
 
     // A spot the pushes after the move would not choose themselves: it is the one on screen that is saved.
-    useHistoryStore.getState().clear();
+    session.history.getState().clear();
     open(A({ x: 100, y: 0 }));
-    usePlacementStore.getState().setPushed(ROOT, P(['other', { x: 0, y: 100 }]));
+    session.placement.getState().setPushed(ROOT, P(['other', { x: 0, y: 100 }]));
     expect(commitMoves(sess(), ROOT, P(['svc', { x: 0, y: 10 }])).ok).toBe(true);
     expect(pos('other')).toEqual({ x: 0, y: 100 });
   });
@@ -175,13 +171,13 @@ describe('commitMoves', () => {
   it('a refused move writes nothing and keeps the screen-only pushes', () => {
     open(A({ x: 100, y: 0 }));
     const pushed = P(['other', { x: 160, y: 0 }]);
-    usePlacementStore.getState().setPushed(ROOT, pushed);
+    session.placement.getState().setPushed(ROOT, pushed);
     const before = data();
     const r = commitMoves(sess(), ROOT, P(['svc', { x: 0, y: 10 }]), [{ nodeId: 'svc', from: 'vendor', to: 'nowhere' }]);
     expect(r.ok).toBe(false);
     expect(data()).toBe(before);
     expect(undoDepth()).toBe(0);
-    expect(usePlacementStore.getState().pushed.get(ROOT)).toEqual(pushed);
+    expect(session.placement.getState().pushed.get(ROOT)).toEqual(pushed);
   });
 
   it("a Move that empties a zone writes the zone at its frame's old corner, in the same undo step", () => {
@@ -193,21 +189,21 @@ describe('commitMoves', () => {
     expect(nodeOf('public')!.contains).toEqual([]);
     expect(pos('public')).toEqual({ x: -24, y: -36 });
     expect(undoDepth()).toBe(1);
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(nodeOf('public')!.contains).toEqual(['web', 'web2']);
     expect(nodeOf('public')).not.toHaveProperty('position');
     expect(pos('web')).toEqual({ x: 0, y: 0 });
 
     // A position stored before zones were frames is replaced, and Undo brings it back.
-    useHistoryStore.getState().clear();
+    session.history.getState().clear();
     open(c({ trustLevels: TRUST, nodes: ZONES.map((n) => (n.id === 'public' ? { ...n, position: { x: 900, y: 900 } } : n)) }));
     expect(commitMoves(sess(), ROOT, out, leave).ok).toBe(true);
     expect(pos('public')).toEqual({ x: -24, y: -36 });
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(pos('public')).toEqual({ x: 900, y: 900 });
 
     // A zone that keeps a member keeps no position.
-    useHistoryStore.getState().clear();
+    session.history.getState().clear();
     open(Z());
     expect(commitMoves(sess(), ROOT, P(['web', { x: 380, y: 0 }]), [leave[0]]).ok).toBe(true);
     expect(nodeOf('public')).not.toHaveProperty('position');
@@ -257,7 +253,7 @@ describe('commitMoves', () => {
 });
 
 describe('describeChanges', () => {
-  beforeEach(() => usePlacementStore.getState().reset());
+  beforeEach(() => session.placement.getState().reset());
 
   it('names both zones and the effective trust before and after', () => {
     open(Z());
@@ -291,7 +287,7 @@ describe('describeChanges', () => {
 });
 
 describe('dropOutcome', () => {
-  beforeEach(() => usePlacementStore.getState().reset());
+  beforeEach(() => session.placement.getState().reset());
 
   it("a dragged frame takes every member along by its own move; they keep their zones", () => {
     open(Z());
@@ -345,9 +341,9 @@ describe('dropOutcome', () => {
         { id: 'hidden', type: 'compute/service' },
       ],
     }));
-    usePlacementStore.getState().setDisplayed(ROOT, P(['b', { x: 0, y: 200 }], ['c', { x: 999, y: 999 }]));
-    usePlacementStore.getState().setPushed(ROOT, P(['a', { x: 5, y: 5 }], ['spare', { x: 900, y: 0 }]));
-    useNodeSizeStore.getState().record(ROOT, [['a', { width: 200, height: 80 }]]);
+    session.placement.getState().setDisplayed(ROOT, P(['b', { x: 0, y: 200 }], ['c', { x: 999, y: 999 }]));
+    session.placement.getState().setPushed(ROOT, P(['a', { x: 5, y: 5 }], ['spare', { x: 900, y: 0 }]));
+    session.nodeSize.getState().record(ROOT, [['a', { width: 200, height: 80 }]]);
 
     const { boxes, zoneOrigins } = displayedBoxes(sess(), ROOT, model());
     expect(boxes).toEqual(new Map<string, Box>([
@@ -368,14 +364,14 @@ describe('createInFrames', () => {
   const fixture = () => c({ trustLevels: ['public', 'private'], nodes: [zone, at('a', 0, 0), at('b', 300, 0), at('c', 510, 0)] });
   const service = (id: string, x: number, y: number) => at(id, x, y, 'Service') as unknown as Node;
   const frame: Box = { x: -24, y: -36, width: 468, height: 112 };
-  const dialog = () => useZoneDialogStore.getState();
+  const dialog = () => session.zoneDialog.getState();
 
   beforeEach(() => {
-    useHistoryStore.getState().clear();
-    usePlacementStore.getState().reset();
-    useZoneDialogStore.getState().dismiss();
-    useDiskSyncStore.setState({ readOnly: new Map() });
-    useCanvasStore.getState().clearSelection();
+    session.history.getState().clear();
+    session.placement.getState().reset();
+    session.zoneDialog.getState().dismiss();
+    session.diskSync.setState({ readOnly: new Map() });
+    session.canvas.getState().clearSelection();
     open(fixture());
   });
 
@@ -436,7 +432,7 @@ describe('createInFrames', () => {
     expectClear('c', { x: -24, y: -36, width: 548, height: 112 });
     expect(undoDepth()).toBe(1);
 
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(nodeOf('n')).toBeUndefined();
     expect(nodeOf('z')!.contains).toEqual(['a', 'b']);
     expect(pos('c')).toEqual({ x: 510, y: 0 });
@@ -448,10 +444,10 @@ describe('createInFrames', () => {
     await expect(p).resolves.toBeNull();
     expect(nodeOf('z')!.contains).toEqual(['a', 'b']);
     expectClear('n', frame);
-    expect(useCanvasStore.getState().selectedNodeIds).toEqual(new Set(['n']));
+    expect(session.canvas.getState().selectedNodeIds).toEqual(new Set(['n']));
     expect(undoDepth()).toBe(1);
 
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(nodeOf('n')).toBeUndefined();
   });
 
@@ -489,7 +485,7 @@ describe('createInFrames', () => {
   });
 
   it('never asks on a read-only canvas', async () => {
-    useDiskSyncStore.setState({ readOnly: new Map([[ROOT, {} as never]]) });
+    session.diskSync.setState({ readOnly: new Map([[ROOT, {} as never]]) });
     const p = createInFrames(sess(), ROOT, [service('n', 150, 0)], []);
     expect(dialog().pending).toBeNull();
     expect(await p).toMatchObject({ ok: false, error: { code: 'CANVAS_READ_ONLY' } });
@@ -521,14 +517,14 @@ describe('the Not saved pill', () => {
     ],
   });
   const own = () => c({ nodes: [svc('mine', 0, 300, { add: true })] });
-  const err = () => useCanvasStore.getState().writeError;
+  const err = () => session.canvas.getState().writeError;
 
   beforeEach(() => {
-    useHistoryStore.getState().clear();
-    usePlacementStore.getState().reset();
-    useZoneDialogStore.getState().dismiss();
-    useDiskSyncStore.setState({ readOnly: new Map() });
-    useCanvasStore.getState().setWriteError(null);
+    session.history.getState().clear();
+    session.placement.getState().reset();
+    session.zoneDialog.getState().dismiss();
+    session.diskSync.setState({ readOnly: new Map() });
+    session.canvas.getState().setWriteError(null);
   });
 
   it('maps each code to its sentence, and any other code to the engine message', () => {
@@ -555,28 +551,28 @@ describe('the Not saved pill', () => {
 
   it('a drop that changes nothing leaves the pill alone', () => {
     open(own(), BASE);
-    useCanvasStore.getState().setWriteError('kept');
+    session.canvas.getState().setWriteError('kept');
     expect(commitDrop(sess(), ROOT, new Map())).toBe(false);
     expect(err()).toBe('kept');
   });
 
   it('a refused Add after "Add to <zone>" sets the pill, and "Keep outside" never does', async () => {
-    useDiskSyncStore.setState({ readOnly: new Map() });
+    session.diskSync.setState({ readOnly: new Map() });
     open(c({ trustLevels: TRUST, nodes: [{ id: 'z', type: 'zone/network', displayName: 'Z', trust: 'internal', contains: ['a'] }, svc('a', 0, 0)] }));
     const node = (id: string) => ({ id, type: 'compute/service', displayName: 'S', position: { x: 10, y: 0 } }) as unknown as Node;
     const p = createInFrames(sess(), ROOT, [node('n1')], []);
-    useZoneDialogStore.getState().answer('decline');
+    session.zoneDialog.getState().answer('decline');
     await p;
     expect(err()).toBeNull();
 
     // The canvas turns read-only after the dialog opened: the confirmed write is refused.
     const q = createInFrames(sess(), ROOT, [node('n2')], []);
-    useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
-    useZoneDialogStore.getState().answer('confirm');
+    session.diskSync.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
+    session.zoneDialog.getState().answer('confirm');
     await q;
     expect(err()).toBe('This canvas is read-only.');
 
-    useDiskSyncStore.setState({ readOnly: new Map() });
+    session.diskSync.setState({ readOnly: new Map() });
     await createInFrames(sess(), ROOT, [{ ...node('n3'), position: { x: 900, y: 900 } }], []);
     expect(err()).toBeNull();
   });
@@ -586,7 +582,7 @@ describe('the Not saved pill', () => {
     expect(commitDrop(sess(), ROOT, P(['api', { x: 500, y: 0 }]), [{ nodeId: 'api', from: 'core' }])).toBe(false);
     expect(err()).not.toBeNull();
 
-    expect(useGraphStore.getState().updateNode(ROOT, 'mine', { displayName: 'Renamed' }).ok).toBe(true);
+    expect(session.graph.getState().updateNode(ROOT, 'mine', { displayName: 'Renamed' }).ok).toBe(true);
     expect(err()).toBeNull();
   });
 
@@ -594,18 +590,18 @@ describe('the Not saved pill', () => {
     const node = (id: string) => ({ id, type: 'compute/service', displayName: 'S', position: { x: 10, y: 0 } }) as unknown as Node;
     open(c({ trustLevels: TRUST, nodes: [{ id: 'z', type: 'zone/network', displayName: 'Z', trust: 'internal', contains: ['a'] }, svc('a', 0, 0)] }));
     // No dialog: a read-only canvas refuses the create without asking.
-    useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
+    session.diskSync.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
     expect((await createInFrames(sess(), ROOT, [node('n0')], []))?.ok).toBe(false);
-    expect(useZoneDialogStore.getState().pending).toBeNull();
+    expect(session.zoneDialog.getState().pending).toBeNull();
     expect(err()).toBeNull();
-    useDiskSyncStore.setState({ readOnly: new Map() });
+    session.diskSync.setState({ readOnly: new Map() });
 
     // Keep outside, then the write is refused.
     const p = createInFrames(sess(), ROOT, [node('n1')], []);
-    useDiskSyncStore.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
-    useZoneDialogStore.getState().answer('decline');
+    session.diskSync.setState({ readOnly: new Map([[ROOT, 'conflict']]) as never });
+    session.zoneDialog.getState().answer('decline');
     expect((await p)?.ok).toBe(false);
     expect(err()).toBeNull();
-    useDiskSyncStore.setState({ readOnly: new Map() });
+    session.diskSync.setState({ readOnly: new Map() });
   });
 });
