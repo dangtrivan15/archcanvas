@@ -72,6 +72,7 @@ describe('panels write through the session in context', () => {
     fireEvent.click(screen.getByText('Save'));
     expect(nodeOf(B, ROOT_CANVAS_KEY, 'b-node')?.notes?.map((n) => n.content)).toEqual(['b note']);
     expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'a-node')?.notes).toBeUndefined();
+    expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
   });
 
   it('with B view-only and A writable, a panel edit writes nothing to either', async () => {

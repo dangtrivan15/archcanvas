@@ -79,8 +79,12 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
     return items;
   }, [filteredEntities, showCreateOption, entityQuery]);
 
-  // Reset highlight when dropdown items change
-  useEffect(() => { setHighlightIndex(0); }, [dropdownItems.length]);
+  // Reset highlight when the number of dropdown items changes (derived during render, not in an effect)
+  const [itemCount, setItemCount] = useState(dropdownItems.length);
+  if (itemCount !== dropdownItems.length) {
+    setItemCount(dropdownItems.length);
+    setHighlightIndex(0);
+  }
 
   // Close on outside click
   useEffect(() => {
