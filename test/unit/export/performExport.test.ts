@@ -1,37 +1,21 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { performExport, ExportError } from '@/export';
-import { useFileStore } from '@/store/fileStore';
-import { useNavigationStore } from '@/store/navigationStore';
+import type { Session } from '@/session';
+
+function fakeSession(file: Record<string, unknown>, currentCanvasId = '__root__'): Session {
+  return {
+    file: { getState: () => file },
+    navigation: { getState: () => ({ currentCanvasId }) },
+    view: { reactFlow: null, canvasElement: null },
+  } as unknown as Session;
+}
 
 describe('performExport — markdown', () => {
-  const origFileStoreGetState = useFileStore.getState;
-  const origNavStoreGetState = useNavigationStore.getState;
-
-  beforeEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  afterEach(() => {
-    // Restore if overridden
-    if (useFileStore.getState !== origFileStoreGetState) {
-      Object.defineProperty(useFileStore, 'getState', { value: origFileStoreGetState, writable: true });
-    }
-    if (useNavigationStore.getState !== origNavStoreGetState) {
-      Object.defineProperty(useNavigationStore, 'getState', { value: origNavStoreGetState, writable: true });
-    }
-  });
-
-  function mockStoresWithCanvas(projectName: string, canvas: unknown) {
-    vi.spyOn(useFileStore, 'getState').mockReturnValue({
-      ...origFileStoreGetState(),
+  function sessionWithCanvas(projectName: string, canvas: unknown): Session {
+    return fakeSession({
       project: { root: { data: { project: { name: projectName } } } },
       getCanvas: () => canvas,
-    } as unknown as ReturnType<typeof useFileStore.getState>);
-
-    vi.spyOn(useNavigationStore, 'getState').mockReturnValue({
-      ...origNavStoreGetState(),
-      currentCanvasId: '__root__',
-    } as ReturnType<typeof useNavigationStore.getState>);
+    });
   }
 
   it('exports markdown successfully with nodes and edges', async () => {
@@ -48,9 +32,9 @@ describe('performExport — markdown', () => {
       },
     };
 
-    mockStoresWithCanvas('TestProject', mockCanvas);
+    const session = sessionWithCanvas('TestProject', mockCanvas);
 
-    const result = await performExport({ format: 'markdown' });
+    const result = await performExport(session, { format: 'markdown' });
 
     expect(result.filename).toBe('TestProject.md');
     expect(result.mimeType).toBe('text/markdown');
@@ -67,11 +51,11 @@ describe('performExport — markdown', () => {
       },
     };
 
-    mockStoresWithCanvas('Test', mockCanvas);
+    const session = sessionWithCanvas('Test', mockCanvas);
 
     // Single invocation — check both type and message
     try {
-      await performExport({ format: 'markdown' });
+      await performExport(session, { format: 'markdown' });
       // Should not reach here
       expect.unreachable('Expected ExportError to be thrown');
     } catch (err) {
@@ -82,18 +66,9 @@ describe('performExport — markdown', () => {
   });
 
   it('throws ExportError when no canvas is loaded', async () => {
-    vi.spyOn(useFileStore, 'getState').mockReturnValue({
-      ...origFileStoreGetState(),
-      project: null,
-      getCanvas: () => undefined,
-    } as unknown as ReturnType<typeof useFileStore.getState>);
+    const session = fakeSession({ project: null, getCanvas: () => undefined });
 
-    vi.spyOn(useNavigationStore, 'getState').mockReturnValue({
-      ...origNavStoreGetState(),
-      currentCanvasId: '__root__',
-    } as ReturnType<typeof useNavigationStore.getState>);
-
-    await expect(performExport({ format: 'markdown' })).rejects.toThrow(ExportError);
+    await expect(performExport(session, { format: 'markdown' })).rejects.toThrow(ExportError);
   });
 
   it('sanitizes project name for filename', async () => {
@@ -105,22 +80,22 @@ describe('performExport — markdown', () => {
       },
     };
 
-    mockStoresWithCanvas('My Project / v2', mockCanvas);
+    const session = sessionWithCanvas('My Project / v2', mockCanvas);
 
-    const result = await performExport({ format: 'markdown' });
+    const result = await performExport(session, { format: 'markdown' });
     expect(result.filename).toBe('My_Project___v2.md');
     expect(result.filename).not.toContain('/');
     expect(result.filename).not.toContain(' ');
   });
 
   it('throws ExportError for unsupported format', async () => {
-    mockStoresWithCanvas('Test', {
+    const session = sessionWithCanvas('Test', {
       data: { nodes: [{ id: 'a', type: 'x' }], edges: [] },
     });
 
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await performExport({ format: 'pdf' as any });
+      await performExport(session, { format: 'pdf' as any });
       expect.unreachable('Expected ExportError to be thrown');
     } catch (err) {
       expect(err).toBeInstanceOf(ExportError);
@@ -130,8 +105,7 @@ describe('performExport — markdown', () => {
   });
 
   it('uses "architecture" as default project name when none is set', async () => {
-    vi.spyOn(useFileStore, 'getState').mockReturnValue({
-      ...origFileStoreGetState(),
+    const session = fakeSession({
       project: { root: { data: {} } },
       getCanvas: () => ({
         data: {
@@ -139,14 +113,9 @@ describe('performExport — markdown', () => {
           edges: [],
         },
       }),
-    } as unknown as ReturnType<typeof useFileStore.getState>);
+    });
 
-    vi.spyOn(useNavigationStore, 'getState').mockReturnValue({
-      ...origNavStoreGetState(),
-      currentCanvasId: '__root__',
-    } as ReturnType<typeof useNavigationStore.getState>);
-
-    const result = await performExport({ format: 'markdown' });
+    const result = await performExport(session, { format: 'markdown' });
     expect(result.filename).toBe('architecture.md');
   });
 });

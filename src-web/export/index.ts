@@ -3,8 +3,7 @@ import { ExportError } from './types';
 import { exportSvg } from './exportSvg';
 import { exportMarkdown } from './exportMarkdown';
 import { createFileSaver } from '@/platform/fileSaver';
-import { useFileStore } from '@/store/fileStore';
-import { useNavigationStore } from '@/store/navigationStore';
+import type { Session } from '@/session';
 
 export type { ExportOptions, ExportResult } from './types';
 export type { ExportFormat } from './types';
@@ -16,13 +15,13 @@ export { ExportError } from './types';
  * Returns the export result (data + suggested filename + MIME type).
  * Throws ExportError on failure.
  */
-export async function performExport(options: ExportOptions): Promise<ExportResult> {
-  const projectName = useFileStore.getState().project?.root.data.project?.name ?? 'architecture';
+export async function performExport(session: Session, options: ExportOptions): Promise<ExportResult> {
+  const projectName = session.file.getState().project?.root.data.project?.name ?? 'architecture';
   const safeName = projectName.replace(/[^a-zA-Z0-9_-]/g, '_');
 
   switch (options.format) {
     case 'svg': {
-      const blob = await exportSvg();
+      const blob = await exportSvg(session);
       return {
         data: blob,
         filename: `${safeName}.svg`,
@@ -31,8 +30,8 @@ export async function performExport(options: ExportOptions): Promise<ExportResul
     }
 
     case 'markdown': {
-      const canvasId = useNavigationStore.getState().currentCanvasId;
-      const canvas = useFileStore.getState().getCanvas(canvasId);
+      const canvasId = session.navigation.getState().currentCanvasId;
+      const canvas = session.file.getState().getCanvas(canvasId);
       if (!canvas) {
         throw new ExportError(
           'No canvas is currently loaded.',
@@ -67,8 +66,8 @@ export async function performExport(options: ExportOptions): Promise<ExportResul
  * Returns true if saved successfully, false if the user cancelled.
  * Throws ExportError on export failure.
  */
-export async function exportAndSave(options: ExportOptions): Promise<boolean> {
-  const result = await performExport(options);
+export async function exportAndSave(session: Session, options: ExportOptions): Promise<boolean> {
+  const result = await performExport(session, options);
   const saver = createFileSaver();
 
   const filters = getFilters(options.format);

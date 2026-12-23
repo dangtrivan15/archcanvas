@@ -1,3 +1,4 @@
+import type { Session } from '@/session';
 import { ExportError } from './types';
 import { getCanvasBackground } from './domUtils';
 import { prepareExportClone } from './prepareExportClone';
@@ -11,10 +12,10 @@ import { renderToSvgString } from './buildSvgString';
  * materializes pseudo-elements, and embeds fonts as base64. Then wraps
  * the self-contained clone in a foreignObject SVG document.
  */
-export async function exportSvg(): Promise<Blob> {
-  const originalViewport = document.querySelector(
+export async function exportSvg(session: Session): Promise<Blob> {
+  const originalViewport = session.view.canvasElement?.querySelector(
     '.react-flow__viewport',
-  ) as HTMLElement | null;
+  ) as HTMLElement | null | undefined;
 
   if (!originalViewport) {
     throw new ExportError(
@@ -29,7 +30,7 @@ export async function exportSvg(): Promise<Blob> {
     const svgText = renderToSvgString(exportClone.viewport, {
       width: exportClone.wrapper.clientWidth || originalViewport.scrollWidth,
       height: exportClone.wrapper.clientHeight || originalViewport.scrollHeight,
-      backgroundColor: getCanvasBackground(),
+      backgroundColor: getCanvasBackground(session.view.canvasElement),
     });
 
     return new Blob([svgText], { type: 'image/svg+xml' });

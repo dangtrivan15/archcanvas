@@ -197,13 +197,13 @@ const fileActions: ActionDef[] = [
   { id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
   { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },
   { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: () => {
-    import('@/export').then(({ exportAndSave }) => exportAndSave({ format: 'svg' })).catch((err) => {
+    import('@/export').then(({ exportAndSave }) => exportAndSave(currentSession(), { format: 'svg' })).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   } },
   { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: () => {
-    import('@/export').then(({ exportAndSave }) => exportAndSave({ format: 'markdown' })).catch((err) => {
+    import('@/export').then(({ exportAndSave }) => exportAndSave(currentSession(), { format: 'markdown' })).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     });
