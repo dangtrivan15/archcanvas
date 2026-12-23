@@ -1,5 +1,5 @@
-import type { StatusBarDensity } from '@/store/themeStore';
-import type { SidebarWidthPreset } from '@/store/uiStore';
+export type StatusBarDensity = 'compact' | 'comfortable' | 'expanded';
+export type SidebarWidthPreset = 'narrow' | 'standard' | 'wide';
 
 export type LayoutProfileId = 'compact' | 'balanced' | 'spacious';
 

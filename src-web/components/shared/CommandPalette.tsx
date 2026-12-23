@@ -48,7 +48,7 @@ import { useUiStore } from '@/store/uiStore';
 import { useToolStore } from '@/store/toolStore';
 import { useDiffStore } from '@/store/diffStore';
 import { useValidationStore } from '@/store/validationStore';
-import { toggleDiffOverlay } from '@/core/diff/orchestrator';
+import { toggleDiffOverlay } from '@/session/gitDiff';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
 import { currentSession } from '@/shell/currentSession';
 import { useSession, type Session } from '@/session';
@@ -234,8 +234,8 @@ const editActions: ActionDef[] = [
 const viewActions: ActionDef[] = [
   { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')) },
   { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')) },
-  { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay() },
-  { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => useDiffStore.getState().disable() },
+  { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay(currentSession()) },
+  { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => currentSession().diff.getState().disable() },
   { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', shortcut: '⌘B', icon: PanelLeft, category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },
   { id: 'action:toggle-right-panel', title: 'Toggle Right Panel', shortcut: '⇧⌘B', icon: PanelRight, category: 'View', execute: () => useUiStore.getState().toggleRightPanel() },
   { id: 'action:appearance', title: 'Appearance\u2026', subtitle: 'Theme, mode, text size', icon: SwatchBook, category: 'View', execute: () => useUiStore.getState().openAppearanceDialog() },

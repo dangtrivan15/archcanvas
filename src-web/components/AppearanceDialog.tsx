@@ -4,7 +4,7 @@ import { Sun, Moon, Monitor, Check } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { popIn, spring } from '@/lib/motion';
 import { useUiStore } from '@/store/uiStore';
-import type { SidebarWidthPreset } from '@/store/uiStore';
+import type { SidebarWidthPreset } from '@/core/theme/layoutProfiles';
 import { useThemeStore } from '@/store/themeStore';
 import { useThemeToggler } from '@/components/ui/theme-toggler';
 import { palettes } from '@/core/theme/palettes';

@@ -32,7 +32,8 @@ import { useThemeStore } from "@/store/themeStore";
 import { useFileStore } from "@/store/fileStore";
 import { useProjectWritable } from "@/store/editGate";
 import { useDiffStore } from "@/store/diffStore";
-import { toggleDiffOverlay, refreshDiffAvailability } from "@/core/diff/orchestrator";
+import { useSession } from "@/session";
+import { toggleDiffOverlay, refreshDiffAvailability } from "@/session/gitDiff";
 import { useThemeToggler } from "@/components/ui/theme-toggler";
 import { NodeTypeOverlay } from "@/components/layout/NodeTypeOverlay";
 
@@ -44,6 +45,7 @@ export function LeftToolbar() {
   const effectiveUpdateCount = computeEffectiveUpdateCount(availableUpdates, pinnedVersions);
   const diffEnabled = useDiffStore((s) => s.enabled);
   const diffAvailable = useDiffStore((s) => s.available);
+  const session = useSession();
   const fs = useFileStore((s) => s.fs);
   const writable = useProjectWritable();
   const canvasKeyVisible = useUiStore((s) => s.showCanvasKey);
@@ -128,8 +130,8 @@ export function LeftToolbar() {
   // (project open/close/switch) so the Diff Overlay control stays in sync
   // with whether a `.git` directory is actually exposed.
   useEffect(() => {
-    void refreshDiffAvailability();
-  }, [fs]);
+    void refreshDiffAvailability(session);
+  }, [fs, session]);
 
   // ---------------------------------------------------------------------------
   // Tool definitions
@@ -216,7 +218,7 @@ export function LeftToolbar() {
             label: "Diff Overlay",
             shortcut: "⌘⇧D",
             active: diffEnabled,
-            onClick: () => toggleDiffOverlay(),
+            onClick: () => toggleDiffOverlay(session),
           },
         ]
       : []),

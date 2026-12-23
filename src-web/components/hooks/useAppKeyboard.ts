@@ -3,9 +3,8 @@ import { useFileStore } from '@/store/fileStore';
 import { useOpenStore } from '@/shell/openStore';
 import { useUiStore } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
-import { useDiffStore } from '@/store/diffStore';
-import { toggleDiffOverlay } from '@/core/diff/orchestrator';
 import { useSession } from '@/session';
+import { toggleDiffOverlay } from '@/session/gitDiff';
 
 /**
  * App-level keyboard shortcuts for persistence operations.
@@ -78,8 +77,8 @@ export function useAppKeyboard() {
       // even attempts the call).
       if (mod && (e.key === 'd' || e.key === 'D') && e.shiftKey) {
         e.preventDefault();
-        if (!useDiffStore.getState().available) return;
-        toggleDiffOverlay();
+        if (!session.diff.getState().available) return;
+        void toggleDiffOverlay(session);
         return;
       }
 
