@@ -1,8 +1,7 @@
-import { create } from 'zustand';
-import { useBaseStore } from './baseStore';
+import { createStore, type StoreApi } from 'zustand';
+import type { Session } from '@/session';
+import { sessionStore } from '@/session/bridge';
 import { viewOf } from './combinedCanvas';
-import { useFileStore } from './fileStore';
-import { useNavigationStore } from './navigationStore';
 
 export interface ZoneDialogRow {
   nodeId: string;
@@ -24,7 +23,7 @@ export interface ZoneDialogRequest {
 /** `'dismissed'`: the request went stale, so nothing at all may be written for it. */
 export type ZoneDialogAnswer = 'confirm' | 'decline' | 'dismissed';
 
-interface ZoneDialogState {
+export interface ZoneDialogState {
   pending: ZoneDialogRequest | null;
   /**
    * Shows `req` until it is answered. A request already showing is dismissed first; this one is
@@ -36,51 +35,67 @@ interface ZoneDialogState {
   dismiss(): void;
 }
 
-// The open request's resolver: internal coordination, not reactive state.
-let settle: ((answer: ZoneDialogAnswer) => void) | null = null;
+/** The pending zone-dialog request of one open project; disposing the session dismisses it. */
+export function createZoneDialogStore(session: Session): StoreApi<ZoneDialogState> {
+  // The open request's resolver: internal coordination, not reactive state.
+  let settle: ((answer: ZoneDialogAnswer) => void) | null = null;
+  session.own(() => settle?.('dismissed'));
 
-export const useZoneDialogStore = create<ZoneDialogState>((set) => ({
-  pending: null,
+  return createStore<ZoneDialogState>()((set) => ({
+    pending: null,
 
-  ask(req) {
-    settle?.('dismissed');
-    const canvasId = useNavigationStore.getState().currentCanvasId;
-    const data = useFileStore.getState().getCanvas(canvasId)?.data;
-    // The combined view when the project extends a base: a new one when either side changes.
-    const view = viewOf(canvasId);
-    // The caller decided what to ask from this canvas as it is now; any change makes the answer meaningless.
-    const stale = () =>
-      useNavigationStore.getState().currentCanvasId !== canvasId ||
-      useFileStore.getState().getCanvas(canvasId)?.data !== data ||
-      viewOf(canvasId) !== view;
+    ask(req) {
+      // The cleanup has already run; a request now would never settle.
+      if (session.disposed) return Promise.resolve('dismissed');
+      settle?.('dismissed');
+      const canvasId = session.navigation.getState().currentCanvasId;
+      const data = session.file.getState().getCanvas(canvasId)?.data;
+      // The combined view when the project extends a base: a new one when either side changes.
+      const view = viewOf(canvasId);
+      // The caller decided what to ask from this canvas as it is now; any change makes the answer meaningless.
+      const stale = () =>
+        session.navigation.getState().currentCanvasId !== canvasId ||
+        session.file.getState().getCanvas(canvasId)?.data !== data ||
+        viewOf(canvasId) !== view;
 
-    return new Promise<ZoneDialogAnswer>((resolve) => {
-      const check = () => {
-        if (stale()) done('dismissed');
-      };
-      const unsubscribe = [useFileStore, useNavigationStore, useBaseStore].map((store) => store.subscribe(check));
-      const done = (answer: ZoneDialogAnswer) => {
-        if (settle !== done) return;
-        settle = null;
-        for (const off of unsubscribe) off();
-        set({ pending: null });
-        resolve(answer);
-      };
-      settle = done;
-      set({ pending: req });
-    });
-  },
+      return new Promise<ZoneDialogAnswer>((resolve) => {
+        const check = () => {
+          if (stale()) done('dismissed');
+        };
+        const unsubscribe = [session.file, session.navigation, session.base].map((store) =>
+          store.subscribe(check),
+        );
+        const done = (answer: ZoneDialogAnswer) => {
+          if (settle !== done) return;
+          settle = null;
+          for (const off of unsubscribe) off();
+          set({ pending: null });
+          resolve(answer);
+        };
+        settle = done;
+        set({ pending: req });
+      });
+    },
 
-  answer(choice) {
-    settle?.(choice);
-  },
+    answer(choice) {
+      settle?.(choice);
+    },
 
-  dismiss() {
-    settle?.('dismissed');
-  },
-}));
+    dismiss() {
+      settle?.('dismissed');
+    },
+  }));
+}
 
-export function zoneRowText({ nodeName, fromName, toName, trustBefore, trustAfter }: ZoneDialogRow): string {
+export const useZoneDialogStore = sessionStore('zoneDialog');
+
+export function zoneRowText({
+  nodeName,
+  fromName,
+  toName,
+  trustBefore,
+  trustAfter,
+}: ZoneDialogRow): string {
   const move = `${nodeName}: ${fromName} → ${toName}`;
   if (trustBefore === undefined && trustAfter === undefined) return move;
   if (trustBefore === trustAfter) return `${move} · trust: ${trustBefore} (unchanged)`;

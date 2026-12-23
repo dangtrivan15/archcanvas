@@ -1,0 +1,87 @@
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { createSession, defaultSession, type Session } from '@/session';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { memorySource } from '@/platform/projectSource';
+import { serializeCanvas } from '@/storage/yamlCodec';
+
+const M = 'archcanvas/main.yaml';
+
+const sessions: Session[] = [];
+function make(): Session {
+  const s = createSession();
+  sessions.push(s);
+  return s;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const yamlOf = (data: Record<string, unknown>) => serializeCanvas(data as any);
+
+afterEach(() => {
+  vi.useRealTimers();
+  for (const s of sessions.splice(0)) s.dispose();
+  defaultSession().diskSync.getState().reset();
+});
+
+describe('disk-sync store', () => {
+  it('conflicts and unreadable canvases are per session', () => {
+    const a = make();
+    const b = make();
+
+    a.diskSync.getState().raise('svc', 'archcanvas/svc.yaml', { content: yamlOf({ id: 'svc', type: 'compute/service' }), hash: 'h1' });
+    a.diskSync.getState().raise('bad', 'archcanvas/bad.yaml', { content: 'nodes: [', hash: 'h2' });
+
+    expect([...a.diskSync.getState().conflicts.keys()]).toEqual(['svc']);
+    expect([...a.diskSync.getState().readOnly.keys()]).toEqual(['bad']);
+    expect(b.diskSync.getState().conflicts.size).toBe(0);
+    expect(b.diskSync.getState().readOnly.size).toBe(0);
+  });
+
+  describe('retry timer', () => {
+    let fs: InMemoryFileSystem;
+    const refMain = () =>
+      yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'db', type: 'data/database' }, { id: 'cache', ref: 'cache.yaml' }] });
+
+    beforeEach(() => {
+      fs = new InMemoryFileSystem('Test');
+      fs.seed({ [M]: yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [{ id: 'db', type: 'data/database' }] }) });
+    });
+
+    /** A session with the project open in its own file store. */
+    async function opened(): Promise<Session> {
+      const s = make();
+      await s.file.getState().openProject(memorySource(fs));
+      return s;
+    }
+
+    async function stageMissingRef(s: Session): Promise<void> {
+      fs.seed({ [M]: refMain() });
+      await s.diskSync.getState().applyBatch([{ path: M, content: await fs.readFile(M) }]);
+    }
+
+    it('a scheduled retry fires without a dispose', async () => {
+      const a = await opened();
+      vi.useFakeTimers();
+      // The ref helpers still read the default session's file store, so the timer is what this watches.
+      const retry = vi.spyOn(a.diskSync.getState(), 'retryPending').mockResolvedValue();
+      await stageMissingRef(a);
+      expect(retry).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    it('a scheduled retry does not fire after dispose', async () => {
+      const a = await opened();
+      vi.useFakeTimers();
+      // The ref helpers still read the default session's file store, so the timer is what this watches.
+      const retry = vi.spyOn(a.diskSync.getState(), 'retryPending').mockResolvedValue();
+      await stageMissingRef(a);
+      expect(retry).not.toHaveBeenCalled();
+
+      a.dispose();
+      await vi.advanceTimersByTimeAsync(3000);
+
+      expect(retry).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+});

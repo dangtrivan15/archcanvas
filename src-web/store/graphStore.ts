@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
 import { produceWithPatches } from 'immer';
 import type { Node, Edge, Entity, Position } from '@/types';
 import { isFlatYamlName } from '@/core/refName';
@@ -31,19 +31,17 @@ import {
 import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCanvases';
 import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
 import { isSessionFile } from '@/storage/sessionFiles';
-import { useFileStore } from './fileStore';
 import { useRegistryStore } from './registryStore';
-import { useHistoryStore } from './historyStore';
+import type { Session } from '@/session';
+import { defaultSession, sessionStore } from '@/session/bridge';
 import { canEdit } from './editGate';
-import { usePlacementStore } from './placementStore';
-import { useBaseStore } from './baseStore';
 import { getCombined } from './combinedCanvas';
 import { isBaseNode } from '@/core/graph/combined';
 import type { Canvas } from '@/types';
 import type { MembershipChange, Point } from '@/core/frames/types';
 import { projectPath } from '@/core/projectFolder';
 
-interface GraphStoreState {
+export interface GraphStoreState {
   addNode(canvasId: string, node: Node): EngineResult;
   removeNode(canvasId: string, nodeId: string): EngineResult;
   updateNode(canvasId: string, nodeId: string, updates: InlineNodeUpdates): EngineResult;
@@ -69,8 +67,8 @@ type ResolveResult =
   | { data: Canvas; error?: undefined }
   | { data?: undefined; error: EngineResult };
 
-function resolveCanvas(canvasId: string): ResolveResult {
-  const canvas = useFileStore.getState().getCanvas(canvasId);
+function resolveCanvas(session: Session, canvasId: string): ResolveResult {
+  const canvas = session.file.getState().getCanvas(canvasId);
   if (!canvas) {
     return { error: { ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId } } };
   }
@@ -95,8 +93,8 @@ function getRegistry() {
  * (a clash with a base id is then `patch-target-exists`). Anywhere else `add` means
  * nothing, so a copied one is dropped.
  */
-function created<T extends { add?: boolean }>(canvasId: string, entry: T): T {
-  const project = useFileStore.getState().project;
+function created<T extends { add?: boolean }>(session: Session, canvasId: string, entry: T): T {
+  const project = session.file.getState().project;
   if (project && isPatchCanvas(project, canvasId)) return { ...entry, add: true };
   if (!('add' in entry)) return entry;
   const { add: _add, ...rest } = entry;
@@ -108,24 +106,24 @@ function created<T extends { add?: boolean }>(canvasId: string, entry: T): T {
  * the canvas is this project's own patch and the base is ready, so the user
  * edits the combined canvas. Otherwise edits go to the file's data as they are.
  */
-function patchCtx(canvasId: string, patch: Canvas): PatchCtx | undefined {
-  const project = useFileStore.getState().project;
+function patchCtx(session: Session, canvasId: string, patch: Canvas): PatchCtx | undefined {
+  const project = session.file.getState().project;
   if (!project || !isPatchCanvas(project, canvasId)) return undefined;
   const combined = getCombined(canvasId);
-  const base = useBaseStore.getState().canvases.get(canvasId);
+  const base = session.base.getState().canvases.get(canvasId);
   if (!combined || !base) return undefined;
   return { patch, base, combined, registry: getRegistry() };
 }
 
 /** Whether `canvasId` is an extending project's own patch file (edited as it is when the base is not ready). */
-function isPatchFile(canvasId: string): boolean {
-  const project = useFileStore.getState().project;
+function isPatchFile(session: Session, canvasId: string): boolean {
+  const project = session.file.getState().project;
   return !!project && isPatchCanvas(project, canvasId);
 }
 
 /** The base canvas holding the ref node `id`, and that node's ref (the base's file name). */
-function baseParentOf(id: string): { parent: string; ref: string } | undefined {
-  for (const [parent, canvas] of useBaseStore.getState().canvases) {
+function baseParentOf(session: Session, id: string): { parent: string; ref: string } | undefined {
+  for (const [parent, canvas] of session.base.getState().canvases) {
     for (const n of canvas.nodes ?? []) {
       if (n.id === id && 'ref' in n && typeof n.ref === 'string') return { parent, ref: n.ref };
     }
@@ -155,10 +153,10 @@ export function patchFileName(ref: string, id: string, taken: (name: string) => 
  * by a file the app manages, by a file on disk when the project opened or at a later watcher poll (loaded or
  * not), or by a file this session registered or saved. Case-insensitive.
  */
-function nameTaken(withBase = false): (name: string) => boolean {
-  const project = useFileStore.getState().project;
+function nameTaken(session: Session, withBase = false): (name: string) => boolean {
+  const project = session.file.getState().project;
   const taken = new Set(
-    [...(withBase ? useBaseStore.getState().baseFiles : []), ...APP_MANAGED_PATHS.filter((p) => !p.endsWith('/'))].map((n) =>
+    [...(withBase ? session.base.getState().baseFiles : []), ...APP_MANAGED_PATHS.filter((p) => !p.endsWith('/'))].map((n) =>
       n.toLowerCase(),
     ),
   );
@@ -172,10 +170,10 @@ function nameTaken(withBase = false): (name: string) => boolean {
 }
 
 /** Refuses a caller-chosen subsystem file name that is not a flat `.yaml` name or is already taken. */
-function refuseFileName(fileName: string | undefined): EngineResult | null {
+function refuseFileName(session: Session, fileName: string | undefined): EngineResult | null {
   if (fileName === undefined) return null;
   if (!isFlatYamlName(fileName)) return { ok: false, error: { code: 'INVALID_FILE_NAME', fileName } };
-  if (nameTaken(true)(fileName)) return { ok: false, error: { code: 'FILE_NAME_TAKEN', fileName } };
+  if (nameTaken(session, true)(fileName)) return { ok: false, error: { code: 'FILE_NAME_TAKEN', fileName } };
   return null;
 }
 
@@ -197,20 +195,24 @@ const failure = (r: EngineResult): EngineResult | null => (r.ok ? null : r);
  * `canvasId` is a base canvas this project has no patch for.
  */
 export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | null {
-  const file = useFileStore.getState();
-  const base = useBaseStore.getState().canvases.get(canvasId);
+  return ensureOwnPatchIn(defaultSession(), canvasId, check);
+}
+
+function ensureOwnPatchIn(session: Session, canvasId: string, check?: Check): EngineResult | null {
+  const file = session.file.getState();
+  const base = session.base.getState().canvases.get(canvasId);
   const combined = getCombined(canvasId);
   if (!file.project?.extends || !base || !combined || isPatchCanvas(file.project, canvasId)) return null;
 
   // Work out the chain first: nothing is written until the whole edit is known to go through.
   const chain: { id: string; ref: string; parent: string }[] = [];
   let cur = canvasId;
-  while (!isPatchCanvas(useFileStore.getState().project!, cur)) {
-    const project = useFileStore.getState().project!;
+  while (!isPatchCanvas(session.file.getState().project!, cur)) {
+    const project = session.file.getState().project!;
     const own = project.canvases.get(cur);
     // A canvas a ref names is a subsystem this project adds: not the base's, so not ours to patch.
     if (own && isReferenced(project, own.filePath)) return null;
-    const up = baseParentOf(cur);
+    const up = baseParentOf(session, cur);
     if (!up) return null;
     const parentEntries = (project.canvases.get(up.parent)?.data.nodes ?? []).filter((n) => n.id === cur);
     // This project removes the subsystem: there is nothing to edit, and a ref on a removal entry is dead.
@@ -229,18 +231,18 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
   if (refused) return refused;
 
   for (const { id, ref, parent } of chain) {
-    const target = resolveCanvas(parent);
+    const target = resolveCanvas(session, parent);
     if (target.error) return target.error;
-    const project = useFileStore.getState().project!;
+    const project = session.file.getState().project!;
     const registered = project.canvases.get(id);
     let name: string;
     if (registered) {
       name = registered.filePath.slice(registered.filePath.lastIndexOf('/') + 1);
     } else {
-      name = patchFileName(ref, id, nameTaken());
-      const reg = useFileStore.getState().registerCanvas(id, projectPath(name), {} as unknown as Canvas);
+      name = patchFileName(ref, id, nameTaken(session));
+      const reg = session.file.getState().registerCanvas(id, projectPath(name), {} as unknown as Canvas);
       if (!reg.ok) return { ok: false, error: reg.error };
-      useFileStore.getState().markClean(id);
+      session.file.getState().markClean(id);
     }
     const [data, patches, inversePatches] = produceWithPatches(target.data, (draft) => {
       const nodes = (draft.nodes ??= []) as unknown as Record<string, unknown>[];
@@ -248,28 +250,29 @@ export function ensureOwnPatch(canvasId: string, check?: Check): EngineResult | 
       if (entry) entry.ref = name;
       else nodes.push({ id, ref: name });
     });
-    applyResult(parent, { ok: true, data, patches, inversePatches, warnings: [] });
+    applyResult(session, parent, { ok: true, data, patches, inversePatches, warnings: [] });
   }
   return null;
 }
 
 /** `canvasId`'s data and, on a combined canvas, its patch context; or the error that refuses the edit. */
 function resolveEdit(
+  session: Session,
   canvasId: string,
   check?: Check,
 ): { data: Canvas; ctx?: PatchCtx; error?: undefined } | { error: EngineResult } {
-  const refused = ensureOwnPatch(canvasId, check);
+  const refused = ensureOwnPatchIn(session, canvasId, check);
   if (refused) return { error: refused };
-  const resolved = resolveCanvas(canvasId);
+  const resolved = resolveCanvas(session, canvasId);
   if (resolved.error) return { error: resolved.error };
-  return { data: resolved.data, ctx: patchCtx(canvasId, resolved.data) };
+  return { data: resolved.data, ctx: patchCtx(session, canvasId, resolved.data) };
 }
 
 /** Whether the base owns node `nodeId` of `canvasId`: its position, and which zone lists it, are not this project's to write. */
-function isBaseOwned(canvasId: string, nodeId: string): boolean {
+function isBaseOwned(session: Session, canvasId: string, nodeId: string): boolean {
   const combined = getCombined(canvasId);
-  const project = useFileStore.getState().project;
-  const entry = useFileStore.getState().getCanvas(canvasId)?.data.nodes?.find((n) => n.id === nodeId);
+  const project = session.file.getState().project;
+  const entry = session.file.getState().getCanvas(canvasId)?.data.nodes?.find((n) => n.id === nodeId);
   return combined ? isBaseNode(combined, nodeId) : !!project && !!entry && isBaseOwnedEntry(project, canvasId, entry);
 }
 
@@ -303,6 +306,7 @@ function membershipLists(view: Canvas, changes: readonly MembershipChange[]): [z
 
 /** The first reason `changes` and `positions` can't be written to `canvasId`, or null. `hasCtx`: edits land in a patch file over `view`. */
 function refuseMembership(
+  session: Session,
   canvasId: string,
   view: Canvas,
   changes: readonly MembershipChange[],
@@ -316,13 +320,13 @@ function refuseMembership(
   for (const id of [...named, ...positions.keys()]) if (!shown.has(id)) return missing(id);
 
   for (const id of [...changes.map((ch) => ch.nodeId), ...positions.keys()]) {
-    if (isBaseOwned(canvasId, id)) return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId: id } };
+    if (isBaseOwned(session, canvasId, id)) return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId: id } };
   }
 
   const lists = membershipLists(view, changes);
   if (!hasCtx) {
     for (const [zoneId] of lists) {
-      if (isBaseOwned(canvasId, zoneId)) return { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId: zoneId } };
+      if (isBaseOwned(session, canvasId, zoneId)) return { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId: zoneId } };
     }
   }
   for (const [zoneId, contains] of lists) {
@@ -332,10 +336,10 @@ function refuseMembership(
   return null;
 }
 
-function applyResult(canvasId: string, result: EngineResult): EngineResult {
+function applyResult(session: Session, canvasId: string, result: EngineResult): EngineResult {
   if (result.ok) {
-    useFileStore.getState().updateCanvasData(canvasId, result.data);
-    useHistoryStore.getState().pushPatches(canvasId, result.patches, result.inversePatches);
+    session.file.getState().updateCanvasData(canvasId, result.data);
+    session.history.getState().pushPatches(canvasId, result.patches, result.inversePatches);
   }
   return result;
 }
@@ -347,16 +351,17 @@ function applyResult(canvasId: string, result: EngineResult): EngineResult {
  * `resolveCanvas` refuses gets nothing written, pins included.
  */
 function withPins(
+  session: Session,
   canvasId: string,
   op: () => EngineResult,
   skipNodeId?: string,
 ): EngineResult {
-  const resolved = resolveCanvas(canvasId);
+  const resolved = resolveCanvas(session, canvasId);
   if (resolved.error) return resolved.error;
 
-  const pins = usePlacementStore.getState().pinnable(canvasId, resolved.data);
+  const pins = session.placement.getState().pinnable(canvasId, resolved.data);
   // In a patch file the base owns the position of an entry that enriches a base node.
-  const project = useFileStore.getState().project;
+  const project = session.file.getState().project;
   if (project) {
     const combined = getCombined(canvasId);
     for (const n of resolved.data.nodes ?? []) {
@@ -367,17 +372,17 @@ function withPins(
   // A pushed spot pictures the positions before this write. Kept, a later write in the same
   // batch would put a node this one moves (the moved node included) back on its stale spot.
   // The renderer publishes fresh pushes once the batch lands.
-  usePlacementStore.getState().setPushed(canvasId, new Map());
+  session.placement.getState().setPushed(canvasId, new Map());
   if (pins.size === 0) return op();
 
-  const hs = useHistoryStore.getState();
+  const hs = session.history.getState();
   hs.beginBatch();
   try {
     for (const [nodeId, position] of pins) {
       // Each write replaces the canvas data, so read it again.
-      const current = useFileStore.getState().getCanvas(canvasId)?.data;
+      const current = session.file.getState().getCanvas(canvasId)?.data;
       if (!current) break;
-      applyResult(canvasId, engineUpdateNodePosition(current, nodeId, position));
+      applyResult(session, canvasId, engineUpdateNodePosition(current, nodeId, position));
     }
     return op();
   } finally {
@@ -389,214 +394,218 @@ function withPins(
  * Moves node `nodeId` to `position`. The base owns the layout of its own nodes: nothing is
  * written, pins included. Before the base is ready, a patch entry without `add: true` is one of them.
  */
-function moveNode(canvasId: string, nodeId: string, position: Position): EngineResult {
-  if (isBaseOwned(canvasId, nodeId)) {
+function moveNode(session: Session, canvasId: string, nodeId: string, position: Position): EngineResult {
+  if (isBaseOwned(session, canvasId, nodeId)) {
     return { ok: false, error: { code: 'BASE_NODE_POSITION', nodeId } };
   }
-  return withPins(canvasId, () => {
-    const resolved = resolveCanvas(canvasId);
+  return withPins(session, canvasId, () => {
+    const resolved = resolveCanvas(session, canvasId);
     if (resolved.error) return resolved.error;
-    return applyResult(canvasId, engineUpdateNodePosition(resolved.data, nodeId, position));
+    return applyResult(session, canvasId, engineUpdateNodePosition(resolved.data, nodeId, position));
   }, nodeId);
 }
 
-export const useGraphStore = create<GraphStoreState>(() => ({
-  addNode(canvasId, node) {
-    // An id the combined canvas already shows is refused before any pin is written.
-    const target = resolveEdit(canvasId, (ctx) => patchCheckNewId(ctx, node.id));
-    if (target.error) return target.error;
-    const clash = target.ctx && patchCheckNewId(target.ctx, node.id);
-    if (clash) return clash;
-
-    const add = () => {
-      const resolved = resolveCanvas(canvasId);
-      if (resolved.error) return resolved.error;
-      return applyResult(canvasId, engineAddNode(resolved.data, created(canvasId, node), getRegistry()));
-    };
-    return node.position ? withPins(canvasId, add) : add();
-  },
-
-  removeNode(canvasId, nodeId) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveNode(ctx, nodeId)));
-    if (target.error) return target.error;
-    const result = target.ctx ? patchRemoveNode(target.ctx, nodeId) : engineRemoveNode(target.data, nodeId, { patchFile: isPatchFile(canvasId) });
-    return applyResult(canvasId, result);
-  },
-
-  updateNode(canvasId, nodeId, updates) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateNode(ctx, nodeId, updates)));
-    if (target.error) return target.error;
-    if (!target.ctx && isPatchFile(canvasId) && isBaseOwned(canvasId, nodeId)) {
-      // Base not ready: a bare list would replace the base's once it loads (the ready path refuses it too).
-      const held = target.data.nodes?.find((n) => n.id === nodeId) as { contains?: unknown } | undefined;
-      const bare = Array.isArray(updates.contains) && !Array.isArray(held?.contains);
-      if (bare) return { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId } };
-    }
-    const result = target.ctx
-      ? patchUpdateNode(target.ctx, nodeId, updates)
-      : engineUpdateNode(target.data, nodeId, updates, getRegistry());
-    return applyResult(canvasId, result);
-  },
-
-  updateNodePosition: moveNode,
-
-  setMembership(canvasId, changes, positions) {
-    const dry = (ctx: PatchCtx | undefined, data: Canvas) => (zoneId: string, contains: string[]) =>
-      ctx ? patchUpdateNode(ctx, zoneId, { contains }) : engineUpdateNode(data, zoneId, { contains }, getRegistry());
-    // Checked before ensureOwnPatch creates anything, then again on the real target.
-    const target = resolveEdit(canvasId, (ctx) =>
-      refuseMembership(canvasId, ctx.combined.canvas, changes, positions, dry(ctx, ctx.patch), true));
-    if (target.error) return target.error;
-    const view = target.ctx?.combined.canvas ?? target.data;
-    const refused = refuseMembership(canvasId, view, changes, positions, dry(target.ctx, target.data), !!target.ctx);
-    if (refused) return refused;
-
-    const writes = membershipLists(view, changes).filter(([zoneId, contains]) => {
-      const zone = (view.nodes ?? []).find((n) => n.id === zoneId) as { contains?: string[] } | undefined;
-      return JSON.stringify(zone?.contains ?? []) !== JSON.stringify(contains);
-    });
-    if (writes.length === 0 && positions.size === 0) {
-      return { ok: true, data: target.data, patches: [], inversePatches: [], warnings: [] };
-    }
-
-    const hs = useHistoryStore.getState();
-    hs.beginBatch();
-    try {
-      let last: EngineResult = { ok: true, data: target.data, patches: [], inversePatches: [], warnings: [] };
-      for (const [zoneId, contains] of writes) {
-        // Each write changes the combined view, so the data and the context are read again.
-        const current = useFileStore.getState().getCanvas(canvasId)!.data;
-        const ctx = patchCtx(canvasId, current);
-        last = applyResult(canvasId, dry(ctx, current)(zoneId, contains));
-        if (!last.ok) return last;
-      }
-      for (const [nodeId, position] of positions) {
-        last = moveNode(canvasId, nodeId, position);
-        if (!last.ok) return last;
-      }
-      return last;
-    } finally {
-      hs.commitBatch();
-    }
-  },
-
-  addEdge(canvasId, edge) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchAddEdge(ctx, { ...edge, add: true } as Edge)));
-    if (target.error) return target.error;
-    const stamped = created(canvasId, edge);
-    const result = target.ctx ? patchAddEdge(target.ctx, stamped) : engineAddEdge(target.data, stamped, getRegistry());
-    return applyResult(canvasId, result);
-  },
-
-  removeEdge(canvasId, ref) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveEdge(ctx, ref)));
-    if (target.error) return target.error;
-    const result = target.ctx ? patchRemoveEdge(target.ctx, ref) : engineRemoveEdge(target.data, ref);
-    return applyResult(canvasId, result);
-  },
-
-  updateEdge(canvasId, ref, updates) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateEdge(ctx, ref, updates)));
-    if (target.error) return target.error;
-    const result = target.ctx
-      ? patchUpdateEdge(target.ctx, ref, updates)
-      : engineUpdateEdge(target.data, ref, updates);
-    return applyResult(canvasId, result);
-  },
-
-  addEntity(canvasId, entity) {
-    const target = resolveEdit(canvasId, (ctx) => patchCheckNewEntity(ctx, entity.name));
-    if (target.error) return target.error;
-    const clash = target.ctx && patchCheckNewEntity(target.ctx, entity.name);
-    if (clash) return clash;
-    return applyResult(canvasId, engineAddEntity(target.data, created(canvasId, entity)));
-  },
-
-  removeEntity(canvasId, entityName) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchRemoveEntity(ctx, entityName)));
-    if (target.error) return target.error;
-    const result = target.ctx ? patchRemoveEntity(target.ctx, entityName) : engineRemoveEntity(target.data, entityName);
-    return applyResult(canvasId, result);
-  },
-
-  updateEntity(canvasId, entityName, updates) {
-    const target = resolveEdit(canvasId, (ctx) => failure(patchUpdateEntity(ctx, entityName, updates)));
-    if (target.error) return target.error;
-    const result = target.ctx
-      ? patchUpdateEntity(target.ctx, entityName, updates)
-      : engineUpdateEntity(target.data, entityName, updates);
-    return applyResult(canvasId, result);
-  },
-
-  createSubsystem(parentCanvasId, input) {
-    // 1. Resolve parent canvas; on a combined canvas the id must be new to it. A first edit in
-    // a base subsystem creates its patch only once everything that can refuse this call has passed.
-    const resolved = resolveEdit(parentCanvasId, (ctx) => {
-      const clash = patchCheckNewId(ctx, input.id);
+export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
+  return createStore<GraphStoreState>()(() => ({
+    addNode(canvasId, node) {
+      // An id the combined canvas already shows is refused before any pin is written.
+      const target = resolveEdit(session, canvasId, (ctx) => patchCheckNewId(ctx, node.id));
+      if (target.error) return target.error;
+      const clash = target.ctx && patchCheckNewId(target.ctx, node.id);
       if (clash) return clash;
-      if (!getRegistry()?.resolve(input.type)) {
-        return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
+
+      const add = () => {
+        const resolved = resolveCanvas(session, canvasId);
+        if (resolved.error) return resolved.error;
+        return applyResult(session, canvasId, engineAddNode(resolved.data, created(session, canvasId, node), getRegistry()));
+      };
+      return node.position ? withPins(session, canvasId, add) : add();
+    },
+
+    removeNode(canvasId, nodeId) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchRemoveNode(ctx, nodeId)));
+      if (target.error) return target.error;
+      const result = target.ctx ? patchRemoveNode(target.ctx, nodeId) : engineRemoveNode(target.data, nodeId, { patchFile: isPatchFile(session, canvasId) });
+      return applyResult(session, canvasId, result);
+    },
+
+    updateNode(canvasId, nodeId, updates) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchUpdateNode(ctx, nodeId, updates)));
+      if (target.error) return target.error;
+      if (!target.ctx && isPatchFile(session, canvasId) && isBaseOwned(session, canvasId, nodeId)) {
+        // Base not ready: a bare list would replace the base's once it loads (the ready path refuses it too).
+        const held = target.data.nodes?.find((n) => n.id === nodeId) as { contains?: unknown } | undefined;
+        const bare = Array.isArray(updates.contains) && !Array.isArray(held?.contains);
+        if (bare) return { ok: false, error: { code: 'BASE_CONTAINS_REPLACE', nodeId } };
       }
-      const fileRefusal = refuseFileName(input.fileName);
-      if (fileRefusal) return fileRefusal;
-      // The bootstrap registers the canvases on the way here: a new subsystem may not take one of their ids.
-      if (useFileStore.getState().project?.canvases.has(input.id) || useBaseStore.getState().canvases.has(input.id)) {
+      const result = target.ctx
+        ? patchUpdateNode(target.ctx, nodeId, updates)
+        : engineUpdateNode(target.data, nodeId, updates, getRegistry());
+      return applyResult(session, canvasId, result);
+    },
+
+    updateNodePosition: (canvasId, nodeId, position) => moveNode(session, canvasId, nodeId, position),
+
+    setMembership(canvasId, changes, positions) {
+      const dry = (ctx: PatchCtx | undefined, data: Canvas) => (zoneId: string, contains: string[]) =>
+        ctx ? patchUpdateNode(ctx, zoneId, { contains }) : engineUpdateNode(data, zoneId, { contains }, getRegistry());
+      // Checked before ensureOwnPatch creates anything, then again on the real target.
+      const target = resolveEdit(session, canvasId, (ctx) =>
+        refuseMembership(session, canvasId, ctx.combined.canvas, changes, positions, dry(ctx, ctx.patch), true));
+      if (target.error) return target.error;
+      const view = target.ctx?.combined.canvas ?? target.data;
+      const refused = refuseMembership(session, canvasId, view, changes, positions, dry(target.ctx, target.data), !!target.ctx);
+      if (refused) return refused;
+
+      const writes = membershipLists(view, changes).filter(([zoneId, contains]) => {
+        const zone = (view.nodes ?? []).find((n) => n.id === zoneId) as { contains?: string[] } | undefined;
+        return JSON.stringify(zone?.contains ?? []) !== JSON.stringify(contains);
+      });
+      if (writes.length === 0 && positions.size === 0) {
+        return { ok: true, data: target.data, patches: [], inversePatches: [], warnings: [] };
+      }
+
+      const hs = session.history.getState();
+      hs.beginBatch();
+      try {
+        let last: EngineResult = { ok: true, data: target.data, patches: [], inversePatches: [], warnings: [] };
+        for (const [zoneId, contains] of writes) {
+          // Each write changes the combined view, so the data and the context are read again.
+          const current = session.file.getState().getCanvas(canvasId)!.data;
+          const ctx = patchCtx(session, canvasId, current);
+          last = applyResult(session, canvasId, dry(ctx, current)(zoneId, contains));
+          if (!last.ok) return last;
+        }
+        for (const [nodeId, position] of positions) {
+          last = moveNode(session, canvasId, nodeId, position);
+          if (!last.ok) return last;
+        }
+        return last;
+      } finally {
+        hs.commitBatch();
+      }
+    },
+
+    addEdge(canvasId, edge) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchAddEdge(ctx, { ...edge, add: true } as Edge)));
+      if (target.error) return target.error;
+      const stamped = created(session, canvasId, edge);
+      const result = target.ctx ? patchAddEdge(target.ctx, stamped) : engineAddEdge(target.data, stamped, getRegistry());
+      return applyResult(session, canvasId, result);
+    },
+
+    removeEdge(canvasId, ref) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchRemoveEdge(ctx, ref)));
+      if (target.error) return target.error;
+      const result = target.ctx ? patchRemoveEdge(target.ctx, ref) : engineRemoveEdge(target.data, ref);
+      return applyResult(session, canvasId, result);
+    },
+
+    updateEdge(canvasId, ref, updates) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchUpdateEdge(ctx, ref, updates)));
+      if (target.error) return target.error;
+      const result = target.ctx
+        ? patchUpdateEdge(target.ctx, ref, updates)
+        : engineUpdateEdge(target.data, ref, updates);
+      return applyResult(session, canvasId, result);
+    },
+
+    addEntity(canvasId, entity) {
+      const target = resolveEdit(session, canvasId, (ctx) => patchCheckNewEntity(ctx, entity.name));
+      if (target.error) return target.error;
+      const clash = target.ctx && patchCheckNewEntity(target.ctx, entity.name);
+      if (clash) return clash;
+      return applyResult(session, canvasId, engineAddEntity(target.data, created(session, canvasId, entity)));
+    },
+
+    removeEntity(canvasId, entityName) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchRemoveEntity(ctx, entityName)));
+      if (target.error) return target.error;
+      const result = target.ctx ? patchRemoveEntity(target.ctx, entityName) : engineRemoveEntity(target.data, entityName);
+      return applyResult(session, canvasId, result);
+    },
+
+    updateEntity(canvasId, entityName, updates) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchUpdateEntity(ctx, entityName, updates)));
+      if (target.error) return target.error;
+      const result = target.ctx
+        ? patchUpdateEntity(target.ctx, entityName, updates)
+        : engineUpdateEntity(target.data, entityName, updates);
+      return applyResult(session, canvasId, result);
+    },
+
+    createSubsystem(parentCanvasId, input) {
+      // 1. Resolve parent canvas; on a combined canvas the id must be new to it. A first edit in
+      // a base subsystem creates its patch only once everything that can refuse this call has passed.
+      const resolved = resolveEdit(session, parentCanvasId, (ctx) => {
+        const clash = patchCheckNewId(ctx, input.id);
+        if (clash) return clash;
+        if (!getRegistry()?.resolve(input.type)) {
+          return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
+        }
+        const fileRefusal = refuseFileName(session, input.fileName);
+        if (fileRefusal) return fileRefusal;
+        // The bootstrap registers the canvases on the way here: a new subsystem may not take one of their ids.
+        if (session.file.getState().project?.canvases.has(input.id) || session.base.getState().canvases.has(input.id)) {
+          return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
+        }
+        return null;
+      });
+      if (resolved.error) return resolved.error;
+      const clash = resolved.ctx && patchCheckNewId(resolved.ctx, input.id);
+      if (clash) return clash;
+      // A subsystem with a base canvas's id would hide that canvas, wherever the base has it.
+      if (session.file.getState().project?.extends && session.base.getState().canvases.has(input.id)) {
         return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
       }
-      return null;
-    });
-    if (resolved.error) return resolved.error;
-    const clash = resolved.ctx && patchCheckNewId(resolved.ctx, input.id);
-    if (clash) return clash;
-    // A subsystem with a base canvas's id would hide that canvas, wherever the base has it.
-    if (useFileStore.getState().project?.extends && useBaseStore.getState().canvases.has(input.id)) {
-      return { ok: false, error: { code: 'CANVAS_ALREADY_EXISTS' as const, canvasId: input.id } };
-    }
 
-    // 2. Validate type against registry
-    const registry = getRegistry();
-    const nodeDef = registry?.resolve(input.type);
-    if (!nodeDef) {
-      return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
-    }
-    const displayName = input.displayName ?? nodeDef.metadata.displayName;
+      // 2. Validate type against registry
+      const registry = getRegistry();
+      const nodeDef = registry?.resolve(input.type);
+      if (!nodeDef) {
+        return { ok: false, error: { code: 'UNKNOWN_SUBSYSTEM_TYPE' as const, type: input.type } };
+      }
+      const displayName = input.displayName ?? nodeDef.metadata.displayName;
 
-    // 3. Register child canvas in fileStore (check canvas collision first), under a file name no file holds
-    // A bootstrap above may have taken the requested name, so it is checked again.
-    const fileRefusal = refuseFileName(input.fileName);
-    if (fileRefusal) return fileRefusal;
-    const fileName = input.fileName ?? patchFileName(`${input.id}.yaml`, input.id, nameTaken(true));
-    const childData = {
-      id: input.id,
-      type: input.type,
-      displayName,
-      nodes: [] as Node[],
-      edges: [] as Edge[],
-    };
-    const regResult = useFileStore.getState().registerCanvas(
-      input.id,
-      projectPath(fileName),
-      childData,
-    );
-    if (!regResult.ok) {
-      return { ok: false, error: regResult.error };
-    }
+      // 3. Register child canvas in fileStore (check canvas collision first), under a file name no file holds
+      // A bootstrap above may have taken the requested name, so it is checked again.
+      const fileRefusal = refuseFileName(session, input.fileName);
+      if (fileRefusal) return fileRefusal;
+      const fileName = input.fileName ?? patchFileName(`${input.id}.yaml`, input.id, nameTaken(session, true));
+      const childData = {
+        id: input.id,
+        type: input.type,
+        displayName,
+        nodes: [] as Node[],
+        edges: [] as Edge[],
+      };
+      const regResult = session.file.getState().registerCanvas(
+        input.id,
+        projectPath(fileName),
+        childData,
+      );
+      if (!regResult.ok) {
+        return { ok: false, error: regResult.error };
+      }
 
-    // 5. Add RefNode to parent canvas
-    const refNode = created(parentCanvasId, { id: input.id, ref: fileName } as Node);
-    const engineResult = engineAddNode(resolved.data, refNode, getRegistry());
+      // 5. Add RefNode to parent canvas
+      const refNode = created(session, parentCanvasId, { id: input.id, ref: fileName } as Node);
+      const engineResult = engineAddNode(resolved.data, refNode, getRegistry());
 
-    // 6. Apply result (marks parent dirty + pushes undo patches)
-    const applied = applyResult(parentCanvasId, engineResult);
+      // 6. Apply result (marks parent dirty + pushes undo patches)
+      const applied = applyResult(session, parentCanvasId, engineResult);
 
-    // 7. Mark child dirty (for persistence on save)
-    if (applied.ok) {
-      useFileStore.getState().markDirty(input.id);
-    }
+      // 7. Mark child dirty (for persistence on save)
+      if (applied.ok) {
+        session.file.getState().markDirty(input.id);
+      }
 
-    return applied;
-  },
-}));
+      return applied;
+    },
+  }));
+}
+
+export const useGraphStore = sessionStore('graph');
 
 if (typeof window !== 'undefined') {
   (window as unknown as Record<string, unknown>).__archcanvas_graphStore__ = useGraphStore;

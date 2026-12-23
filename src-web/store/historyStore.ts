@@ -1,7 +1,8 @@
-import { create } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
 import { applyPatches, enablePatches, type Patch } from 'immer';
-import { useFileStore } from './fileStore';
 import { canEdit } from './editGate';
+import type { Session } from '@/session';
+import { sessionStore } from '@/session/bridge';
 
 enablePatches();
 
@@ -13,35 +14,12 @@ interface HistoryEntry {
   inversePatches: Patch[];
 }
 
-// Module-level batch buffer — not reactive state, purely internal coordination
-let batchBuffer: HistoryEntry[] | null = null;
-// Batches nest: only the outermost commit flushes, so inner operations fold into the outer entry
-let batchDepth = 0;
-
-// ---------------------------------------------------------------------------
-// Per-canvas version counters for dirty-state tracking
-// ---------------------------------------------------------------------------
-// Each edit increments the version, undo decrements, redo increments.
-// When the version matches the save-point version, the canvas is clean.
-const canvasVersions = new Map<string, number>();
-const savePointVersions = new Map<string, number>();
-
-function getVersion(canvasId: string): number {
-  return canvasVersions.get(canvasId) ?? 0;
-}
-
 /** A view-only project, or a canvas whose file on disk can't be read, refuses edits, undo and redo included. */
 function isReadOnly(canvasId: string): boolean {
   return !canEdit(canvasId).ok;
 }
 
-function checkSavePoint(canvasId: string): void {
-  if (getVersion(canvasId) === (savePointVersions.get(canvasId) ?? 0)) {
-    useFileStore.getState().markClean(canvasId);
-  }
-}
-
-interface HistoryStoreState {
+export interface HistoryStoreState {
   undoStack: HistoryEntry[];
   redoStack: HistoryEntry[];
   canUndo: boolean;
@@ -61,160 +39,188 @@ interface HistoryStoreState {
   forgetCanvas(canvasId: string): void;
 }
 
-export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
-  undoStack: [],
-  redoStack: [],
-  canUndo: false,
-  canRedo: false,
+/** The undo and redo history of one open project. */
+export function createHistoryStore(session: Session): StoreApi<HistoryStoreState> {
+  // Batch buffer — not reactive state, purely internal coordination
+  let batchBuffer: HistoryEntry[] | null = null;
+  // Batches nest: only the outermost commit flushes, so inner operations fold into the outer entry
+  let batchDepth = 0;
 
-  pushPatches(canvasId, patches, inversePatches) {
-    // If batching, accumulate instead of pushing to the stack
-    if (batchBuffer !== null) {
-      batchBuffer.push({ canvasId, patches, inversePatches });
-      return;
+  // ---------------------------------------------------------------------------
+  // Per-canvas version counters for dirty-state tracking
+  // ---------------------------------------------------------------------------
+  // Each edit increments the version, undo decrements, redo increments.
+  // When the version matches the save-point version, the canvas is clean.
+  const canvasVersions = new Map<string, number>();
+  const savePointVersions = new Map<string, number>();
+
+  function getVersion(canvasId: string): number {
+    return canvasVersions.get(canvasId) ?? 0;
+  }
+
+  function checkSavePoint(canvasId: string): void {
+    if (getVersion(canvasId) === (savePointVersions.get(canvasId) ?? 0)) {
+      session.file.getState().markClean(canvasId);
     }
+  }
 
-    const { undoStack } = get();
-    const entry: HistoryEntry = { canvasId, patches, inversePatches };
-    const next = [...undoStack, entry];
+  return createStore<HistoryStoreState>()((set, get) => ({
+    undoStack: [],
+    redoStack: [],
+    canUndo: false,
+    canRedo: false,
 
-    // Enforce max depth: drop oldest entry from the front
-    if (next.length > MAX_DEPTH) {
-      next.shift();
-    }
+    pushPatches(canvasId, patches, inversePatches) {
+      // If batching, accumulate instead of pushing to the stack
+      if (batchBuffer !== null) {
+        batchBuffer.push({ canvasId, patches, inversePatches });
+        return;
+      }
 
-    // Increment per-canvas version counter
-    canvasVersions.set(canvasId, getVersion(canvasId) + 1);
+      const { undoStack } = get();
+      const entry: HistoryEntry = { canvasId, patches, inversePatches };
+      const next = [...undoStack, entry];
 
-    set({
-      undoStack: next,
-      redoStack: [],
-      canUndo: next.length > 0,
-      canRedo: false,
-    });
-  },
+      // Enforce max depth: drop oldest entry from the front
+      if (next.length > MAX_DEPTH) {
+        next.shift();
+      }
 
-  beginBatch() {
-    if (batchDepth === 0) batchBuffer = [];
-    batchDepth++;
-  },
+      // Increment per-canvas version counter
+      canvasVersions.set(canvasId, getVersion(canvasId) + 1);
 
-  commitBatch() {
-    if (batchDepth === 0) return;
-    batchDepth--;
-    if (batchDepth > 0) return;
-    const buf = batchBuffer;
-    batchBuffer = null;
+      set({
+        undoStack: next,
+        redoStack: [],
+        canUndo: next.length > 0,
+        canRedo: false,
+      });
+    },
 
-    if (!buf || buf.length === 0) return;
+    beginBatch() {
+      if (batchDepth === 0) batchBuffer = [];
+      batchDepth++;
+    },
 
-    // Single entry → push directly, no merging needed
-    if (buf.length === 1) {
-      get().pushPatches(buf[0].canvasId, buf[0].patches, buf[0].inversePatches);
-      return;
-    }
+    commitBatch() {
+      if (batchDepth === 0) return;
+      batchDepth--;
+      if (batchDepth > 0) return;
+      const buf = batchBuffer;
+      batchBuffer = null;
 
-    // Merge: forward patches in order, inverse patches in reverse order
-    const canvasId = buf[0].canvasId;
-    const mergedPatches = buf.flatMap((e) => e.patches);
-    const mergedInverse = buf.slice().reverse().flatMap((e) => e.inversePatches);
+      if (!buf || buf.length === 0) return;
 
-    get().pushPatches(canvasId, mergedPatches, mergedInverse);
-  },
+      // Single entry → push directly, no merging needed
+      if (buf.length === 1) {
+        get().pushPatches(buf[0].canvasId, buf[0].patches, buf[0].inversePatches);
+        return;
+      }
 
-  undo() {
-    const { undoStack, redoStack } = get();
-    if (undoStack.length === 0) return;
+      // Merge: forward patches in order, inverse patches in reverse order
+      const canvasId = buf[0].canvasId;
+      const mergedPatches = buf.flatMap((e) => e.patches);
+      const mergedInverse = buf.slice().reverse().flatMap((e) => e.inversePatches);
 
-    const entry = undoStack[undoStack.length - 1];
-    if (isReadOnly(entry.canvasId)) return;
-    const canvas = useFileStore.getState().getCanvas(entry.canvasId);
-    if (!canvas) return;
+      get().pushPatches(canvasId, mergedPatches, mergedInverse);
+    },
 
-    // applyPatches returns a NEW object — does NOT mutate in place
-    const patched = applyPatches(canvas.data, entry.inversePatches);
-    useFileStore.getState().updateCanvasData(entry.canvasId, patched);
+    undo() {
+      const { undoStack, redoStack } = get();
+      if (undoStack.length === 0) return;
 
-    // Decrement per-canvas version and check if we're back at save point
-    canvasVersions.set(entry.canvasId, getVersion(entry.canvasId) - 1);
-    checkSavePoint(entry.canvasId);
+      const entry = undoStack[undoStack.length - 1];
+      if (isReadOnly(entry.canvasId)) return;
+      const canvas = session.file.getState().getCanvas(entry.canvasId);
+      if (!canvas) return;
 
-    const nextUndo = undoStack.slice(0, -1);
-    const nextRedo = [...redoStack, entry];
+      // applyPatches returns a NEW object — does NOT mutate in place
+      const patched = applyPatches(canvas.data, entry.inversePatches);
+      session.file.getState().updateCanvasData(entry.canvasId, patched);
 
-    set({
-      undoStack: nextUndo,
-      redoStack: nextRedo,
-      canUndo: nextUndo.length > 0,
-      canRedo: nextRedo.length > 0,
-    });
-  },
+      // Decrement per-canvas version and check if we're back at save point
+      canvasVersions.set(entry.canvasId, getVersion(entry.canvasId) - 1);
+      checkSavePoint(entry.canvasId);
 
-  redo() {
-    const { undoStack, redoStack } = get();
-    if (redoStack.length === 0) return;
+      const nextUndo = undoStack.slice(0, -1);
+      const nextRedo = [...redoStack, entry];
 
-    const entry = redoStack[redoStack.length - 1];
-    if (isReadOnly(entry.canvasId)) return;
-    const canvas = useFileStore.getState().getCanvas(entry.canvasId);
-    if (!canvas) return;
+      set({
+        undoStack: nextUndo,
+        redoStack: nextRedo,
+        canUndo: nextUndo.length > 0,
+        canRedo: nextRedo.length > 0,
+      });
+    },
 
-    // Apply forward patches
-    const patched = applyPatches(canvas.data, entry.patches);
-    useFileStore.getState().updateCanvasData(entry.canvasId, patched);
+    redo() {
+      const { undoStack, redoStack } = get();
+      if (redoStack.length === 0) return;
 
-    // Increment per-canvas version and check if we're back at save point
-    canvasVersions.set(entry.canvasId, getVersion(entry.canvasId) + 1);
-    checkSavePoint(entry.canvasId);
+      const entry = redoStack[redoStack.length - 1];
+      if (isReadOnly(entry.canvasId)) return;
+      const canvas = session.file.getState().getCanvas(entry.canvasId);
+      if (!canvas) return;
 
-    const nextRedo = redoStack.slice(0, -1);
-    const nextUndo = [...undoStack, entry];
+      // Apply forward patches
+      const patched = applyPatches(canvas.data, entry.patches);
+      session.file.getState().updateCanvasData(entry.canvasId, patched);
 
-    set({
-      undoStack: nextUndo,
-      redoStack: nextRedo,
-      canUndo: nextUndo.length > 0,
-      canRedo: nextRedo.length > 0,
-    });
-  },
+      // Increment per-canvas version and check if we're back at save point
+      canvasVersions.set(entry.canvasId, getVersion(entry.canvasId) + 1);
+      checkSavePoint(entry.canvasId);
 
-  clear() {
-    // Recovery path: a batch that was never committed must not wedge later ones.
-    batchDepth = 0;
-    batchBuffer = null;
-    canvasVersions.clear();
-    savePointVersions.clear();
-    // With the entries gone, no reachable version of a dirty canvas matches its file on disk.
-    for (const canvasId of useFileStore.getState().dirtyCanvases) {
+      const nextRedo = redoStack.slice(0, -1);
+      const nextUndo = [...undoStack, entry];
+
+      set({
+        undoStack: nextUndo,
+        redoStack: nextRedo,
+        canUndo: nextUndo.length > 0,
+        canRedo: nextRedo.length > 0,
+      });
+    },
+
+    clear() {
+      // Recovery path: a batch that was never committed must not wedge later ones.
+      batchDepth = 0;
+      batchBuffer = null;
+      canvasVersions.clear();
+      savePointVersions.clear();
+      // With the entries gone, no reachable version of a dirty canvas matches its file on disk.
+      for (const canvasId of session.file.getState().dirtyCanvases) {
+        savePointVersions.set(canvasId, Number.NaN);
+      }
+      set({
+        undoStack: [],
+        redoStack: [],
+        canUndo: false,
+        canRedo: false,
+      });
+    },
+
+    markSavePoint(canvasId) {
+      savePointVersions.set(canvasId, getVersion(canvasId));
+    },
+
+    dropSavePoint(canvasId) {
       savePointVersions.set(canvasId, Number.NaN);
-    }
-    set({
-      undoStack: [],
-      redoStack: [],
-      canUndo: false,
-      canRedo: false,
-    });
-  },
+    },
 
-  markSavePoint(canvasId) {
-    savePointVersions.set(canvasId, getVersion(canvasId));
-  },
+    forgetCanvas(canvasId) {
+      canvasVersions.delete(canvasId);
+      savePointVersions.delete(canvasId);
+      const keep = (e: HistoryEntry) => e.canvasId !== canvasId;
+      const nextUndo = get().undoStack.filter(keep);
+      const nextRedo = get().redoStack.filter(keep);
+      set({
+        undoStack: nextUndo,
+        redoStack: nextRedo,
+        canUndo: nextUndo.length > 0,
+        canRedo: nextRedo.length > 0,
+      });
+    },
+  }));
+}
 
-  dropSavePoint(canvasId) {
-    savePointVersions.set(canvasId, Number.NaN);
-  },
-
-  forgetCanvas(canvasId) {
-    canvasVersions.delete(canvasId);
-    savePointVersions.delete(canvasId);
-    const keep = (e: HistoryEntry) => e.canvasId !== canvasId;
-    const nextUndo = get().undoStack.filter(keep);
-    const nextRedo = get().redoStack.filter(keep);
-    set({
-      undoStack: nextUndo,
-      redoStack: nextRedo,
-      canUndo: nextUndo.length > 0,
-      canRedo: nextRedo.length > 0,
-    });
-  },
-}));
+export const useHistoryStore = sessionStore('history');
