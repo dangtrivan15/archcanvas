@@ -13,13 +13,9 @@ const started = new WeakSet<Session>();
 export function startSessionWatchers(session: Session): void {
   if (session.disposed || started.has(session)) return;
   started.add(session);
-  const stops = [
-    watchProjectFiles(session),
-    // Opening a project loads its own types (fileStore.loadProject); once it is open, watch them.
-    watchProjectTypes(session),
-    subscribeValidationAutoRun(session),
-  ];
-  session.own(() => {
-    while (stops.length > 0) stops.pop()!();
-  });
+  // One entry per stop, so a stop that throws on dispose never keeps the others from running.
+  session.own(watchProjectFiles(session));
+  // Opening a project loads its own types (fileStore.loadProject); once it is open, watch them.
+  session.own(watchProjectTypes(session));
+  session.own(subscribeValidationAutoRun(session));
 }

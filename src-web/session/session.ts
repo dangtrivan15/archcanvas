@@ -95,8 +95,9 @@ export interface Session extends SessionStores {
    * - a canvas id: that too, and the disk sync may hold the canvas unreadable. The project reason comes first:
    *   an unreadable canvas is moot in a view-only project;
    * - a file system: an open still in progress answers with the source it started with, while the session
-   *   still shows the last one (the gate exists before `source` is stored); any other file system answers
-   *   as the open project does.
+   *   still shows the last one (the gate exists before `source` is stored); a file system this session
+   *   opened that isn't the open project's answers with the source it was last opened with; any other
+   *   answers as the open project does.
    */
   canEdit(scope?: string | FileSystem): EditGate;
   /**

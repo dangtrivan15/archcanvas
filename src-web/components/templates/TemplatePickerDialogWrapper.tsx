@@ -1,5 +1,4 @@
 import { useUiStore } from '@/store/uiStore';
-import { useFileStore } from '@/store/fileStore';
 import { useSession, type Session } from '@/session';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import { TemplatePickerDialog } from './TemplatePickerDialog';
@@ -38,7 +37,7 @@ async function newFromTemplate(session: Session, template: ArchTemplate) {
     session.file.getState().raiseError(VIEW_ONLY_TEXT);
     return;
   }
-  const fs = useFileStore.getState().fs;
+  const fs = session.file.getState().fs;
   if (!fs) {
     console.error('[templates] Cannot apply template: no filesystem available');
     return;
@@ -47,7 +46,7 @@ async function newFromTemplate(session: Session, template: ArchTemplate) {
   try {
     const { applyTemplate } = await import('@/core/templates/apply');
     await applyTemplate(fs, template);
-    await useFileStore.getState().loadProject(fs);
+    await session.file.getState().loadProject(fs);
   } catch (err) {
     console.error('[templates] Failed to apply template:', err);
     session.file.getState().raiseError(`Failed to apply template: ${err instanceof Error ? err.message : String(err)}`, { status: 'error' });

@@ -4,10 +4,13 @@ import { join, relative } from 'node:path';
 
 // Non-React modules act on the session they are given. Reaching a session store hook's state directly, or the
 // default session, would bind them to the one website session and break once a page holds several.
-// Components, the session's own modules, the shell and the two entry files are where a session is chosen.
+// Components, the two entry files and the three modules that hold or provide the website's session are where a session is chosen.
 const ROOT = join(__dirname, '..', '..');
-const EXEMPT = ['src-web/components/', 'src-web/session/', 'src-web/shell/'];
-const EXEMPT_FILES = ['src-web/App.tsx', 'src-web/main.tsx'];
+const EXEMPT = ['src-web/components/'];
+const EXEMPT_FILES = [
+  'src-web/App.tsx', 'src-web/main.tsx',
+  'src-web/session/bridge.ts', 'src-web/session/context.tsx', 'src-web/shell/currentSession.ts',
+];
 const STORES = [
   'File', 'Graph', 'Canvas', 'History', 'Navigation', 'Placement', 'NodeSize', 'Tool', 'Clipboard',
   'PinAction', 'ZoneDialog', 'Validation', 'DiskSync', 'Diff', 'Base', 'Registry',

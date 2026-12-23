@@ -88,6 +88,17 @@ describe('the combined view is computed from the session it is asked about', () 
     expect(nodeIds(viewOf(b, 'sub'))).toEqual(['b-sub']);
   });
 
+  it('a base-only canvas keeps its identity when another session is read in between', () => {
+    const a = extending('alpha');
+    const b = extending('beta');
+    a.base.setState({ canvases: new Map([['sub', c({ nodes: [{ id: 'a-sub', type: 'x/y' }] })]]) });
+    b.base.setState({ canvases: new Map([['sub', c({ nodes: [{ id: 'b-sub', type: 'x/y' }] })]]) });
+    const first = getCombined(a, 'sub');
+    getCombined(b, 'sub');
+    expect(first).toBeDefined();
+    expect(getCombined(a, 'sub')).toBe(first);
+  });
+
   it('two providers render each its own view through the hooks', () => {
     const a = extending('alpha');
     const b = extending('beta');

@@ -69,7 +69,7 @@ export function useCanvasRenderer(): {
   const canvasesRef = useMemo(
     () => (combined ? viewsOf(session, ownCanvasesRef) : ownCanvasesRef),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ownCanvasesRef, combined !== undefined, baseVersion],
+    [session, ownCanvasesRef, combined !== undefined, baseVersion],
   );
   const view = combined?.canvas ?? canvas?.data;
 

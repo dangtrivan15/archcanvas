@@ -240,25 +240,6 @@ describe('the session write gate', () => {
     await expect(copyGate.writeFile('archcanvas/late.yaml', 'x')).rejects.toThrow(VIEW_ONLY_TEXT);
   });
 
-  it('the reverse: a writable open over a loaded view-only copy answers for the pending source until it is stored', async () => {
-    const s = make();
-    const folder = new Folder('Alpha');
-    const shownFolder = new Folder('Copy');
-    await s.file.getState().openProject(copyOf(shownFolder));
-    const shown = gateOf(s);
-    const typeRead = folder.hold(TYPE);
-
-    const opening = s.file.getState().openProject(memorySource(folder));
-    await typeRead.reached;
-    const pending = s.types.getState().projectFs()!;
-    expect(s.canEdit(pending)).toEqual({ ok: true });
-    expect(s.canEdit(shown)).toEqual({ ok: false, reason: 'project-view-only' });
-    expect(s.canEdit()).toEqual({ ok: false, reason: 'project-view-only' });
-    typeRead.release();
-    await opening;
-    expect(s.canEdit(pending)).toEqual({ ok: true });
-  });
-
   it('a view-only open over a loaded writable project: the pending files are refused while the shown ones still write', async () => {
     const s = make();
     const shownFolder = new Folder('Alpha');

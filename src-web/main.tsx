@@ -17,8 +17,8 @@ watchWindowControls();
 // A browser without IndexedDB never saved a token, so a failure here has nothing to clean up.
 deleteSavedGitHubTokens().catch(() => {});
 
-// The website's one session watches its project files and validates from the start; Phase 6 calls
-// this for every session the shell creates.
+// The website's one session watches its project files and validates from the start; a shell that
+// creates more sessions calls this for each.
 const session = currentSession();
 startSessionWatchers(session);
 

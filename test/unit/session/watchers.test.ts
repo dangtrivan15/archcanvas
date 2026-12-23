@@ -48,6 +48,33 @@ describe('startSessionWatchers', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('a stop that throws on dispose does not keep the others from running', async () => {
+    vi.useFakeTimers();
+    const s = fresh();
+    const subscribe = s.file.subscribe.bind(s.file);
+    // The last file-store subscription made while starting is the validation watcher's, the stop that
+    // used to run first on dispose; it throws after it has unsubscribed.
+    let made = 0;
+    vi.spyOn(s.file, 'subscribe').mockImplementation(((listener: never) => {
+      const off = subscribe(listener);
+      const index = made++;
+      return () => {
+        off();
+        if (index === made - 1) throw new Error('stop failed');
+      };
+    }) as never);
+    startSessionWatchers(s);
+    load(s);
+    await vi.advanceTimersByTimeAsync(3050);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    // Dispose runs every stop, then reports the first failure.
+    expect(() => s.dispose()).toThrow('stop failed');
+    await vi.advanceTimersByTimeAsync(10000);
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('a project change after dispose re-runs no validation', () => {
     vi.useFakeTimers();
     const s = fresh();
