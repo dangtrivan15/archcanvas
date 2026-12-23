@@ -495,7 +495,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
 
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, all, pinProvider);
 
-  // In subsystem mode, only show NodeTypeProvider (user picks a type for the subsystem)
+  // In subsystem mode, only show the node-type provider (user picks a type for the subsystem)
   // Adding a node (a node type, a subsystem) is an edit, so a view-only project has none to offer.
   const providers = !writable && mode === 'subsystem' ? [] : mode === 'subsystem' ? [all.nodeType] : resolvedProviders;
 

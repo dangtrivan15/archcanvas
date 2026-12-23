@@ -226,6 +226,7 @@ export function Canvas() {
   // Counts the canvas data, not the drawn nodes: positionless nodes are hidden
   // until placed, and that is not "mounted empty".
   // An extending project's base loads after mount; its combined canvas is content too (see baseIsPending).
+  // Evaluated every render; only the first render's values seed the refs below.
   const nodeCountNow = viewOf(session, session.navigation.getState().currentCanvasId)?.nodes?.length ?? 0;
   const mountedWithContentNow = mountedWithContent(
     nodeCountNow,
@@ -393,7 +394,8 @@ export function Canvas() {
   useEffect(() => {
     const prev = prevBaseStatusRef.current;
     prevBaseStatusRef.current = baseStatus;
-    const saved = session.navigation.getState().getSavedViewport(session.navigation.getState().currentCanvasId);
+    const nav = session.navigation.getState();
+    const saved = nav.getSavedViewport(nav.currentCanvasId);
     if (shouldRefitForCombined(prev, baseStatus, saved)) {
       // The combined canvas has arrived over the fallback view the first fit framed. One the base
       // left empty counts as mounted empty: its first node added must not fit.
