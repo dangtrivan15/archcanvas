@@ -18,7 +18,8 @@ const REACH = new RegExp(
   `\\buse(${STORES.join('|')})Store\\s*\\??\\.\\s*(getState|setState|subscribe|getInitialState)\\b|\\bdefaultSession\\(`,
 );
 // The shell picks the website's session with currentSession(); components and the app root get theirs from useSession().
-const CURRENT = /\bcurrentSession\(/;
+// Importing shell/currentSession in any form (alias or relative, import or re-export) is the way in, so that is what is banned.
+const CURRENT_IMPORT = /\b(?:from|import)\s*\(?\s*['"][^'"]*\bshell\/currentSession(?:\.ts)?['"]/;
 const COMPONENT_SIDE = (f: string) => f.startsWith('src-web/components/') || f === 'src-web/App.tsx';
 
 function files(dir: string): string[] {
@@ -54,11 +55,24 @@ describe('session reach', () => {
     expect(REACH.test('useUiStore.getState()')).toBe(false);
   });
 
-  it('components and the app root never call currentSession()', () => {
+  it('every session store hook under store/ is in STORES', () => {
+    const found = files(join(ROOT, 'src-web', 'store'))
+      .filter((f) => /\.tsx?$/.test(f))
+      .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/export const use(\w+)Store = sessionStore\(/g)].map((m) => m[1]));
+    expect([...found].sort()).toEqual([...STORES].sort());
+  });
+
+  it('components and the app root never import shell/currentSession', () => {
     const checked = seen.filter(COMPONENT_SIDE);
     expect(checked).toContain('src-web/components/layout/ProjectGate.tsx');
     expect(checked).toContain('src-web/App.tsx');
-    expect(CURRENT.test(text('src-web/shell/openStore.ts'))).toBe(true);
-    expect(checked.filter((f) => CURRENT.test(text(f)))).toEqual([]);
+    // Positive controls: the pattern matches each import form, and a real file that imports it.
+    expect(CURRENT_IMPORT.test("import { currentSession } from '@/shell/currentSession';")).toBe(true);
+    expect(CURRENT_IMPORT.test("import { currentSession } from '../../shell/currentSession';")).toBe(true);
+    expect(CURRENT_IMPORT.test("export { currentSession } from './shell/currentSession';")).toBe(true);
+    expect(CURRENT_IMPORT.test("const m = await import('@/shell/currentSession');")).toBe(true);
+    expect(CURRENT_IMPORT.test("import { useOpenStore } from '@/shell/openStore';")).toBe(false);
+    expect(CURRENT_IMPORT.test(text('src-web/main.tsx'))).toBe(true);
+    expect(checked.filter((f) => CURRENT_IMPORT.test(text(f)))).toEqual([]);
   });
 });

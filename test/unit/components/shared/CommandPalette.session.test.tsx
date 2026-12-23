@@ -21,9 +21,16 @@ vi.mock('cmdk', () => {
 });
 vi.mock('@/lib/createNodeFromType', () => ({ createNodeFromType: vi.fn() }));
 
-const projectWith = (nodeName: string, entity: string) => {
-  const root = { filePath: 'archcanvas/main.yaml', data: { nodes: [{ id: 'n1', type: 'compute/service', displayName: nodeName }], entities: [{ name: entity }], edges: [] } };
-  return { root, canvases: new Map([['__root__', root]]), byFile: new Map(), errors: [] } as never;
+const canvasOf = (id: string, nodeName: string, entity: string) => ({
+  filePath: 'archcanvas/main.yaml',
+  data: { nodes: [{ id, type: 'compute/service', displayName: nodeName }], entities: [{ name: entity }], edges: [] },
+});
+// Each project has its own node id, and A also has a second canvas for its navigation to sit on.
+const projectWith = (nodeId: string, nodeName: string, entity: string, extraCanvas?: string) => {
+  const root = canvasOf(nodeId, nodeName, entity);
+  const canvases = new Map<string, unknown>([['__root__', root]]);
+  if (extraCanvas) canvases.set(extraCanvas, canvasOf(`${nodeId}-sub`, nodeName, entity));
+  return { root, canvases, byFile: new Map(), errors: [] } as never;
 };
 
 const items = () => screen.getAllByTestId('cmdk-item');
@@ -36,8 +43,9 @@ describe('CommandPalette acts on the session in context', () => {
   beforeEach(async () => {
     a = defaultSession();
     b = createSession();
-    a.file.setState({ project: projectWith('Alpha Node', 'AlphaEntity') });
-    b.file.setState({ project: projectWith('Beta Node', 'BetaEntity') });
+    a.file.setState({ project: projectWith('a1', 'Alpha Node', 'AlphaEntity', 'a-sub') });
+    b.file.setState({ project: projectWith('b1', 'Beta Node', 'BetaEntity') });
+    a.navigation.setState({ currentCanvasId: 'a-sub' } as never);
     a.canvas.getState().clearSelection();
     a.tool.getState().setMode('select');
     vi.mocked(createNodeFromType).mockClear();
@@ -45,6 +53,7 @@ describe('CommandPalette acts on the session in context', () => {
   });
   afterEach(() => {
     a.file.setState({ project: null });
+    a.navigation.setState({ currentCanvasId: '__root__' } as never);
     a.canvas.getState().clearSelection();
     a.tool.getState().setMode('select');
   });
@@ -61,8 +70,9 @@ describe('CommandPalette acts on the session in context', () => {
   it('Select All and Pan Mode change the provider session and not the default one', async () => {
     renderInSession(<CommandPalette open onClose={vi.fn()} />, b);
     await act(async () => { fireEvent.click(find('Select All')); });
-    expect(b.canvas.getState().selectedNodeIds.has('n1')).toBe(true);
+    expect(b.canvas.getState().selectedNodeIds.has('b1')).toBe(true);
     expect(a.canvas.getState().selectedNodeIds.size).toBe(0);
+    expect(a.canvas.getState().selectedNodeIds.has('a1')).toBe(false);
 
     await act(async () => { fireEvent.click(find('Pan Mode')); });
     expect(b.tool.getState().mode).toBe('pan');
@@ -76,6 +86,7 @@ describe('CommandPalette acts on the session in context', () => {
     await act(async () => { fireEvent.click(items().find((i) => i.dataset.value?.startsWith('nodetype:'))!); });
     const call = vi.mocked(createNodeFromType).mock.calls[0];
     expect(call[0]).toBe(b);
-    expect(call[1]).toBe(b.navigation.getState().currentCanvasId);
+    expect(call[1]).toBe('__root__');
+    expect(call[1]).not.toBe(a.navigation.getState().currentCanvasId);
   });
 });

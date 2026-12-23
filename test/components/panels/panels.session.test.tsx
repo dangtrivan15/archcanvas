@@ -75,14 +75,19 @@ describe('panels write through the session in context', () => {
     expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
   });
 
-  it('with B view-only and A writable, a panel edit writes nothing to either', async () => {
-    await open(B, bFs, true);
+  it('with A view-only and B writable, a panel edit lands in B and A stays unchanged', async () => {
+    await open(defaultSession(), fsWith('Project A', 'a-node', 'A Node'), true);
+    await open(B, bFs);
+    expect(defaultSession().canEdit().ok).toBe(false);
+    expect(B.canEdit().ok).toBe(true);
     renderInSession(<NodeDetailPanel node={nodeProp('b-node', 'B Node')} nodeDef={undefined} canvasId={ROOT_CANVAS_KEY} />, B);
     fireEvent.click(screen.getByText('B Node'));
-    expect(screen.queryByDisplayValue('B Node')).toBeNull();
-    expect(screen.queryByText('+ Add Note')).toBeNull();
-    expect(nodeOf(B, ROOT_CANVAS_KEY, 'b-node')?.displayName).toBe('B Node');
+    const input = screen.getByDisplayValue('B Node');
+    fireEvent.change(input, { target: { value: 'B Edited' } });
+    fireEvent.blur(input);
+    expect(nodeOf(B, ROOT_CANVAS_KEY, 'b-node')?.displayName).toBe('B Edited');
     expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'a-node')?.displayName).toBe('A Node');
+    expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
   });
 });
 
