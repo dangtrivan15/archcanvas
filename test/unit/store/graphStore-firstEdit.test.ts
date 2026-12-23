@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { defaultSession } from '@/session/bridge';
 import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
 import { PatchCanvas } from '@/types';
@@ -64,7 +65,7 @@ describe('the first edit inside an unpatched base subsystem', () => {
     expect(own(ROOT_CANVAS_KEY)!.data.nodes).toEqual([{ id: 'api', description: 'x' }, { id: 'svc', ref: 'svc.yaml' }]);
     expect(isPatchCanvas(useFileStore.getState().project!, 'svc')).toBe(true);
     expect(PatchCanvas.safeParse(own('svc')!.data).success).toBe(true);
-    expect((getCombined('svc')!.canvas.nodes!.find((n) => n.id === 'w') as { displayName?: string }).displayName).toBe('Worker');
+    expect((getCombined(defaultSession(), 'svc')!.canvas.nodes!.find((n) => n.id === 'w') as { displayName?: string }).displayName).toBe('Worker');
   });
 
   it('sets ref on an existing parent entry instead of adding one', () => {
@@ -107,13 +108,13 @@ describe('the first edit inside an unpatched base subsystem', () => {
     useHistoryStore.getState().undo();
     // Only the edit is undone: an empty patch plus the ref, which resolves to the base.
     expect(own('svc')!.data).toEqual({});
-    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
+    expect(getCombined(defaultSession(), 'svc')!.canvas).toEqual(baseCanvases.get('svc'));
 
     useHistoryStore.getState().undo();
     expect(own(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => 'ref' in n)).toBe(false);
     // The orphan canvas stays registered, but it is not a patch: the base shows, not a blank canvas.
     expect(own('svc')).toBeDefined();
-    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
+    expect(getCombined(defaultSession(), 'svc')!.canvas).toEqual(baseCanvases.get('svc'));
     expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
   });
 
@@ -222,7 +223,7 @@ describe('copy and duplicate in a combined canvas', () => {
     expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({ type: 'compute/service', description: 'mine', add: true, position: { x: 40, y: 50 } });
     expect(added[0].id).not.toBe('api');
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toContain(added[0].id);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toContain(added[0].id);
   });
 
   it('copy of a base node takes the drawn position when the base has none', () => {
@@ -319,8 +320,8 @@ describe('saving after a first edit is undone', () => {
     useGraphStore.getState().updateNode('inner', 'leaf', { displayName: 'L' });
     for (let i = 0; i < 3; i++) useHistoryStore.getState().undo();
     expect(own(ROOT_CANVAS_KEY)!.data).toEqual({});
-    expect(getCombined('svc')!.canvas).toEqual(baseCanvases.get('svc'));
-    expect(getCombined('inner')!.canvas).toEqual(baseCanvases.get('inner'));
+    expect(getCombined(defaultSession(), 'svc')!.canvas).toEqual(baseCanvases.get('svc'));
+    expect(getCombined(defaultSession(), 'inner')!.canvas).toEqual(baseCanvases.get('inner'));
     expect(useFileStore.getState().dirtyCanvases.size).toBe(0);
   });
 
@@ -370,7 +371,7 @@ describe('a first edit never hijacks or breaks what the project already says', (
     useHistoryStore.getState().clear();
     const rootBefore = own(ROOT_CANVAS_KEY)!.data;
 
-    expect(getCombined('cache')!.canvas.nodes!.map((n) => n.id)).toEqual(['mine']);
+    expect(getCombined(defaultSession(), 'cache')!.canvas.nodes!.map((n) => n.id)).toEqual(['mine']);
     const r = useGraphStore.getState().updateNode('cache', 'mine', { displayName: 'M' });
     expect(r.ok).toBe(true);
     expect(own(ROOT_CANVAS_KEY)!.data).toBe(rootBefore);

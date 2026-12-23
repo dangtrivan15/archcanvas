@@ -7,7 +7,7 @@ import type { EdgeRef } from '@/core/graph/engine';
 import { useFileStore } from '@/store/fileStore';
 import { isPatchCanvas } from '@/storage/patchCanvases';
 import type { Origin3 } from '@/core/graph/combined';
-import { getCombined } from '@/store/combinedCanvas';
+import { useCombined } from '@/store/combinedCanvas';
 import { OriginLine } from './OriginLine';
 import { ReadOnlyValue } from './ReadOnlyValue';
 import { useProjectWritable } from '@/store/editGate';
@@ -40,12 +40,10 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   const entities = listEntries(edge.entities);
 
   // Get all canvas entities for autocomplete
-  const canvasEntities = useMemo(() => {
-    const combined = getCombined(canvasId);
-    if (combined) return combined.canvas.entities ?? [];
-    const canvas = useFileStore.getState().getCanvas(canvasId);
-    return canvas?.data.entities ?? [];
-  }, [canvasId]);
+  const combined = useCombined(canvasId);
+  const ownEntities = useFileStore((s) => s.getCanvas(canvasId)?.data.entities);
+  const shownEntities = combined ? combined.canvas.entities : ownEntities;
+  const canvasEntities = useMemo(() => shownEntities ?? [], [shownEntities]);
 
   // Filter entities for dropdown
   const filteredEntities = useMemo(() => {

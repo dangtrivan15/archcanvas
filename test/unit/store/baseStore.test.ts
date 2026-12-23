@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { defaultSession } from '@/session/bridge';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { stringify } from 'yaml';
@@ -301,7 +302,7 @@ describe('baseStore — pinned bases', () => {
     expect(s.message).toBeUndefined();
     expect(s.downloading).toBe(false);
     expect(s.chain.map((h) => h.name)).toEqual(['core']);
-    expect(getCombined(ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toEqual(['api', 'db', 'x']);
+    expect(getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.map((n) => n.id)).toEqual(['api', 'db', 'x']);
     expect(await app.exists(`${copyOf('core')}/archcanvas/main.yaml`)).toBe(true);
   });
 

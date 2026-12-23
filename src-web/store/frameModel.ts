@@ -2,8 +2,9 @@ import { useMemo } from 'react';
 import { buildFrameModel } from '@/core/frames/model';
 import type { FrameModel } from '@/core/frames/types';
 import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY, type LoadedCanvas, type ResolvedProject } from '@/storage/fileResolver';
+import type { Session } from '../session';
 import { useBaseStore } from './baseStore';
-import { getCombined } from './combinedCanvas';
+import { combinedOf, type BaseInputs } from './combinedCanvas';
 import { useFileStore } from './fileStore';
 import { projectPath } from '@/core/projectFolder';
 
@@ -16,13 +17,16 @@ const hasPlainLists = (nodes: readonly { contains?: unknown; acceptsFrom?: unkno
  * every canvas replaced by its combined view (file names stay the base's). Undefined
  * while an extending project's base is not ready, so no frames are drawn from half a view.
  */
-export function shownProject(): ResolvedProject | undefined {
-  const { project } = useFileStore.getState();
+export function shownProject(session: Session): ResolvedProject | undefined {
+  return shownOf(session.file.getState().project, session.base.getState());
+}
+
+function shownOf(project: ResolvedProject | null | undefined, base: BaseInputs): ResolvedProject | undefined {
   if (!project) return undefined;
   if (!project.extends) return project;
-  if (useBaseStore.getState().status !== 'ready') return undefined;
+  if (base.status !== 'ready') return undefined;
 
-  const rootView = getCombined(ROOT_CANVAS_KEY);
+  const rootView = combinedOf(project, base, ROOT_CANVAS_KEY);
   if (!rootView) return undefined;
   const root: LoadedCanvas = { filePath: MAIN_CANVAS_FILE, data: rootView.canvas };
   const canvases = new Map<string, LoadedCanvas>([[ROOT_CANVAS_KEY, root]]);
@@ -35,7 +39,7 @@ export function shownProject(): ResolvedProject | undefined {
       if (!('ref' in node) || !node.ref) continue;
       const filePath = projectPath(node.ref);
       if (byFile.has(filePath)) continue;
-      const view = getCombined(node.id)?.canvas;
+      const view = combinedOf(project, base, node.id)?.canvas;
       if (!view || !hasPlainLists(view.nodes ?? [])) continue;
       const child: LoadedCanvas = { filePath, data: view };
       byFile.set(filePath, child);
@@ -49,20 +53,30 @@ export function shownProject(): ResolvedProject | undefined {
 }
 
 interface Slot {
-  canvases: unknown;
   version: number;
   status: string;
   project: ResolvedProject | undefined;
   models: Map<string, FrameModel>;
 }
-let slot: Slot | undefined;
+/** Keyed by the project's canvas map (a new map on every edit or reload), so two sessions never share a slot. */
+const slots = new WeakMap<object, Slot>();
 
 /** Memoised on what the view is made of, so frames recompute on an edit but not on a render. */
-export function getFrameModel(canvasId: string): FrameModel | undefined {
-  const canvases = useFileStore.getState().project?.canvases;
-  const { version, status } = useBaseStore.getState();
-  if (!slot || slot.canvases !== canvases || slot.version !== version || slot.status !== status) {
-    slot = { canvases, version, status, project: shownProject(), models: new Map() };
+export function getFrameModel(session: Session, canvasId: string): FrameModel | undefined {
+  return frameModelOf(session.file.getState().project, session.base.getState(), canvasId);
+}
+
+function frameModelOf(
+  fileProject: ResolvedProject | null | undefined,
+  base: BaseInputs,
+  canvasId: string,
+): FrameModel | undefined {
+  const canvases = fileProject?.canvases;
+  if (!fileProject || !canvases) return undefined;
+  let slot = slots.get(canvases);
+  if (!slot || slot.version !== base.version || slot.status !== base.status) {
+    slot = { version: base.version, status: base.status, project: shownOf(fileProject, base), models: new Map() };
+    slots.set(canvases, slot);
   }
   if (!slot.project?.canvases.has(canvasId)) return undefined;
   let model = slot.models.get(canvasId);
@@ -74,9 +88,13 @@ export function getFrameModel(canvasId: string): FrameModel | undefined {
 }
 
 export function useFrameModel(canvasId: string): FrameModel | undefined {
-  const canvases = useFileStore((s) => s.project?.canvases);
+  const project = useFileStore((s) => s.project);
   const version = useBaseStore((s) => s.version);
   const status = useBaseStore((s) => s.status);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- getFrameModel reads these stores itself; the deps re-run it when they change
-  return useMemo(() => getFrameModel(canvasId), [canvasId, canvases, version, status]);
+  const baseName = useBaseStore((s) => s.baseName);
+  const baseCanvases = useBaseStore((s) => s.canvases);
+  return useMemo(
+    () => frameModelOf(project, { status, baseName, canvases: baseCanvases, version }, canvasId),
+    [canvasId, project, version, status, baseName, baseCanvases]
+  );
 }

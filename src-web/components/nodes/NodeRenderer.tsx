@@ -3,7 +3,8 @@ import type { NodeProps } from '@xyflow/react';
 import type { Node as RFNode } from '@xyflow/react';
 import type { CanvasNodeData } from '../canvas/types';
 import type { PortDef } from '@/types/nodeDefSchema';
-import { viewOf } from '@/store/combinedCanvas';
+import { useCombined } from '@/store/combinedCanvas';
+import { useFileStore } from '@/store/fileStore';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useDiffStore } from '@/store/diffStore';
 import { NodeIcon } from './NodeIcon';
@@ -46,11 +47,14 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   // the affected NodeRenderer(s), never the entire rfNodes array. See the
   // disappearing-node bug for context.
   const isSelected = useCanvasStore((s) => s.selectedNodeIds.has(node.id));
+  // A ref node's canvas is keyed by the node's id. What it shows is the combined canvas when there is one.
+  const subsystemView = useCombined(node.id)?.canvas;
+  const ownSubsystem = useFileStore((s) => s.getCanvas(node.id)?.data);
   // Determine display name
   const displayName = (() => {
     if (isRef && 'ref' in node) {
       // Canvas map is keyed by node.id, not the ref filename
-      return viewOf(node.id)?.displayName ?? node.id;
+      return (subsystemView ?? ownSubsystem)?.displayName ?? node.id;
     }
     return ('displayName' in node && node.displayName) ? node.displayName : node.id;
   })();

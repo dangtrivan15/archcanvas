@@ -83,7 +83,7 @@ const undoDepth = () => useHistoryStore.getState().undoStack.length;
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 /** Every box here is unmeasured, so 120 × 52. */
 const expectClear = (id: string, rect: Box) => expect(overlaps({ ...pos(id)!, width: 120, height: 52 }, rect)).toBe(false);
-const model = () => getFrameModel(ROOT)!;
+const model = () => getFrameModel(defaultSession(), ROOT)!;
 
 describe('commitMoves', () => {
   beforeEach(() => {

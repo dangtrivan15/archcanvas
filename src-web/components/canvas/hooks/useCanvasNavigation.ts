@@ -1,4 +1,5 @@
 import { useReactFlow } from '@xyflow/react';
+import { useSession } from '@/session';
 import { useNavigationStore } from '@/store/navigationStore';
 import { viewOf } from '@/store/combinedCanvas';
 import { prefersReducedMotion, viewportDuration } from '@/lib/motion';
@@ -20,6 +21,7 @@ let navigationInFlight = false;
 
 export function useCanvasNavigation() {
   const reactFlow = useReactFlow();
+  const session = useSession();
 
   const saveCurrentViewport = () => {
     const canvasId = useNavigationStore.getState().currentCanvasId;
@@ -32,7 +34,7 @@ export function useCanvasNavigation() {
     const saved = useNavigationStore.getState().getSavedViewport(canvasId);
     // Read from the store: ReactFlow still holds the nodes of the canvas just left. Nodes a pending
     // base will bring do not count: the canvas's own fit frames them when they arrive.
-    const hasNodes = (viewOf(canvasId)?.nodes?.length ?? 0) > 0;
+    const hasNodes = (viewOf(session, canvasId)?.nodes?.length ?? 0) > 0;
     const action = resolveArrivalAction(saved, hasNodes);
     const duration = navTweenMs();
     if (action.type === 'restoreViewport') reactFlow.setViewport(action.viewport, { duration });

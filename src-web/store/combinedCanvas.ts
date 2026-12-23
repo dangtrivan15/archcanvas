@@ -1,11 +1,16 @@
 import { useMemo } from 'react';
 import type { Canvas } from '../types';
 import { composeCanvas, type Combined } from '../core/graph/combined';
-import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY } from '../storage/fileResolver';
+import { MAIN_CANVAS_FILE, ROOT_CANVAS_KEY, type ResolvedProject } from '../storage/fileResolver';
 import { isPatchCanvas, isReferenced } from '../storage/patchCanvases';
 import { useFileStore } from './fileStore';
 import { useBaseStore } from './baseStore';
 import { projectPath } from '../core/projectFolder';
+import type { Session } from '../session';
+import type { BaseStoreState } from './baseStore';
+
+/** What the combined view reads of the base: the hooks select these, the session form reads them whole. */
+export type BaseInputs = Pick<BaseStoreState, 'status' | 'baseName' | 'canvases' | 'version'>;
 
 interface Entry {
   version: number;
@@ -18,8 +23,11 @@ interface Entry {
 
 /** Keyed by the own data object: a new object (any edit or reload) is a new key. */
 const ownCache = new WeakMap<Canvas, Entry>();
-/** The canvases this project has no file for. */
-const baseOnlyCache = new Map<string, Entry>();
+/**
+ * The canvases this project has no file for, keyed by the base's canvas map (a new
+ * map on every base load) so two sessions never share an entry.
+ */
+const baseOnlyCache = new WeakMap<Map<string, Canvas>, Map<string, Entry>>();
 
 function fresh(
   e: Entry | undefined,
@@ -39,9 +47,12 @@ function fresh(
  *
  * The same inputs give the same object, which keeps ReactFlow's node arrays stable.
  */
-export function getCombined(canvasId: string): Combined | undefined {
-  const { project } = useFileStore.getState();
-  const base = useBaseStore.getState();
+export function getCombined(session: Session, canvasId: string): Combined | undefined {
+  return combinedOf(session.file.getState().project, session.base.getState(), canvasId);
+}
+
+/** `getCombined` over plain inputs, so the hooks and the session form share it. */
+export function combinedOf(project: ResolvedProject | null | undefined, base: BaseInputs, canvasId: string): Combined | undefined {
   if (!project?.extends || base.status !== 'ready') return undefined;
 
   const baseName = base.baseName ?? project.extends;
@@ -49,10 +60,12 @@ export function getCombined(canvasId: string): Combined | undefined {
   const ownFile = project.canvases.get(canvasId);
 
   if (!ownFile) {
-    const hit = baseOnlyCache.get(canvasId);
+    let byId = baseOnlyCache.get(base.canvases);
+    if (!byId) baseOnlyCache.set(base.canvases, (byId = new Map()));
+    const hit = byId.get(canvasId);
     if (fresh(hit, base.version, baseCanvas, baseName, false)) return hit!.combined;
     const combined = composeCanvas({ canvasId, baseName, base: baseCanvas });
-    baseOnlyCache.set(canvasId, { version: base.version, base: baseCanvas, baseName, isPatch: false, referenced: false, combined });
+    byId.set(canvasId, { version: base.version, base: baseCanvas, baseName, isPatch: false, referenced: false, combined });
     return combined;
   }
 
@@ -79,8 +92,12 @@ export function useCombined(canvasId: string): Combined | undefined {
   const project = useFileStore((s) => s.project);
   const version = useBaseStore((s) => s.version);
   const status = useBaseStore((s) => s.status);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => getCombined(canvasId), [canvasId, project, version, status]);
+  const baseName = useBaseStore((s) => s.baseName);
+  const canvases = useBaseStore((s) => s.canvases);
+  return useMemo(
+    () => combinedOf(project, { status, baseName, canvases, version }, canvasId),
+    [canvasId, project, version, status, baseName, canvases],
+  );
 }
 
 /**
@@ -125,9 +142,9 @@ function revisionShape(
  * `own` itself; the open project only supplies file names it has and `own` lacks.
  * A canvas without a base canvas stays as it is.
  */
-export function toCombined(own: Map<string, Canvas>): Map<string, Canvas> {
-  const { project } = useFileStore.getState();
-  const base = useBaseStore.getState();
+export function toCombined(session: Session, own: Map<string, Canvas>): Map<string, Canvas> {
+  const project = session.file.getState().project;
+  const base = session.base.getState();
   if (!project?.extends || base.status !== 'ready') return new Map(own);
 
   const baseName = base.baseName ?? project.extends;
@@ -157,21 +174,24 @@ export function toCombined(own: Map<string, Canvas>): Map<string, Canvas> {
  * canvas's own data. Reads that decide what is on screen (navigation, summaries)
  * use this; anything that edits or saves reads `fileStore` instead.
  */
-export function viewOf(canvasId: string): Canvas | undefined {
-  return getCombined(canvasId)?.canvas ?? useFileStore.getState().getCanvas(canvasId)?.data;
+export function viewOf(session: Session, canvasId: string): Canvas | undefined {
+  return getCombined(session, canvasId)?.canvas ?? session.file.getState().getCanvas(canvasId)?.data;
 }
 
 /**
  * `own` with every canvas replaced by what it shows, so counts and summaries
  * over child canvases see the combined content. Canvases only the base has are added.
  */
-export function viewsOf(own: Map<string, { data: Canvas }> | undefined): Map<string, { data: Canvas }> | undefined {
-  const { project } = useFileStore.getState();
-  const base = useBaseStore.getState();
+export function viewsOf(
+  session: Session,
+  own: Map<string, { data: Canvas }> | undefined,
+): Map<string, { data: Canvas }> | undefined {
+  const project = session.file.getState().project;
+  const base = session.base.getState();
   if (!project?.extends || base.status !== 'ready') return own;
   const out = new Map<string, { data: Canvas }>();
   for (const id of new Set([...(own?.keys() ?? []), ...base.canvases.keys()])) {
-    const canvas = getCombined(id)?.canvas ?? own?.get(id)?.data;
+    const canvas = getCombined(session, id)?.canvas ?? own?.get(id)?.data;
     if (canvas) out.set(id, { data: canvas });
   }
   return out;

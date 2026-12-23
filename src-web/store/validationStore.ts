@@ -35,7 +35,7 @@ export function createValidationStore(session: Session): StoreApi<ValidationStor
 
       const resolvedCanvasId = canvasId ?? session.navigation.getState().currentCanvasId;
       // An extending project is validated as the combined canvas it shows, not as its patch file.
-      const canvas = viewOf(resolvedCanvasId);
+      const canvas = viewOf(session, resolvedCanvasId);
       const registry = session.types.getState().registry;
 
       if (!canvas || !registry) {

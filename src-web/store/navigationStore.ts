@@ -58,7 +58,7 @@ export function createNavigationStore(session: Session): StoreApi<NavigationStor
 
     diveIn(refNodeId) {
       const { currentCanvasId } = get();
-      const canvas = viewOf(currentCanvasId);
+      const canvas = viewOf(session, currentCanvasId);
       if (!canvas) return;
 
       // Find the node with the given id
@@ -69,7 +69,7 @@ export function createNavigationStore(session: Session): StoreApi<NavigationStor
       const targetCanvasId = refNodeId;
 
       // A subsystem whose file isn't loaded still opens: the canvas area then says why.
-      const displayName = viewOf(targetCanvasId)?.displayName ?? refNodeId;
+      const displayName = viewOf(session, targetCanvasId)?.displayName ?? refNodeId;
 
       leaveCanvas();
       set((state) => ({
@@ -94,7 +94,7 @@ export function createNavigationStore(session: Session): StoreApi<NavigationStor
       // Restore parent context if still nested (depth >= 2)
       if (newBreadcrumb.length >= 2) {
         const parentEntry = newBreadcrumb[newBreadcrumb.length - 2];
-        const parentCanvas = viewOf(parentEntry.canvasId);
+        const parentCanvas = viewOf(session, parentEntry.canvasId);
         set({
           breadcrumb: newBreadcrumb,
           currentCanvasId: target.canvasId,
@@ -122,7 +122,7 @@ export function createNavigationStore(session: Session): StoreApi<NavigationStor
       // Restore parent context if target is nested (index >= 1)
       if (index >= 1) {
         const parentEntry = newBreadcrumb[index - 1];
-        const parentCanvas = viewOf(parentEntry.canvasId);
+        const parentCanvas = viewOf(session, parentEntry.canvasId);
         set({
           breadcrumb: newBreadcrumb,
           currentCanvasId: target.canvasId,
@@ -141,7 +141,7 @@ export function createNavigationStore(session: Session): StoreApi<NavigationStor
         return;
       }
 
-      const displayName = viewOf(canvasId)?.displayName ?? canvasId;
+      const displayName = viewOf(session, canvasId)?.displayName ?? canvasId;
 
       // Simplified breadcrumb: root + target (full path resolution not available yet)
       set({

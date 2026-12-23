@@ -108,7 +108,7 @@ function created<T extends { add?: boolean }>(session: Session, canvasId: string
 function patchCtx(session: Session, canvasId: string, patch: Canvas): PatchCtx | undefined {
   const project = session.file.getState().project;
   if (!project || !isPatchCanvas(project, canvasId)) return undefined;
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   const base = session.base.getState().canvases.get(canvasId);
   if (!combined || !base) return undefined;
   return { patch, base, combined, registry: getRegistry(session) };
@@ -196,7 +196,7 @@ const failure = (r: EngineResult): EngineResult | null => (r.ok ? null : r);
 export function ensureOwnPatch(session: Session, canvasId: string, check?: Check): EngineResult | null {
   const file = session.file.getState();
   const base = session.base.getState().canvases.get(canvasId);
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   if (!file.project?.extends || !base || !combined || isPatchCanvas(file.project, canvasId)) return null;
 
   // Work out the chain first: nothing is written until the whole edit is known to go through.
@@ -265,7 +265,7 @@ function resolveEdit(
 
 /** Whether the base owns node `nodeId` of `canvasId`: its position, and which zone lists it, are not this project's to write. */
 function isBaseOwned(session: Session, canvasId: string, nodeId: string): boolean {
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   const project = session.file.getState().project;
   const entry = session.file.getState().getCanvas(canvasId)?.data.nodes?.find((n) => n.id === nodeId);
   return combined ? isBaseNode(combined, nodeId) : !!project && !!entry && isBaseOwnedEntry(project, canvasId, entry);
@@ -358,7 +358,7 @@ function withPins(
   // In a patch file the base owns the position of an entry that enriches a base node.
   const project = session.file.getState().project;
   if (project) {
-    const combined = getCombined(canvasId);
+    const combined = getCombined(session, canvasId);
     for (const n of resolved.data.nodes ?? []) {
       if (pins.has(n.id) && isBaseOwnedEntry(project, canvasId, n, combined)) pins.delete(n.id);
     }

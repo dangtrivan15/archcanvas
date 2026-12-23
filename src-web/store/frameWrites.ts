@@ -55,7 +55,7 @@ export function displayedBoxes(
   const sizes = session.nodeSize.getState().sizes.get(canvasId);
   const boxes = new Map<string, Box>();
   const zoneOrigins = new Map<string, Point>();
-  for (const n of viewOf(canvasId)?.nodes ?? []) {
+  for (const n of viewOf(session, canvasId)?.nodes ?? []) {
     const at = shownPushed?.get(n.id) ?? n.position ?? shownPlaced?.get(n.id);
     if (!at) continue;
     const zone = model.frames.get(n.id);
@@ -112,14 +112,13 @@ export function dropOutcome(
 }
 
 /** One dialog row per change: the node, the zone it leaves and joins, and the trust it ends up under. */
-// `_session` is unused until `viewOf` takes the session; callers already pass it.
 export function describeChanges(
-  _session: Session,
+  session: Session,
   canvasId: string,
   model: FrameModel,
   changes: readonly MembershipChange[],
 ): ZoneDialogRow[] {
-  const nodes = new Map((viewOf(canvasId)?.nodes ?? []).map((n) => [n.id, n]));
+  const nodes = new Map((viewOf(session, canvasId)?.nodes ?? []).map((n) => [n.id, n]));
   const nameOf = (id: string) => {
     const n = nodes.get(id);
     return (n && 'displayName' in n && n.displayName) || id;
@@ -153,14 +152,14 @@ function drawnRects(session: Session, canvasId: string, model: FrameModel): Map<
 function baseOwnedIds(session: Session, canvasId: string): Set<string> {
   const project = session.file.getState().project;
   if (!project) return new Set();
-  const combined = getCombined(canvasId);
+  const combined = getCombined(session, canvasId);
   return new Set(
-    (viewOf(canvasId)?.nodes ?? []).filter((n) => isBaseOwnedEntry(project, canvasId, n, combined)).map((n) => n.id),
+    (viewOf(session, canvasId)?.nodes ?? []).filter((n) => isBaseOwnedEntry(project, canvasId, n, combined)).map((n) => n.id),
   );
 }
 
 function unchanged(session: Session, canvasId: string): EngineResult {
-  const data = session.file.getState().getCanvas(canvasId)?.data ?? viewOf(canvasId);
+  const data = session.file.getState().getCanvas(canvasId)?.data ?? viewOf(session, canvasId);
   if (!data) return { ok: false, error: { code: 'CANVAS_NOT_FOUND', canvasId } };
   return { ok: true, data, patches: [], inversePatches: [], warnings: [] };
 }
@@ -183,7 +182,7 @@ export function commitMoves(
   changes: readonly MembershipChange[] = [],
   created: Iterable<string> = [],
 ): EngineResult {
-  const model = getFrameModel(canvasId);
+  const model = getFrameModel(session, canvasId);
   const baseIds = baseOwnedIds(session, canvasId);
   const joined = new Set(changes.flatMap((ch) => (ch.to === undefined ? [] : [ch.to])));
   const hasMembers = (id: string) => (model?.frames.get(id)?.members.length ?? 0) > 0 || joined.has(id);
@@ -229,7 +228,7 @@ export function commitMoves(
     };
     // A zone with members has no position of its own, so one the move empties is given its frame's corner.
     if (rectsBefore) {
-      const now = getFrameModel(canvasId);
+      const now = getFrameModel(session, canvasId);
       for (const zoneId of leaving) {
         const rect = rectsBefore.get(zoneId);
         if (rect && now?.frames.get(zoneId)?.members.length === 0) write(zoneId, { x: rect.x, y: rect.y });
@@ -238,7 +237,7 @@ export function commitMoves(
     for (const [id, p] of kept) if (!moves.has(id) && writable(id)) write(id, p);
 
     // Read again: the frames are the ones the move just made.
-    const after = getFrameModel(canvasId);
+    const after = getFrameModel(session, canvasId);
     if (after) {
       const { boxes, zoneOrigins } = displayedBoxes(session, canvasId, after);
       const first = new Set([...positions.keys(), ...created]);
@@ -343,7 +342,7 @@ export function viewportToShow(vp: Viewport, size: Size, box: Box, margin = 48):
  * screen): select them, and bring the first one into view at the current zoom.
  */
 function revealCreated(session: Session, canvasId: string, nodes: readonly Node[]): void {
-  const shown = new Map((viewOf(canvasId)?.nodes ?? []).map((n) => [n.id, n]));
+  const shown = new Map((viewOf(session, canvasId)?.nodes ?? []).map((n) => [n.id, n]));
   const created = nodes.filter((n) => shown.has(n.id));
   if (created.length === 0) return;
   session.canvas.getState().selectNodes(created.map((n) => n.id));
@@ -365,7 +364,7 @@ function revealCreated(session: Session, canvasId: string, nodes: readonly Node[
  * failure, else null; also null, with nothing written, when the dialog is dismissed.
  */
 export async function createInFrames(session: Session, canvasId: string, nodes: Node[], edges: Edge[]): Promise<EngineResult | null> {
-  const model = getFrameModel(canvasId);
+  const model = getFrameModel(session, canvasId);
   // A read-only canvas refuses the create anyway; asking first would only promise a write.
   const landing =
     model && session.canEdit(canvasId).ok
@@ -407,7 +406,7 @@ export async function createInFrames(session: Session, canvasId: string, nodes: 
     // Read again: the frames now hold the new nodes. With no membership change, "Keep outside" is
     // the push every own write gets: the new nodes are non-members, so they leave every frame, and
     // they go first, so a pasted zone leaves whole rather than pushing the original's nodes.
-    if (added.size > 0 && getFrameModel(canvasId)) {
+    if (added.size > 0 && getFrameModel(session, canvasId)) {
       const changes =
         choice === 'confirm'
           ? [...landing].filter(([id]) => added.has(id)).map(([nodeId, to]): MembershipChange => ({ nodeId, to }))
