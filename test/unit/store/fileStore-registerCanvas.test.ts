@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { memorySource } from '@/platform/projectSource';
-import { createTestSession } from '../../helpers/session';
+import { createTestSession, openInSession } from '../../helpers/session';
 import type { Session } from '@/session';
 
 let session: Session;
@@ -29,15 +28,7 @@ function createSeededFs(): InMemoryFileSystem {
 
 describe('fileStore.registerCanvas', () => {
   beforeEach(async () => {
-    session.file.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      fs: null,
-    });
-    const fs = createSeededFs();
-    await session.file.getState().openProject(memorySource(fs));
+    await openInSession(session, createSeededFs());
   });
 
   it('registers a new canvas and returns ok', () => {

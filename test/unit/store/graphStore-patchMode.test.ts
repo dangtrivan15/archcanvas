@@ -1,12 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { enablePatches } from 'immer';
 import { parse } from 'yaml';
-import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { isPatchCanvas } from '@/storage/patchCanvases';
 import type { Node } from '@/types';
-import { memorySource } from '@/platform/projectSource';
-import { createTestSession } from '../../helpers/session';
+import { createTestSession, openInSession } from '../../helpers/session';
 import type { Session } from '@/session';
 
 let session: Session;
@@ -39,12 +37,8 @@ const PLAIN = {
 };
 
 async function open(files: Record<string, string>) {
-  session.file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
-  const fs = new InMemoryFileSystem('p');
-  fs.seed(files);
-  await session.file.getState().openProject(memorySource(fs));
+  const fs = await openInSession(session, files, { name: 'p' });
   await session.types.getState().initialize();
-  expect(session.file.getState().status).toBe('loaded');
   return fs;
 }
 

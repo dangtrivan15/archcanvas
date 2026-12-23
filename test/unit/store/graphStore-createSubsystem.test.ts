@@ -6,7 +6,7 @@ import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { watchProjectFiles } from '@/store/diskSyncWatch';
 import type { Session } from '@/session';
 import { memorySource } from '@/platform/projectSource';
-import { createTestSession } from '../../helpers/session';
+import { createTestSession, openInSession } from '../../helpers/session';
 
 let session: Session;
 beforeEach(() => {
@@ -27,15 +27,7 @@ function makeMainYaml() {
 }
 
 async function setupStores() {
-  session.file.setState({
-    project: null,
-    dirtyCanvases: new Set(),
-    status: 'idle',
-    error: null,
-  });
-  const fs = new InMemoryFileSystem();
-  fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
-  await session.file.getState().openProject(memorySource(fs));
+  const fs = await openInSession(session, { 'archcanvas/main.yaml': makeMainYaml() });
   await session.types.getState().initialize();
   return fs;
 }
