@@ -6,12 +6,6 @@ import { useThemeStore } from '@/store/themeStore';
 import { createTestSession, wrapperFor } from '../../helpers/session';
 import type { Session } from '@/session';
 
-// The page's open store reaches the website's session when it is built; this file only needs `open` to be called.
-vi.mock('@/shell/openStore', () => {
-  const state = { open: () => {} };
-  return { useOpenStore: { getState: () => state, setState: (patch: Partial<typeof state>) => Object.assign(state, patch) } };
-});
-
 let session: Session;
 beforeEach(() => {
   session = createTestSession();
