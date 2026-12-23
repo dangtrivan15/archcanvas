@@ -30,10 +30,12 @@ function defaultSessionThrows(): Plugin {
 }
 
 const CURRENT_SESSION = /\/src-web\/shell\/currentSession\.ts$/;
+const WEBSITE_IMPORT = "import { defaultSession, type Session } from '@/session';";
+const WEBSITE_OWN_IMPORT = "import { createSession, type Session } from '@/session';";
 const WEBSITE_BODY = 'export function currentSession(): Session {\n  return defaultSession();\n}';
 const WEBSITE_OWN = 'let website: Session | undefined;\nexport function currentSession(): Session {\n  return (website ??= createSession());\n}';
 
-/** Gives currentSession() a session of its own instead of the default one. Fails the run if the body isn't there. */
+/** Gives currentSession() a session of its own instead of the default one. Fails the run if the import line or the body isn't there. */
 function websiteSessionIsItsOwn(): Plugin {
   return {
     name: 'probe-website-session-is-its-own',
@@ -41,11 +43,11 @@ function websiteSessionIsItsOwn(): Plugin {
     transform(code, id) {
       const file = id.split('?')[0].split('\\').join('/');
       if (!CURRENT_SESSION.test(file)) return null;
-      if (!code.includes(WEBSITE_BODY)) {
-        throw new Error(`probe: currentSession()'s body in ${file} no longer reads as vitest.config.probe.ts expects; update the probe`);
+      if (!code.includes(WEBSITE_IMPORT) || !code.includes(WEBSITE_BODY)) {
+        throw new Error(`probe: currentSession()'s import or body in ${file} no longer reads as vitest.config.probe.ts expects; update the probe`);
       }
       return {
-        code: code.replace("import { defaultSession, type Session } from '@/session';", "import { createSession, type Session } from '@/session';").replace(WEBSITE_BODY, WEBSITE_OWN),
+        code: code.replace(WEBSITE_IMPORT, WEBSITE_OWN_IMPORT).replace(WEBSITE_BODY, WEBSITE_OWN),
         map: null,
       };
     },

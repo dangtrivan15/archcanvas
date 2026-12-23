@@ -1,6 +1,8 @@
-// Which tests may reach the default session, and which reach the website's session through the shell.
-// The session reach guard, the probe config (vitest.config.probe.ts) and the codemod
-// (scripts/codemods/tests-to-sessions.ts) read these lists. Phase 6 empties them along with the statics.
+// Which tests may reach the default session (TEST_EXEMPT), and which reach the website's session through
+// the shell (SHELL_TESTS). The session reach guard and the codemod (scripts/codemods/tests-to-sessions.ts)
+// read both lists; the probe config (vitest.config.probe.ts) excludes TEST_EXEMPT only, because under the
+// probe the website's session is its own and SHELL_TESTS files run there. Phase 6 empties them along with
+// the statics.
 
 /**
  * Tests that keep the default session until Phase 6, because the default session, or text that names
