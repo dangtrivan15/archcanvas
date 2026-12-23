@@ -96,8 +96,11 @@ export interface Session extends SessionStores {
    *   as the open project does.
    */
   canEdit(scope?: string | FileSystem): EditGate;
-  /** Registers cleanup; dispose() runs each once, newest first. */
-  own(stop: () => void): void;
+  /**
+   * Registers cleanup; dispose() runs each once, newest first. Returns a release that drops this
+   * entry, for a cleanup that has already run some other way (idempotent; a no-op after dispose).
+   */
+  own(stop: () => void): () => void;
   /** Idempotent. Stores keep their last state; nothing the session started keeps running. */
   dispose(): void;
   readonly disposed: boolean;
@@ -110,7 +113,7 @@ let lastId = 0;
  * starts nothing, and a store module a test has mocked is only reached when code uses it.
  */
 export function createSession(): Session {
-  const stops: Array<() => void> = [];
+  const stops: Array<{ stop: () => void }> = [];
   let disposed = false;
   const view: SessionView = { reactFlow: null, canvasElement: null };
 
@@ -129,8 +132,16 @@ export function createSession(): Session {
       return { ok: true };
     },
     own(stop: () => void) {
-      if (disposed) stop();
-      else stops.push(stop);
+      if (disposed) {
+        stop();
+        return () => {};
+      }
+      const entry = { stop };
+      stops.push(entry);
+      return () => {
+        const at = stops.indexOf(entry);
+        if (at >= 0) stops.splice(at, 1);
+      };
     },
     dispose() {
       if (disposed) return;
@@ -138,7 +149,7 @@ export function createSession(): Session {
       const errors: unknown[] = [];
       while (stops.length > 0) {
         try {
-          stops.pop()!();
+          stops.pop()!.stop();
         } catch (err) {
           errors.push(err);
         }

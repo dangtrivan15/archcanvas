@@ -12,6 +12,7 @@ vi.mock('@/storage/diskWatcher', () => ({
 }));
 
 const { watchProjectFiles } = await import('@/store/diskSyncWatch');
+const { defaultSession } = await import('@/session');
 const { useFileStore } = await import('@/store/fileStore');
 const { useDiskSyncStore } = await import('@/store/diskSyncStore');
 const { InMemoryFileSystem } = await import('@/platform/inMemoryFileSystem');
@@ -25,7 +26,7 @@ describe('watchProjectFiles', () => {
   beforeEach(() => {
     created.length = 0;
     useFileStore.setState({ status: 'idle', fs: null, project: null });
-    unwatch = watchProjectFiles();
+    unwatch = watchProjectFiles(defaultSession());
   });
 
   afterEach(() => {

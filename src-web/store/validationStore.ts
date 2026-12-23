@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Session } from '@/session';
-import { defaultSession, sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/bridge';
 import { validateArchitecture, integrityFinding } from '@/core/validation';
 import type { ValidationReport } from '@/core/validation';
 import { viewOf } from './combinedCanvas';
@@ -91,7 +91,7 @@ const autoRuns = new WeakMap<Session, AutoRun>();
  * second set of store listeners is registered. Returns an unsubscribe
  * function (itself idempotent — calling it more than once is a no-op).
  */
-export function subscribeValidationAutoRun(session: Session = defaultSession()): () => void {
+export function subscribeValidationAutoRun(session: Session): () => void {
   let run = autoRuns.get(session);
   if (!run)
     autoRuns.set(
@@ -139,9 +139,10 @@ export function subscribeValidationAutoRun(session: Session = defaultSession()):
     unsubRegistry();
     unsubNav();
     state.activeUnsubscribe = undefined;
+    release();
   };
   state.activeUnsubscribe = stop;
-  session.own(stop);
+  const release = session.own(stop);
   return stop;
 }
 

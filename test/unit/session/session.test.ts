@@ -85,6 +85,59 @@ describe('createSession', () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
+  it('a released stop is not run by dispose', () => {
+    const s = createSession();
+    const stop = vi.fn();
+    const release = s.own(stop);
+
+    release();
+    s.dispose();
+
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('releasing twice is harmless and leaves the other stops in place', () => {
+    const s = createSession();
+    const a = vi.fn();
+    const b = vi.fn();
+    const release = s.own(a);
+    s.own(b);
+
+    release();
+    release();
+    s.dispose();
+
+    expect(a).not.toHaveBeenCalled();
+    expect(b).toHaveBeenCalledTimes(1);
+  });
+
+  it('releasing one of two identical stops removes only that entry', () => {
+    const s = createSession();
+    const stop = vi.fn();
+    const first = s.own(stop);
+    s.own(stop);
+
+    first();
+    first();
+    s.dispose();
+
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('releasing after dispose is a no-op, and own after dispose returns a no-op release', () => {
+    const s = createSession();
+    const stop = vi.fn();
+    const release = s.own(stop);
+    s.dispose();
+    release();
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    const late = vi.fn();
+    const lateRelease = s.own(late);
+    lateRelease();
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
   it('ids are unique', () => {
     const ids = new Set(Array.from({ length: 5 }, () => createSession().id));
     expect(ids.size).toBe(5);

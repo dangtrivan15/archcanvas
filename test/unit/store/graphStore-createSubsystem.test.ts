@@ -8,6 +8,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { resetSessionFiles } from '@/storage/sessionFiles';
 import { watchProjectFiles } from '@/store/diskSyncWatch';
+import { defaultSession } from '@/session';
 import { memorySource } from '@/platform/projectSource';
 
 enablePatches();
@@ -203,7 +204,7 @@ describe('a file an agent adds under archcanvas after the project opened', () =>
   it('is not taken by a new subsystem once the watcher has polled', async () => {
     vi.useFakeTimers();
     useFileStore.setState({ project: null, fs: null, dirtyCanvases: new Set(), status: 'idle', error: null });
-    const unwatch = watchProjectFiles();
+    const unwatch = watchProjectFiles(defaultSession());
     try {
       const fs = new InMemoryFileSystem();
       fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });

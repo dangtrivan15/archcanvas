@@ -1,11 +1,9 @@
 import { createDiskWatcher, type DiskWatcher } from '../storage/diskWatcher';
 import { filesOnDisk, noteSessionFile } from '../storage/sessionFiles';
 import { createNodeDefWatcher, type NodeDefWatcher } from '../core/registry/watcher';
-import { useFileStore } from './fileStore';
-import { useRegistryStore } from './registryStore';
-import { useDiskSyncStore } from './diskSyncStore';
+import type { Session } from '../session/session';
 
-type FileState = ReturnType<typeof useFileStore.getState>;
+type FileState = ReturnType<Session['file']['getState']>;
 
 /** True when the open project's source is watched. A bare file system with no source is watched. Read at each change. */
 const watchedSource = (state: FileState) => !state.source || state.source.capabilities.watch;
@@ -19,27 +17,27 @@ const startedLoading = (state: FileState, prev: FileState) =>
  * loaded. A full reload keeps the status 'loaded', so it doesn't restart the watcher; the
  * watcher reads its paths fresh on every tick. Returns a function that stops watching.
  */
-export function watchProjectFiles(): () => void {
+export function watchProjectFiles(session: Session): () => void {
   let watcher: DiskWatcher | null = null;
   const stop = () => {
     watcher?.stop();
     watcher = null;
   };
 
-  const unsubscribe = useFileStore.subscribe((state, prev) => {
+  const unsubscribe = session.file.subscribe((state, prev) => {
     if (startedLoading(state, prev)) {
       const fs = state.fs!;
       stop();
-      useDiskSyncStore.getState().reset();
+      session.diskSync.getState().reset();
       // A copy never changes under us, and a poll would only read what the opening already did.
       if (!watchedSource(state)) return;
       watcher = createDiskWatcher(fs, {
-        watched: () => useDiskSyncStore.getState().watchedPaths(),
-        onBatch: (changes) => useDiskSyncStore.getState().applyBatch(changes, fs),
+        watched: () => session.diskSync.getState().watchedPaths(),
+        onBatch: (changes) => session.diskSync.getState().applyBatch(changes, fs),
         // A file added after the project opened (an agent's, say) must not become a new canvas's name.
         onTick: async () => {
           const names = await filesOnDisk(fs);
-          const now = useFileStore.getState();
+          const now = session.file.getState();
           if (now.status === 'loaded' && now.fs === fs) for (const name of names) noteSessionFile(name);
         },
       });
@@ -59,19 +57,19 @@ export function watchProjectFiles(): () => void {
  * Starts only for a watched source; a reload re-runs the type loader, which a copy must never do.
  * Returns a function that stops watching.
  */
-export function watchProjectTypes(): () => void {
+export function watchProjectTypes(session: Session): () => void {
   let watcher: NodeDefWatcher | null = null;
   const stop = () => {
     watcher?.stop();
     watcher = null;
   };
 
-  const unsubscribe = useFileStore.subscribe((state, prev) => {
+  const unsubscribe = session.file.subscribe((state, prev) => {
     if (startedLoading(state, prev)) {
       const fs = state.fs!;
       stop();
       if (!watchedSource(state)) return;
-      watcher = createNodeDefWatcher(fs, () => useRegistryStore.getState().reloadProjectLocal(fs));
+      watcher = createNodeDefWatcher(fs, () => session.types.getState().reloadProjectLocal(fs));
     } else if (state.status !== 'loaded' && prev.status === 'loaded') {
       stop();
     }
