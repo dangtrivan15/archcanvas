@@ -16,10 +16,10 @@ const mockRunValidation = vi.fn();
 
 vi.mock('@/store/validationStore', () => {
   const state = { report: null as ValidationReport | null, status: 'idle' as const };
+  const getState = () => ({ ...state, runValidation: mockRunValidation });
   const useValidationStore = vi.fn((selector: (s: typeof state) => unknown) => selector(state));
-  (useValidationStore as any).getState = () => ({ ...state, runValidation: mockRunValidation });
   (useValidationStore as any).__setState = (next: Partial<typeof state>) => Object.assign(state, next);
-  return { useValidationStore, createValidationStore: () => ({ getState: (useValidationStore as any).getState }) };
+  return { useValidationStore, createValidationStore: () => ({ getState }) };
 });
 
 let session: Session;

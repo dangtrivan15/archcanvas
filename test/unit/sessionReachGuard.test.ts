@@ -4,16 +4,19 @@ import { join, relative } from 'node:path';
 import { SHELL_ENTRY, SHELL_TESTS } from '../helpers/sessionExemptions';
 
 // Components and non-React modules act on the session they are given. A session store hook has no static API, so
-// `useFileStore.getState()` and its kin don't compile; this guard keeps that text out where a ts-expect-error, or a
-// file the compiler doesn't check, would let it through. Sessions are made only by the session modules and the shell.
+// `useFileStore.getState()` and its kin don't compile; this guard keeps them from coming back, written directly or
+// through a cast on the hook, `(useFileStore as any).getState()`, which compiles. Sessions are made only by the
+// session modules and the shell.
 const ROOT = join(__dirname, '..', '..');
 const STORES = [
   'File', 'Graph', 'Canvas', 'History', 'Navigation', 'Placement', 'NodeSize', 'Tool', 'Clipboard',
   'PinAction', 'ZoneDialog', 'Validation', 'DiskSync', 'Diff', 'Base', 'Registry',
 ];
-const REACH = new RegExp(
-  `\\buse(${STORES.join('|')})Store\\s*\\??\\.\\s*(getState|setState|subscribe|getInitialState)\\b`,
-);
+const HOOK = `use(?:${STORES.join('|')})Store`;
+const STATIC = `\\s*\\??\\.\\s*(?:getState|setState|subscribe|getInitialState)\\b`;
+// A static straight after the hook's name, or after a cast on it: `as`, then anything up to a `)` that a static
+// follows, within one statement.
+const REACH = new RegExp(`\\b${HOOK}${STATIC}|\\b${HOOK}\\s+as\\b[^;]*?\\)${STATIC}`);
 // The shell picks the website's session with currentSession(); components and the app root get theirs from useSession().
 // Importing shell/currentSession in any form (alias or relative, import or re-export) is the way in, so that is what is banned.
 const CURRENT_IMPORT = /\b(?:from|import)\s*\(?\s*['"][^'"]*\bshell\/currentSession(?:\.ts)?['"]/;
@@ -53,6 +56,16 @@ describe('session reach', () => {
     expect(REACH.test('useFileStore.getState?.()')).toBe(true);
     expect(REACH.test('useGraphStore.getInitialState()')).toBe(true);
     expect(REACH.test('useUiStore.getState()')).toBe(false);
+  });
+
+  it('the pattern catches each static reached through a cast on the hook, and leaves a cast page-wide store alone', () => {
+    expect(REACH.test('(useFileStore as any).getState()')).toBe(true);
+    expect(REACH.test('(useFileStore as unknown as StoreApi<FileStoreState>).setState({ fs: null })')).toBe(true);
+    expect(REACH.test('(useGraphStore as never).subscribe(listener)')).toBe(true);
+    expect(REACH.test('(useGraphStore as any).getInitialState()')).toBe(true);
+    expect(REACH.test('(useCanvasStore\n  as unknown as { getState: () => CanvasState })\n  ?.getState()')).toBe(true);
+    expect(REACH.test('(useUiStore as any).getState()')).toBe(false);
+    expect(REACH.test('const hook = useFileStore as unknown as Hook; hook().getState();')).toBe(false);
   });
 
   it('every session store hook under store/ is in STORES', () => {
