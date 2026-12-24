@@ -5,6 +5,9 @@ import { useSession, type Session } from '@/session';
 import { currentSession, replaceSession, subscribeCurrentSession } from '@/shell/currentSession';
 import { CurrentSessionProvider } from '@/shell/CurrentSessionProvider';
 import { App } from '@/App';
+import { useUiStore } from '@/store/uiStore';
+import { useOpenStore } from '@/shell/openStore';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { renderInShell } from '../../helpers/session';
 
 afterEach(() => {
@@ -165,5 +168,29 @@ describe('CurrentSessionProvider', () => {
 
     expect(currentSession()).not.toBe(before);
     expect(screen.getByRole('heading', { name: 'ArchCanvas' })).toBe(heading);
+  });
+  it('a swap that keeps the workspace shown remounts the workbench: it registers its panels again', () => {
+    renderInShell(createElement(App));
+    act(() => {
+      currentSession().file.setState({ fs: new InMemoryFileSystem('One'), status: 'loaded' });
+    });
+    const register = vi.spyOn(useUiStore.getState(), 'setLeftPanelRef');
+    act(() => {
+      replaceSession();
+      currentSession().file.setState({ fs: new InMemoryFileSystem('Two'), status: 'loaded' });
+    });
+    expect(register).toHaveBeenCalledWith(null);
+    expect(register).toHaveBeenCalledTimes(2);
+  });
+
+  it('⌘O on the start screen opens a project: App calls useAppKeyboard with the website\'s features', () => {
+    const open = vi.spyOn(useOpenStore.getState(), 'open').mockResolvedValue(undefined as never);
+    renderInShell(createElement(App));
+    const e = new KeyboardEvent('keydown', { key: 'o', metaKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(e);
+    });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
   });
 });

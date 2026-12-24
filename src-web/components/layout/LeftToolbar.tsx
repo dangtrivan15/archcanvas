@@ -1,10 +1,5 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import {
   MousePointer2,
   Hand,
@@ -16,33 +11,35 @@ import {
   Library,
   GitCompareArrows,
   Shapes,
-  Sun,
-  Moon,
-  Monitor,
 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { spring } from "@/lib/motion";
 import { useToolStore } from "@/store/toolStore";
 import type { ToolMode } from "@/store/toolStore";
 import { useUiStore } from "@/store/uiStore";
-import { useRegistryStore, computeEffectiveUpdateCount } from '@/store/registryStore';
-import { useRegistryStatusStore } from '@/shell/registryService';
-import { useThemeStore } from "@/store/themeStore";
 import { useFileStore } from "@/store/fileStore";
 import { useProjectWritable } from "@/store/editGate";
 import { useDiffStore } from "@/store/diffStore";
 import { useSession, sendToCanvas } from "@/session";
 import { eventOrigin, useGuest } from "@/guest";
 import { toggleDiffOverlay, refreshDiffAvailability } from "@/session/gitDiff";
-import { useThemeToggler } from "@/components/ui/theme-toggler";
+import { ToolbarButton } from '@/components/layout/ToolbarButton';
 import { NodeTypeOverlay } from "@/components/layout/NodeTypeOverlay";
+import { useFeatures } from "@/workbench/features";
+
+/** The count on the registry tool: the pending updates, or nothing at zero. */
+function RegistryToolBadge({ useUpdateCount }: { useUpdateCount: () => number }) {
+  const count = useUpdateCount();
+  if (count <= 0) return null;
+  return (
+    <span className="absolute -top-1 -right-1 z-20 flex h-4 w-4 items-center justify-center rounded-full bg-warning text-[9px] font-bold text-warning-foreground ring-1 ring-warning-border">
+      {count}
+    </span>
+  );
+}
 
 export function LeftToolbar() {
   const activeMode = useToolStore((s) => s.mode);
   const rightPanelMode = useUiStore((s) => s.rightPanelMode);
-  const availableUpdates = useRegistryStore((s) => s.availableUpdates);
-  const pinnedVersions = useRegistryStatusStore((s) => s.pinnedVersions);
-  const effectiveUpdateCount = computeEffectiveUpdateCount(availableUpdates, pinnedVersions);
+  const features = useFeatures();
   const diffEnabled = useDiffStore((s) => s.enabled);
   const diffAvailable = useDiffStore((s) => s.available);
   const session = useSession();
@@ -50,12 +47,6 @@ export function LeftToolbar() {
   const fs = useFileStore((s) => s.fs);
   const writable = useProjectWritable();
   const canvasKeyVisible = useUiStore((s) => s.showCanvasKey);
-  const themeMode = useThemeStore((s) => s.mode);
-  const resolvedMode = useThemeStore((s) => s.getResolvedMode());
-  const themeIcon = themeMode === 'system' ? Monitor : resolvedMode === 'dark' ? Moon : Sun;
-  const themeLabel = themeMode === 'system' ? 'System (auto)' : themeMode === 'dark' ? 'Dark mode' : 'Light mode';
-  const prefersReduced = useReducedMotion();
-  const { toggleTheme } = useThemeToggler('ltr');
 
   // ---------------------------------------------------------------------------
   // Overlay hover/pin state
@@ -139,7 +130,7 @@ export function LeftToolbar() {
     shortcut: string;
     mode?: ToolMode;
     active?: boolean;
-    badge?: number;
+    badge?: ReactNode;
     tooltipSide?: 'right' | 'top';
     /** Changes the project, so a view-only project doesn't show it. */
     edits?: boolean;
@@ -177,14 +168,18 @@ export function LeftToolbar() {
       shortcut: "⌘K",
       onClick: () => sendToCanvas(session, { type: 'open-palette' }),
     },
-    {
-      icon: Library,
-      label: "Open Registry",
-      shortcut: "⌘⇧R",
-      active: rightPanelMode === 'registry',
-      badge: effectiveUpdateCount > 0 ? effectiveUpdateCount : undefined,
-      onClick: () => useUiStore.getState().openRegistryPanel(),
-    },
+    ...(features.registry
+      ? [
+          {
+            icon: Library,
+            label: "Open Registry",
+            shortcut: "⌘⇧R",
+            active: rightPanelMode === 'registry',
+            badge: <RegistryToolBadge useUpdateCount={features.registry.useUpdateCount} />,
+            onClick: () => useUiStore.getState().openRegistryPanel(),
+          },
+        ]
+      : []),
     {
       icon: LayoutGrid,
       label: "Auto Layout",
@@ -226,16 +221,6 @@ export function LeftToolbar() {
       active: canvasKeyVisible,
       onClick: () => useUiStore.getState().toggleCanvasKey(),
     },
-    {
-      icon: themeIcon,
-      label: themeLabel,
-      shortcut: '',
-      onClick: () => {
-        const { mode } = useThemeStore.getState();
-        const next = mode === 'light' ? 'dark' : mode === 'dark' ? 'system' : 'light';
-        toggleTheme(next);
-      },
-    },
   ];
 
   const visibleTools = writable ? tools : tools.filter((t) => !t.edits);
@@ -246,44 +231,10 @@ export function LeftToolbar() {
     <div ref={toolbarRef} data-testid="left-toolbar" className="relative h-full">
       <ScrollArea className="h-full">
         <div className="flex flex-col items-center gap-1 p-2">
-          {visibleTools.map(({ icon: Icon, label, shortcut, mode, active, badge, tooltipSide, onClick, onMouseEnter, onMouseLeave }) => {
-            const isActive = active || (mode && activeMode === mode);
-
-            return (
-              <Tooltip key={label}>
-                <TooltipTrigger asChild>
-                  <button
-                    aria-label={shortcut ? `${label} (${shortcut})` : label}
-                    data-active={isActive ? "true" : undefined}
-                    className="toolbar-button relative flex items-center justify-center rounded-md text-muted-foreground pressable-icon hover:bg-accent hover:text-accent-foreground"
-                    style={{ width: 'var(--toolbar-button-size, 36px)', height: 'var(--toolbar-button-size, 36px)' }}
-                    onClick={onClick}
-                    onMouseEnter={onMouseEnter}
-                    onMouseLeave={onMouseLeave}
-                  >
-                    {isActive && (mode ? (
-                      <motion.div
-                        layoutId={prefersReduced ? undefined : "toolbar-mode-indicator"}
-                        className="absolute inset-0 rounded-md bg-accent"
-                        transition={spring.snappy}
-                      />
-                    ) : (
-                      <div className="absolute inset-0 rounded-md bg-accent" />
-                    ))}
-                    <Icon className="relative z-10 h-4 w-4" style={isActive ? { color: 'var(--color-accent-foreground)' } : undefined} />
-                    {badge !== undefined && badge > 0 && (
-                      <span className="absolute -top-1 -right-1 z-20 flex h-4 w-4 items-center justify-center rounded-full bg-warning text-[9px] font-bold text-warning-foreground ring-1 ring-warning-border">
-                        {badge}
-                      </span>
-                    )}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side={tooltipSide ?? "right"}>
-                  {shortcut ? `${label} (${shortcut})` : label}
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
+          {visibleTools.map(({ label, ...tool }) => (
+            <ToolbarButton key={label} label={label} activeMode={activeMode} {...tool} />
+          ))}
+          {features.ThemeToggle && <features.ThemeToggle />}
         </div>
       </ScrollArea>
       <NodeTypeOverlay

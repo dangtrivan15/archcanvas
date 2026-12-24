@@ -87,7 +87,7 @@ let leftPanelRef: RefObject<PanelImperativeHandle | null> | null = null;
 let rightPanelRef: RefObject<PanelImperativeHandle | null> | null = null;
 
 /**
- * Folds the toolbar away. It can fold only while `leftPanelCollapsed` says so (App.tsx), and the
+ * Folds the toolbar away. It can fold only while `leftPanelCollapsed` says so (Workbench.tsx), and the
  * panel library takes in a panel's new constraints as it renders, so that render happens first.
  */
 function foldLeftPanel(handle: PanelImperativeHandle): void {

@@ -12,7 +12,8 @@ import { createTestSession, renderInSession } from '../../helpers/session';
 // Mock lucide-react icons to avoid rendering issues in test env
 // ---------------------------------------------------------------------------
 
-vi.mock('lucide-react', () => ({
+vi.mock('lucide-react', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   ChevronLeft: () => <span data-testid="icon-chevron-left" />,
   Copy: () => <span data-testid="icon-copy" />,
   Check: () => <span data-testid="icon-check" />,

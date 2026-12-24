@@ -12,23 +12,21 @@ import {
 } from "@/components/ui/menubar";
 import { useSession, sendToCanvas } from "@/session";
 import { useFileStore } from "@/store/fileStore";
-import { useOpenStore } from "@/shell/openStore";
 import { useUiStore } from "@/store/uiStore";
 import { useProjectWritable } from "@/store/editGate";
-import { checkForUpdatesFromMenu } from "./checkForUpdatesFromMenu";
 import { ViewOnlyChip } from "./ViewOnlyChip";
 import { OfflineNote } from "./OfflineNote";
-import { NEEDS_CONNECTION, useConnectivityStore } from "@/store/connectivityStore";
-import { copiedWhen, sharedCopyNames } from "@/lib/relativeTime";
+import { useFeatures } from "@/workbench/features";
 
 export function TopMenubar() {
   const session = useSession();
   const projectName = useFileStore((s) => s.project?.root.data.project?.name ?? null);
-  const recentProjects = useOpenStore((s) => s.recentProjects);
-  const sharedNames = sharedCopyNames(recentProjects);
+  const features = useFeatures();
+  const { save } = features;
   // A view-only project hides what would change it; a command that can't work here isn't shown at all.
   const writable = useProjectWritable();
-  const online = useConnectivityStore((s) => s.online);
+  // A separator only divides groups that are there: Open and Open Recent, Save, then Export.
+  const hasOpenGroup = !!(features.open || features.OpenRecentItems);
 
   return (
     // In an iPad window the system's controls take the bar's leading end, as in native toolbars.
@@ -52,49 +50,28 @@ export function TopMenubar() {
       <MenubarMenu>
         <MenubarTrigger className="text-sm">File</MenubarTrigger>
         <MenubarContent>
-          <MenubarItem onClick={() => useOpenStore.getState().open()}>
-            Open… <MenubarShortcut>⌘O</MenubarShortcut>
-          </MenubarItem>
-          <MenubarSub>
-            <MenubarSubTrigger>Open Recent</MenubarSubTrigger>
-            <MenubarSubContent>
-              {recentProjects.length === 0 ? (
-                <MenubarItem disabled>No recent projects</MenubarItem>
-              ) : (
-                recentProjects.map((rp) =>
-                  rp.kind === 'copy' && rp.copyId ? (
-                    // A copy opens here, from the site's storage: a view-only project has nothing unsaved to lose.
-                    <MenubarItem
-                      key={rp.path}
-                      title={rp.copiedAt === undefined ? undefined : `Copied ${new Date(rp.copiedAt).toLocaleString()}`}
-                      onClick={() => useOpenStore.getState().openCopy(rp.copyId!)}
-                    >
-                      {rp.name}
-                      {rp.copiedAt !== undefined && (
-                        <MenubarShortcut>view only · copied {copiedWhen(rp.copiedAt, sharedNames.has(rp.name))}</MenubarShortcut>
-                      )}
-                    </MenubarItem>
-                  ) : (
-                    <MenubarItem
-                      key={rp.path}
-                      onClick={() => useOpenStore.getState().openRecent(rp.path)}
-                    >
-                      {rp.name}
-                    </MenubarItem>
-                  ),
-                )
-              )}
-            </MenubarSubContent>
-          </MenubarSub>
-          {writable && (
+          {features.open && (
+            <MenubarItem onClick={() => features.open?.()}>
+              Open… <MenubarShortcut>⌘O</MenubarShortcut>
+            </MenubarItem>
+          )}
+          {features.OpenRecentItems && (
+            <MenubarSub>
+              <MenubarSubTrigger>Open Recent</MenubarSubTrigger>
+              <MenubarSubContent>
+                <features.OpenRecentItems />
+              </MenubarSubContent>
+            </MenubarSub>
+          )}
+          {writable && save && (
             <>
-              <MenubarSeparator />
-              <MenubarItem onClick={() => session.file.getState().save()}>
+              {hasOpenGroup && <MenubarSeparator />}
+              <MenubarItem onClick={() => save(session)}>
                 Save <MenubarShortcut>⌘S</MenubarShortcut>
               </MenubarItem>
             </>
           )}
-          <MenubarSeparator />
+          {(hasOpenGroup || (writable && save)) && <MenubarSeparator />}
           <MenubarItem onClick={() => useUiStore.getState().openExportDialog()}>
             Export… <MenubarShortcut>⇧⌘E</MenubarShortcut>
           </MenubarItem>
@@ -169,19 +146,14 @@ export function TopMenubar() {
       {/* ------------------------------------------------------------------ */}
       {/* Registry                                                            */}
       {/* ------------------------------------------------------------------ */}
-      <MenubarMenu>
-        <MenubarTrigger className="text-sm">Registry</MenubarTrigger>
-        <MenubarContent>
-          <MenubarItem onClick={() => useUiStore.getState().openRegistryPanel('community')}>
-            Browse Community Registry
-          </MenubarItem>
-          {writable && (
-            <MenubarItem disabled={!online} onClick={() => void checkForUpdatesFromMenu(session)}>
-              Check for Updates{online ? "" : ` — ${NEEDS_CONNECTION}`}
-            </MenubarItem>
-          )}
-        </MenubarContent>
-      </MenubarMenu>
+      {features.registry && (
+        <MenubarMenu>
+          <MenubarTrigger className="text-sm">Registry</MenubarTrigger>
+          <MenubarContent>
+            <features.registry.MenuItems />
+          </MenubarContent>
+        </MenubarMenu>
+      )}
     </Menubar>
   );
 }

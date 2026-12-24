@@ -10,7 +10,8 @@ import { createTestSession, renderInSession } from '../../helpers/session';
 // ---------------------------------------------------------------------------
 // Icon mocks
 // ---------------------------------------------------------------------------
-vi.mock('lucide-react', () => ({
+vi.mock('lucide-react', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   RefreshCw: ({ className }: { className?: string }) => <span data-testid="icon-refresh" className={className} />,
   AlertTriangle: ({ className }: { className?: string }) => <span data-testid="icon-alert" className={className} />,
   ArrowLeftRight: ({ className }: { className?: string }) => <span data-testid="icon-override" className={className} />,

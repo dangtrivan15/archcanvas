@@ -187,11 +187,6 @@ vi.mock('@/store/fileStore', () => ({
   },
   createFileStore: () => ({ getState: () => mockFileState }),
 }));
-vi.mock('@/shell/openStore', () => ({
-  useOpenStore: {
-    getState: () => ({ open: vi.fn() }),
-  },
-}));
 
 const allNodeDefs = [
   {
@@ -356,8 +351,11 @@ beforeEach(() => {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** The website's File commands, as spies. */
+const features = { open: vi.fn(), save: vi.fn(), openTemplates: vi.fn() };
+
 function renderPalette(open = true, onClose = vi.fn(), inSession: Session = session) {
-  return renderInSession(<CommandPalette open={open} onClose={onClose} />, inSession);
+  return renderInSession(<CommandPalette open={open} onClose={onClose} />, inSession, { features });
 }
 
 function getInput(): HTMLInputElement {
@@ -574,6 +572,23 @@ describe('CommandPalette', () => {
       fireEvent.click(undoItem!);
     });
     expect(mockHistoryState.undo).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('clicking Save calls the save feature with the session from context, and closes', async () => {
+    const onClose = vi.fn();
+    renderPalette(true, onClose);
+    await setQuery('>');
+    const saveItem = Array.from(screen.getByTestId('cmdk-group-File').querySelectorAll('[data-testid="cmdk-item"]')).find(
+      (el) => el.textContent?.includes('Save'),
+    );
+    expect(saveItem).toBeDefined();
+    features.save.mockClear();
+    await act(async () => {
+      fireEvent.click(saveItem!);
+    });
+    expect(features.save).toHaveBeenCalledTimes(1);
+    expect(features.save.mock.calls[0][0]).toBe(session);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

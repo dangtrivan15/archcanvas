@@ -3,6 +3,7 @@ import { act, within, type RenderResult } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useCanvasKeyboard } from '@/components/canvas/hooks/useCanvasKeyboard';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
+import { useFeatures } from '@/workbench/features';
 import { CanvasKey } from '@/components/canvas/CanvasKey';
 import { ContextMenu } from '@/components/shared/ContextMenu';
 import { useUiStore } from '@/store/uiStore';
@@ -26,7 +27,7 @@ const noop = () => {};
 /** The canvas's and the app's keyboard hooks, in the app's order, with a focusable canvas root and two fields. */
 function Workbench({ onGoUp = noop }: { onGoUp?: () => void }) {
   useCanvasKeyboard({ onGoUp });
-  useAppKeyboard();
+  useAppKeyboard(useFeatures());
   return (
     <>
       <div data-testid="canvas-root" tabIndex={-1} />
@@ -88,7 +89,7 @@ const GUESTS: { name: string; mount: () => Mounted }[] = [
   },
 ];
 
-describe.each(GUESTS)('keys in the workbench: $name guest', ({ mount }) => {
+describe.each(GUESTS)('keys in the workbench: $name guest', ({ name, mount }) => {
   let w: Mounted;
   beforeEach(() => {
     w = mount();
@@ -151,7 +152,7 @@ describe.each(GUESTS)('keys in the workbench: $name guest', ({ mount }) => {
     expect(session.tool.getState().mode).toBe('select');
   });
 
-  it('⌘S typed in a field doesn\'t save; with the canvas root focused it does', () => {
+  it('⌘S typed in a field doesn\'t save; with the canvas root focused it saves on the website, and an embed leaves it to the browser', () => {
     const save = vi.fn();
     session.file.setState({ save } as never);
     w.render(<Workbench />);
@@ -159,8 +160,14 @@ describe.each(GUESTS)('keys in the workbench: $name guest', ({ mount }) => {
     press(field(), 's', { metaKey: true });
     expect(save).not.toHaveBeenCalled();
     get('canvas-root').focus();
-    press(get('canvas-root'), 's', { metaKey: true });
-    expect(save).toHaveBeenCalledTimes(1);
+    const e = press(get('canvas-root'), 's', { metaKey: true });
+    if (name === 'embed') {
+      expect(save).not.toHaveBeenCalled();
+      expect(e.defaultPrevented).toBe(false);
+    } else {
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(e.defaultPrevented).toBe(true);
+    }
   });
 
   it('⌘B typed in rich text keeps it for bold; with the canvas root focused it folds the toolbar', () => {

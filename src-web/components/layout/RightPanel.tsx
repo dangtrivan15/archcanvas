@@ -15,10 +15,10 @@ import { NodeDetailPanel } from '@/components/panels/NodeDetailPanel';
 import { PatchEntryPanel } from '@/components/panels/PatchEntryPanel';
 import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
-import { RegistryPanel } from '@/components/registry/RegistryPanel';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
 import { useSession, type SessionView } from '@/session';
 import { isFormControl } from '@/components/canvas/hooks/useCanvasKeyboard';
+import { useFeatures } from '@/workbench/features';
 import { OVERLAY_SLIDE_EASING, OVERLAY_SLIDE_MS, overlayPassThroughMs } from '@/lib/overlayTiming';
 
 export function RightPanel() {
@@ -133,13 +133,15 @@ function RightPanelContent() {
   // and the panel must then show the selected node's type as it now is.
   const registry = useRegistryStore((s) => s.registry);
   const combined = useCombined(currentCanvasId);
+  const features = useFeatures();
 
   if (rightPanelMode === 'entities') {
     return <EntityPanel />;
   }
 
-  if (rightPanelMode === 'registry') {
-    return <RegistryPanel />;
+  // Without the registry feature nothing opens this mode; if it is set anyway the details view shows.
+  if (rightPanelMode === 'registry' && features.registry) {
+    return <features.registry.Panel />;
   }
 
   if (rightPanelMode === 'validation') {
