@@ -110,13 +110,6 @@ export interface FileStoreState {
   closeProject: () => void;
 }
 
-// Expose store on window for E2E test access (Playwright can't import bundled modules)
-const exposeStore = (store: unknown) => {
-  if (typeof window !== 'undefined') {
-    (window as unknown as Record<string, unknown>).__archcanvas_fileStore__ = store;
-  }
-};
-
 /** `project` with one canvas swapped for `next`, keeping `root` and `byFile` in sync. */
 function withCanvas(project: ResolvedProject, canvasId: string, next: LoadedCanvas): ResolvedProject {
   const canvases = new Map(project.canvases);
@@ -592,5 +585,3 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
 }
 
 export const useFileStore = sessionStore('file');
-
-exposeStore(useFileStore);

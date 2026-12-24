@@ -366,8 +366,3 @@ export function createTypesStore(session: Session): StoreApi<RegistryStoreState>
 }
 
 export const useRegistryStore = sessionStore('types');
-
-// Expose for E2E tests
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_registryStore__ = useRegistryStore;
-}

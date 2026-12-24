@@ -147,9 +147,3 @@ export function subscribeValidationAutoRun(session: Session): () => void {
   release = session.own(stop);
   return stop;
 }
-
-// Expose for E2E tests
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_validationStore__ =
-    useValidationStore;
-}

@@ -8,7 +8,7 @@ import { openDB, STORE_NAME } from '@/platform/handleStore';
 import { ensurePin } from '@/storage/pins/ensurePin';
 import type { ProjectOpener } from '@/storage/extendsResolver';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { declaredBaseEntry, pinIdentity, useBaseStore } from '@/store/baseStore';
+import { declaredBaseEntry, pinIdentity } from '@/store/baseStore';
 import { getCombined } from '@/store/combinedCanvas';
 import { fakeGitHub, type FakeEntry, type FakeGitHubOptions } from '../../helpers/fakeGitHub';
 import { createRegistry } from '@/core/registry/core';
@@ -206,10 +206,6 @@ describe('baseStore', () => {
     await session.base.getState().reload();
     expect(session.base.getState().status).toBe('failed');
     expect(session.base.getState().canvases.size).toBe(0);
-  });
-
-  it('exposes itself on window for e2e tests', () => {
-    expect((window as unknown as Record<string, unknown>).__archcanvas_baseStore__).toBe(useBaseStore);
   });
 
   describe('openers see real filesystems', () => {

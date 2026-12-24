@@ -44,8 +44,10 @@ export const SHELL_TESTS: readonly string[] = [
   'test/store/fileStore-template.test.ts', // completes onboarding from a template through the open store
   'test/store/registryStore-viewOnly.test.ts', // starts the registry service
   'test/store/viewOnlyWriters.test.ts', // completes onboarding through the open store in one test
+  'test/unit/shell/currentSession.test.ts', // replaces the website's session
   'test/unit/shell/openStore.test.tsx', // the open store itself
   'test/unit/shell/openStore-copies.test.tsx', // the open store's copies
+  'test/unit/shell/windowHooks.test.ts', // replaces the website's session, to see the window hooks follow it
   'test/unit/shell/registryService.remoteStatus.test.ts', // starts the registry service; it names no session store
   'test/unit/shell/registryService.test.ts', // starts the registry service
   'test/unit/store/fileStore-onboarding.test.ts', // opens and completes onboarding through the open store
@@ -56,4 +58,4 @@ export const SHELL_TESTS: readonly string[] = [
 
 /** The real shell entry points a shell test calls or renders; importing `currentSession` alone is not one. */
 export const SHELL_ENTRY =
-  /useOpenStore\.getState\(\)\.(open|openPickedFolder|openRecent|pickCopy|resolveReplace|openCopy|completeOnboarding|cancelOnboarding)\(|startRegistryService\(|<ProjectGate\b|<App\b/;
+  /useOpenStore\.getState\(\)\.(open|openPickedFolder|openRecent|pickCopy|resolveReplace|openCopy|completeOnboarding|cancelOnboarding)\(|startRegistryService\(|replaceSession\(|<ProjectGate\b|<App\b/;

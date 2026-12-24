@@ -240,8 +240,3 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
 }
 
 export const useDiffStore = sessionStore('diff');
-
-// Expose for E2E tests
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_diffStore__ = useDiffStore;
-}

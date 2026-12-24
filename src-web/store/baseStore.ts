@@ -287,7 +287,3 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
 }
 
 export const useBaseStore = sessionStore('base');
-
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_baseStore__ = useBaseStore;
-}

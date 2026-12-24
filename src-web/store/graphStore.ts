@@ -599,7 +599,3 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
 }
 
 export const useGraphStore = sessionStore('graph');
-
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_graphStore__ = useGraphStore;
-}

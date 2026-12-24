@@ -355,8 +355,10 @@ export const useUiStore = create<UiState>((set, get) => ({
 }));
 
 // Expose for E2E tests
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-(window as any).__archcanvas_uiStore__ = useUiStore;
+if (typeof window !== 'undefined') {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (window as any).__archcanvas_uiStore__ = useUiStore;
+}
 
 /**
  * Keeps `rightPanelOverlay` to the window's width, from now until the returned function is called.
