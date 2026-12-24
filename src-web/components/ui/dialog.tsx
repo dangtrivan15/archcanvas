@@ -5,6 +5,7 @@ import { XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { useGuest } from "@/guest"
+import { BoxModalHold } from "@/guest/BoxModalHold"
 import { modalMotion } from "@/lib/motion"
 
 const DialogContext = React.createContext({ open: false })
@@ -14,7 +15,8 @@ function Dialog({
   defaultOpen,
   onOpenChange,
   ...props
-}: DialogPrimitive.DialogProps) {
+}: Omit<DialogPrimitive.DialogProps, "modal">) {
+  const { modal } = useGuest()
   const [internalOpen, setInternalOpen] = React.useState(defaultOpen ?? false)
   const open = controlledOpen ?? internalOpen
 
@@ -28,6 +30,7 @@ function Dialog({
           onOpenChange?.(value)
         }}
         {...props}
+        modal={modal === "page"}
       />
     </DialogContext.Provider>
   )
@@ -70,20 +73,29 @@ function DialogContent({
   ...props
 }: DialogPrimitive.DialogContentProps) {
   const { open } = React.useContext(DialogContext)
+  const { modal } = useGuest()
   const prefersReduced = useReducedMotion()
   const m = modalMotion(prefersReduced)
+  const dim = (
+    <motion.div
+      data-slot="dialog-overlay"
+      {...m.overlay}
+      className="fixed inset-0 z-50 bg-black/50"
+    />
+  )
 
   return (
     <AnimatePresence>
       {open && (
         <DialogPortal forceMount>
-          <DialogPrimitive.Overlay forceMount asChild>
-            <motion.div
-              data-slot="dialog-overlay"
-              {...m.overlay}
-              className="fixed inset-0 z-50 bg-black/50"
-            />
-          </DialogPrimitive.Overlay>
+          {/* A non-modal Radix Dialog draws no Overlay, so the box draws its dim itself. */}
+          {modal === "page" ? (
+            <DialogPrimitive.Overlay forceMount asChild>
+              {dim}
+            </DialogPrimitive.Overlay>
+          ) : (
+            dim
+          )}
           <DialogPrimitive.Content
             data-slot="dialog-content"
             forceMount
@@ -102,6 +114,7 @@ function DialogContent({
                 <XIcon className="size-4" />
                 <span className="sr-only">Close</span>
               </DialogPrimitive.Close>
+              <BoxModalHold />
             </motion.div>
           </DialogPrimitive.Content>
         </DialogPortal>

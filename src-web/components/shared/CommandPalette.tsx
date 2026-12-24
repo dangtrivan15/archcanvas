@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { Command } from 'cmdk';
+import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import {
   Box,
@@ -45,6 +46,7 @@ import { toggleDiffOverlay } from '@/session/gitDiff';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
 import { useSession, sendToCanvas, type Session } from '@/session';
 import { popupParent, useGuest, type Guest } from '@/guest';
+import { BoxModalHold } from '@/guest/BoxModalHold';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
@@ -454,6 +456,14 @@ function resolveProviders(
 // CommandPalette component
 // ---------------------------------------------------------------------------
 
+const PALETTE_LABEL = 'Command palette';
+/** The classes on cmdk's dialog parts. An embed's palette draws the same parts itself. */
+const paletteClassName = {
+  root: 'fixed inset-0 z-50 flex items-start justify-center pt-[15vh]',
+  overlay: 'fixed inset-0 z-40 bg-black/40',
+  content: 'w-full max-w-xl',
+};
+
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
@@ -630,17 +640,8 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose, mode, onSelectSubsystemType, remoteSummaries],
   );
 
-  return (
-    <Command.Dialog
-      open={open}
-      onOpenChange={handleOpenChange}
-      container={guest.popupContainer}
-      shouldFilter={false}
-      label="Command palette"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]"
-      overlayClassName="fixed inset-0 z-40 bg-black/40"
-      contentClassName="w-full max-w-xl"
-    >
+  const body = (
+    <>
       {/* Click-outside backdrop — closes palette when clicking outside the content */}
       <div className="fixed inset-0 z-[-1]" onClick={onClose} />
       <div className="w-full max-w-xl rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl overflow-hidden">
@@ -712,6 +713,39 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
           </p>
         )}
       </div>
+    </>
+  );
+
+  if (guest.modal === 'box') {
+    // cmdk's dialog gives its Radix Root only `open` and `onOpenChange`, so it is always modal to the page. In a box,
+    // the same parts go on a non-modal Root, with a plain dim.
+    return (
+      <Dialog.Root open={open} onOpenChange={handleOpenChange} modal={false}>
+        <Dialog.Portal container={guest.popupContainer}>
+          <div className={paletteClassName.overlay} />
+          <Dialog.Content aria-label={PALETTE_LABEL} cmdk-dialog="" className={paletteClassName.content}>
+            <Command label={PALETTE_LABEL} shouldFilter={false} className={paletteClassName.root}>
+              {body}
+              <BoxModalHold />
+            </Command>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    );
+  }
+
+  return (
+    <Command.Dialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      container={guest.popupContainer}
+      shouldFilter={false}
+      label={PALETTE_LABEL}
+      className={paletteClassName.root}
+      overlayClassName={paletteClassName.overlay}
+      contentClassName={paletteClassName.content}
+    >
+      {body}
     </Command.Dialog>
   );
 }

@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, within, type RenderResult } from '@testing-library/react';
 import type { ReactElement } from 'react';
 
-// Plain DOM stand-ins for cmdk, which needs ResizeObserver and scrollIntoView.
+// Plain DOM stand-ins for cmdk, which needs ResizeObserver and scrollIntoView. `Command` is callable, as cmdk's is: an
+// embed's palette draws it in a dialog of its own.
 vi.mock('cmdk', () => {
   type P = { children?: import('react').ReactNode };
   const Dialog = ({ open, children }: P & { open: boolean }) => (open ? <div role="dialog">{children}</div> : null);
@@ -14,7 +15,7 @@ vi.mock('cmdk', () => {
     <div data-testid="cmdk-item" data-value={value} onClick={onSelect}>{children}</div>
   );
   const Plain = ({ children }: P) => <div>{children}</div>;
-  return { Command: { Dialog, Input, Group, Item, List: Plain, Empty: Plain } };
+  return { Command: Object.assign(Plain, { Dialog, Input, Group, Item, List: Plain, Empty: Plain }) };
 });
 vi.mock('@/export', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/export')>()),

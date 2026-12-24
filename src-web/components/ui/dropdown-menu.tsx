@@ -4,11 +4,13 @@ import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { useGuest } from "@/guest"
+import { BoxModalHold } from "@/guest/BoxModalHold"
 
 function DropdownMenu({
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+}: Omit<React.ComponentProps<typeof DropdownMenuPrimitive.Root>, "modal">) {
+  const { modal } = useGuest()
+  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} modal={modal === "page"} />
 }
 
 function DropdownMenuTrigger({
@@ -29,6 +31,7 @@ function DropdownMenuPortal({
 function DropdownMenuContent({
   className,
   sideOffset = 4,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -41,7 +44,10 @@ function DropdownMenuContent({
           className
         )}
         {...props}
-      />
+      >
+        {children}
+        <BoxModalHold />
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPortal>
   )
 }

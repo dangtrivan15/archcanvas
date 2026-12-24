@@ -97,7 +97,8 @@ describe('Radix\'s accessibility warnings look in the content\'s own root', () =
     it('embed: still warns', async () => {
       const guest = mountEmbedGuest();
       renderInGuest(noDescription(), { session: createTestSession(), guest });
-      await waitFor(() => expect(alertDescriptionWarnings()).toBe(1));
+      // An embed's AlertDialog is built on Dialog's parts, so the warning is Dialog's.
+      await waitFor(() => expect(descriptionWarnings()).toBe(1));
     });
 
     it('website guest: still warns', async () => {

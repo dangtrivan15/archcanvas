@@ -12,6 +12,10 @@ export interface Guest {
   readonly themeElement: HTMLElement;
   /** Where pop-ups are drawn: Radix's default on the website (`undefined`), the box's pop-up layer in an embed. */
   readonly popupContainer: HTMLElement | undefined;
+  /** What a modal pop-up blocks: the whole page on the website, only the box in an embed. */
+  readonly modal: 'page' | 'box';
+  /** Blocks the box's app while a box-modal pop-up is open, until every hold is released. A no-op on the website. */
+  holdModal(): () => void;
 }
 
 /** What a host page's box is made of: `.ac-root`, holding the app and its pop-ups. */
@@ -32,16 +36,29 @@ export function websiteGuest(): Guest {
     themeElement: document.documentElement,
     // Not `document.body`: given any container, Radix's Portal draws its content one render sooner than by default.
     popupContainer: undefined,
+    modal: 'page',
+    holdModal: () => () => {},
   };
   return website;
 }
 
 export function createEmbedGuest(parts: EmbedParts): Guest {
+  let holds = 0;
   return {
     keyTarget: parts.box,
     keys: createGuestKeys(() => parts.box, () => parts.box),
     themeElement: parts.box,
     popupContainer: parts.popups,
+    modal: 'box',
+    holdModal() {
+      if (holds++ === 0) parts.app.inert = true;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        if (--holds === 0) parts.app.inert = false;
+      };
+    },
   };
 }
 

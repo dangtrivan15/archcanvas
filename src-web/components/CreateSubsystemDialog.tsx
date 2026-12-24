@@ -7,6 +7,7 @@ import { duration, ease, modalMotion } from '@/lib/motion';
 import { isFlatYamlName } from '@/core/refName';
 import { useSession } from '@/session';
 import { useGuest } from '@/guest';
+import { BoxModalHold } from '@/guest/BoxModalHold';
 import { projectPath } from '@/core/projectFolder';
 
 interface CreateSubsystemDialogProps {
@@ -17,7 +18,7 @@ interface CreateSubsystemDialogProps {
 
 export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDialogProps) {
   const session = useSession();
-  const { popupContainer } = useGuest();
+  const { popupContainer, modal } = useGuest();
   const [name, setName] = useState('');
   const [idValue, setIdValue] = useState('');
   const [fileName, setFileName] = useState('');
@@ -126,17 +127,26 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
     }
   }, [onClose]);
 
+  const dim = (
+    <motion.div
+      className="fixed inset-0 z-50 bg-black/40"
+      {...m.overlay}
+    />
+  );
+
   return (
-    <Dialog.Root open={open} onOpenChange={handleOpenChange}>
+    <Dialog.Root open={open} onOpenChange={handleOpenChange} modal={modal === 'page'}>
       <AnimatePresence>
         {open && (
           <Dialog.Portal forceMount container={popupContainer}>
-            <Dialog.Overlay forceMount asChild>
-              <motion.div
-                className="fixed inset-0 z-50 bg-black/40"
-                {...m.overlay}
-              />
-            </Dialog.Overlay>
+            {/* A non-modal Radix Dialog draws no Overlay, so the box draws its dim itself. */}
+            {modal === 'page' ? (
+              <Dialog.Overlay forceMount asChild>
+                {dim}
+              </Dialog.Overlay>
+            ) : (
+              dim
+            )}
             <Dialog.Content
               forceMount
               asChild
@@ -229,6 +239,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
                     Create
                   </button>
                 </div>
+                <BoxModalHold />
               </motion.div>
             </Dialog.Content>
           </Dialog.Portal>

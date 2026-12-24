@@ -16,7 +16,8 @@ import { createTestSession, renderInSession } from '../../helpers/session';
 import { mountEmbedGuest, renderInGuest, type MountedEmbed } from '../../helpers/guest';
 
 // cmdk's own dialog needs layout APIs happy-dom lacks. This stand-in keeps the one thing under test: it hands `container`
-// to a real Radix Portal exactly as cmdk's `Command.Dialog` does, and records what it was given.
+// to a real Radix Portal exactly as cmdk's `Command.Dialog` does, and records what it was given. An embed's palette
+// draws its own dialog, so only the website's goes through it.
 const cmdkContainers: unknown[] = [];
 vi.mock('cmdk', async () => {
   const RadixDialog = await import('@radix-ui/react-dialog');
@@ -34,7 +35,7 @@ vi.mock('cmdk', async () => {
     );
   };
   const Plain = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
-  const Input = () => <input />;
+  const Input = () => <input data-testid="cmdk-input" />;
   const Command = Object.assign(Plain, { Dialog, Input, List: Plain, Item: Plain, Group: Plain, Empty: Plain, Separator: Plain, Loading: Plain });
   return { Command, defaultFilter: () => 1 };
 });
@@ -141,7 +142,7 @@ const sites: Site[] = [
   },
   {
     name: 'CommandPalette',
-    marker: 'cmdk-dialog',
+    marker: 'cmdk-input',
     ui: () => <CommandPalette open onClose={() => {}} />,
   },
 ];
@@ -185,10 +186,10 @@ describe('pop-ups are drawn in the guest\'s container', () => {
     });
   });
 
-  it('the command palette hands the guest\'s container to cmdk, and nothing on the website', () => {
+  it('the command palette hands cmdk no container on the website; an embed\'s palette doesn\'t use cmdk\'s dialog', () => {
     const guest = mountEmbedGuest();
     renderInGuest(<CommandPalette open onClose={() => {}} />, { session, guest });
-    expect(cmdkContainers.at(-1)).toBe(guest.popups);
+    expect(cmdkContainers).toEqual([]);
     cleanup();
     cmdkContainers.length = 0;
     renderInSession(<CommandPalette open onClose={() => {}} />, session);

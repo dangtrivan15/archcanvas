@@ -3,11 +3,13 @@ import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 import { useGuest } from "@/guest"
+import { BoxModalHold } from "@/guest/BoxModalHold"
 
 function ContextMenu({
   ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
+}: Omit<React.ComponentProps<typeof ContextMenuPrimitive.Root>, "modal">) {
+  const { modal } = useGuest()
+  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} modal={modal === "page"} />
 }
 
 function ContextMenuTrigger({
@@ -27,6 +29,7 @@ function ContextMenuPortal({
 
 function ContextMenuContent({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
   return (
@@ -38,7 +41,10 @@ function ContextMenuContent({
           className
         )}
         {...props}
-      />
+      >
+        {children}
+        <BoxModalHold />
+      </ContextMenuPrimitive.Content>
     </ContextMenuPortal>
   )
 }
