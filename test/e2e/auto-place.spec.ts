@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
+import { canvasCommand } from './helpers/canvasCommand';
 
 const MAIN = 'archcanvas/main.yaml';
 
@@ -161,7 +162,7 @@ test('Auto Layout on an auto-placed canvas moves nothing and saves every positio
   await openProject(page, SEED, 'a');
   const before = await translates(page, IDS);
 
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')));
+  await canvasCommand(page, { type: 'auto-layout' });
   await expect.poll(() => dirtyCount(page)).toBe(1);
   expectClose(await translates(page, IDS), before);
 

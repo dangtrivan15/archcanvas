@@ -10,7 +10,7 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "@/components/ui/menubar";
-import { useSession } from "@/session";
+import { useSession, sendToCanvas } from "@/session";
 import { useFileStore } from "@/store/fileStore";
 import { useOpenStore } from "@/shell/openStore";
 import { useUiStore } from "@/store/uiStore";
@@ -143,20 +143,20 @@ export function TopMenubar() {
           </MenubarItem>
           <MenubarSeparator />
           <MenubarItem
-            onClick={() => window.dispatchEvent(new CustomEvent('archcanvas:fit-view'))}
+            onClick={() => sendToCanvas(session, { type: 'fit-view' })}
           >
             Fit View
           </MenubarItem>
           {writable && (
             <MenubarItem
-              onClick={() => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout'))}
+              onClick={() => sendToCanvas(session, { type: 'auto-layout' })}
             >
               Auto Layout
             </MenubarItem>
           )}
           <MenubarSeparator />
           <MenubarItem
-            onClick={() => window.dispatchEvent(new CustomEvent('archcanvas:open-palette'))}
+            onClick={() => sendToCanvas(session, { type: 'open-palette' })}
           >
             Command Palette <MenubarShortcut>⌘K</MenubarShortcut>
           </MenubarItem>

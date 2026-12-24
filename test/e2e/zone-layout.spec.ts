@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { openMemoryProject } from './helpers/memoryProject';
 import { label } from './helpers/zoneProject';
+import { canvasCommand } from './helpers/canvasCommand';
 
 const MAIN = 'archcanvas/main.yaml';
 
@@ -69,7 +70,7 @@ test('Auto Layout lays each zone around its members, covers no non-member, and u
   for (const zone of Object.keys(ZONES)) await expect(label(page, zone)).toBeVisible();
 
   const before = await boxes(page, LEAVES);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')));
+  await canvasCommand(page, { type: 'auto-layout' });
 
   await expect
     .poll(async () => (await dirtyCount(page)) === 1 && (await flowBox(page, 'gw')).x !== before.gw.x)

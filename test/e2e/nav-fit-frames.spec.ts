@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
 import { openMemoryProject } from './helpers/memoryProject';
 import { diveIntoSubsystem, waitForViewportToSettle } from './e2e-helpers';
+import { canvasCommand } from './helpers/canvasCommand';
 
 const ROOT = `apiVersion: v1
 project: { name: nested }
@@ -48,7 +49,7 @@ test('entering a subsystem frames its zone frames, as Fit View does', { tag: '@v
   expect(entered.z1.top).toBeGreaterThanOrEqual(entered.canvas.top);
   expect(entered.z1.bottom).toBeLessThanOrEqual(entered.canvas.bottom);
 
-  await page.evaluate(() => window.dispatchEvent(new Event('archcanvas:fit-view')));
+  await canvasCommand(page, { type: 'fit-view' });
   await page.waitForTimeout(1000);
   const fitted = await boxes(page);
   for (const k of ['left', 'top', 'right', 'bottom'] as const) {

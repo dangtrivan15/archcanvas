@@ -31,7 +31,7 @@ import { useThemeStore } from "@/store/themeStore";
 import { useFileStore } from "@/store/fileStore";
 import { useProjectWritable } from "@/store/editGate";
 import { useDiffStore } from "@/store/diffStore";
-import { useSession } from "@/session";
+import { useSession, sendToCanvas } from "@/session";
 import { eventOrigin, useGuest } from "@/guest";
 import { toggleDiffOverlay, refreshDiffAvailability } from "@/session/gitDiff";
 import { useThemeToggler } from "@/components/ui/theme-toggler";
@@ -175,7 +175,7 @@ export function LeftToolbar() {
       icon: Search,
       label: "Search",
       shortcut: "⌘K",
-      onClick: () => window.dispatchEvent(new CustomEvent('archcanvas:open-palette')),
+      onClick: () => sendToCanvas(session, { type: 'open-palette' }),
     },
     {
       icon: Library,
@@ -190,7 +190,7 @@ export function LeftToolbar() {
       label: "Auto Layout",
       edits: true,
       shortcut: "⌘⇧L",
-      onClick: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')),
+      onClick: () => sendToCanvas(session, { type: 'auto-layout' }),
     },
     {
       icon: Undo2,

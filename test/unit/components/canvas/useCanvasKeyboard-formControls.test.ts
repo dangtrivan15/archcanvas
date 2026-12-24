@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
 import { useCanvasKeyboard } from '@/components/canvas/hooks/useCanvasKeyboard';
 import { createTestSession, wrapperFor } from '../../../helpers/session';
-import type { Session } from '@/session';
+import { registerCanvasCommands, type Session } from '@/session';
 
 let session: Session;
 beforeEach(() => {
@@ -75,6 +75,7 @@ describe('useCanvasKeyboard — bare keys and form controls', () => {
   const undo = vi.fn();
   const openPalette = vi.fn();
   const onGoUp = vi.fn();
+  let releaseCommands: () => void;
 
   beforeEach(() => {
     for (const fn of [deleteSelection, clearSelection, clearHighlight, undo, openPalette, onGoUp]) fn.mockReset();
@@ -87,12 +88,12 @@ describe('useCanvasKeyboard — bare keys and form controls', () => {
       selectedEdgeKeys: new Set(),
     } as never);
     session.history.setState({ undo } as never);
-    window.addEventListener('archcanvas:open-palette', openPalette);
+    releaseCommands = registerCanvasCommands(session.view, openPalette);
     renderHook(() => useCanvasKeyboard({ onGoUp }), { wrapper: wrapperFor(session) });
   });
 
   afterEach(() => {
-    window.removeEventListener('archcanvas:open-palette', openPalette);
+    releaseCommands();
     cleanup();
     document.body.innerHTML = '';
   });

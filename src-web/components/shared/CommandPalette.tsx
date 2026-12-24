@@ -43,7 +43,7 @@ import { useUiStore } from '@/store/uiStore';
 import { useDiffStore } from '@/store/diffStore';
 import { toggleDiffOverlay } from '@/session/gitDiff';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
-import { useSession, type Session } from '@/session';
+import { useSession, sendToCanvas, type Session } from '@/session';
 import { popupParent, useGuest, type Guest } from '@/guest';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
@@ -222,17 +222,15 @@ function editActions(session: Session): ActionDef[] {
     { id: 'action:clear-selection', title: 'Clear Selection', shortcut: 'Esc', icon: CircleSlash, category: 'Edit', execute: () => session.canvas.getState().clearSelection() },
     { id: 'action:delete-selection', title: 'Delete Selection', shortcut: 'Delete', icon: Trash2, category: 'Edit', execute: () => session.canvas.getState().deleteSelection(session.navigation.getState().currentCanvasId) },
     { id: 'action:create-subsystem', title: 'Create Subsystem...', icon: SquareStack, category: 'Edit',
-      execute: () => setTimeout(() => window.dispatchEvent(
-        new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
-      ), 0),
+      execute: () => setTimeout(() => sendToCanvas(session, { type: 'open-palette', mode: 'subsystem' }), 0),
     },
   ];
 }
 
 function viewActions(session: Session): ActionDef[] {
   return [
-    { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')) },
-    { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')) },
+    { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => sendToCanvas(session, { type: 'fit-view' }) },
+    { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => sendToCanvas(session, { type: 'auto-layout' }) },
     { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay(session) },
     { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => session.diff.getState().disable() },
     { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', shortcut: '⌘B', icon: PanelLeft, category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },

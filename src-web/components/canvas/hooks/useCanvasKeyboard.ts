@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useSession } from '@/session';
+import { useSession, sendToCanvas } from '@/session';
 import { deepActiveElement, isTextEntry, useGuest } from '@/guest';
 import { listNodes } from '@/core/graph/query';
 
@@ -128,9 +128,7 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
       if (e.key === 'n' || e.key === 'N') {
         if (!mod && !e.shiftKey) {
           e.preventDefault();
-          window.dispatchEvent(
-            new CustomEvent('archcanvas:open-palette', { detail: { prefix: '+' } }),
-          );
+          sendToCanvas(session, { type: 'open-palette', prefix: '+' });
           return;
         }
       }

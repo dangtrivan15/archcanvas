@@ -43,7 +43,7 @@ import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes, layoutGroupsOf 
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
 import { useSessionView } from './hooks/useSessionView';
-import { useSession } from '@/session';
+import { useSession, registerCanvasCommands } from '@/session';
 import { deepActiveElement, elementAt, eventOrigin } from '@/guest/dom';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
@@ -548,26 +548,26 @@ export function Canvas() {
   useCanvasKeyboard({ onOpenPalette: openPalette, onAutoLayout: handleAutoLayout, onGoUp: goUp });
 
   // -------------------------------------------------------------------------
-  // Wire custom events dispatched by CommandPalette's ActionProvider and
-  // LeftToolbar buttons
+  // Commands from the toolbars, menus and palette, sent through the session
   // -------------------------------------------------------------------------
-  useEffect(() => {
-    const handleFitView = () => fitNodes({ duration: viewportDuration(300) });
-    const handleLayout = () => void handleAutoLayout();
-    const handleOpenPalette = (e: Event) => {
-      const detail = (e as CustomEvent<{ prefix?: string; mode?: string }>).detail;
-      setPaletteMode((detail?.mode as 'default' | 'subsystem') ?? 'default');
-      openPalette(detail?.prefix ?? '');
-    };
-    window.addEventListener('archcanvas:fit-view', handleFitView);
-    window.addEventListener('archcanvas:auto-layout', handleLayout);
-    window.addEventListener('archcanvas:open-palette', handleOpenPalette);
-    return () => {
-      window.removeEventListener('archcanvas:fit-view', handleFitView);
-      window.removeEventListener('archcanvas:auto-layout', handleLayout);
-      window.removeEventListener('archcanvas:open-palette', handleOpenPalette);
-    };
-  }, [fitNodes, handleAutoLayout, openPalette]);
+  useEffect(
+    () =>
+      registerCanvasCommands(session.view, (c) => {
+        switch (c.type) {
+          case 'fit-view':
+            fitNodes({ duration: viewportDuration(300) });
+            break;
+          case 'auto-layout':
+            void handleAutoLayout();
+            break;
+          case 'open-palette':
+            setPaletteMode(c.mode ?? 'default');
+            openPalette(c.prefix ?? '');
+            break;
+        }
+      }),
+    [session, fitNodes, handleAutoLayout, openPalette],
+  );
 
   // ---------------------------------------------------------------------------
   // Zoom tier tracking — updates CSS class on the wrapper for density control

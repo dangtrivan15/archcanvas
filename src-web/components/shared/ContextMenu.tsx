@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useProjectWritable } from '@/store/editGate';
 import { useGuest } from '@/guest';
+import { useSession, sendToCanvas } from '@/session';
 import type { CanvasNodeData, CanvasEdgeData } from '@/components/canvas/types';
 
 // ---------------------------------------------------------------------------
@@ -89,6 +90,7 @@ export function ContextMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const writable = useProjectWritable();
   const guest = useGuest();
+  const session = useSession();
 
   // Close on click outside
   useEffect(() => {
@@ -137,23 +139,21 @@ export function ContextMenu({
               <MenuItem
                 label="Add Node..."
                 onClick={() => {
-                  window.dispatchEvent(new CustomEvent('archcanvas:open-palette'));
+                  sendToCanvas(session, { type: 'open-palette' });
                   onClose();
                 }}
               />
               <MenuItem
                 label="Create Subsystem..."
                 onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
-                  );
+                  sendToCanvas(session, { type: 'open-palette', mode: 'subsystem' });
                   onClose();
                 }}
               />
               <MenuItem
                 label="Auto Layout"
                 onClick={() => {
-                  window.dispatchEvent(new CustomEvent('archcanvas:auto-layout'));
+                  sendToCanvas(session, { type: 'auto-layout' });
                   onClose();
                 }}
               />
