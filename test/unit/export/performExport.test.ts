@@ -34,7 +34,7 @@ describe('performExport — markdown', () => {
 
     const session = sessionWithCanvas('TestProject', mockCanvas);
 
-    const result = await performExport(session, { format: 'markdown' });
+    const result = await performExport(session, { format: 'markdown' }, document.body);
 
     expect(result.filename).toBe('TestProject.md');
     expect(result.mimeType).toBe('text/markdown');
@@ -55,7 +55,7 @@ describe('performExport — markdown', () => {
 
     // Single invocation — check both type and message
     try {
-      await performExport(session, { format: 'markdown' });
+      await performExport(session, { format: 'markdown' }, document.body);
       // Should not reach here
       expect.unreachable('Expected ExportError to be thrown');
     } catch (err) {
@@ -68,7 +68,7 @@ describe('performExport — markdown', () => {
   it('throws ExportError when no canvas is loaded', async () => {
     const session = fakeSession({ project: null, getCanvas: () => undefined });
 
-    await expect(performExport(session, { format: 'markdown' })).rejects.toThrow(ExportError);
+    await expect(performExport(session, { format: 'markdown' }, document.body)).rejects.toThrow(ExportError);
   });
 
   it('sanitizes project name for filename', async () => {
@@ -82,7 +82,7 @@ describe('performExport — markdown', () => {
 
     const session = sessionWithCanvas('My Project / v2', mockCanvas);
 
-    const result = await performExport(session, { format: 'markdown' });
+    const result = await performExport(session, { format: 'markdown' }, document.body);
     expect(result.filename).toBe('My_Project___v2.md');
     expect(result.filename).not.toContain('/');
     expect(result.filename).not.toContain(' ');
@@ -95,7 +95,7 @@ describe('performExport — markdown', () => {
 
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await performExport(session, { format: 'pdf' as any });
+      await performExport(session, { format: 'pdf' as any }, document.body);
       expect.unreachable('Expected ExportError to be thrown');
     } catch (err) {
       expect(err).toBeInstanceOf(ExportError);
@@ -115,7 +115,7 @@ describe('performExport — markdown', () => {
       }),
     });
 
-    const result = await performExport(session, { format: 'markdown' });
+    const result = await performExport(session, { format: 'markdown' }, document.body);
     expect(result.filename).toBe('architecture.md');
   });
 });

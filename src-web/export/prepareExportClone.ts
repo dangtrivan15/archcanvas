@@ -21,7 +21,7 @@ import { embedFonts } from './embedFonts';
 import { filterGhostElements } from './domUtils';
 
 export interface ExportClone {
-  /** The wrapper element appended to document.body */
+  /** The wrapper element, appended to the container the clone is measured in */
   wrapper: HTMLElement;
   /** The cloned viewport element inside the wrapper (pass to renderToSvgString) */
   viewport: HTMLElement;
@@ -34,11 +34,13 @@ export interface ExportClone {
  *
  * The returned `viewport` element has all styles inlined, pseudo-elements
  * materialized, and fonts embedded. Pass it to `renderToSvgString()`.
+ * It is measured in `container`: the guest's pop-up parent.
  *
  * **Important:** Always call `cleanup()` when done (use a `finally` block).
  */
 export async function prepareExportClone(
   originalViewport: HTMLElement,
+  container: HTMLElement,
 ): Promise<ExportClone> {
   // 1. Deep clone
   const clone = originalViewport.cloneNode(true) as HTMLElement;
@@ -69,7 +71,7 @@ export async function prepareExportClone(
   await embedFonts(wrapper);
 
   wrapper.appendChild(clone);
-  document.body.appendChild(wrapper);
+  container.appendChild(wrapper);
 
   return {
     wrapper,

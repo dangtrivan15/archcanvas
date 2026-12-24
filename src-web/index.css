@@ -230,8 +230,8 @@ body {
 }
 
 /* Prevent native text selection during pointer drag (WebKit) */
-body.dragging,
-body.dragging * {
+[data-type-drag],
+[data-type-drag] * {
   -webkit-user-select: none !important;
   user-select: none !important;
 }

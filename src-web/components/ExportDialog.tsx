@@ -6,6 +6,7 @@ import { useUiStore } from '@/store/uiStore';
 import { exportAndSave, ExportError } from '@/export';
 import type { ExportFormat } from '@/export';
 import { useSession } from '@/session';
+import { popupParent, useGuest } from '@/guest';
 import { popIn } from '@/lib/motion';
 
 const FORMAT_OPTIONS: Array<{ value: ExportFormat; icon: typeof FileCode; label: string; description: string }> = [
@@ -15,6 +16,7 @@ const FORMAT_OPTIONS: Array<{ value: ExportFormat; icon: typeof FileCode; label:
 
 export function ExportDialog() {
   const session = useSession();
+  const guest = useGuest();
   const open = useUiStore((s) => s.showExportDialog);
   const close = useUiStore((s) => s.closeExportDialog);
 
@@ -28,7 +30,7 @@ export function ExportDialog() {
     setExporting(true);
     setError(null);
     try {
-      const saved = await exportAndSave(session, { format });
+      const saved = await exportAndSave(session, { format }, popupParent(guest));
       if (saved) {
         close();
       }

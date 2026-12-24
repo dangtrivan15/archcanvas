@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession } from '@/session';
+import { useGuest } from '@/guest';
 import { useRegistryStore } from '@/store/registryStore';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { startDrag, isDragging } from '@/lib/pointerDrag';
@@ -24,6 +25,7 @@ export function NodeTypeOverlay({
   onMouseLeave,
 }: NodeTypeOverlayProps) {
   const session = useSession();
+  const guest = useGuest();
   const [filter, setFilter] = useState('');
   const registry = useRegistryStore((s) => s.registry);
 
@@ -57,9 +59,9 @@ export function NodeTypeOverlay({
       if (e.button !== 0) return; // left click only
       e.preventDefault(); // prevent native text selection (WebKit)
       onPin(true);
-      startDrag(session, typeKey, displayName, e.nativeEvent);
+      startDrag(session, guest, typeKey, displayName, e.nativeEvent);
     },
-    [onPin, session],
+    [onPin, session, guest],
   );
 
   if (!visible) return null;

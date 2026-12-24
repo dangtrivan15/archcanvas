@@ -13,15 +13,16 @@ export { ExportError } from './types';
  * Perform a canvas export in the requested format.
  *
  * Returns the export result (data + suggested filename + MIME type).
+ * An image is measured in `container`, the guest's pop-up parent; text needs none.
  * Throws ExportError on failure.
  */
-export async function performExport(session: Session, options: ExportOptions): Promise<ExportResult> {
+export async function performExport(session: Session, options: ExportOptions, container: HTMLElement): Promise<ExportResult> {
   const projectName = session.file.getState().project?.root.data.project?.name ?? 'architecture';
   const safeName = projectName.replace(/[^a-zA-Z0-9_-]/g, '_');
 
   switch (options.format) {
     case 'svg': {
-      const blob = await exportSvg(session);
+      const blob = await exportSvg(session, container);
       return {
         data: blob,
         filename: `${safeName}.svg`,
@@ -66,8 +67,8 @@ export async function performExport(session: Session, options: ExportOptions): P
  * Returns true if saved successfully, false if the user cancelled.
  * Throws ExportError on export failure.
  */
-export async function exportAndSave(session: Session, options: ExportOptions): Promise<boolean> {
-  const result = await performExport(session, options);
+export async function exportAndSave(session: Session, options: ExportOptions, container: HTMLElement): Promise<boolean> {
+  const result = await performExport(session, options, container);
   const saver = createFileSaver();
 
   const filters = getFilters(options.format);

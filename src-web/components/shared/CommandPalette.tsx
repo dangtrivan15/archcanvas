@@ -44,6 +44,7 @@ import { useDiffStore } from '@/store/diffStore';
 import { toggleDiffOverlay } from '@/session/gitDiff';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
 import { useSession, type Session } from '@/session';
+import { popupParent, useGuest, type Guest } from '@/guest';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
@@ -186,23 +187,23 @@ function createActionProvider(category: string, actions: ActionDef[]): PalettePr
 // Action definitions by category
 // ---------------------------------------------------------------------------
 
-function exportAction(session: Session, format: 'svg' | 'markdown'): () => void {
+function exportAction(session: Session, guest: Guest, format: 'svg' | 'markdown'): () => void {
   return () => {
-    import('@/export').then(({ exportAndSave }) => exportAndSave(session, { format })).catch((err) => {
+    import('@/export').then(({ exportAndSave }) => exportAndSave(session, { format }, popupParent(guest))).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   };
 }
 
-function fileActions(session: Session): ActionDef[] {
+function fileActions(session: Session, guest: Guest): ActionDef[] {
   return [
     { id: 'action:open', title: 'Open…', shortcut: '⌘O', icon: FolderOpen, category: 'File', execute: () => useOpenStore.getState().open() },
     { id: 'action:save', title: 'Save', shortcut: '⌘S', icon: Save, category: 'File', execute: () => session.file.getState().save() },
     { id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
     { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },
-    { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: exportAction(session, 'svg') },
-    { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: exportAction(session, 'markdown') },
+    { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: exportAction(session, guest, 'svg') },
+    { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: exportAction(session, guest, 'markdown') },
   ];
 }
 
@@ -404,9 +405,10 @@ interface Providers {
 
 /**
  * Every provider reads and writes `session` when it searches or is chosen, never when it is built,
- * so one set serves a session for as long as the session lives.
+ * so one set serves a session for as long as the session lives. An export measures its image in
+ * `guest`'s pop-up parent.
  */
-function buildProviders(session: Session): Providers {
+function buildProviders(session: Session, guest: Guest): Providers {
   const nodeSearch = nodeSearchProvider(session);
   const nodeType = nodeTypeProvider(session);
   const entity = entityProvider(session);
@@ -417,7 +419,7 @@ function buildProviders(session: Session): Providers {
     entity,
     scope,
     actions: [
-      createActionProvider('File', fileActions(session)),
+      createActionProvider('File', fileActions(session, guest)),
       createActionProvider('Edit', editActions(session)),
       createActionProvider('View', viewActions(session)),
       createActionProvider('Tool', toolActions(session)),
@@ -464,6 +466,7 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onClose, initialInput = '', mode = 'default', onSelectSubsystemType }: CommandPaletteProps) {
   const session = useSession();
+  const guest = useGuest();
   const [inputValue, setInputValue] = useState('');
   const diffAvailable = useDiffStore((s) => s.available);
   const writable = useProjectWritable();
@@ -490,7 +493,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose],
   );
 
-  const all = useMemo(() => buildProviders(session), [session]);
+  const all = useMemo(() => buildProviders(session, guest), [session, guest]);
   const pinProvider = createActionProvider('Base project', pinActions(session));
 
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, all, pinProvider);

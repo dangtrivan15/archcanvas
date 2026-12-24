@@ -10,9 +10,10 @@ import { renderToSvgString } from './buildSvgString';
  * Pre-processes the DOM before capture: clones the viewport, inlines all
  * computed styles (resolving CSS variables, color-mix(), Tailwind @layer),
  * materializes pseudo-elements, and embeds fonts as base64. Then wraps
- * the self-contained clone in a foreignObject SVG document.
+ * the self-contained clone in a foreignObject SVG document. The clone is
+ * measured in `container`, the guest's pop-up parent.
  */
-export async function exportSvg(session: Session): Promise<Blob> {
+export async function exportSvg(session: Session, container: HTMLElement): Promise<Blob> {
   const originalViewport = session.view.canvasElement?.querySelector(
     '.react-flow__viewport',
   ) as HTMLElement | null | undefined;
@@ -24,7 +25,7 @@ export async function exportSvg(session: Session): Promise<Blob> {
     );
   }
 
-  const exportClone = await prepareExportClone(originalViewport);
+  const exportClone = await prepareExportClone(originalViewport, container);
 
   try {
     const svgText = renderToSvgString(exportClone.viewport, {
