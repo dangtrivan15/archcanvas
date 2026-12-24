@@ -9,7 +9,11 @@ import { watchWindowControls } from "./platform/windowControls";
 import { CurrentSessionProvider } from "./shell/CurrentSessionProvider";
 import { replaceSession } from "./shell/currentSession";
 import { useUiStore } from "./store/uiStore";
+import { startWebsiteTheme } from "./shell/websiteTheme";
 import "./index.css";
+
+// The theme goes on <html> before the first render (the pre-paint script has already painted it in <head>).
+startWebsiteTheme();
 
 watchForAppUpdates(() => useUiStore.setState({ appUpdated: true }));
 registerServiceWorker();

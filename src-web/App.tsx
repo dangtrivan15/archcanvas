@@ -35,7 +35,6 @@ import { InstallNodeDefDialog } from '@/components/InstallNodeDefDialog';
 import { PublishNodeDefDialog } from '@/components/PublishNodeDefDialog';
 import { useAuthStore } from '@/store/authStore';
 import { forgetAiKeys } from '@/core/forgetAiKeys';
-import '@/store/themeStore'; // side-effect: applies theme on import
 
 enablePatches();
 

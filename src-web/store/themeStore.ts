@@ -1,25 +1,34 @@
 import { create } from 'zustand';
-import { findPalette } from '@/core/theme/palettes';
-import { applyTheme, resolveMode, subscribeToSystemMode, applyLayoutSizing } from '@/core/theme/applyTheme';
+import { resolveMode } from '@/core/theme/applyTheme';
 import { LAYOUT_PROFILES, type LayoutProfileId, type StatusBarDensity } from '@/core/theme/layoutProfiles';
 import { useUiStore } from '@/store/uiStore';
 
-type Mode = 'light' | 'dark' | 'system';
-
-const STORAGE_KEY = 'archcanvas:theme';
+export type Mode = 'light' | 'dark' | 'system';
 
 /** Clamp uiScale to valid range [80, 150]. */
-function clampScale(value: number): number {
+export function clampScale(value: number): number {
   return Math.min(150, Math.max(80, value));
 }
 
-interface ThemeState {
+interface ThemeFields {
   palette: string;
   mode: Mode;
   uiScale: number;
   statusBarDensity: StatusBarDensity;
   toolbarButtonSize: number;
   nodeTextScale: number;
+}
+
+export const THEME_DEFAULTS: ThemeFields = {
+  palette: 'rose-pine',
+  mode: 'light',
+  uiScale: 100,
+  statusBarDensity: 'comfortable',
+  toolbarButtonSize: 36,
+  nodeTextScale: 1,
+};
+
+interface ThemeState extends ThemeFields {
   setPalette: (palette: string) => void;
   setMode: (mode: Mode) => void;
   setUiScale: (uiScale: number) => void;
@@ -28,111 +37,20 @@ interface ThemeState {
   getResolvedMode: () => 'light' | 'dark';
 }
 
-function loadPersistedState(): {
-  palette: string; mode: Mode; uiScale: number; statusBarDensity: StatusBarDensity;
-  toolbarButtonSize: number; nodeTextScale: number;
-} {
-  const defaults = {
-    palette: 'rose-pine' as string,
-    mode: 'light' as Mode,
-    uiScale: 100,
-    statusBarDensity: 'comfortable' as StatusBarDensity,
-    toolbarButtonSize: 36,
-    nodeTextScale: 1,
-  };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw);
-
-    // Legacy migration: textSize → uiScale
-    // Map each old size to its closest uiScale so users see minimal visual change.
-    // Old sizes: small=13px, medium=15px, large=17px; formula: (px/16)*100
-    const LEGACY_TEXT_SIZE_MAP: Record<string, number> = { small: 80, medium: 95, large: 105 };
-    let uiScale = defaults.uiScale;
-    if (typeof parsed.uiScale === 'number') {
-      uiScale = clampScale(parsed.uiScale);
-    } else if (typeof parsed.textSize === 'string') {
-      uiScale = LEGACY_TEXT_SIZE_MAP[parsed.textSize] ?? 100;
-    }
-
-    return {
-      palette: typeof parsed.palette === 'string' ? parsed.palette : defaults.palette,
-      mode: ['light', 'dark', 'system'].includes(parsed.mode) ? parsed.mode : defaults.mode,
-      uiScale,
-      statusBarDensity: ['compact', 'comfortable', 'expanded'].includes(parsed.statusBarDensity) ? parsed.statusBarDensity : defaults.statusBarDensity,
-      toolbarButtonSize: typeof parsed.toolbarButtonSize === 'number' && parsed.toolbarButtonSize > 0
-        ? parsed.toolbarButtonSize
-        : defaults.toolbarButtonSize,
-      nodeTextScale: typeof parsed.nodeTextScale === 'number' && parsed.nodeTextScale > 0
-        ? parsed.nodeTextScale
-        : defaults.nodeTextScale,
-    };
-  } catch {
-    return defaults;
-  }
-}
-
-function persistTheme(state: {
-  palette: string; mode: Mode; uiScale: number; statusBarDensity: StatusBarDensity;
-  toolbarButtonSize: number; nodeTextScale: number;
-}) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      palette: state.palette,
-      mode: state.mode,
-      uiScale: state.uiScale,
-      statusBarDensity: state.statusBarDensity,
-      toolbarButtonSize: state.toolbarButtonSize,
-      nodeTextScale: state.nodeTextScale,
-    }));
-  } catch {
-    // localStorage full or unavailable — ignore
-  }
-}
-
-function applyThemeFromStore(state: {
-  palette: string; mode: Mode; uiScale: number;
-  toolbarButtonSize: number; nodeTextScale: number;
-}) {
-  const palette = findPalette(state.palette);
-  const resolved = resolveMode(state.mode);
-  applyTheme(palette, resolved, state.uiScale);
-  applyLayoutSizing(state);
-}
-
-const initial = loadPersistedState();
-
+/**
+ * The theme's state alone. Whoever hosts the app decides where it is stored and which element it is
+ * applied to (the website does both in shell/websiteTheme).
+ */
 export const useThemeStore = create<ThemeState>((set, get) => ({
-  ...initial,
+  ...THEME_DEFAULTS,
 
-  setPalette: (palette) => {
-    set({ palette });
-    const s = get();
-    persistTheme(s);
-    applyThemeFromStore(s);
-  },
+  setPalette: (palette) => set({ palette }),
 
-  setMode: (mode) => {
-    set({ mode });
-    const s = get();
-    persistTheme(s);
-    applyThemeFromStore(s);
-  },
+  setMode: (mode) => set({ mode }),
 
-  setUiScale: (uiScale) => {
-    set({ uiScale: clampScale(uiScale) });
-    const s = get();
-    persistTheme(s);
-    applyThemeFromStore(s);
-  },
+  setUiScale: (uiScale) => set({ uiScale: clampScale(uiScale) }),
 
-  setStatusBarDensity: (statusBarDensity) => {
-    set({ statusBarDensity });
-    const s = get();
-    persistTheme(s);
-    // No applyTheme call — density is component-level, not theme-level
-  },
+  setStatusBarDensity: (statusBarDensity) => set({ statusBarDensity }),
 
   applyLayoutProfile: (profileId) => {
     const profile = LAYOUT_PROFILES[profileId];
@@ -144,36 +62,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     });
     // Cross-store: update sidebar width
     useUiStore.getState().setSidebarWidthPreset(profile.sidebarWidthPreset);
-    const s = get();
-    persistTheme(s);
-    applyThemeFromStore(s);
   },
 
   getResolvedMode: () => resolveMode(get().mode),
 }));
-
-// Apply theme on module load (side effect)
-applyThemeFromStore(useThemeStore.getState());
-
-// System mode listener lifecycle
-let systemUnsub: (() => void) | null = null;
-
-function updateSystemListener() {
-  // Clean up previous
-  systemUnsub?.();
-  systemUnsub = null;
-
-  const { mode } = useThemeStore.getState();
-  if (mode === 'system') {
-    systemUnsub = subscribeToSystemMode(() => {
-      applyThemeFromStore(useThemeStore.getState());
-    });
-  }
-}
-
-updateSystemListener();
-useThemeStore.subscribe((state, prev) => {
-  if (state.mode !== prev.mode) {
-    updateSystemListener();
-  }
-});

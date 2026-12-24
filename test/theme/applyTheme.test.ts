@@ -67,40 +67,55 @@ describe('applyTheme', () => {
   });
 
   it('sets --color-background on html', () => {
-    applyTheme(archcanvas, 'dark', 100);
+    applyTheme(document.documentElement, archcanvas, 'dark', 100);
     expect(document.documentElement.style.getPropertyValue('--color-background')).toBe(archcanvas.dark.background);
   });
 
   it('sets --color-node-bg on html', () => {
-    applyTheme(archcanvas, 'light', 100);
+    applyTheme(document.documentElement, archcanvas, 'light', 100);
     expect(document.documentElement.style.getPropertyValue('--color-node-bg')).toBe(archcanvas.light.nodeBg);
   });
 
   it('sets font-size for scale 80', () => {
-    applyTheme(archcanvas, 'dark', 80);
+    applyTheme(document.documentElement, archcanvas, 'dark', 80);
     expect(document.documentElement.style.fontSize).toBe('12.8px');
   });
 
   it('sets font-size for scale 100 (default)', () => {
-    applyTheme(archcanvas, 'dark', 100);
+    applyTheme(document.documentElement, archcanvas, 'dark', 100);
     expect(document.documentElement.style.fontSize).toBe('16px');
   });
 
   it('sets font-size for scale 150', () => {
-    applyTheme(archcanvas, 'dark', 150);
+    applyTheme(document.documentElement, archcanvas, 'dark', 150);
     expect(document.documentElement.style.fontSize).toBe('24px');
   });
 
   it('marks html as dark (data-mode and color-scheme) so dark: follows the app', () => {
-    applyTheme(archcanvas, 'dark', 100);
+    applyTheme(document.documentElement, archcanvas, 'dark', 100);
     expect(document.documentElement.dataset.mode).toBe('dark');
     expect(document.documentElement.style.colorScheme).toBe('dark');
   });
 
   it('marks html as light (data-mode and color-scheme) so dark: follows the app', () => {
-    applyTheme(archcanvas, 'light', 100);
+    applyTheme(document.documentElement, archcanvas, 'light', 100);
     expect(document.documentElement.dataset.mode).toBe('light');
     expect(document.documentElement.style.colorScheme).toBe('light');
+  });
+});
+
+describe('applyTheme on a given element', () => {
+  it('writes on a detached div and leaves <html> untouched', () => {
+    document.documentElement.removeAttribute('style');
+    document.documentElement.removeAttribute('data-mode');
+    const el = document.createElement('div');
+    applyTheme(el, archcanvas, 'dark', 120);
+    expect(el.style.getPropertyValue('--color-background')).toBe(archcanvas.dark.background);
+    expect(el.dataset.mode).toBe('dark');
+    expect(el.style.colorScheme).toBe('dark');
+    expect(el.style.fontSize).toBe('19.2px');
+    expect(document.documentElement.hasAttribute('style')).toBe(false);
+    expect(document.documentElement.hasAttribute('data-mode')).toBe(false);
   });
 });
 
