@@ -1,8 +1,11 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import '@/shell/windowHooks';
-import { currentSession, replaceSession } from '@/shell/currentSession';
+import { installWindowHooks } from '@/shell/windowHooks';
+import { currentSession, replaceSession, subscribeCurrentSession } from '@/shell/currentSession';
+import { useUiStore } from '@/store/uiStore';
+import { useRegistryStatusStore } from '@/shell/registryService';
+import { getServiceWorkerSignals } from '@/shell/serviceWorker';
 
 const HOOKS = {
   fileStore: 'file',
@@ -13,6 +16,7 @@ const HOOKS = {
   registryStore: 'types',
 } as const;
 
+beforeAll(() => installWindowHooks());
 afterEach(() => currentSession().dispose());
 
 const hook = (name: string) => (window as unknown as Record<string, unknown>)[`__archcanvas_${name}__`];
@@ -24,6 +28,14 @@ describe('window hooks', () => {
 
   it('registryStore reads the types store', () => {
     expect(hook('registryStore')).toBe(currentSession().types);
+  });
+
+  it('the website-wide hooks name the store and the signals themselves', () => {
+    expect(hook('uiStore')).toBe(useUiStore);
+    expect(hook('registryStatus')).toBe(useRegistryStatusStore);
+    expect(hook('serviceWorker')).toBe(getServiceWorkerSignals);
+    expect(hook('subscribeSession')).toBe(subscribeCurrentSession);
+    expect(typeof hook('canvasCommand')).toBe('function');
   });
 
   it('follow a replaced session', () => {

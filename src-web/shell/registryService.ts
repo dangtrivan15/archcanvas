@@ -50,7 +50,7 @@ interface RegistryStatusState {
 export const useRegistryStatusStore = create<RegistryStatusState>((set, get) => ({
   remoteStatus: 'unknown',
   communityTotalCount: 0,
-  pinnedVersions: loadPinnedVersions(),
+  pinnedVersions: new Map(),
 
   fetchRemoteRegistryStatus: async (signal?: AbortSignal) => {
     set({ remoteStatus: 'checking' });
@@ -94,11 +94,12 @@ function pollStatus(): void {
 }
 
 /**
- * Starts the service, once per page: the status poll runs from now, as it does while no project is
- * open, and each project's types load in the website's current session starts or stops the network
- * work. Returns the function that stops it.
+ * Starts the service, once per page: the dismissed updates saved earlier are read, the status poll runs from
+ * now, as it does while no project is open, and each project's types load in the website's current session
+ * starts or stops the network work. Returns the function that stops it.
  */
 export function startRegistryService(): () => void {
+  useRegistryStatusStore.setState({ pinnedVersions: loadPinnedVersions() });
   pollStatus();
   let unwatch = watchTypes(currentSession());
   // A swap moves the watch to the new session and asks the registry nothing: the poll stays as the last
@@ -239,9 +240,4 @@ export async function syncOfficialNodeDefs(session: Session, fs: FileSystem, sig
   if (changed) {
     await types.getState().reloadProjectLocal(fs);
   }
-}
-
-// Expose for E2E tests
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_registryStatus__ = useRegistryStatusStore;
 }

@@ -291,12 +291,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   closePublishNodeDefDialog: () => set({ showPublishNodeDefDialog: false, pendingPublish: null }),
 }));
 
-// Expose for E2E tests
-if (typeof window !== 'undefined') {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (window as any).__archcanvas_uiStore__ = useUiStore;
-}
-
 /**
  * Keeps `rightPanelOverlay` to the box's width (the window's, on the website), from now until the returned function is called.
  *

@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import { useProjectWritable } from '@/store/editGate';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
-import { getServiceWorkerSignals, subscribeServiceWorker } from '@/shell/serviceWorker';
 
 /** Shown, as the reason, on anything that only works with a connection while offline. */
 export const NEEDS_CONNECTION = 'Needs a connection';
@@ -15,20 +14,12 @@ interface ConnectivityState {
   updateWaiting: boolean;
 }
 
-const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
-
+/** Plain state: the shell's `watchConnectivity()` feeds it. */
 export const useConnectivityStore = create<ConnectivityState>(() => ({
-  online: browserOnline(),
-  ...getServiceWorkerSignals(),
+  online: true,
+  startedFromCache: null,
+  updateWaiting: false,
 }));
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => useConnectivityStore.setState({ online: true }));
-  window.addEventListener('offline', () => useConnectivityStore.setState({ online: false }));
-  subscribeServiceWorker((s) =>
-    useConnectivityStore.setState({ startedFromCache: s.startedFromCache, updateWaiting: s.updateWaiting }),
-  );
-}
 
 /** For code outside React, read at the moment of use. */
 export const isOnline = (): boolean => useConnectivityStore.getState().online;
