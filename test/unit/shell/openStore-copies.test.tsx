@@ -136,6 +136,47 @@ describe('a copy failure', () => {
     renderInShell(<FileErrorBanner />);
     expect(screen.getByText('This copy is gone — pick the folder again')).toBeTruthy();
   });
+
+  it("over a project in its error state puts that state back, in the same session, with the failure on the card", async () => {
+    // A template that fails to apply leaves the project bound, in 'error' (the start screen's card).
+    const existing = new InMemoryFileSystem('Existing');
+    existing.seed({ 'archcanvas/main.yaml': SHOP });
+    await currentSession().file.getState().openProject(memorySource(existing));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(existing, 'writeFile').mockRejectedValue(new Error('Read-only volume.'));
+    const { unmount } = renderInShell(<TemplatePickerDialogWrapper />);
+    fireEvent.click(screen.getByText('Pick template'));
+    await waitFor(() => expect(currentSession().file.getState().status).toBe('error'));
+    expect(currentSession().file.getState().error).toBe('Failed to apply template: Read-only volume.');
+    unmount();
+    const before = currentSession();
+    const statuses: string[] = [];
+    before.file.subscribe((s, prev) => {
+      if (s.status !== prev.status) statuses.push(s.status);
+    });
+    // The copy is made; opening it fails, before any swap.
+    setSnapshotStore({
+      ...createSnapshotStore({ root: async () => memorySnapshotRoot(root), meta, ensure: { fetch: offline, tokenFor: async () => undefined } }),
+      open: () => Promise.reject(new Error('disk gone')),
+    });
+
+    await useOpenStore.getState().pickCopy(shopFolder());
+
+    // Positive control: the copy did put the screen in 'loading'; the failure put 'error' back.
+    expect(statuses).toEqual(['loading', 'error']);
+    expect(currentSession()).toBe(before);
+    expect(before.disposed).toBe(false);
+    expect(before.file.getState().status).toBe('error');
+    expect(before.file.getState().fs).not.toBeNull();
+    // The copy's start cleared the session's own message, as a load starting does: the card says what failed now.
+    expect(before.file.getState().error).toBeNull();
+    expect(useOpenStore.getState()).toMatchObject({ error: "Couldn't open the copy: disk gone", errorCard: true });
+    renderInShell(<App />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load project');
+    expect(alert).toHaveTextContent("Couldn't open the copy: disk gone");
+    expect(screen.queryByTestId('main-canvas')).toBeNull();
+  });
 });
 
 describe('onboarding', () => {
