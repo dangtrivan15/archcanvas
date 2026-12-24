@@ -33,6 +33,17 @@ const untitled = (): ReactElement => (
   </Dialog>
 );
 
+const noDescription = (): ReactElement => (
+  <AlertDialog defaultOpen>
+    <AlertDialogContent data-testid="content">
+      <AlertDialogTitle>Delete</AlertDialogTitle>
+    </AlertDialogContent>
+  </AlertDialog>
+);
+
+/** AlertDialog's own warning. Radix's Dialog under it also words its own, so a description-less AlertDialog logs both. */
+const alertDescriptionWarnings = () => warn.mock.calls.filter((args: unknown[]) => String(args[0]).includes('requires a description')).length;
+
 let error: ReturnType<typeof vi.spyOn>;
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -45,7 +56,9 @@ afterEach(() => {
 });
 
 const titleWarnings = () => error.mock.calls.filter((args: unknown[]) => String(args[0]).includes('requires a `DialogTitle`')).length;
-const descriptionWarnings = () => warn.mock.calls.filter((args: unknown[]) => String(args[0]).includes('Missing `Description`')).length;
+// Dialog words it "Missing `Description`", AlertDialog "requires a description".
+const descriptionWarnings = () =>
+  warn.mock.calls.filter((args: unknown[]) => /Missing `Description`|requires a description/.test(String(args[0]))).length;
 
 describe('Radix\'s accessibility warnings look in the content\'s own root', () => {
   describe.each(Object.keys(titled))('%s with a title and a description', (name) => {
@@ -70,11 +83,26 @@ describe('Radix\'s accessibility warnings look in the content\'s own root', () =
       const guest = mountEmbedGuest();
       renderInGuest(untitled(), { session: createTestSession(), guest });
       await waitFor(() => expect(titleWarnings()).toBe(1));
+      expect(descriptionWarnings()).toBe(0);
     });
 
     it('website guest: still warns', async () => {
       renderInSession(untitled(), createTestSession());
       await waitFor(() => expect(titleWarnings()).toBe(1));
+      expect(descriptionWarnings()).toBe(0);
+    });
+  });
+
+  describe('an AlertDialog with no description', () => {
+    it('embed: still warns', async () => {
+      const guest = mountEmbedGuest();
+      renderInGuest(noDescription(), { session: createTestSession(), guest });
+      await waitFor(() => expect(alertDescriptionWarnings()).toBe(1));
+    });
+
+    it('website guest: still warns', async () => {
+      renderInSession(noDescription(), createTestSession());
+      await waitFor(() => expect(alertDescriptionWarnings()).toBe(1));
     });
   });
 });

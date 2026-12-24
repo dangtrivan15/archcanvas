@@ -1,0 +1,15 @@
+diff --git a/node_modules/@radix-ui/react-alert-dialog/dist/index.mjs b/node_modules/@radix-ui/react-alert-dialog/dist/index.mjs
+index add0e0a..ca84556 100644
+--- a/node_modules/@radix-ui/react-alert-dialog/dist/index.mjs
++++ b/node_modules/@radix-ui/react-alert-dialog/dist/index.mjs
+@@ -130,7 +130,9 @@ Alternatively, you can use your own component as a description by assigning it a
+ 
+ For more information, see https://radix-ui.com/primitives/docs/components/alert-dialog`;
+   React.useEffect(() => {
+-    const hasDescription = document.getElementById(
++    // ArchCanvas patch: look the description up in the content's own root (a shadow root is not the document)
++    const root = contentRef.current?.getRootNode();
++    const hasDescription = (root instanceof ShadowRoot ? root : document).getElementById(
+       contentRef.current?.getAttribute("aria-describedby")
+     );
+     if (!hasDescription) console.warn(MESSAGE);

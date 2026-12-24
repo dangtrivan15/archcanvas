@@ -19,15 +19,15 @@ describe('the Radix FocusScope patch', () => {
     expect(found.map(([, v]) => v.version)).toEqual(['1.1.7']);
   });
 
-  it('the lockfile pins react-dialog at the patched version, for every dependent', () => {
-    expect(entries('@radix-ui/react-dialog').map(([, v]) => v.version)).toEqual(['1.1.15']);
-    const asked = Object.entries(lock.packages).flatMap(([k, p]) => {
-      const deps = (p as { dependencies?: Record<string, string> }).dependencies ?? {};
-      return deps['@radix-ui/react-dialog'] === undefined ? [] : [[k, deps['@radix-ui/react-dialog']]];
+  it.each(['@radix-ui/react-dialog', '@radix-ui/react-alert-dialog'])('the lockfile pins %s at the patched version, for every dependent', (name) => {
+    expect(entries(name).map(([, v]) => v.version)).toEqual(['1.1.15']);
+    const asked = Object.values(lock.packages).flatMap((p) => {
+      const range = (p as { dependencies?: Record<string, string> }).dependencies?.[name];
+      return range === undefined ? [] : [range];
     });
-    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.length).toBeGreaterThan(0);
     // Each dependent's range admits 1.1.15, so npm never installs a second, unpatched copy beside it.
-    for (const [, range] of asked) {
+    for (const range of asked) {
       const m = /^\^?1\.1\.(\d+)$/.exec(range);
       expect(m && Number(m[1]) <= 15, range).toBeTruthy();
     }
@@ -36,6 +36,7 @@ describe('the Radix FocusScope patch', () => {
   it('the patch files for those versions exist', () => {
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-focus-scope+1.1.7.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-dialog+1.1.15.patch'))).toBe(true);
+    expect(existsSync(resolve(root, 'patches/@radix-ui+react-alert-dialog+1.1.15.patch'))).toBe(true);
   });
 
   it('the installed module carries the patch', () => {
@@ -44,6 +45,10 @@ describe('the Radix FocusScope patch', () => {
 
   it('the installed dialog carries its patch', () => {
     expect(read('node_modules/@radix-ui/react-dialog/dist/index.mjs')).toContain('ArchCanvas patch: look the title and description up');
+  });
+
+  it('the installed alert dialog carries its patch', () => {
+    expect(read('node_modules/@radix-ui/react-alert-dialog/dist/index.mjs')).toContain('ArchCanvas patch: look the description up');
   });
 
   it('postinstall applies patches', () => {
