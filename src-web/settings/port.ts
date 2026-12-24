@@ -1,5 +1,5 @@
 // The workbench's layout settings, read and written through one port per page. Nothing here knows where they
-// are kept: the website's port keeps them in localStorage (shell/websiteSettings), a host's port in whatever
+// are kept: the website's port keeps them in the browser's storage (shell/websiteSettings), a host's port in whatever
 // it chooses. Before a port is installed the port is memory, so nothing is ever read or written elsewhere.
 // The embed contract (src-web/embed/contract.ts) will take over the declaration of `Settings`.
 import type { SidebarWidthPreset, StatusBarDensity } from '@/core/theme/layoutProfiles';

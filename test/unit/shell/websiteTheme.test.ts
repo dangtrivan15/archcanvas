@@ -22,7 +22,7 @@ function stubMatchMedia() {
 
 // applyLayoutProfile makes a cross-store call; the real uiStore is not under test here.
 vi.mock('@/store/uiStore', () => ({
-  useUiStore: { getState: () => ({ setSidebarWidthPreset: vi.fn() }) },
+  useUiStore: { getState: () => ({ setSidebarWidthPreset: vi.fn() }), setState: vi.fn() },
 }));
 
 function createMockStorage(): Storage {
@@ -129,6 +129,20 @@ describe('websiteTheme', () => {
       expect(html().style.getPropertyValue('--toolbar-button-size')).toBe('44px');
       expect(html().style.getPropertyValue('--node-text-scale')).toBe('1.167');
       expect(useThemeStore.getState().palette).toBe('catppuccin');
+    });
+
+    it('a stored size reaches <html> once settings are installed and the theme started (main.tsx order), and nothing is written', async () => {
+      const legacy = '{"palette":"nord","mode":"dark","textSize":"large","toolbarButtonSize":44,"nodeTextScale":1.167}';
+      seed(legacy);
+      const { installSettings } = await import('@/settings/install');
+      const { websiteSettings } = await import('@/shell/websiteSettings');
+      const setItem = vi.spyOn(mockStorage, 'setItem');
+      installSettings(websiteSettings());
+      start();
+      expect(html().style.getPropertyValue('--toolbar-button-size')).toBe('44px');
+      expect(html().style.getPropertyValue('--node-text-scale')).toBe('1.167');
+      expect(setItem).not.toHaveBeenCalled();
+      expect(mockStorage.getItem(STORAGE_KEY)).toBe(legacy);
     });
 
     it('(b) writes nothing to storage: a legacy value stays byte-identical', () => {

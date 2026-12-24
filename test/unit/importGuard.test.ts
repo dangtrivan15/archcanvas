@@ -54,3 +54,16 @@ describe('CSS imports', () => {
     expect(css.trimStart().startsWith(first[0])).toBe(true);
   });
 });
+
+// The website installs its settings port before its theme starts: installing seeds the theme store, and a theme
+// that was already started would save that seeding over the stored value.
+describe('main.tsx start order', () => {
+  it('installSettings( comes before startWebsiteTheme(', () => {
+    const body = readFileSync(join(SRC, 'main.tsx'), 'utf8').replace(/^import .*$/gm, '');
+    const install = body.indexOf('installSettings(');
+    const start = body.indexOf('startWebsiteTheme(');
+    expect(install, 'installSettings( is called').toBeGreaterThanOrEqual(0);
+    expect(start, 'startWebsiteTheme( is called').toBeGreaterThanOrEqual(0);
+    expect(install).toBeLessThan(start);
+  });
+});
