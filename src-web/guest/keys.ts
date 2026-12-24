@@ -5,21 +5,29 @@ export type EscapeRank = 'panel' | 'menu' | 'drag';
 
 const RANK: Record<EscapeRank, number> = { panel: 0, menu: 1, drag: 2 };
 
+/**
+ * A menu or a drag is drawn over whatever has focus (a canvas node, whose own Escape unselects it), so it is offered
+ * Escape in the capture phase, before that element hears it. The Key waits for the bubble phase.
+ */
+const IN_CAPTURE: Record<EscapeRank, boolean> = { panel: false, menu: true, drag: true };
+
 type KeyHandler = (e: KeyboardEvent) => void;
 
-/** Every key the workbench hears goes through its guest's one listener. */
+/** Every key the workbench hears goes through its guest's listeners. */
 export interface GuestKeys {
   /** Adds a shortcut handler. Handlers run in the order they were added. Returns its release. */
   listen(handler: KeyHandler): () => void;
   /**
    * Adds something Escape closes while it is drawn on top of everything else. `take` returns whether it used the
-   * Escape; one that declines leaves it to the handlers. Returns its release.
+   * Escape; one that declines leaves it to the handlers. A menu or a drag is offered it before the focused element
+   * hears it, the Key after. Returns its release.
    */
   pushEscape(rank: EscapeRank, take: (e: KeyboardEvent) => boolean): () => void;
 }
 
 interface Layer {
   rank: number;
+  inCapture: boolean;
   take: (e: KeyboardEvent) => boolean;
 }
 
@@ -30,13 +38,15 @@ function typedInField(e: KeyboardEvent): boolean {
 }
 
 /**
- * One `keydown` and one `keyup` listener on `target()`, in the bubble phase, attached while anything is registered.
- * On the window, stopping a key reaches nobody: the window ends its path.
+ * A `keydown` and a `keyup` listener on `target()` in the bubble phase, and a `keydown` listener on `root()` in the
+ * capture phase, attached while anything is registered. `root()` holds everything the workbench draws, so its capture
+ * listener runs after Radix's (on `document`, capture phase) and before any element inside. On the window, stopping
+ * a key reaches nobody: the window ends its path.
  */
-export function createGuestKeys(target: () => Window | HTMLElement): GuestKeys {
+export function createGuestKeys(target: () => Window | HTMLElement, root: () => HTMLElement): GuestKeys {
   const handlers: { run: KeyHandler }[] = [];
   const layers: Layer[] = [];
-  let attached: EventTarget | null = null;
+  let attached: { target: EventTarget; root: EventTarget } | null = null;
 
   const topLayer = (): Layer | undefined => {
     let top: Layer | undefined;
@@ -44,9 +54,20 @@ export function createGuestKeys(target: () => Window | HTMLElement): GuestKeys {
     return top;
   };
 
+  /** Only the top layer is offered Escape, and only in the pass its rank takes it in. */
+  const offerEscape = (e: KeyboardEvent, inCapture: boolean): boolean => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return false;
+    const top = topLayer();
+    return top?.inCapture === inCapture && top.take(e);
+  };
+
+  const onKeyDownCapture = (e: KeyboardEvent) => {
+    if (!offerEscape(e, true)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   const onKeyDown = (e: KeyboardEvent) => {
-    const took = e.key === 'Escape' && !e.defaultPrevented && (topLayer()?.take(e) ?? false);
-    if (took) e.preventDefault();
+    if (offerEscape(e, false)) e.preventDefault();
     else for (const handler of [...handlers]) handler.run(e);
     // A key the workbench handled, or typed into one of its fields, doesn't also act on the host page.
     if (e.defaultPrevented || typedInField(e)) e.stopPropagation();
@@ -58,17 +79,19 @@ export function createGuestKeys(target: () => Window | HTMLElement): GuestKeys {
   function register<T>(list: T[], entry: T): () => void {
     list.push(entry);
     if (!attached) {
-      attached = target();
-      attached.addEventListener('keydown', onKeyDown as EventListener);
-      attached.addEventListener('keyup', onKeyUp as EventListener);
+      attached = { target: target(), root: root() };
+      attached.root.addEventListener('keydown', onKeyDownCapture as EventListener, true);
+      attached.target.addEventListener('keydown', onKeyDown as EventListener);
+      attached.target.addEventListener('keyup', onKeyUp as EventListener);
     }
     return () => {
       const at = list.indexOf(entry);
       if (at < 0) return;
       list.splice(at, 1);
       if (attached && handlers.length + layers.length === 0) {
-        attached.removeEventListener('keydown', onKeyDown as EventListener);
-        attached.removeEventListener('keyup', onKeyUp as EventListener);
+        attached.root.removeEventListener('keydown', onKeyDownCapture as EventListener, true);
+        attached.target.removeEventListener('keydown', onKeyDown as EventListener);
+        attached.target.removeEventListener('keyup', onKeyUp as EventListener);
         attached = null;
       }
     };
@@ -76,6 +99,6 @@ export function createGuestKeys(target: () => Window | HTMLElement): GuestKeys {
 
   return {
     listen: (handler) => register(handlers, { run: handler }),
-    pushEscape: (rank, take) => register(layers, { rank: RANK[rank], take }),
+    pushEscape: (rank, take) => register(layers, { rank: RANK[rank], inCapture: IN_CAPTURE[rank], take }),
   };
 }

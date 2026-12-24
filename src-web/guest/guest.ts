@@ -22,10 +22,10 @@ let website: Guest | undefined;
 
 /** The website's guest, one per page. Built on the first call, so importing this module touches no page globals. */
 export function websiteGuest(): Guest {
-  website ??= { keyTarget: window, keys: createGuestKeys(() => window) };
+  website ??= { keyTarget: window, keys: createGuestKeys(() => window, () => document.documentElement) };
   return website;
 }
 
 export function createEmbedGuest(parts: EmbedParts): Guest {
-  return { keyTarget: parts.box, keys: createGuestKeys(() => parts.box) };
+  return { keyTarget: parts.box, keys: createGuestKeys(() => parts.box, () => parts.box) };
 }

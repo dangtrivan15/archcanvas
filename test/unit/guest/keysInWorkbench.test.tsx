@@ -176,6 +176,21 @@ describe.each(GUESTS)('keys in the workbench: $name guest', ({ mount }) => {
     expect(toggleLeftPanel).toHaveBeenCalledTimes(1);
   });
 
+  it('Escape closes the context menu before the focused element hears it; with no menu, the element hears it', () => {
+    const onClose = vi.fn();
+    const nodeKeys = vi.fn();
+    const node = <div key="node" data-testid="node" tabIndex={0} onKeyDown={nodeKeys} />;
+    const r = w.render(<>{[<Workbench key="workbench" />, menu(onClose), node]}</>);
+    get('node').focus();
+    press(get('node'), 'Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(nodeKeys).not.toHaveBeenCalled();
+
+    r.rerender(<>{[<Workbench key="workbench" />, node]}</>);
+    press(get('node'), 'Escape');
+    expect(nodeKeys).toHaveBeenCalledTimes(1);
+  });
+
   it('Escape in the workbench closes the context menu', () => {
     const onClose = vi.fn();
     w.render(

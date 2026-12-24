@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import { createGuestKeys, type EscapeRank } from '@/guest/keys';
-import { websiteGuest } from '@/guest';
+import { websiteGuest, type Guest } from '@/guest';
 import { mountEmbedGuest } from '../../helpers/guest';
 
 function key(type: 'keydown' | 'keyup', key: string): KeyboardEvent {
@@ -18,7 +18,7 @@ function keyTarget(): HTMLElement {
 describe('the key bus', () => {
   it('runs its handlers in the order they were added', () => {
     const el = keyTarget();
-    const keys = createGuestKeys(() => el);
+    const keys = createGuestKeys(() => el, () => el);
     const seen: string[] = [];
     keys.listen(() => seen.push('a'));
     keys.listen(() => seen.push('b'));
@@ -29,7 +29,7 @@ describe('the key bus', () => {
 
   it('still runs every handler when one releases itself during the key', () => {
     const el = keyTarget();
-    const keys = createGuestKeys(() => el);
+    const keys = createGuestKeys(() => el, () => el);
     const seen: string[] = [];
     const releaseA = keys.listen(() => {
       seen.push('a');
@@ -41,35 +41,45 @@ describe('the key bus', () => {
     expect(seen).toEqual(['a', 'b', 'b']);
   });
 
-  it('listens only while something is registered: one keydown and one keyup, in the bubble phase', () => {
-    const el = keyTarget();
-    const add = vi.spyOn(el, 'addEventListener');
-    const remove = vi.spyOn(el, 'removeEventListener');
+  it('listens only while something is registered: keydown and keyup on the target, keydown in the capture phase on the root', () => {
+    const root = keyTarget();
+    const el = document.createElement('div');
+    root.appendChild(el);
+    const spies = (on: HTMLElement) => ({ add: vi.spyOn(on, 'addEventListener'), remove: vi.spyOn(on, 'removeEventListener') });
+    const atRoot = spies(root);
+    const atTarget = spies(el);
     const target = vi.fn(() => el);
-    const keys = createGuestKeys(target);
+    const rootOf = vi.fn(() => root);
+    const keys = createGuestKeys(target, rootOf);
     expect(target).not.toHaveBeenCalled();
-    expect(add).not.toHaveBeenCalled();
+    expect(rootOf).not.toHaveBeenCalled();
+    expect(atRoot.add).not.toHaveBeenCalled();
+    expect(atTarget.add).not.toHaveBeenCalled();
 
     const releaseHandler = keys.listen(() => {});
     const releaseLayer = keys.pushEscape('panel', () => true);
-    expect(add.mock.calls.map(([type]) => type).sort()).toEqual(['keydown', 'keyup']);
-    expect(add.mock.calls.every(([, , options]) => options === undefined)).toBe(true);
+    const calls = (spy: typeof atRoot.add) => spy.mock.calls.map(([type, , options]) => `${type} ${options ?? 'bubble'}`);
+    expect(calls(atRoot.add)).toEqual(['keydown true']);
+    expect(calls(atTarget.add).sort()).toEqual(['keydown bubble', 'keyup bubble']);
 
     releaseHandler();
-    expect(remove).not.toHaveBeenCalled();
+    expect(atRoot.remove).not.toHaveBeenCalled();
+    expect(atTarget.remove).not.toHaveBeenCalled();
     releaseLayer();
-    expect(remove.mock.calls.map(([type, listener]) => [type, listener])).toEqual(add.mock.calls.map(([type, listener]) => [type, listener]));
+    for (const { add, remove } of [atRoot, atTarget]) expect(remove.mock.calls).toEqual(add.mock.calls);
 
     // A second release of the same entry is a no-op; a new registration listens again.
     releaseLayer();
-    expect(remove).toHaveBeenCalledTimes(2);
+    expect(atRoot.remove).toHaveBeenCalledTimes(1);
+    expect(atTarget.remove).toHaveBeenCalledTimes(2);
     keys.listen(() => {});
-    expect(add).toHaveBeenCalledTimes(4);
+    expect(atRoot.add).toHaveBeenCalledTimes(2);
+    expect(atTarget.add).toHaveBeenCalledTimes(4);
   });
 
   it('offers Escape to the highest rank, drag over menu over panel, and the newest first within a rank', () => {
     const el = keyTarget();
-    const keys = createGuestKeys(() => el);
+    const keys = createGuestKeys(() => el, () => el);
     const taken: string[] = [];
     const release = new Map<string, () => void>();
     const layer = (name: string, rank: EscapeRank) => {
@@ -93,7 +103,7 @@ describe('the key bus', () => {
 
   it('offers Escape to the top layer only: a decline lets the handlers run, a take skips them and marks the key handled', () => {
     const el = keyTarget();
-    const keys = createGuestKeys(() => el);
+    const keys = createGuestKeys(() => el, () => el);
     const below = vi.fn(() => true);
     const top = vi.fn(() => false);
     const handler = vi.fn();
@@ -121,15 +131,55 @@ describe('the key bus', () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
-  it('offers no layer an Escape that something below already handled', () => {
+  it('offers a menu or a drag Escape before the focused element hears it, and the Key after', () => {
+    const root = keyTarget();
+    const focused = document.createElement('button');
+    root.appendChild(focused);
+    const keys = createGuestKeys(() => root, () => root);
+    const order: string[] = [];
+    focused.addEventListener('keydown', () => order.push('focused'));
+    for (const rank of ['menu', 'drag'] as const) {
+      const release = keys.pushEscape(rank, () => {
+        order.push(rank);
+        return true;
+      });
+      const e = key('keydown', 'Escape');
+      focused.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(true);
+      release();
+    }
+    keys.pushEscape('panel', () => {
+      order.push('panel');
+      return true;
+    });
+    focused.dispatchEvent(key('keydown', 'Escape'));
+    expect(order).toEqual(['menu', 'drag', 'focused', 'panel']);
+  });
+
+  it('offers no layer an Escape that a Radix layer already handled', () => {
+    const el = keyTarget();
+    const radix = (e: KeyboardEvent) => e.preventDefault();
+    document.addEventListener('keydown', radix, true);
+    onTestFinished(() => document.removeEventListener('keydown', radix, true));
+    const keys = createGuestKeys(() => el, () => el);
+    const take = vi.fn(() => true);
+    const handler = vi.fn();
+    keys.pushEscape('drag', take);
+    keys.listen(handler);
+    el.dispatchEvent(key('keydown', 'Escape'));
+    expect(take).not.toHaveBeenCalled();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the Key no Escape that the focused element already handled', () => {
     const el = keyTarget();
     const field = document.createElement('button');
     el.appendChild(field);
     field.addEventListener('keydown', (e) => e.preventDefault());
-    const keys = createGuestKeys(() => el);
+    const keys = createGuestKeys(() => el, () => el);
     const take = vi.fn(() => true);
     const handler = vi.fn();
-    keys.pushEscape('drag', take);
+    keys.pushEscape('panel', take);
     keys.listen(handler);
     field.dispatchEvent(key('keydown', 'Escape'));
     expect(take).not.toHaveBeenCalled();
@@ -198,5 +248,32 @@ describe('keys going out', () => {
       'keydown x false',
       'keyup x false',
     ]);
+  });
+});
+
+describe("each guest's capture pass", () => {
+  it.each(['embed', 'website'])("%s: runs after Radix's document capture listener and before the focused element", (name) => {
+    const button = document.createElement('button');
+    let guest: Guest;
+    if (name === 'embed') {
+      const embed = mountEmbedGuest();
+      embed.app.appendChild(button);
+      guest = embed.guest;
+    } else {
+      document.body.appendChild(button);
+      onTestFinished(() => button.remove());
+      guest = websiteGuest();
+    }
+    const order: string[] = [];
+    const radix = () => order.push('radix');
+    document.addEventListener('keydown', radix, true);
+    onTestFinished(() => document.removeEventListener('keydown', radix, true));
+    button.addEventListener('keydown', () => order.push('focused'));
+    onTestFinished(guest.keys.pushEscape('menu', () => {
+      order.push('menu');
+      return true;
+    }));
+    button.dispatchEvent(key('keydown', 'Escape'));
+    expect(order).toEqual(['radix', 'menu']);
   });
 });
