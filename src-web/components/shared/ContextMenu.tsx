@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useProjectWritable } from '@/store/editGate';
+import { useGuest } from '@/guest';
 import type { CanvasNodeData, CanvasEdgeData } from '@/components/canvas/types';
 
 // ---------------------------------------------------------------------------
@@ -87,6 +88,7 @@ export function ContextMenu({
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const writable = useProjectWritable();
+  const guest = useGuest();
 
   // Close on click outside
   useEffect(() => {
@@ -99,18 +101,13 @@ export function ContextMenu({
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [onClose]);
 
-  // Close on Escape. Capture phase, and the event is consumed: Escape closes the menu
-  // and nothing else (the canvas Key, the selection), whichever mounted first.
+  // Escape closes the menu and nothing else (the canvas Key, the selection), whichever mounted first.
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
+    return guest.keys.pushEscape('menu', () => {
       onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+      return true;
+    });
+  }, [guest, onClose]);
 
   const { target, x, y } = menu;
 

@@ -4,6 +4,7 @@ import { useUiStore } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
 import { useSession } from '@/session';
 import { toggleDiffOverlay } from '@/session/gitDiff';
+import { deepActiveElement, useGuest } from '@/guest';
 
 /**
  * App-level keyboard shortcuts for persistence operations.
@@ -14,6 +15,7 @@ import { toggleDiffOverlay } from '@/session/gitDiff';
  */
 export function useAppKeyboard() {
   const session = useSession();
+  const guest = useGuest();
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -48,7 +50,7 @@ export function useAppKeyboard() {
 
       // Cmd+B → toggle left toolbar (skip in contentEditable to preserve bold)
       if (mod && (e.key === 'b' || e.key === 'B') && !e.shiftKey) {
-        const el = document.activeElement;
+        const el = deepActiveElement();
         if (!(el instanceof HTMLElement && el.contentEditable === 'true')) {
           e.preventDefault();
           useUiStore.getState().toggleLeftPanel();
@@ -112,7 +114,7 @@ export function useAppKeyboard() {
       }
 
       // C10.5: Don't fire persistence shortcuts in input/textarea/contentEditable
-      const el = document.activeElement;
+      const el = deepActiveElement();
       if (
         el instanceof HTMLInputElement ||
         el instanceof HTMLTextAreaElement ||
@@ -139,7 +141,6 @@ export function useAppKeyboard() {
       }
     };
 
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [session]);
+    return guest.keys.listen(handler);
+  }, [guest, session]);
 }
