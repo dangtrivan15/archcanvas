@@ -2,7 +2,6 @@
 // before the first render; importing the theme store does none of this.
 import { findPalette } from '@/core/theme/palettes';
 import { applyTheme, applyLayoutSizing, resolveMode, subscribeToSystemMode } from '@/core/theme/applyTheme';
-import type { StatusBarDensity } from '@/core/theme/layoutProfiles';
 import { THEME_DEFAULTS, clampScale, useThemeStore, type Mode } from '@/store/themeStore';
 
 export const THEME_STORAGE_KEY = 'archcanvas:theme';
@@ -11,17 +10,14 @@ interface StoredTheme {
   palette: string;
   mode: Mode;
   uiScale: number;
-  statusBarDensity: StatusBarDensity;
-  toolbarButtonSize: number;
-  nodeTextScale: number;
 }
 
-/** The saved theme, with a default for each field that is missing or invalid. */
+/** The saved palette, mode and UI scale, with a default for each that is missing or invalid. The layout fields are the settings port's. */
 export function readStoredTheme(storage: Storage): StoredTheme {
   const defaults = THEME_DEFAULTS;
   try {
     const raw = storage.getItem(THEME_STORAGE_KEY);
-    if (!raw) return { ...defaults };
+    if (!raw) return pick(defaults);
     const parsed = JSON.parse(raw);
 
     // Legacy migration: textSize → uiScale
@@ -39,35 +35,38 @@ export function readStoredTheme(storage: Storage): StoredTheme {
       palette: typeof parsed.palette === 'string' ? parsed.palette : defaults.palette,
       mode: ['light', 'dark', 'system'].includes(parsed.mode) ? parsed.mode : defaults.mode,
       uiScale,
-      statusBarDensity: ['compact', 'comfortable', 'expanded'].includes(parsed.statusBarDensity) ? parsed.statusBarDensity : defaults.statusBarDensity,
-      toolbarButtonSize: typeof parsed.toolbarButtonSize === 'number' && parsed.toolbarButtonSize > 0
-        ? parsed.toolbarButtonSize
-        : defaults.toolbarButtonSize,
-      nodeTextScale: typeof parsed.nodeTextScale === 'number' && parsed.nodeTextScale > 0
-        ? parsed.nodeTextScale
-        : defaults.nodeTextScale,
     };
   } catch {
-    return { ...defaults };
+    return pick(defaults);
   }
 }
 
+function pick(s: StoredTheme): StoredTheme {
+  return { palette: s.palette, mode: s.mode, uiScale: s.uiScale };
+}
+
+// Merged into what the key holds, so the layout fields the settings port keeps there (and any other) stay.
 function persist(state: StoredTheme): void {
   try {
+    let existing: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(localStorage.getItem(THEME_STORAGE_KEY) ?? 'null');
+      if (parsed && typeof parsed === 'object') existing = parsed;
+    } catch {
+      // corrupt: start over
+    }
     localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({
+      ...existing,
       palette: state.palette,
       mode: state.mode,
       uiScale: state.uiScale,
-      statusBarDensity: state.statusBarDensity,
-      toolbarButtonSize: state.toolbarButtonSize,
-      nodeTextScale: state.nodeTextScale,
     }));
   } catch {
     // localStorage full or unavailable — ignore
   }
 }
 
-function applyToPage(state: StoredTheme): void {
+function applyToPage(state: StoredTheme & { toolbarButtonSize: number; nodeTextScale: number }): void {
   const el = document.documentElement;
   applyTheme(el, findPalette(state.palette), resolveMode(state.mode), state.uiScale);
   applyLayoutSizing(el, state);

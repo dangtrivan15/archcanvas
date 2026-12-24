@@ -26,7 +26,8 @@ import { useSession } from '@/session';
 import { useGuest } from '@/guest';
 import { startRegistryService } from '@/shell/registryService';
 import { useFileStore } from '@/store/fileStore';
-import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout, watchBoxWidth } from '@/store/uiStore';
+import { useUiStore, SIDEBAR_WIDTH_PRESETS, watchBoxWidth } from '@/store/uiStore';
+import { saveSettings } from '@/settings/port';
 import { AppearanceDialog } from '@/components/AppearanceDialog';
 import { TemplatePickerDialogWrapper } from '@/components/templates/TemplatePickerDialogWrapper';
 import { ExportDialog } from '@/components/ExportDialog';
@@ -189,7 +190,7 @@ export function App() {
                 const prev = useUiStore.getState().leftPanelCollapsed;
                 useUiStore.setState({ leftPanelCollapsed: collapsed });
                 if (collapsed !== prev) {
-                  persistPanelLayout({ leftCollapsed: collapsed });
+                  saveSettings({ leftPanelCollapsed: collapsed });
                 }
               }}
             >
@@ -216,7 +217,7 @@ export function App() {
                     const prev = useUiStore.getState().rightPanelCollapsed;
                     useUiStore.setState({ rightPanelCollapsed: collapsed });
                     if (collapsed !== prev) {
-                      persistPanelLayout({ rightCollapsed: collapsed });
+                      saveSettings({ rightPanelCollapsed: collapsed });
                     }
                   }}
                 >

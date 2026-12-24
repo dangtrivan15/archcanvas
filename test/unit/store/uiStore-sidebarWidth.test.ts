@@ -1,19 +1,6 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-
-const STORAGE_KEY = 'archcanvas:sidebar-width';
-
-/** Simple in-memory localStorage mock */
-function createMockStorage(): Storage {
-  const store = new Map<string, string>();
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => { store.set(key, value); },
-    removeItem: (key: string) => { store.delete(key); },
-    clear: () => { store.clear(); },
-    get length() { return store.size; },
-    key: (index: number) => [...store.keys()][index] ?? null,
-  };
-}
+import { describe, it, expect, vi } from 'vitest';
+import { DEFAULT_SETTINGS } from '@/settings/port';
+import { recordingPort } from '../../helpers/settingsPort';
 
 import type { PanelImperativeHandle } from 'react-resizable-panels';
 
@@ -33,45 +20,36 @@ function mockPanelRef(collapsed = false): { current: PanelImperativeHandle } {
   };
 }
 
-let mockStorage: Storage;
+type Mods = { useUiStore: typeof import('@/store/uiStore').useUiStore; SIDEBAR_WIDTH_PRESETS: typeof import('@/store/uiStore').SIDEBAR_WIDTH_PRESETS; _resetPanelRefs: () => void };
+
+/** A fresh store, installed from a recording port holding `seed`. */
+async function setup(seed: import('@/settings/port').Settings = {}): Promise<Mods & { writes: ReturnType<typeof recordingPort>['writes'] }> {
+  vi.resetModules();
+  const ui = await import('@/store/uiStore');
+  const { installSettings } = await import('@/settings/install');
+  const { port, writes } = recordingPort(seed);
+  installSettings(port);
+  return { ...ui, writes };
+}
 
 describe('uiStore — sidebar width presets', () => {
-  beforeEach(() => {
-    mockStorage = createMockStorage();
-    vi.stubGlobal('localStorage', mockStorage);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.stubGlobal('localStorage', mockStorage);
-  });
-
   describe('defaults', () => {
-    it('defaults to standard when localStorage is empty', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+    it('defaults to standard when the port holds nothing', async () => {
+      const { useUiStore } = await setup();
       expect(useUiStore.getState().sidebarWidthPreset).toBe('standard');
     });
 
-    it('restores persisted preset from localStorage', async () => {
-      localStorage.setItem(STORAGE_KEY, 'wide');
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+    it('restores the preset the port holds', async () => {
+      const { useUiStore } = await setup({ sidebarWidth: 'wide' });
       expect(useUiStore.getState().sidebarWidthPreset).toBe('wide');
     });
 
-    it('falls back to standard for invalid persisted value', async () => {
-      localStorage.setItem(STORAGE_KEY, 'extra-wide');
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+    it('falls back to standard for an invalid value', async () => {
+      const { useUiStore } = await setup({ sidebarWidth: 'extra-wide' as never });
       expect(useUiStore.getState().sidebarWidthPreset).toBe('standard');
     });
 
-    it('falls back to standard for corrupt localStorage', async () => {
-      // Simulate localStorage.getItem throwing
-      const badStorage = createMockStorage();
-      badStorage.getItem = () => { throw new Error('quota exceeded'); };
-      vi.stubGlobal('localStorage', badStorage);
+    it('is standard before any port is installed, and the import saves nothing', async () => {
       vi.resetModules();
       const { useUiStore } = await import('@/store/uiStore');
       expect(useUiStore.getState().sidebarWidthPreset).toBe('standard');
@@ -79,17 +57,17 @@ describe('uiStore — sidebar width presets', () => {
   });
 
   describe('setSidebarWidthPreset', () => {
-    it('updates state and persists to localStorage', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+    it('updates state and saves the width', async () => {
+      const { useUiStore, writes } = await setup();
       useUiStore.getState().setSidebarWidthPreset('narrow');
       expect(useUiStore.getState().sidebarWidthPreset).toBe('narrow');
-      expect(localStorage.getItem(STORAGE_KEY)).toBe('narrow');
+      expect(writes).toHaveLength(1);
+      expect(writes[0].change).toEqual({ sidebarWidth: 'narrow' });
+      expect(writes[0].next).toEqual({ ...DEFAULT_SETTINGS, sidebarWidth: 'narrow' });
     });
 
     it('calls resize on the right panel ref', async () => {
-      vi.resetModules();
-      const { useUiStore, SIDEBAR_WIDTH_PRESETS } = await import('@/store/uiStore');
+      const { useUiStore, SIDEBAR_WIDTH_PRESETS } = await setup();
       const ref = mockPanelRef(false);
       useUiStore.getState().setRightPanelRef(ref);
       useUiStore.getState().setSidebarWidthPreset('wide');
@@ -97,18 +75,18 @@ describe('uiStore — sidebar width presets', () => {
     });
 
     it('expands a collapsed panel before resizing', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+      const { useUiStore, writes } = await setup();
       const ref = mockPanelRef(true);
       useUiStore.getState().setRightPanelRef(ref);
       useUiStore.getState().setSidebarWidthPreset('wide');
       expect(ref.current.isCollapsed()).toBe(false);
       expect(useUiStore.getState().rightPanelCollapsed).toBe(false);
+      // the expand is not saved, as before: only the width is
+      expect(writes.map((w) => w.change)).toEqual([{ sidebarWidth: 'wide' }]);
     });
 
     it('is safe to call before panel ref is set', async () => {
-      vi.resetModules();
-      const { useUiStore, _resetPanelRefs } = await import('@/store/uiStore');
+      const { useUiStore, _resetPanelRefs } = await setup();
       _resetPanelRefs();
       // Should not throw
       useUiStore.getState().setSidebarWidthPreset('narrow');
@@ -118,8 +96,7 @@ describe('uiStore — sidebar width presets', () => {
 
   describe('cycleSidebarWidth', () => {
     it('cycles forward: standard → wide → narrow → standard', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+      const { useUiStore } = await setup();
       expect(useUiStore.getState().sidebarWidthPreset).toBe('standard');
 
       useUiStore.getState().cycleSidebarWidth('forward');
@@ -133,8 +110,7 @@ describe('uiStore — sidebar width presets', () => {
     });
 
     it('cycles backward: standard → narrow → wide → standard', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+      const { useUiStore } = await setup();
       expect(useUiStore.getState().sidebarWidthPreset).toBe('standard');
 
       useUiStore.getState().cycleSidebarWidth('backward');
@@ -148,28 +124,24 @@ describe('uiStore — sidebar width presets', () => {
     });
 
     it('defaults to forward direction', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+      const { useUiStore } = await setup();
       useUiStore.getState().cycleSidebarWidth();
       expect(useUiStore.getState().sidebarWidthPreset).toBe('wide');
     });
 
-    it('persists each cycle step', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+    it('saves each cycle step', async () => {
+      const { useUiStore, writes } = await setup();
 
       useUiStore.getState().cycleSidebarWidth('forward');
-      expect(localStorage.getItem(STORAGE_KEY)).toBe('wide');
-
       useUiStore.getState().cycleSidebarWidth('forward');
-      expect(localStorage.getItem(STORAGE_KEY)).toBe('narrow');
+      expect(writes.map((w) => w.change)).toEqual([{ sidebarWidth: 'wide' }, { sidebarWidth: 'narrow' }]);
+      expect(writes[1].next.sidebarWidth).toBe('narrow');
     });
   });
 
   describe('SIDEBAR_WIDTH_PRESETS', () => {
     it('exports the preset configuration', async () => {
-      vi.resetModules();
-      const { SIDEBAR_WIDTH_PRESETS } = await import('@/store/uiStore');
+      const { SIDEBAR_WIDTH_PRESETS } = await setup();
       expect(SIDEBAR_WIDTH_PRESETS.narrow.defaultSize).toBe('18%');
       expect(SIDEBAR_WIDTH_PRESETS.standard.defaultSize).toBe('26%');
       expect(SIDEBAR_WIDTH_PRESETS.wide.defaultSize).toBe('35%');

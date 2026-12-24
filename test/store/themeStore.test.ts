@@ -17,12 +17,19 @@ vi.mock('@/store/uiStore', () => ({
 }));
 
 let useThemeStore: typeof import('@/store/themeStore').useThemeStore;
+let saves: Array<{ next: Record<string, unknown>; change: Record<string, unknown> }>;
 
 describe('themeStore', () => {
   beforeEach(async () => {
     vi.resetModules();
     const mod = await import('@/store/themeStore');
     useThemeStore = mod.useThemeStore;
+    const port = await import('@/settings/port');
+    saves = [];
+    port.setSettingsPort(
+      { read: () => ({}), write: (next, change) => { saves.push({ next, change }); } },
+      port.DEFAULT_SETTINGS,
+    );
   });
 
   afterEach(() => {
@@ -140,5 +147,33 @@ describe('themeStore', () => {
     useThemeStore.getState().setStatusBarDensity('compact');
     expect(useThemeStore.getState().toolbarButtonSize).toBe(44);
     expect(useThemeStore.getState().nodeTextScale).toBe(1.167);
+  });
+
+  // --- Saves through the settings port ---
+
+  it('setStatusBarDensity saves the density, and only that', () => {
+    useThemeStore.getState().setStatusBarDensity('compact');
+    expect(saves).toHaveLength(1);
+    expect(saves[0].change).toEqual({ statusBarDensity: 'compact' });
+    expect(saves[0].next).toMatchObject({ statusBarDensity: 'compact', toolbarButtonSize: 36, nodeTextScale: 1 });
+  });
+
+  it('setStatusBarDensity saves even when the density is the one already there', () => {
+    useThemeStore.getState().setStatusBarDensity('comfortable');
+    expect(saves).toHaveLength(1);
+    expect(saves[0].change).toEqual({ statusBarDensity: 'comfortable' });
+  });
+
+  it('applyLayoutProfile saves density, toolbar size and node text scale in one save', () => {
+    useThemeStore.getState().applyLayoutProfile('spacious');
+    expect(saves).toHaveLength(1);
+    expect(saves[0].change).toEqual({ statusBarDensity: 'expanded', toolbarButtonSize: 44, nodeTextScale: 1.167 });
+  });
+
+  it('palette, mode and uiScale setters do not save layout settings', () => {
+    useThemeStore.getState().setPalette('catppuccin');
+    useThemeStore.getState().setMode('dark');
+    useThemeStore.getState().setUiScale(120);
+    expect(saves).toEqual([]);
   });
 });

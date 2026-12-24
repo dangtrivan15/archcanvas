@@ -6,6 +6,7 @@ import type { RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import type { NodeDef } from '@/types';
 import type { SidebarWidthPreset } from '@/core/theme/layoutProfiles';
 import type { Guest } from '@/guest';
+import { DEFAULT_SETTINGS, saveSettings } from '@/settings/port';
 
 export const SIDEBAR_WIDTH_PRESETS: Record<SidebarWidthPreset, { defaultSize: string; minSize: string }> = {
   narrow:   { defaultSize: '18%', minSize: '160px' },
@@ -16,70 +17,7 @@ export const SIDEBAR_WIDTH_PRESETS: Record<SidebarWidthPreset, { defaultSize: st
 /** Below this box width the details panel opens over the canvas instead of beside it. */
 export const OVERLAY_BREAKPOINT_PX = 1100;
 
-const SIDEBAR_WIDTH_STORAGE_KEY = 'archcanvas:sidebar-width';
 const SIDEBAR_WIDTH_OPTIONS: SidebarWidthPreset[] = ['narrow', 'standard', 'wide'];
-
-function loadSidebarWidthPreset(): SidebarWidthPreset {
-  try {
-    const raw = localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
-    if (raw && SIDEBAR_WIDTH_OPTIONS.includes(raw as SidebarWidthPreset)) {
-      return raw as SidebarWidthPreset;
-    }
-  } catch {
-    // localStorage unavailable — ignore
-  }
-  return 'standard';
-}
-
-function persistSidebarWidthPreset(preset: SidebarWidthPreset): void {
-  try {
-    localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, preset);
-  } catch {
-    // localStorage full or unavailable — ignore
-  }
-}
-
-// --- Panel layout persistence ---
-
-const PANEL_LAYOUT_STORAGE_KEY = 'archcanvas:panel-layout';
-
-interface PanelLayoutState {
-  leftCollapsed: boolean;
-  rightCollapsed: boolean;
-  showStatusBar: boolean;
-}
-
-const PANEL_LAYOUT_DEFAULTS: PanelLayoutState = {
-  leftCollapsed: false,
-  rightCollapsed: false,
-  showStatusBar: true,
-};
-
-function loadPanelLayout(): PanelLayoutState {
-  try {
-    const raw = localStorage.getItem(PANEL_LAYOUT_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return {
-        leftCollapsed: typeof parsed.leftCollapsed === 'boolean' ? parsed.leftCollapsed : PANEL_LAYOUT_DEFAULTS.leftCollapsed,
-        rightCollapsed: typeof parsed.rightCollapsed === 'boolean' ? parsed.rightCollapsed : PANEL_LAYOUT_DEFAULTS.rightCollapsed,
-        showStatusBar: typeof parsed.showStatusBar === 'boolean' ? parsed.showStatusBar : PANEL_LAYOUT_DEFAULTS.showStatusBar,
-      };
-    }
-  } catch {
-    // localStorage unavailable or corrupt — ignore
-  }
-  return { ...PANEL_LAYOUT_DEFAULTS };
-}
-
-export function persistPanelLayout(state: Partial<PanelLayoutState>): void {
-  try {
-    const existing = loadPanelLayout();
-    localStorage.setItem(PANEL_LAYOUT_STORAGE_KEY, JSON.stringify({ ...existing, ...state }));
-  } catch {
-    // localStorage full or unavailable — ignore
-  }
-}
 
 export type NotificationState = { message: string; type: 'success' | 'error' };
 
@@ -157,12 +95,10 @@ function foldLeftPanel(handle: PanelImperativeHandle): void {
   handle.collapse();
 }
 
-const initialPanelLayout = loadPanelLayout();
-
 export const useUiStore = create<UiState>((set, get) => ({
   rightPanelMode: 'details',
-  rightPanelCollapsed: initialPanelLayout.rightCollapsed,
-  leftPanelCollapsed: initialPanelLayout.leftCollapsed,
+  rightPanelCollapsed: DEFAULT_SETTINGS.rightPanelCollapsed,
+  leftPanelCollapsed: DEFAULT_SETTINGS.leftPanelCollapsed,
 
   setLeftPanelRef: (ref) => { leftPanelRef = ref; },
   setRightPanelRef: (ref) => { rightPanelRef = ref; },
@@ -178,7 +114,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     } else {
       foldLeftPanel(handle);
     }
-    persistPanelLayout({ leftCollapsed: !wasCollapsed });
+    saveSettings({ leftPanelCollapsed: !wasCollapsed });
   },
 
   toggleRightPanel: () => {
@@ -191,7 +127,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     const wasCollapsed = handle.isCollapsed();
     if (wasCollapsed) handle.expand(); else handle.collapse();
     set({ rightPanelCollapsed: !wasCollapsed });
-    persistPanelLayout({ rightCollapsed: !wasCollapsed });
+    saveSettings({ rightPanelCollapsed: !wasCollapsed });
   },
 
   openRightPanel: () => {
@@ -207,11 +143,11 @@ export const useUiStore = create<UiState>((set, get) => ({
   rightOverlayOpen: false,
   setRightOverlayOpen: (open) => set({ rightOverlayOpen: open }),
 
-  sidebarWidthPreset: loadSidebarWidthPreset(),
+  sidebarWidthPreset: DEFAULT_SETTINGS.sidebarWidth,
 
   setSidebarWidthPreset: (preset) => {
     set({ sidebarWidthPreset: preset });
-    persistSidebarWidthPreset(preset);
+    saveSettings({ sidebarWidth: preset });
     // Imperatively resize the right panel to the new preset size
     const handle = rightPanelRef?.current;
     if (handle) {
@@ -237,12 +173,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   appUpdated: false,
 
   // --- Status bar visibility ---
-  showStatusBar: initialPanelLayout.showStatusBar,
+  showStatusBar: DEFAULT_SETTINGS.showStatusBar,
 
   toggleStatusBar: () => {
     const next = !get().showStatusBar;
     set({ showStatusBar: next });
-    persistPanelLayout({ showStatusBar: next });
+    saveSettings({ showStatusBar: next });
   },
 
   // --- Focus mode ---
@@ -391,9 +327,4 @@ export function watchBoxWidth(guest: Guest): () => void {
 export function _resetPanelRefs() {
   leftPanelRef = null;
   rightPanelRef = null;
-}
-
-// For testing: allow clearing panel layout persistence
-export function _resetPanelLayout() {
-  try { localStorage.removeItem(PANEL_LAYOUT_STORAGE_KEY); } catch { /* ignore */ }
 }

@@ -74,19 +74,17 @@ describe('websiteTheme', () => {
 
   describe('readStoredTheme', () => {
     it('gives the defaults when nothing is stored', () => {
-      expect(mod.readStoredTheme(mockStorage)).toEqual({
-        palette: 'rose-pine', mode: 'light', uiScale: 100, statusBarDensity: 'comfortable',
-        toolbarButtonSize: 36, nodeTextScale: 1,
-      });
+      expect(mod.readStoredTheme(mockStorage)).toEqual({ palette: 'rose-pine', mode: 'light', uiScale: 100 });
     });
 
     it('restores uiScale from localStorage', () => {
-      seed({ palette: 'catppuccin', mode: 'light', uiScale: 110, statusBarDensity: 'expanded' });
+      seed({ palette: 'catppuccin', mode: 'light', uiScale: 110, statusBarDensity: 'expanded', toolbarButtonSize: 44 });
       const s = mod.readStoredTheme(mockStorage);
       expect(s.palette).toBe('catppuccin');
       expect(s.mode).toBe('light');
       expect(s.uiScale).toBe(110);
-      expect(s.statusBarDensity).toBe('expanded');
+      // the layout fields are the settings port's, not the theme's
+      expect(s).toEqual({ palette: 'catppuccin', mode: 'light', uiScale: 110 });
     });
 
     it.each([
@@ -104,16 +102,6 @@ describe('websiteTheme', () => {
       expect(mod.readStoredTheme(mockStorage).uiScale).toBe(150);
     });
 
-    it('falls back to comfortable density when localStorage has no statusBarDensity (migration)', () => {
-      seed({ palette: 'catppuccin', mode: 'dark', uiScale: 100 });
-      expect(mod.readStoredTheme(mockStorage).statusBarDensity).toBe('comfortable');
-    });
-
-    it('falls back to comfortable density when stored density is invalid', () => {
-      seed({ palette: 'rose-pine', mode: 'light', uiScale: 100, statusBarDensity: 'nonexistent' });
-      expect(mod.readStoredTheme(mockStorage).statusBarDensity).toBe('comfortable');
-    });
-
     it('falls back to defaults on corrupt localStorage', () => {
       seed('not-json!!!');
       expect(mod.readStoredTheme(mockStorage).palette).toBe('rose-pine');
@@ -123,41 +111,13 @@ describe('websiteTheme', () => {
       seed({ palette: 'nonexistent', mode: 'dark', uiScale: 100 });
       expect(mod.readStoredTheme(mockStorage).palette).toBe('nonexistent');
     });
-
-    it('restores toolbarButtonSize and nodeTextScale from localStorage', () => {
-      seed({
-        palette: 'rose-pine', mode: 'light', uiScale: 120,
-        statusBarDensity: 'expanded', toolbarButtonSize: 44, nodeTextScale: 1.167,
-      });
-      const s = mod.readStoredTheme(mockStorage);
-      expect(s.toolbarButtonSize).toBe(44);
-      expect(s.nodeTextScale).toBe(1.167);
-    });
-
-    it('defaults toolbarButtonSize to 36 and nodeTextScale to 1 when absent (migration)', () => {
-      seed({ palette: 'rose-pine', mode: 'light', uiScale: 100, statusBarDensity: 'comfortable' });
-      const s = mod.readStoredTheme(mockStorage);
-      expect(s.toolbarButtonSize).toBe(36);
-      expect(s.nodeTextScale).toBe(1);
-    });
-
-    it('defaults the layout sizes when stored values are invalid', () => {
-      seed({
-        palette: 'rose-pine', mode: 'light', uiScale: 100,
-        statusBarDensity: 'comfortable', toolbarButtonSize: 'invalid', nodeTextScale: -1,
-      });
-      const s = mod.readStoredTheme(mockStorage);
-      expect(s.toolbarButtonSize).toBe(36);
-      expect(s.nodeTextScale).toBe(1);
-    });
   });
 
   describe('startWebsiteTheme', () => {
     it('(a) applies the stored theme to <html>', () => {
-      seed({
-        palette: 'catppuccin', mode: 'dark', uiScale: 120,
-        statusBarDensity: 'compact', toolbarButtonSize: 44, nodeTextScale: 1.167,
-      });
+      seed({ palette: 'catppuccin', mode: 'dark', uiScale: 120 });
+      // installSettings has seeded the sizing before the theme starts
+      useThemeStore.setState({ toolbarButtonSize: 44, nodeTextScale: 1.167 });
       start();
       const tokens = findPalette('catppuccin').dark;
       for (const [key, value] of Object.entries(tokens)) {
@@ -181,14 +141,38 @@ describe('websiteTheme', () => {
       expect(useThemeStore.getState().uiScale).toBe(105);
     });
 
-    it('(c) setPalette persists exactly today\'s six-field JSON and re-applies', () => {
+    it('(c) setPalette persists palette, mode and uiScale, merged into what the key holds, and re-applies', () => {
+      seed({ palette: 'nord', mode: 'dark', textSize: 'large', statusBarDensity: 'compact', toolbarButtonSize: 44, nodeTextScale: 1.167 });
       start();
       useThemeStore.getState().setPalette('catppuccin');
-      expect(mockStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify({
-        palette: 'catppuccin', mode: 'light', uiScale: 100, statusBarDensity: 'comfortable',
-        toolbarButtonSize: 36, nodeTextScale: 1,
-      }));
-      expect(html().style.getPropertyValue('--color-background')).toBe(findPalette('catppuccin').light.background);
+      expect(JSON.parse(mockStorage.getItem(STORAGE_KEY)!)).toEqual({
+        palette: 'catppuccin', mode: 'dark', uiScale: 105, textSize: 'large',
+        statusBarDensity: 'compact', toolbarButtonSize: 44, nodeTextScale: 1.167,
+      });
+      expect(html().style.getPropertyValue('--color-background')).toBe(findPalette('catppuccin').dark.background);
+    });
+
+    it('a first save writes exactly the three theme fields', () => {
+      start();
+      useThemeStore.getState().setPalette('catppuccin');
+      expect(mockStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify({ palette: 'catppuccin', mode: 'light', uiScale: 100 }));
+    });
+
+    it('corrupt JSON under the key is replaced by the three theme fields', () => {
+      seed('not-json!!!');
+      start();
+      useThemeStore.getState().setMode('dark');
+      expect(JSON.parse(mockStorage.getItem(STORAGE_KEY)!)).toEqual({ palette: 'rose-pine', mode: 'dark', uiScale: 100 });
+    });
+
+    it.each([
+      ['nodeTextScale', { nodeTextScale: 1.167 }, '--node-text-scale', '1.167'],
+      ['toolbarButtonSize', { toolbarButtonSize: 44 }, '--toolbar-button-size', '44px'],
+    ])('a change to only %s re-applies its sizing variable', (_name, patch, variable, value) => {
+      start();
+      expect(html().style.getPropertyValue(variable)).not.toBe(value);
+      useThemeStore.setState(patch);
+      expect(html().style.getPropertyValue(variable)).toBe(value);
     });
 
     it('a setter saves even when it sets the value already there (a first visit that picks the default)', () => {
@@ -213,22 +197,31 @@ describe('websiteTheme', () => {
       expect(html().style.fontSize).toBe('19.2px');
     });
 
-    it('(e) setStatusBarDensity persists without re-applying', () => {
+    it('(e) setStatusBarDensity does not re-apply', () => {
       start();
       const before = html().style.cssText;
       useThemeStore.getState().setStatusBarDensity('compact');
-      expect(JSON.parse(mockStorage.getItem(STORAGE_KEY)!).statusBarDensity).toBe('compact');
       expect(html().style.cssText).toBe(before);
     });
 
-    it('applyLayoutProfile persists the layout sizes and sets the CSS properties', () => {
+    it('applyLayoutProfile sets the CSS properties', () => {
       start();
       useThemeStore.getState().applyLayoutProfile('spacious');
-      const stored = JSON.parse(mockStorage.getItem(STORAGE_KEY)!);
-      expect(stored.toolbarButtonSize).toBe(44);
-      expect(stored.nodeTextScale).toBe(1.167);
       expect(html().style.getPropertyValue('--toolbar-button-size')).toBe('44px');
       expect(html().style.getPropertyValue('--node-text-scale')).toBe('1.167');
+      expect(html().style.fontSize).toBe('19.2px');
+    });
+
+    it('a layout-profile change leaves palette, mode and uiScale in the key', async () => {
+      const { setSettingsPort, DEFAULT_SETTINGS } = await import('@/settings/port');
+      const { websiteSettings } = await import('@/shell/websiteSettings');
+      setSettingsPort(websiteSettings(), DEFAULT_SETTINGS);
+      seed({ palette: 'nord', mode: 'dark', uiScale: 90 });
+      start();
+      useThemeStore.getState().applyLayoutProfile('spacious');
+      expect(JSON.parse(mockStorage.getItem(STORAGE_KEY)!)).toMatchObject({
+        palette: 'nord', mode: 'dark', uiScale: 120, statusBarDensity: 'expanded', toolbarButtonSize: 44, nodeTextScale: 1.167,
+      });
     });
 
     it('ignores a storage failure when persisting', () => {

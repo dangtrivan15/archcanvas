@@ -10,9 +10,12 @@ import { CurrentSessionProvider } from "./shell/CurrentSessionProvider";
 import { replaceSession } from "./shell/currentSession";
 import { useUiStore } from "./store/uiStore";
 import { startWebsiteTheme } from "./shell/websiteTheme";
+import { installSettings } from "./settings/install";
+import { websiteSettings } from "./shell/websiteSettings";
 import "./index.css";
 
 // The theme goes on <html> before the first render (the pre-paint script has already painted it in <head>).
+installSettings(websiteSettings());
 startWebsiteTheme();
 
 watchForAppUpdates(() => useUiStore.setState({ appUpdated: true }));

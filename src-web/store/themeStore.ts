@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { resolveMode } from '@/core/theme/applyTheme';
 import { LAYOUT_PROFILES, type LayoutProfileId, type StatusBarDensity } from '@/core/theme/layoutProfiles';
 import { useUiStore } from '@/store/uiStore';
+import { saveSettings } from '@/settings/port';
 
 export type Mode = 'light' | 'dark' | 'system';
 
@@ -50,7 +51,10 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
 
   setUiScale: (uiScale) => set({ uiScale: clampScale(uiScale) }),
 
-  setStatusBarDensity: (statusBarDensity) => set({ statusBarDensity }),
+  setStatusBarDensity: (statusBarDensity) => {
+    set({ statusBarDensity });
+    saveSettings({ statusBarDensity });
+  },
 
   applyLayoutProfile: (profileId) => {
     const profile = LAYOUT_PROFILES[profileId];
@@ -62,6 +66,11 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     });
     // Cross-store: update sidebar width
     useUiStore.getState().setSidebarWidthPreset(profile.sidebarWidthPreset);
+    saveSettings({
+      statusBarDensity: profile.statusBarDensity,
+      toolbarButtonSize: profile.toolbarButtonSize,
+      nodeTextScale: profile.nodeTextScale,
+    });
   },
 
   getResolvedMode: () => resolveMode(get().mode),
