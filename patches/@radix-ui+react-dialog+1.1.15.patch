@@ -1,0 +1,45 @@
+diff --git a/node_modules/@radix-ui/react-dialog/dist/index.mjs b/node_modules/@radix-ui/react-dialog/dist/index.mjs
+index 1358103..8f6715d 100644
+--- a/node_modules/@radix-ui/react-dialog/dist/index.mjs
++++ b/node_modules/@radix-ui/react-dialog/dist/index.mjs
+@@ -233,7 +233,7 @@ var DialogContentImpl = React.forwardRef(
+         }
+       ),
+       /* @__PURE__ */ jsxs(Fragment, { children: [
+-        /* @__PURE__ */ jsx(TitleWarning, { titleId: context.titleId }),
++        /* @__PURE__ */ jsx(TitleWarning, { contentRef, titleId: context.titleId }),
+         /* @__PURE__ */ jsx(DescriptionWarning, { contentRef, descriptionId: context.descriptionId })
+       ] })
+     ] });
+@@ -283,7 +283,12 @@ var [WarningProvider, useWarningContext] = createContext(TITLE_WARNING_NAME, {
+   titleName: TITLE_NAME,
+   docsSlug: "dialog"
+ });
+-var TitleWarning = ({ titleId }) => {
++// ArchCanvas patch: look the title and description up in the content's own root (a shadow root is not the document)
++function rootLookup(contentRef) {
++  const root = contentRef.current?.getRootNode();
++  return root instanceof ShadowRoot ? root : document;
++}
++var TitleWarning = ({ contentRef, titleId }) => {
+   const titleWarningContext = useWarningContext(TITLE_WARNING_NAME);
+   const MESSAGE = `\`${titleWarningContext.contentName}\` requires a \`${titleWarningContext.titleName}\` for the component to be accessible for screen reader users.
+ 
+@@ -292,7 +297,7 @@ If you want to hide the \`${titleWarningContext.titleName}\`, you can wrap it wi
+ For more information, see https://radix-ui.com/primitives/docs/components/${titleWarningContext.docsSlug}`;
+   React.useEffect(() => {
+     if (titleId) {
+-      const hasTitle = document.getElementById(titleId);
++      const hasTitle = rootLookup(contentRef).getElementById(titleId);
+       if (!hasTitle) console.error(MESSAGE);
+     }
+   }, [MESSAGE, titleId]);
+@@ -305,7 +310,7 @@ var DescriptionWarning = ({ contentRef, descriptionId }) => {
+   React.useEffect(() => {
+     const describedById = contentRef.current?.getAttribute("aria-describedby");
+     if (descriptionId && describedById) {
+-      const hasDescription = document.getElementById(descriptionId);
++      const hasDescription = rootLookup(contentRef).getElementById(descriptionId);
+       if (!hasDescription) console.warn(MESSAGE);
+     }
+   }, [MESSAGE, contentRef, descriptionId]);

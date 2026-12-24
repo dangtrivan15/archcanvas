@@ -19,12 +19,31 @@ describe('the Radix FocusScope patch', () => {
     expect(found.map(([, v]) => v.version)).toEqual(['1.1.7']);
   });
 
-  it('the patch file for that version exists', () => {
+  it('the lockfile pins react-dialog at the patched version, for every dependent', () => {
+    expect(entries('@radix-ui/react-dialog').map(([, v]) => v.version)).toEqual(['1.1.15']);
+    const asked = Object.entries(lock.packages).flatMap(([k, p]) => {
+      const deps = (p as { dependencies?: Record<string, string> }).dependencies ?? {};
+      return deps['@radix-ui/react-dialog'] === undefined ? [] : [[k, deps['@radix-ui/react-dialog']]];
+    });
+    expect(asked.length).toBeGreaterThan(1);
+    // Each dependent's range admits 1.1.15, so npm never installs a second, unpatched copy beside it.
+    for (const [, range] of asked) {
+      const m = /^\^?1\.1\.(\d+)$/.exec(range);
+      expect(m && Number(m[1]) <= 15, range).toBeTruthy();
+    }
+  });
+
+  it('the patch files for those versions exist', () => {
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-focus-scope+1.1.7.patch'))).toBe(true);
+    expect(existsSync(resolve(root, 'patches/@radix-ui+react-dialog+1.1.15.patch'))).toBe(true);
   });
 
   it('the installed module carries the patch', () => {
     expect(read('node_modules/@radix-ui/react-focus-scope/dist/index.mjs')).toContain('ArchCanvas patch: focus through open shadow roots');
+  });
+
+  it('the installed dialog carries its patch', () => {
+    expect(read('node_modules/@radix-ui/react-dialog/dist/index.mjs')).toContain('ArchCanvas patch: look the title and description up');
   });
 
   it('postinstall applies patches', () => {
