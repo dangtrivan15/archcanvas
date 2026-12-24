@@ -16,7 +16,6 @@ const DENSITY_OPTIONS = [
   { value: 'expanded' as const, label: 'Expanded' },
 ];
 
-
 const SIDEBAR_WIDTH_OPTIONS: { value: SidebarWidthPreset; label: string }[] = [
   { value: 'narrow', label: 'Narrow' },
   { value: 'standard', label: 'Standard' },
@@ -46,9 +45,9 @@ export function AppearanceDialog() {
 
   // Start on the current choice, not the first card: focus on "Compact" read as selecting it.
   const focusCurrentChoice = (event: Event) => {
-    const current =
-      profileGridRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ??
-      profileGridRef.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>('[data-palette][aria-pressed="true"]');
+    const current = profileGridRef.current
+      ?.closest('[role="dialog"]')
+      ?.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (current) {
       event.preventDefault();
       current.focus();

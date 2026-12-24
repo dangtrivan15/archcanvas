@@ -14,6 +14,8 @@ import { memorySource } from '@/platform/projectSource';
 import { NO_FEATURES, useFeatures, type WorkbenchFeatures } from '@/workbench/features';
 import { Workbench } from '@/workbench/Workbench';
 import { useAuthStore } from '@/store/authStore';
+import { useThemeStore } from '@/store/themeStore';
+import { websiteFeatures } from '@/website/features';
 import { createTestSession, renderInSession } from '../../helpers/session';
 import type { Session } from '@/session';
 
@@ -21,6 +23,7 @@ vi.mock('@/components/canvas/Canvas', () => ({ Canvas: () => null }));
 vi.mock('@/core/auth/config', () => ({ isKeycloakConfigured: () => true }));
 
 let session: Session;
+const initialTheme = useThemeStore.getState();
 beforeEach(() => {
   session = createTestSession();
   session.file.setState({ source: memorySource(new InMemoryFileSystem('p')) });
@@ -29,6 +32,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  useThemeStore.setState(initialTheme, true);
   session.file.setState({ source: null });
 });
 
@@ -63,6 +67,14 @@ describe('TopMenubar and the features', () => {
     expect(screen.queryByRole('menuitem', { name: /^Open…/ })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Open Recent' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /^Save/ })).toBeNull();
+  });
+
+  it('File ▸ Save calls the save feature with the session from context', () => {
+    const save = vi.fn();
+    openFileMenu({ ...websiteFeatures, save });
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Save/ }));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0]).toBe(session);
   });
 
   it("(c) with the website's features and a writable project, File is Open…, Open Recent, Save, Export… as today", () => {
@@ -162,10 +174,11 @@ describe('sign-in, the theme toggle, Appearance and the banners, and the feature
   const BANNER = /Part of ArchCanvas couldn't load/;
 
   it('(g) with no features, there is no sign-in, theme toggle, palette, mode, text size or app-update and file-error banner', () => {
+    useThemeStore.setState({ uiScale: 1.234, statusBarDensity: 'expanded' } as never);
     renderInSession(<Workbench />, session, { features: {} });
     expect(screen.queryByText('@ada')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^(Light mode|Dark mode|System \(auto\))$/, hidden: true })).toBeNull();
     // The open dialog hides the rest of the page from the accessibility tree, hence `hidden`.
+    expect(screen.queryByRole('button', { name: /^(Light mode|Dark mode|System \(auto\))$/, hidden: true })).toBeNull();
     // Appearance keeps its layout section
     expect(screen.getByText('Layout Profile')).toBeTruthy();
     expect(screen.getByText('Status Bar Density')).toBeTruthy();
@@ -177,6 +190,8 @@ describe('sign-in, the theme toggle, Appearance and the banners, and the feature
     expect(screen.queryByText('Could not save.')).toBeNull();
     // the workbench's own banners stay
     expect(screen.getByText(/Showing only this project's files/)).toBeTruthy();
+    // No layout profile matches, and there is no palette: focus lands on the pressed density, not the first card
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Expanded', hidden: true }));
   });
 
   it("(h) with the website's features, they are all there, the toggle last in the toolbar, the banners before the base banner", () => {

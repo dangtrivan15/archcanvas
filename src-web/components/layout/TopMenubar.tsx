@@ -22,6 +22,7 @@ export function TopMenubar() {
   const session = useSession();
   const projectName = useFileStore((s) => s.project?.root.data.project?.name ?? null);
   const features = useFeatures();
+  const { save } = features;
   // A view-only project hides what would change it; a command that can't work here isn't shown at all.
   const writable = useProjectWritable();
   // A separator only divides groups that are there: Open and Open Recent, Save, then Export.
@@ -50,7 +51,7 @@ export function TopMenubar() {
         <MenubarTrigger className="text-sm">File</MenubarTrigger>
         <MenubarContent>
           {features.open && (
-            <MenubarItem onClick={features.open}>
+            <MenubarItem onClick={() => features.open?.()}>
               Open… <MenubarShortcut>⌘O</MenubarShortcut>
             </MenubarItem>
           )}
@@ -62,15 +63,15 @@ export function TopMenubar() {
               </MenubarSubContent>
             </MenubarSub>
           )}
-          {writable && features.save && (
+          {writable && save && (
             <>
               {hasOpenGroup && <MenubarSeparator />}
-              <MenubarItem onClick={() => features.save!(session)}>
+              <MenubarItem onClick={() => save(session)}>
                 Save <MenubarShortcut>⌘S</MenubarShortcut>
               </MenubarItem>
             </>
           )}
-          {(hasOpenGroup || (writable && features.save)) && <MenubarSeparator />}
+          {(hasOpenGroup || (writable && save)) && <MenubarSeparator />}
           <MenubarItem onClick={() => useUiStore.getState().openExportDialog()}>
             Export… <MenubarShortcut>⇧⌘E</MenubarShortcut>
           </MenubarItem>

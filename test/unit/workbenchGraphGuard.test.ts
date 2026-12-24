@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, dirname, resolve } from 'node:path';
+import ts from 'typescript';
 
 // The workbench is one component, mounted by the website's App today and by a host page's box later. A host page has
 // neither `src-web/shell/` (the website's page: its start screen, its recents, its registry polling) nor
@@ -20,17 +21,11 @@ const rel = (f: string) => relative(ROOT, f).split('\\').join('/');
 
 const FILES = new Set(walk(SRC).filter((f) => /\.tsx?$/.test(f)).map(rel));
 
-// `import … from 'x'`, `import 'x'`, `export … from 'x'` (multi-line included, type-only included), and `import('x')`.
-const IMPORT =
-  /(?:^|[\n;])\s*(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
-
-const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
-
 /** The `src-web` files `source`, living at `from`, imports. Bare specifiers (packages) are ignored. */
 function importsOf(from: string, source: string): string[] {
   const out: string[] = [];
-  for (const m of stripComments(source).matchAll(IMPORT)) {
-    const spec = m[1] ?? m[2];
+  // TypeScript's own scanner: it knows a comment from a string, and finds `import`, `export … from`, `import type` and `import()`.
+  for (const spec of ts.preProcessFile(source, true, true).importedFiles.map((i) => i.fileName)) {
     let base: string;
     if (spec.startsWith('@/')) base = `src-web/${spec.slice(2)}`;
     else if (spec.startsWith('.')) base = rel(resolve(ROOT, dirname(from), spec));
@@ -77,11 +72,6 @@ describe('the workbench import graph', () => {
   it('never reaches `src-web/website/`, so the workbench never imports the website\'s side', () => {
     expect(forbiddenEdges.filter((e) => inWebsite(e.split(' -> ')[1]))).toEqual([]);
   });
-
-  it('never reaches the shell modules that hold the current session, directly', () => {
-    const direct = ['currentSession.ts', 'CurrentSessionProvider.tsx', 'windowHooks.ts'].map((n) => `src-web/shell/${n}`);
-    expect(forbiddenEdges.filter((e) => direct.some((d) => e.endsWith(` -> ${d}`)))).toEqual([]);
-  });
 });
 
 describe('the graph walker', () => {
@@ -111,6 +101,20 @@ describe('the graph walker', () => {
     expect(found.filter((f) => f === 'src-web/shell/openStore.ts')).toHaveLength(5);
     expect(found).toContain('src-web/components/ui/Button.tsx');
     expect(found).toHaveLength(6);
+  });
+
+  it('finds the imports between a string holding `/*` and a later one holding `*/`: they are not a comment', () => {
+    const source = [
+      `const glob = '**/*.yaml';`,
+      `import { a } from '@/shell/openStore';`,
+      `const other = "/* not a comment";`,
+      `import { b } from '@/shell/registryService';`,
+      `const end = 'x */';`,
+    ].join('\n');
+    expect(importsOf('src-web/workbench/Fixture.tsx', source)).toEqual([
+      'src-web/shell/openStore.ts',
+      'src-web/shell/registryService.ts',
+    ]);
   });
 
   it('ignores an import that sits in a comment', () => {

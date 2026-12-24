@@ -26,7 +26,7 @@ import { useFeatures } from '@/workbench/features';
  *
  * Its mounter must, outside this component:
  * - run `watchBoxWidth(guest)` before the first render, so a narrow box mounts straight into overlay mode;
- * - call `useAppKeyboard()`, so the shortcuts work.
+ * - call `useAppKeyboard(features)` with the features it provides, so the shortcuts work.
  * On the website that is `App`; in a host page it is the component shell.
  *
  * Key it on the session: a swap then re-registers the panel refs and re-applies the stored panel collapse.

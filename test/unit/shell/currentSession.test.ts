@@ -6,6 +6,7 @@ import { currentSession, replaceSession, subscribeCurrentSession } from '@/shell
 import { CurrentSessionProvider } from '@/shell/CurrentSessionProvider';
 import { App } from '@/App';
 import { useUiStore } from '@/store/uiStore';
+import { useOpenStore } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { renderInShell } from '../../helpers/session';
 
@@ -180,5 +181,16 @@ describe('CurrentSessionProvider', () => {
     });
     expect(register).toHaveBeenCalledWith(null);
     expect(register).toHaveBeenCalledTimes(2);
+  });
+
+  it('⌘O on the start screen opens a project: App calls useAppKeyboard with the website\'s features', () => {
+    const open = vi.spyOn(useOpenStore.getState(), 'open').mockResolvedValue(undefined as never);
+    renderInShell(createElement(App));
+    const e = new KeyboardEvent('keydown', { key: 'o', metaKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(e);
+    });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
   });
 });

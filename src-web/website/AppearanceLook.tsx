@@ -28,6 +28,12 @@ function PaletteSwatches({ palette, resolvedMode }: { palette: ThemePalette; res
   );
 }
 
+const MODE_OPTIONS = [
+  { value: 'light' as const, icon: Sun, label: 'Light' },
+  { value: 'dark' as const, icon: Moon, label: 'Dark' },
+  { value: 'system' as const, icon: Monitor, label: 'System' },
+];
+
 /** Appearance's look: the color palette, the mode, and the UI scale. Its layout section stays in the dialog. */
 export function AppearanceLook() {
   const currentPalette = useThemeStore((s) => s.palette);
@@ -38,12 +44,6 @@ export function AppearanceLook() {
   const setUiScale = useThemeStore((s) => s.setUiScale);
   const prefersReduced = useReducedMotion();
   const { toggleTheme } = useThemeToggler('ltr');
-  // Built per render: some unit tests mock lucide-react with a few icons, and the module must load without them.
-  const MODE_OPTIONS = [
-    { value: 'light' as const, icon: Sun, label: 'Light' },
-    { value: 'dark' as const, icon: Moon, label: 'Dark' },
-    { value: 'system' as const, icon: Monitor, label: 'System' },
-  ];
 
   return (
     <>

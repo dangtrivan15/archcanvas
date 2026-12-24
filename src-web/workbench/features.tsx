@@ -40,7 +40,10 @@ export const NO_FEATURES: WorkbenchFeatures = {};
 
 const FeaturesContext = createContext<WorkbenchFeatures>(NO_FEATURES);
 
-/** Every component below shows `value`'s features. */
+/**
+ * Every component below shows `value`'s features. `value` must be stable (a module constant, or memoized): it feeds
+ * `useMemo` and the keyboard hook's effect dependencies.
+ */
 export function FeaturesProvider({ value, children }: { value: WorkbenchFeatures; children: ReactNode }) {
   return <FeaturesContext value={value}>{children}</FeaturesContext>;
 }

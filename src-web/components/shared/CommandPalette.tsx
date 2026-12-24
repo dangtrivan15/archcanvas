@@ -199,9 +199,10 @@ function exportAction(session: Session, guest: Guest, format: 'svg' | 'markdown'
 }
 
 function fileActions(session: Session, guest: Guest, features: WorkbenchFeatures): ActionDef[] {
+  const { save } = features;
   return [
     ...(features.open ? [{ id: 'action:open', title: 'Open…', shortcut: '⌘O', icon: FolderOpen, category: 'File', execute: features.open }] : []),
-    ...(features.save ? [{ id: 'action:save', title: 'Save', shortcut: '⌘S', icon: Save, category: 'File', execute: () => features.save!(session) }] : []),
+    ...(save ? [{ id: 'action:save', title: 'Save', shortcut: '⌘S', icon: Save, category: 'File', execute: () => save(session) }] : []),
     ...(features.openTemplates ? [{ id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: features.openTemplates }] : []),
     { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },
     { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: exportAction(session, guest, 'svg') },
@@ -405,8 +406,8 @@ interface Providers {
 
 /**
  * Every provider reads and writes `session` when it searches or is chosen, never when it is built,
- * so one set serves a session for as long as the session lives. `features` decides which File commands exist. An export measures its image in
- * `guest`'s pop-up parent.
+ * so one set serves a session for as long as the session lives.
+ * `features` decides which File commands exist. An export measures its image in `guest`'s pop-up parent.
  */
 function buildProviders(session: Session, guest: Guest, features: WorkbenchFeatures): Providers {
   const nodeSearch = nodeSearchProvider(session);
