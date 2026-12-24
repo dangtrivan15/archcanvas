@@ -1,21 +1,7 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-
-const STORAGE_KEY = 'archcanvas:panel-layout';
-
-/** Simple in-memory localStorage mock */
-function createMockStorage(): Storage {
-  const store = new Map<string, string>();
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => { store.set(key, value); },
-    removeItem: (key: string) => { store.delete(key); },
-    clear: () => { store.clear(); },
-    get length() { return store.size; },
-    key: (index: number) => [...store.keys()][index] ?? null,
-  };
-}
-
+import { describe, it, expect, vi } from 'vitest';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
+import { DEFAULT_SETTINGS, type Settings } from '@/settings/port';
+import { recordingPort } from '../../helpers/settingsPort';
 
 /** Wrap a mock PanelImperativeHandle in a RefObject. */
 function mockPanelRef(collapsed = false): { current: PanelImperativeHandle } {
@@ -31,104 +17,99 @@ function mockPanelRef(collapsed = false): { current: PanelImperativeHandle } {
   };
 }
 
-let mockStorage: Storage;
+/** A fresh store, installed from a recording port holding `seed`. */
+async function setup(seed: Settings = {}) {
+  vi.resetModules();
+  const { useUiStore } = await import('@/store/uiStore');
+  const { installSettings } = await import('@/settings/install');
+  const { port, writes } = recordingPort(seed);
+  installSettings(port);
+  return { useUiStore, writes };
+}
 
 describe('uiStore — panel layout persistence', () => {
-  beforeEach(() => {
-    mockStorage = createMockStorage();
-    vi.stubGlobal('localStorage', mockStorage);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.stubGlobal('localStorage', mockStorage);
-  });
-
   describe('defaults', () => {
-    it('defaults to leftCollapsed=false, rightCollapsed=false, showStatusBar=true when localStorage is empty', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+    it('defaults to leftCollapsed=false, rightCollapsed=false, showStatusBar=true when the port holds nothing', async () => {
+      const { useUiStore } = await setup();
       expect(useUiStore.getState().leftPanelCollapsed).toBe(false);
       expect(useUiStore.getState().rightPanelCollapsed).toBe(false);
       expect(useUiStore.getState().showStatusBar).toBe(true);
     });
 
-    it('restores persisted panel layout from localStorage', async () => {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        leftCollapsed: true,
-        rightCollapsed: true,
-        showStatusBar: false,
-      }));
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+    it('restores the panel layout the port holds', async () => {
+      const { useUiStore } = await setup({ leftPanelCollapsed: true, rightPanelCollapsed: true, showStatusBar: false });
       expect(useUiStore.getState().leftPanelCollapsed).toBe(true);
       expect(useUiStore.getState().rightPanelCollapsed).toBe(true);
       expect(useUiStore.getState().showStatusBar).toBe(false);
     });
 
-    it('falls back to defaults for corrupt/invalid JSON', async () => {
-      localStorage.setItem(STORAGE_KEY, 'not-valid-json');
+    it('falls back to defaults for invalid fields', async () => {
+      const { useUiStore } = await setup({ leftPanelCollapsed: 'yes', rightPanelCollapsed: 1, showStatusBar: null } as unknown as Settings);
+      expect(useUiStore.getState().leftPanelCollapsed).toBe(false);
+      expect(useUiStore.getState().rightPanelCollapsed).toBe(false);
+      expect(useUiStore.getState().showStatusBar).toBe(true);
+    });
+
+    it('falls back to defaults for partial / missing fields', async () => {
+      const { useUiStore } = await setup({ leftPanelCollapsed: true });
+      expect(useUiStore.getState().leftPanelCollapsed).toBe(true);
+      expect(useUiStore.getState().rightPanelCollapsed).toBe(false); // default
+      expect(useUiStore.getState().showStatusBar).toBe(true); // default
+    });
+
+    it('holds the defaults before any port is installed', async () => {
       vi.resetModules();
       const { useUiStore } = await import('@/store/uiStore');
       expect(useUiStore.getState().leftPanelCollapsed).toBe(false);
       expect(useUiStore.getState().rightPanelCollapsed).toBe(false);
       expect(useUiStore.getState().showStatusBar).toBe(true);
     });
-
-    it('falls back to defaults when localStorage throws', async () => {
-      const badStorage = createMockStorage();
-      badStorage.getItem = () => { throw new Error('quota exceeded'); };
-      vi.stubGlobal('localStorage', badStorage);
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
-      expect(useUiStore.getState().leftPanelCollapsed).toBe(false);
-      expect(useUiStore.getState().showStatusBar).toBe(true);
-    });
-
-    it('falls back to defaults for partial / missing fields', async () => {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ leftCollapsed: true }));
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
-      expect(useUiStore.getState().leftPanelCollapsed).toBe(true);
-      expect(useUiStore.getState().rightPanelCollapsed).toBe(false); // default
-      expect(useUiStore.getState().showStatusBar).toBe(true); // default
-    });
   });
 
-  describe('persistence on toggle', () => {
-    it('toggleStatusBar persists new value', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
+  describe('saving on toggle', () => {
+    it('toggleStatusBar saves the new value, one save per toggle', async () => {
+      const { useUiStore, writes } = await setup();
 
       useUiStore.getState().toggleStatusBar();
-      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
-      expect(stored.showStatusBar).toBe(false);
-
       useUiStore.getState().toggleStatusBar();
-      const stored2 = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
-      expect(stored2.showStatusBar).toBe(true);
+      expect(writes.map((w) => w.change)).toEqual([{ showStatusBar: false }, { showStatusBar: true }]);
+      expect(writes[0].next).toEqual({ ...DEFAULT_SETTINGS, showStatusBar: false });
+      expect(writes[1].next).toEqual(DEFAULT_SETTINGS);
     });
 
-    it('toggleLeftPanel persists new collapsed state', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
-      const ref = mockPanelRef(false);
-      useUiStore.getState().setLeftPanelRef(ref);
+    it('toggleLeftPanel saves the new collapsed state', async () => {
+      const { useUiStore, writes } = await setup();
+      useUiStore.getState().setLeftPanelRef(mockPanelRef(false));
 
       useUiStore.getState().toggleLeftPanel();
-      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
-      expect(stored.leftCollapsed).toBe(true);
+      expect(writes).toHaveLength(1);
+      expect(writes[0].change).toEqual({ leftPanelCollapsed: true });
+      expect(writes[0].next).toEqual({ ...DEFAULT_SETTINGS, leftPanelCollapsed: true });
     });
 
-    it('toggleRightPanel persists new collapsed state', async () => {
-      vi.resetModules();
-      const { useUiStore } = await import('@/store/uiStore');
-      const ref = mockPanelRef(false);
-      useUiStore.getState().setRightPanelRef(ref);
+    it('toggleRightPanel saves the new collapsed state', async () => {
+      const { useUiStore, writes } = await setup();
+      useUiStore.getState().setRightPanelRef(mockPanelRef(false));
 
       useUiStore.getState().toggleRightPanel();
-      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
-      expect(stored.rightCollapsed).toBe(true);
+      expect(writes).toHaveLength(1);
+      expect(writes[0].change).toEqual({ rightPanelCollapsed: true });
+      expect(writes[0].next).toEqual({ ...DEFAULT_SETTINGS, rightPanelCollapsed: true });
+    });
+
+    it('a save keeps the other fields the port held', async () => {
+      const { useUiStore, writes } = await setup({ showStatusBar: false, sidebarWidth: 'wide' });
+      useUiStore.getState().setLeftPanelRef(mockPanelRef(false));
+      useUiStore.getState().toggleLeftPanel();
+      expect(writes[0].next).toEqual({ ...DEFAULT_SETTINGS, showStatusBar: false, sidebarWidth: 'wide', leftPanelCollapsed: true });
+    });
+
+    it('openRightPanel expands without saving, as before', async () => {
+      const { useUiStore, writes } = await setup({ rightPanelCollapsed: true });
+      useUiStore.getState().setRightPanelRef(mockPanelRef(true));
+      useUiStore.getState().openRightPanel();
+      expect(useUiStore.getState().rightPanelCollapsed).toBe(false);
+      expect(writes).toEqual([]);
     });
   });
 });

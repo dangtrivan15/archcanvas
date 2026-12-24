@@ -146,20 +146,17 @@ describe('registry service', () => {
     expect(JSON.parse(localStorage.getItem(PINNED_KEY) ?? '{}')).toEqual({ 'acme/widget': '2.0.0' });
   });
 
-  it('tests reach the status store through window.__archcanvas_registryStatus__', () => {
-    expect((window as unknown as Record<string, unknown>).__archcanvas_registryStatus__).toBe(useRegistryStatusStore);
-  });
-
-  it('a new page reads the pinned versions saved earlier', async () => {
+  it('a new page reads the pinned versions saved earlier when the service starts', async () => {
     localStorage.setItem(PINNED_KEY, JSON.stringify({ 'acme/widget': '2.0.0' }));
     vi.resetModules();
+    const fresh = await import('@/shell/registryService');
     try {
-      const fresh = await import('@/shell/registryService');
+      expect(fresh.useRegistryStatusStore.getState().pinnedVersions.size).toBe(0);
+      const stopFresh = fresh.startRegistryService();
+      stopFresh();
       expect(fresh.useRegistryStatusStore.getState().pinnedVersions.get('acme/widget')).toBe('2.0.0');
     } finally {
       localStorage.removeItem(PINNED_KEY);
-      // The fresh module pointed the window hook at its own store.
-      (window as unknown as Record<string, unknown>).__archcanvas_registryStatus__ = useRegistryStatusStore;
     }
   });
 });

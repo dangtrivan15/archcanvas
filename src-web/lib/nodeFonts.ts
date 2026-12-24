@@ -1,11 +1,12 @@
+import { FONT_FAMILY } from './fonts';
 import { settleWithin } from './settleWithin';
 
 /**
- * The faces the canvas's node text is set in: names and labels (Inter, one variable face for every
- * weight) and type keys and argument values (the code font, regular weight). Both are web fonts
+ * The faces the canvas's node text is set in: names and labels (the sans family, one variable face
+ * for every weight) and type keys and argument values (the code family, regular weight). Both are web fonts
  * shown with `font-display: swap`, so text drawn before they load is measured in a fallback font.
  */
-export const NODE_FONTS = ['400 16px Inter', '400 16px "Monaspace Argon"'];
+export const NODE_FONTS = [`400 16px "${FONT_FAMILY.sans}"`, `400 16px "${FONT_FAMILY.mono}"`];
 
 /** How long opening a project waits for the node fonts; after that it opens with whatever has loaded. */
 export const NODE_FONT_WAIT_MS = 2000;

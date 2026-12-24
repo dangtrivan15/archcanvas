@@ -5,7 +5,6 @@ import type { CanvasEdgeData } from '../canvas/types';
 import { listEntries } from '@/types';
 import { useCanvasStore } from '../../store/canvasStore';
 import { observe, unobserve } from './offscreenPause';
-import './EdgeRenderer.css';
 
 type EdgeRendererProps = EdgeProps<RFEdge<CanvasEdgeData>>;
 

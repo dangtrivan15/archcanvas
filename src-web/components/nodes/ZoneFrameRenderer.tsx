@@ -5,7 +5,6 @@ import { useCanvasStore } from '@/store/canvasStore';
 import { FRAME_RADIUS, FRAME_LABEL_BAND } from '@/core/frames/geometry';
 import { NodeIcon } from './NodeIcon';
 import { PortHandles } from './NodeHandles';
-import './zoneFrame.css';
 
 const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 

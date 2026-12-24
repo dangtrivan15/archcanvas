@@ -1,3 +1,7 @@
+@import "./components/nodes/nodeShapes.css";
+@import "./components/nodes/zoneFrame.css";
+@import "./components/edges/EdgeRenderer.css";
+@import "./components/canvas/CanvasKey.css";
 @import "tailwindcss" source(".");
 @import "@xyflow/react/dist/style.css";
 
@@ -6,21 +10,21 @@
 @custom-variant window-controls (&:where([data-window-controls] *));
 
 @font-face {
-  font-family: 'Inter';
+  font-family: 'ArchCanvas Inter';
   font-style: normal;
   font-weight: 100 700;
   font-display: swap;
   src: url('/fonts/inter/InterVariable.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'Monaspace Argon';
+  font-family: 'ArchCanvas Monaspace Argon';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
   src: url('/fonts/monaspace-argon/MonaspaceArgon-Regular.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'Monaspace Argon';
+  font-family: 'ArchCanvas Monaspace Argon';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
@@ -57,7 +61,7 @@
   --color-card: #ffffff;
   --color-card-foreground: #1a1a2e;
   --radius: 0.625rem;
-  --font-family-mono: 'Monaspace Argon', ui-monospace, monospace;
+  --font-family-mono: 'ArchCanvas Monaspace Argon', ui-monospace, monospace;
   --color-node-bg: #ffffff;
   --color-node-border: #d1d5db;
   --color-node-shadow: #00000014;
@@ -220,7 +224,7 @@ body {
   margin: 0;
   background-color: var(--color-background);
   color: var(--color-foreground);
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'ArchCanvas Inter', system-ui, -apple-system, sans-serif;
   overflow: hidden;
 }
 

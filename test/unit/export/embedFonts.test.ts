@@ -38,8 +38,8 @@ describe('embedFonts', () => {
     const style = container.querySelector('style');
     expect(style).toBeTruthy();
     expect(style!.textContent).toContain('@font-face');
-    expect(style!.textContent).toContain("font-family: 'Inter'");
-    expect(style!.textContent).toContain("font-family: 'Monaspace Argon'");
+    expect(style!.textContent).toContain("font-family: 'ArchCanvas Inter'");
+    expect(style!.textContent).toContain("font-family: 'ArchCanvas Monaspace Argon'");
     expect(style!.textContent).toContain('data:font/woff2;base64,');
   });
 

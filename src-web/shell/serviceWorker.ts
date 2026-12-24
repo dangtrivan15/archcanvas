@@ -128,8 +128,3 @@ export function registerServiceWorker(): void {
     });
   }
 }
-
-// Expose for E2E tests (Playwright can't import bundled modules).
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_serviceWorker__ = getServiceWorkerSignals;
-}

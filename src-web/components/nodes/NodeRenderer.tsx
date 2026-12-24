@@ -11,7 +11,6 @@ import { PortHandles } from './NodeHandles';
 import { StickyNote, Code2, Ellipsis } from 'lucide-react';
 import { DiffTooltip } from './DiffTooltip';
 import { extractNamespace } from '@/core/namespaceColors';
-import './nodeShapes.css';
 
 type NodeRendererProps = NodeProps<RFNode<CanvasNodeData>>;
 

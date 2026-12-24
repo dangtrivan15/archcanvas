@@ -33,13 +33,10 @@ export function resolveMode(mode: Mode): 'light' | 'dark' {
 }
 
 /**
- * Apply palette tokens and UI scale to document.documentElement.
+ * Apply palette tokens and UI scale on `el`.
  */
-export function applyTheme(palette: ThemePalette, resolvedMode: 'light' | 'dark', uiScale: number): void {
-  if (typeof document === 'undefined') return;
-
+export function applyTheme(el: HTMLElement, palette: ThemePalette, resolvedMode: 'light' | 'dark', uiScale: number): void {
   const tokens = resolvedMode === 'dark' ? palette.dark : palette.light;
-  const el = document.documentElement;
   el.dataset.mode = resolvedMode;
   el.style.colorScheme = resolvedMode;
 
@@ -61,14 +58,11 @@ export function subscribeToSystemMode(onChange: () => void): () => void {
 }
 
 /**
- * Apply layout sizing to CSS custom properties.
+ * Apply layout sizing to CSS custom properties on `el`.
  * Reads toolbarButtonSize and nodeTextScale from the provided state,
  * NOT from a profile definition -- so manual tweaks are always respected.
  */
-export function applyLayoutSizing(state: { toolbarButtonSize: number; nodeTextScale: number }): void {
-  if (typeof document === 'undefined') return;
-
-  const el = document.documentElement;
+export function applyLayoutSizing(el: HTMLElement, state: { toolbarButtonSize: number; nodeTextScale: number }): void {
   el.style.setProperty('--toolbar-button-size', `${state.toolbarButtonSize}px`);
   el.style.setProperty('--node-text-scale', String(state.nodeTextScale));
 }
