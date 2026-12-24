@@ -21,7 +21,7 @@ function cssFiles(dir: string): string[] {
 }
 
 // A bare family name: `Inter` or `Monaspace Argon` not preceded by our prefix.
-const BARE = /font-family:[^;}]*?(?<!ArchCanvas )(?:Inter|Monaspace Argon)\b/;
+const BARE = /font-family[\w-]*:[^;}]*?(?<!ArchCanvas )(?:Inter|Monaspace Argon)\b/;
 const bareFamily = (css: string) => BARE.test(css.split(`'${FONT_FAMILY.sans}'`).join('').split(`'${FONT_FAMILY.mono}'`).join(''));
 
 describe('FONT_FACES', () => {
@@ -34,7 +34,9 @@ describe('FONT_FACES', () => {
 
   it('names no bare Inter or Monaspace Argon family in any stylesheet', () => {
     expect(bareFamily("font-family: 'Inter', sans-serif;")).toBe(true);
+    expect(bareFamily("--font-family-mono: 'Monaspace Argon'")).toBe(true);
     expect(bareFamily(`font-family: '${FONT_FAMILY.sans}', sans-serif;`)).toBe(false);
+    expect(bareFamily(`--font-family-mono: '${FONT_FAMILY.mono}', monospace;`)).toBe(false);
     for (const file of cssFiles(join(ROOT, 'src-web'))) {
       expect(bareFamily(readFileSync(file, 'utf8')), file).toBe(false);
     }

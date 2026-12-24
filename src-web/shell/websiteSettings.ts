@@ -1,10 +1,10 @@
 // The website's settings port: today's three localStorage keys, in today's formats. A save writes only the
 // keys that hold the fields it names, and the theme key keeps the fields it holds that are not layout.
-import type { Settings, SettingsPort } from '@/settings/port';
+import { DEFAULT_SETTINGS, type Settings, type SettingsPort } from '@/settings/port';
 import { THEME_STORAGE_KEY } from './websiteTheme';
 
-export const SIDEBAR_WIDTH_STORAGE_KEY = 'archcanvas:sidebar-width';
-export const PANEL_LAYOUT_STORAGE_KEY = 'archcanvas:panel-layout';
+const SIDEBAR_WIDTH_STORAGE_KEY = 'archcanvas:sidebar-width';
+const PANEL_LAYOUT_STORAGE_KEY = 'archcanvas:panel-layout';
 
 function readJson(key: string): Record<string, unknown> {
   try {
@@ -41,11 +41,18 @@ export function websiteSettings(): SettingsPort {
       try {
         if ('sidebarWidth' in change) localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, next.sidebarWidth);
         if ('leftPanelCollapsed' in change || 'rightPanelCollapsed' in change || 'showStatusBar' in change) {
-          localStorage.setItem(PANEL_LAYOUT_STORAGE_KEY, JSON.stringify({
-            leftCollapsed: next.leftPanelCollapsed,
-            rightCollapsed: next.rightPanelCollapsed,
-            showStatusBar: next.showStatusBar,
-          }));
+          // As stored, so another tab's fold survives: only the fields named in `change` come from `next`.
+          const stored = readJson(PANEL_LAYOUT_STORAGE_KEY);
+          const flag = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+          const layout = {
+            leftCollapsed: flag(stored.leftCollapsed, DEFAULT_SETTINGS.leftPanelCollapsed),
+            rightCollapsed: flag(stored.rightCollapsed, DEFAULT_SETTINGS.rightPanelCollapsed),
+            showStatusBar: flag(stored.showStatusBar, DEFAULT_SETTINGS.showStatusBar),
+          };
+          if ('leftPanelCollapsed' in change) layout.leftCollapsed = next.leftPanelCollapsed;
+          if ('rightPanelCollapsed' in change) layout.rightCollapsed = next.rightPanelCollapsed;
+          if ('showStatusBar' in change) layout.showStatusBar = next.showStatusBar;
+          localStorage.setItem(PANEL_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
         }
         if ('statusBarDensity' in change || 'toolbarButtonSize' in change || 'nodeTextScale' in change) {
           localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({

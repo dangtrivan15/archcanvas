@@ -75,7 +75,14 @@ function applyToPage(state: StoredTheme & { toolbarButtonSize: number; nodeTextS
 /** Loads the saved theme, puts it on <html>, and keeps <html> and storage following the store. Returns the stop. */
 export function startWebsiteTheme(): () => void {
   // Loading writes nothing back, so a legacy saved value stays as it is until the user changes something.
-  useThemeStore.setState(readStoredTheme(localStorage));
+  // Reading the global itself throws where the browser blocks site data: then the defaults stand.
+  let stored: StoredTheme;
+  try {
+    stored = readStoredTheme(localStorage);
+  } catch {
+    stored = pick(THEME_DEFAULTS);
+  }
+  useThemeStore.setState(stored);
   applyToPage(useThemeStore.getState());
 
   let systemUnsub: (() => void) | null = null;

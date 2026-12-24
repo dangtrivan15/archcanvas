@@ -54,6 +54,16 @@ function seed(value: unknown) {
 
 const html = () => document.documentElement;
 
+/** Makes reading the `localStorage` global itself throw, as a browser with site data blocked does. Returns the restore. */
+function blockStorage(): () => void {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { get() { throw new Error('blocked'); }, configurable: true });
+  return () => {
+    if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
+    else delete (globalThis as Record<string, unknown>).localStorage;
+  };
+}
+
 describe('websiteTheme', () => {
   beforeEach(async () => {
     mockStorage = createMockStorage();
@@ -278,6 +288,18 @@ describe('websiteTheme', () => {
       expect(setItem).not.toHaveBeenCalled();
       expect(html().style.cssText).toBe(before);
       expect(html().dataset.mode).toBe('light');
+    });
+
+    it('starts with the defaults where reading the localStorage global throws, and a later change does not throw', () => {
+      const restore = blockStorage();
+      try {
+        expect(() => start()).not.toThrow();
+        expect(useThemeStore.getState().palette).toBe('rose-pine');
+        expect(html().dataset.mode).toBe('light');
+        expect(() => useThemeStore.setState({ uiScale: 120 })).not.toThrow();
+      } finally {
+        restore();
+      }
     });
   });
 });

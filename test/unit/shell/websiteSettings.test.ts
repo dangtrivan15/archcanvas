@@ -26,6 +26,16 @@ function read(): Settings {
   return Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined));
 }
 
+/** Makes reading the `localStorage` global itself throw, as a browser with site data blocked does. Returns the restore. */
+function blockStorage(): () => void {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { get() { throw new Error('blocked'); }, configurable: true });
+  return () => {
+    if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
+    else delete (globalThis as Record<string, unknown>).localStorage;
+  };
+}
+
 describe('websiteSettings', () => {
   beforeEach(() => {
     storage = createMockStorage();
@@ -171,6 +181,34 @@ describe('websiteSettings', () => {
       const p = websiteSettings();
       expect(() => p.write({ ...next }, { sidebarWidth: 'wide', showStatusBar: true, nodeTextScale: 1 })).not.toThrow();
       expect(() => p.read()).not.toThrow();
+    });
+
+    it('a panel save keeps the other panel fields as stored', () => {
+      storage.setItem(PANELS, '{"leftCollapsed":true,"rightCollapsed":false,"showStatusBar":true}');
+      // this tab's snapshot never saw the other tab's fold
+      websiteSettings().write({ ...next, leftPanelCollapsed: false, showStatusBar: false }, { showStatusBar: false });
+      expect(storage.getItem(PANELS)).toBe('{"leftCollapsed":true,"rightCollapsed":false,"showStatusBar":false}');
+    });
+
+    it('a panel save over a corrupt or non-boolean key falls back to the defaults for the fields it does not name', () => {
+      storage.setItem(PANELS, 'nope');
+      websiteSettings().write({ ...next, rightPanelCollapsed: true }, { rightPanelCollapsed: true });
+      expect(storage.getItem(PANELS)).toBe('{"leftCollapsed":false,"rightCollapsed":true,"showStatusBar":true}');
+      storage.setItem(PANELS, '{"leftCollapsed":"yes","showStatusBar":false}');
+      websiteSettings().write({ ...next, rightPanelCollapsed: true }, { rightPanelCollapsed: true });
+      expect(storage.getItem(PANELS)).toBe('{"leftCollapsed":false,"rightCollapsed":true,"showStatusBar":false}');
+    });
+
+    it('reads and writes without throwing where reading the localStorage global throws', () => {
+      const restore = blockStorage();
+      try {
+        const p = websiteSettings();
+        expect(() => p.read()).not.toThrow();
+        expect(read()).toEqual({});
+        expect(() => p.write({ ...next }, { sidebarWidth: 'wide', showStatusBar: true, nodeTextScale: 1 })).not.toThrow();
+      } finally {
+        restore();
+      }
     });
   });
 });

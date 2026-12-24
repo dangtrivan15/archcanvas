@@ -8,7 +8,10 @@ const ROOT = join(__dirname, '..', '..');
 const SRC = join(ROOT, 'src-web');
 
 // Any import of a `.css` module: side-effect, default or named, and query forms (`?inline`, `?raw`, `?url`).
-const CSS_IMPORT = /\bimport\s*(?:[^'"`;]*?\bfrom\s*)?\(?\s*['"`][^'"`]*\.css(?:\?[^'"`]*)?['"`]/;
+// Run over the whole file text, so an import split over several lines is seen.
+const CSS_IMPORT = /\bimport\s*(?:[^'"`;]*?\bfrom\s*)?\(?\s*['"`][^'"`]*\.css(?:\?[^'"`]*)?['"`]/g;
+const cssImports = (text: string) =>
+  [...text.matchAll(CSS_IMPORT)].map((m) => ({ line: text.slice(0, m.index).split('\n').length, text: m[0].replace(/\s+/g, ' ') }));
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -26,20 +29,21 @@ describe('CSS imports', () => {
       "import url from './a.css?url'",
       "import { x } from './a.css?raw'",
       "import('./a.css')",
+      "import {\n  x,\n  y,\n} from './a.css'",
+      "import(\n  './a.css'\n)",
     ]) {
-      expect(CSS_IMPORT.test(line), line).toBe(true);
+      expect(cssImports(line), line).toHaveLength(1);
     }
-    expect(CSS_IMPORT.test("import { a } from './a.ts'")).toBe(false);
+    expect(cssImports("import { a } from './a.ts'")).toHaveLength(0);
+    expect(cssImports("x\n\nimport {\n a\n} from './a.css'")[0].line).toBe(3);
   });
 
   it('only main.tsx imports a .css module, and only ./index.css', () => {
     const found = sources(SRC).flatMap((f) =>
-      readFileSync(f, 'utf8')
-        .split('\n')
-        .filter((line) => CSS_IMPORT.test(line))
-        .map((line) => `${rel(f)}: ${line.trim()}`),
+      cssImports(readFileSync(f, 'utf8')).map((m) => `${rel(f)}:${m.line}: ${m.text}`),
     );
-    expect(found).toEqual(['src-web/main.tsx: import "./index.css";']);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/^src-web\/main\.tsx:\d+: import "\.\/index\.css"$/);
   });
 
   it('index.css starts with the four component stylesheets, in order', () => {
@@ -85,6 +89,15 @@ describe('importing a module touches nothing on the page', () => {
   const modules = import.meta.glob(['/src-web/**/*.{ts,tsx}', '!/src-web/main.tsx', '!/src-web/**/*.d.ts']);
   const names = Object.keys(modules);
 
+  // Each own data property's value, so a global that is reassigned is seen as well as one that is added.
+  // A getter is skipped: happy-dom's (`CSS`, for one) hand out a new object at every read, which says nothing.
+  const globalValues = () => Object.fromEntries(Object.getOwnPropertyNames(window).flatMap((n) => {
+    const d = Object.getOwnPropertyDescriptor(window, n);
+    return d && 'value' in d ? [[n, d.value]] : [];
+  }));
+  const changed = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+    Object.keys({ ...a, ...b }).filter((k) => !Object.is(a[k], b[k]));
+
   const snapshot = () => ({
     globals: Object.getOwnPropertyNames(window).sort(),
     html: {
@@ -99,6 +112,13 @@ describe('importing a module touches nothing on the page', () => {
     storage: Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).map((k) => [k, localStorage.getItem(k)])),
   });
 
+  // The object up the chain that holds the method: the page's own EventTarget class is not the global `EventTarget`.
+  function owner<K extends string>(from: object, method: K): Record<K, (...args: never[]) => unknown> {
+    let p: object | null = from;
+    while (p && !Object.prototype.hasOwnProperty.call(p, method)) p = Object.getPrototypeOf(p);
+    return p as Record<K, (...args: never[]) => unknown>;
+  }
+
   function spies() {
     const list: [string, ReturnType<typeof vi.spyOn>][] = [
       ['window.addEventListener', vi.spyOn(window, 'addEventListener')],
@@ -108,7 +128,14 @@ describe('importing a module touches nothing on the page', () => {
       ['localStorage.setItem', vi.spyOn(localStorage, 'setItem')],
       ['localStorage.removeItem', vi.spyOn(localStorage, 'removeItem')],
       ['window.setInterval', vi.spyOn(window, 'setInterval')],
+      ['EventTarget.addEventListener', vi.spyOn(owner(document.body, 'addEventListener'), 'addEventListener')],
+      ['setTimeout', vi.spyOn(globalThis, 'setTimeout')],
+      ['requestAnimationFrame', vi.spyOn(globalThis, 'requestAnimationFrame')],
+      ['queueMicrotask', vi.spyOn(globalThis, 'queueMicrotask')],
     ];
+    for (const m of ['getItem', 'setItem', 'removeItem'] as const) {
+      list.push([`sessionStorage.${m}`, vi.spyOn(Object.getPrototypeOf(sessionStorage), m)]);
+    }
     if (navigator.serviceWorker) list.push(['serviceWorker.register', vi.spyOn(navigator.serviceWorker, 'register')]);
     return list;
   }
@@ -125,10 +152,11 @@ describe('importing a module touches nothing on the page', () => {
 
   it.each(WARM_UPS)('warm-up $pkg still does something at import ($reason)', async ({ pkg }) => {
     const before = snapshot();
+    const values = globalValues();
     const list = spies();
     try {
       await import(/* @vite-ignore */ pkg);
-      expect(calls(list).length > 0 || JSON.stringify(snapshot()) !== JSON.stringify(before)).toBe(true);
+      expect(calls(list).length > 0 || JSON.stringify(snapshot()) !== JSON.stringify(before) || changed(values, globalValues()).length > 0).toBe(true);
     } finally {
       list.forEach(([, s]) => s.mockRestore());
     }
@@ -142,18 +170,21 @@ describe('importing a module touches nothing on the page', () => {
     for (const w of WARM_UPS) await import(/* @vite-ignore */ w.pkg);
     const skip = new Set(CANNOT_IMPORT.map((c) => c.module));
     const before = snapshot();
+    const values = globalValues();
     const list = spies();
     let failures: string[] = [];
     let made: string[] = [];
     try {
-      const results = await Promise.allSettled(names.filter((n) => !skip.has(n)).map((n) => modules[n]()));
-      failures = results.flatMap((r, i) => (r.status === 'rejected' ? [`${names[i]}: ${String(r.reason).slice(0, 200)}`] : []));
+      const kept = names.filter((n) => !skip.has(n));
+      const results = await Promise.allSettled(kept.map((n) => modules[n]()));
+      failures = results.flatMap((r, i) => (r.status === 'rejected' ? [`${kept[i]}: ${String(r.reason).slice(0, 200)}`] : []));
     } finally {
       made = calls(list);
       list.forEach(([, s]) => s.mockRestore());
     }
     expect(failures, 'modules that failed to import').toEqual([]);
     expect(made, 'calls made at import').toEqual([]);
+    expect(changed(values, globalValues()), 'globals added, removed or reassigned at import').toEqual([]);
     expect(snapshot()).toEqual(before);
   }, 120_000);
 });

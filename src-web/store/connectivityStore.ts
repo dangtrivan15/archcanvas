@@ -6,7 +6,7 @@ import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 export const NEEDS_CONNECTION = 'Needs a connection';
 
 interface ConnectivityState {
-  /** What the browser reports; true where there is no browser to ask. */
+  /** What the browser reports; true until the shell starts watching. */
   online: boolean;
   /** This page came from the saved copy, with the time that copy was built. */
   startedFromCache: { savedAt: string } | null;
