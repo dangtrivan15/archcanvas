@@ -63,7 +63,9 @@ describe('registryStore on a view-only project', () => {
   afterEach(() => {
     stopService?.();
     stopService = undefined;
-    currentSession().file.getState().closeProject();
+    currentSession().file.setState({
+      source: null, fs: null, status: 'idle', projectPath: null, error: null, project: null, extendsBase: undefined, dirtyCanvases: new Set(),
+    });
     vi.useRealTimers();
   });
 

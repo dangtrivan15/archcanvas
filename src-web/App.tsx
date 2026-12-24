@@ -153,8 +153,9 @@ export function App() {
     return <OnboardingWizard />;
   }
 
-  // Error or loading with fs set (e.g., completeOnboarding → openProject failure)
-  // — route back to ProjectGate which handles both states (error banner, loading text)
+  // A load in progress, or a reload of the project that failed (e.g. a template applied over it): ProjectGate
+  // shows the loading text or the error. An open or onboarding that fails ends on the start screen instead,
+  // in a fresh session.
   if (status === 'error' || status === 'loading') {
     return <ProjectGate />;
   }

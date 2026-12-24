@@ -103,11 +103,6 @@ export interface FileStoreState {
   isDirty: () => boolean;
   /** Reload path keeps its signature; `openProject` passes `source` so it lands in the same `set` as `fs`. */
   loadProject: (fs: FileSystem, source?: ProjectSource) => Promise<void>;
-  /**
-   * Back to the start screen with no project: the session's project fields reset, as before a first open.
-   * Nothing is written to disk, so there's nothing to clean up. The page's choices (recents) are not the session's.
-   */
-  closeProject: () => void;
 }
 
 /** `project` with one canvas swapped for `next`, keeping `root` and `byFile` in sync. */
@@ -564,22 +559,6 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
       } catch (err) {
         get().raiseError(err instanceof Error ? err.message : String(err), { status: 'error' });
       }
-    },
-
-    closeProject: () => {
-      // Back to the start screen (App renders ProjectGate whenever fs === null). No disk cleanup: a folder
-      // abandoned at onboarding was only bound in memory, and `archcanvas` is created lazily by completeOnboarding.
-      set({
-        source: null,
-        fs: null,
-        status: 'idle',
-        projectPath: null,
-        error: null,
-        errorsCleared: get().errorsCleared + 1,
-        project: null,
-        extendsBase: undefined,
-        dirtyCanvases: new Set(),
-      });
     },
   }));
 }
