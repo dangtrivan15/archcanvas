@@ -14,6 +14,11 @@ export function eventOrigin(e: Event): EventTarget | null {
   return first instanceof Element ? first : e.target;
 }
 
+/** The topmost element at a point, asked of the root `el` lives in: `document.elementFromPoint` stops at a shadow host. */
+export function elementAt(el: Element, x: number, y: number): Element | null {
+  return (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
+}
+
 /** Focus is where typing edits text: there, ⌘ shortcuts (⌘Z, ⌘C, ⌘V, ⌘A) act on the text too. */
 export function isTextEntry(el: Element | null): boolean {
   return (

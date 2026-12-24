@@ -90,7 +90,7 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
   useEffect(() => {
     if (!showEntityInput) return;
     const handler = (e: MouseEvent) => {
-      if (comboboxRef.current && !comboboxRef.current.contains(e.target as Node)) {
+      if (comboboxRef.current && !e.composedPath().includes(comboboxRef.current)) {
         setShowEntityInput(false);
         setEntityQuery('');
       }

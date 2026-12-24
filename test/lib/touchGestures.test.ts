@@ -357,3 +357,74 @@ describe('detach', () => {
     expect(onDoubleTap).not.toHaveBeenCalled();
   });
 });
+
+describe('inside a shadow root', () => {
+  // happy-dom doesn't retarget `event.target` across a shadow root (design section 8). A listener on the window sees
+  // such an event as a browser shows it: `target` is the shadow host, and `composedPath()` starts at the element the
+  // finger is on. So: dispatch at the host, and give the event that path.
+  let host: HTMLElement;
+  let shadowEl: HTMLElement;
+  let inner: HTMLElement;
+  let inShadow: () => void;
+  let tapTarget: ReturnType<typeof vi.fn<(t: EventTarget | null) => unknown>>;
+
+  const fromInside = (event: Event) => {
+    const shadow = host.shadowRoot!;
+    const path = [inner, shadowEl, shadow, host, document.body, document.documentElement, document, window];
+    Object.defineProperty(event, 'composedPath', { value: () => path });
+    host.dispatchEvent(event);
+  };
+  const shadowPointer = (kind: 'pointerdown' | 'pointerup', x: number, y: number) =>
+    fromInside(
+      new PointerEvent(kind, { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y }),
+    );
+  const shadowTap = (x: number, y: number) => {
+    shadowPointer('pointerdown', x, y);
+    vi.advanceTimersByTime(50);
+    shadowPointer('pointerup', x, y);
+  };
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadowEl = document.createElement('div');
+    inner = document.createElement('span');
+    shadowEl.appendChild(inner);
+    shadow.appendChild(shadowEl);
+    tapTarget = vi.fn((t) => t);
+    inShadow = attachTouchGestures(shadowEl, { onLongPress, onDoubleTap, tapTarget });
+  });
+  afterEach(() => inShadow());
+
+  it('fires a long-press for a finger held on an element inside it', () => {
+    shadowPointer('pointerdown', 100, 100);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('still ignores a finger on the page outside it', () => {
+    pointer(outside, 'pointerdown', 100, 100);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(onLongPress).not.toHaveBeenCalled();
+  });
+
+  it('fires a double-tap for two taps inside it, naming the inner element as what was tapped', () => {
+    shadowTap(100, 100);
+    shadowTap(100, 100);
+    expect(onDoubleTap).toHaveBeenCalledTimes(1);
+    expect(tapTarget).toHaveBeenCalledWith(inner);
+    expect(tapTarget).not.toHaveBeenCalledWith(host);
+  });
+
+  it('swallows the browser’s dblclick that follows the fallback', () => {
+    const handled = vi.fn();
+    document.addEventListener('dblclick', handled);
+    shadowTap(100, 100);
+    shadowTap(100, 100);
+    fromInside(new MouseEvent('dblclick', { bubbles: true, cancelable: true, composed: true, detail: 2 }));
+    document.removeEventListener('dblclick', handled);
+    expect(onDoubleTap).toHaveBeenCalledTimes(1);
+    expect(handled).not.toHaveBeenCalled();
+  });
+});

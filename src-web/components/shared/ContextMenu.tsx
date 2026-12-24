@@ -93,7 +93,7 @@ export function ContextMenu({
   // Close on click outside
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      if (menuRef.current && !e.composedPath().includes(menuRef.current)) {
         onClose();
       }
     };

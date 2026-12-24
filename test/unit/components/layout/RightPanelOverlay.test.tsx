@@ -8,6 +8,7 @@ import { createTestSession, renderInSession } from '../../../helpers/session';
 import type { Session } from '@/session';
 
 let session: Session;
+let canvas: HTMLElement;
 beforeEach(() => {
   session = createTestSession();
 });
@@ -39,13 +40,17 @@ beforeEach(() => {
   session.canvas.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
   renderInSession(
     <>
-      <div data-testid="main-canvas" tabIndex={-1} />
       <RightPanelOverlay />
     </>, session
   );
+  canvas = document.createElement('div');
+  canvas.tabIndex = -1;
+  document.body.appendChild(canvas);
+  session.view.canvasElement = canvas;
 });
 
 afterEach(() => {
+  canvas.remove();
   vi.useRealTimers();
 });
 
@@ -92,8 +97,21 @@ describe('the details panel over the canvas', () => {
     close.focus();
     fireEvent.click(close);
     expect(overlay()).toBeNull();
-    expect(document.activeElement).toBe(screen.getByTestId('main-canvas'));
+    expect(document.activeElement).toBe(canvas);
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['q']);
+  });
+
+  it('hands focus to its own session’s canvas, whatever else on the page is called the canvas', () => {
+    const other = document.createElement('div');
+    other.dataset.testid = 'main-canvas';
+    other.tabIndex = -1;
+    document.body.prepend(other);
+    select('q');
+    const close = screen.getByRole('button', { name: 'Close details' });
+    close.focus();
+    fireEvent.click(close);
+    expect(document.activeElement).toBe(canvas);
+    other.remove();
   });
 
   it('closes on Escape, hands focus to the canvas and keeps the selection', () => {
@@ -103,7 +121,7 @@ describe('the details panel over the canvas', () => {
     const key = fireEvent.keyDown(close, { key: 'Escape' });
     expect(key).toBe(false); // handled: the canvas's own Escape doesn't also clear the selection
     expect(overlay()).toBeNull();
-    expect(document.activeElement).toBe(screen.getByTestId('main-canvas'));
+    expect(document.activeElement).toBe(canvas);
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['q']);
   });
 
