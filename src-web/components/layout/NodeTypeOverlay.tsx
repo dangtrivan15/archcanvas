@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession } from '@/session';
-import { useGuest } from '@/guest';
+import { popupParent, useGuest } from '@/guest';
 import { useRegistryStore } from '@/store/registryStore';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { startDrag, isDragging } from '@/lib/pointerDrag';
@@ -153,6 +153,6 @@ export function NodeTypeOverlay({
       </div>
       </div>
     </div>,
-    document.body,
+    popupParent(guest),
   );
 }

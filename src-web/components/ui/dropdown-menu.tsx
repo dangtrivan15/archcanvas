@@ -3,6 +3,7 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useGuest } from "@/guest"
 
 function DropdownMenu({
   ...props
@@ -21,7 +22,8 @@ function DropdownMenuTrigger({
 function DropdownMenuPortal({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
-  return <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />
+  const { popupContainer } = useGuest()
+  return <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} container={popupContainer} />
 }
 
 function DropdownMenuContent({

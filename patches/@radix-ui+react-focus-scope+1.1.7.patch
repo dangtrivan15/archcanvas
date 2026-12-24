@@ -1,0 +1,87 @@
+diff --git a/node_modules/@radix-ui/react-focus-scope/dist/index.mjs b/node_modules/@radix-ui/react-focus-scope/dist/index.mjs
+index e39d5c9..7826a41 100644
+--- a/node_modules/@radix-ui/react-focus-scope/dist/index.mjs
++++ b/node_modules/@radix-ui/react-focus-scope/dist/index.mjs
+@@ -50,20 +50,21 @@ var FocusScope = React.forwardRef((props, forwardedRef) => {
+           focus(lastFocusedElementRef.current, { select: true });
+         }
+       }, handleMutations2 = function(mutations) {
+-        const focusedElement = document.activeElement;
++        const focusedElement = deepActiveElement();
+         if (focusedElement !== document.body) return;
+         for (const mutation of mutations) {
+           if (mutation.removedNodes.length > 0) focus(container);
+         }
+       };
+       var handleFocusIn = handleFocusIn2, handleFocusOut = handleFocusOut2, handleMutations = handleMutations2;
+-      document.addEventListener("focusin", handleFocusIn2);
+-      document.addEventListener("focusout", handleFocusOut2);
++      const root = container ? container.getRootNode() : document;
++      root.addEventListener("focusin", handleFocusIn2);
++      root.addEventListener("focusout", handleFocusOut2);
+       const mutationObserver = new MutationObserver(handleMutations2);
+       if (container) mutationObserver.observe(container, { childList: true, subtree: true });
+       return () => {
+-        document.removeEventListener("focusin", handleFocusIn2);
+-        document.removeEventListener("focusout", handleFocusOut2);
++        root.removeEventListener("focusin", handleFocusIn2);
++        root.removeEventListener("focusout", handleFocusOut2);
+         mutationObserver.disconnect();
+       };
+     }
+@@ -71,7 +72,7 @@ var FocusScope = React.forwardRef((props, forwardedRef) => {
+   React.useEffect(() => {
+     if (container) {
+       focusScopesStack.add(focusScope);
+-      const previouslyFocusedElement = document.activeElement;
++      const previouslyFocusedElement = deepActiveElement();
+       const hasFocusedCandidate = container.contains(previouslyFocusedElement);
+       if (!hasFocusedCandidate) {
+         const mountEvent = new CustomEvent(AUTOFOCUS_ON_MOUNT, EVENT_OPTIONS);
+@@ -79,7 +80,7 @@ var FocusScope = React.forwardRef((props, forwardedRef) => {
+         container.dispatchEvent(mountEvent);
+         if (!mountEvent.defaultPrevented) {
+           focusFirst(removeLinks(getTabbableCandidates(container)), { select: true });
+-          if (document.activeElement === previouslyFocusedElement) {
++          if (deepActiveElement() === previouslyFocusedElement) {
+             focus(container);
+           }
+         }
+@@ -104,7 +105,7 @@ var FocusScope = React.forwardRef((props, forwardedRef) => {
+       if (!loop && !trapped) return;
+       if (focusScope.paused) return;
+       const isTabKey = event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey;
+-      const focusedElement = document.activeElement;
++      const focusedElement = deepActiveElement();
+       if (isTabKey && focusedElement) {
+         const container2 = event.currentTarget;
+         const [first, last] = getTabbableEdges(container2);
+@@ -127,11 +128,17 @@ var FocusScope = React.forwardRef((props, forwardedRef) => {
+   return /* @__PURE__ */ jsx(Primitive.div, { tabIndex: -1, ...scopeProps, ref: composedRefs, onKeyDown: handleKeyDown });
+ });
+ FocusScope.displayName = FOCUS_SCOPE_NAME;
++// ArchCanvas patch: focus through open shadow roots
++function deepActiveElement() {
++  let a = document.activeElement;
++  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
++  return a;
++}
+ function focusFirst(candidates, { select = false } = {}) {
+-  const previouslyFocusedElement = document.activeElement;
++  const previouslyFocusedElement = deepActiveElement();
+   for (const candidate of candidates) {
+     focus(candidate, { select });
+-    if (document.activeElement !== previouslyFocusedElement) return;
++    if (deepActiveElement() !== previouslyFocusedElement) return;
+   }
+ }
+ function getTabbableEdges(container) {
+@@ -171,7 +178,7 @@ function isSelectableInput(element) {
+ }
+ function focus(element, { select = false } = {}) {
+   if (element && element.focus) {
+-    const previouslyFocusedElement = document.activeElement;
++    const previouslyFocusedElement = deepActiveElement();
+     element.focus({ preventScroll: true });
+     if (element !== previouslyFocusedElement && isSelectableInput(element) && select)
+       element.select();

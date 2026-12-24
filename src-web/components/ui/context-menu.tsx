@@ -2,6 +2,7 @@ import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { useGuest } from "@/guest"
 
 function ContextMenu({
   ...props
@@ -20,7 +21,8 @@ function ContextMenuTrigger({
 function ContextMenuPortal({
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Portal>) {
-  return <ContextMenuPrimitive.Portal data-slot="context-menu-portal" {...props} />
+  const { popupContainer } = useGuest()
+  return <ContextMenuPrimitive.Portal data-slot="context-menu-portal" {...props} container={popupContainer} />
 }
 
 function ContextMenuContent({

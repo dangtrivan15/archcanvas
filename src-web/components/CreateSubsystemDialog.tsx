@@ -6,6 +6,7 @@ import { deriveId } from '@/lib/deriveId';
 import { duration, ease, modalMotion } from '@/lib/motion';
 import { isFlatYamlName } from '@/core/refName';
 import { useSession } from '@/session';
+import { useGuest } from '@/guest';
 import { projectPath } from '@/core/projectFolder';
 
 interface CreateSubsystemDialogProps {
@@ -16,6 +17,7 @@ interface CreateSubsystemDialogProps {
 
 export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDialogProps) {
   const session = useSession();
+  const { popupContainer } = useGuest();
   const [name, setName] = useState('');
   const [idValue, setIdValue] = useState('');
   const [fileName, setFileName] = useState('');
@@ -128,7 +130,7 @@ export function CreateSubsystemDialog({ open, type, onClose }: CreateSubsystemDi
     <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <AnimatePresence>
         {open && (
-          <Dialog.Portal forceMount>
+          <Dialog.Portal forceMount container={popupContainer}>
             <Dialog.Overlay forceMount asChild>
               <motion.div
                 className="fixed inset-0 z-50 bg-black/40"

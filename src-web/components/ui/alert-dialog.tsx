@@ -9,6 +9,7 @@ import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import { cn } from '@/lib/utils';
+import { useGuest } from '@/guest';
 import { modalMotion } from '@/lib/motion';
 
 const AlertDialogContext = React.createContext({ open: false });
@@ -44,13 +45,14 @@ function AlertDialogContent({
   ...props
 }: AlertDialogPrimitive.AlertDialogContentProps) {
   const { open } = React.useContext(AlertDialogContext);
+  const { popupContainer } = useGuest();
   const prefersReduced = useReducedMotion();
   const m = modalMotion(prefersReduced);
 
   return (
     <AnimatePresence>
       {open && (
-        <AlertDialogPrimitive.Portal forceMount>
+        <AlertDialogPrimitive.Portal forceMount container={popupContainer}>
           <AlertDialogPrimitive.Overlay forceMount asChild>
             <motion.div
               {...m.overlay}

@@ -634,6 +634,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     <Command.Dialog
       open={open}
       onOpenChange={handleOpenChange}
+      container={guest.popupContainer}
       shouldFilter={false}
       label="Command palette"
       className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]"

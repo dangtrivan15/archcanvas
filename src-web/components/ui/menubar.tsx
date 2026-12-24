@@ -5,6 +5,7 @@ import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { Menubar as MenubarPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { useGuest } from "@/guest"
 
 function Menubar({
   className,
@@ -37,7 +38,8 @@ function MenubarGroup({
 function MenubarPortal({
   ...props
 }: React.ComponentProps<typeof MenubarPrimitive.Portal>) {
-  return <MenubarPrimitive.Portal data-slot="menubar-portal" {...props} />
+  const { popupContainer } = useGuest()
+  return <MenubarPrimitive.Portal data-slot="menubar-portal" {...props} container={popupContainer} />
 }
 
 function MenubarRadioGroup({

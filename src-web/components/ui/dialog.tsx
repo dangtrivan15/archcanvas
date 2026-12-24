@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useGuest } from "@/guest"
 import { modalMotion } from "@/lib/motion"
 
 const DialogContext = React.createContext({ open: false })
@@ -39,7 +40,8 @@ function DialogTrigger({
 }
 
 function DialogPortal({ ...props }: DialogPrimitive.DialogPortalProps) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
+  const { popupContainer } = useGuest()
+  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} container={popupContainer} />
 }
 
 function DialogClose({ ...props }: DialogPrimitive.DialogCloseProps) {
