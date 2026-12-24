@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { RegistryStatusDialog } from '@/components/RegistryStatusDialog';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
 
 // Mock lucide-react icons
 vi.mock('lucide-react', () => ({
@@ -76,6 +78,11 @@ vi.mock('@/components/ui/dialog', () => ({
     <p data-testid="dialog-description">{children}</p>,
 }));
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 describe('RegistryStatusDialog', () => {
   beforeEach(() => {
     mockClose.mockClear();
@@ -101,40 +108,40 @@ describe('RegistryStatusDialog', () => {
   });
 
   it('renders when open', () => {
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.getByTestId('dialog')).toBeTruthy();
     expect(screen.getByTestId('dialog-title').textContent).toBe('Node Type Registry');
   });
 
   it('does not render when closed', () => {
     uiState.showRegistryStatusDialog = false;
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.queryByTestId('dialog')).toBeNull();
   });
 
   it('shows correct builtin count in description', () => {
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     const desc = screen.getByTestId('dialog-description');
     expect(desc.textContent).toContain('32 built-in');
   });
 
   it('shows project-local count when present', () => {
     registryState.projectLocalCount = 5;
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     const desc = screen.getByTestId('dialog-description');
     expect(desc.textContent).toContain('5 project-local');
   });
 
   it('shows community count when present', () => {
     registryState.remoteInstalledCount = 3;
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     const desc = screen.getByTestId('dialog-description');
     expect(desc.textContent).toContain('3 community');
   });
 
   it('renders community badge when remoteInstalledCount > 0', () => {
     registryState.remoteInstalledCount = 2;
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     // The violet community badge should appear
     expect(screen.getByText('2 community')).toBeTruthy();
   });
@@ -168,7 +175,7 @@ describe('RegistryStatusDialog', () => {
         },
       ],
     };
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.getByText('Community-Installed (1)')).toBeTruthy();
     expect(screen.getByText('acme/widget')).toBeTruthy();
     expect(screen.getByText('v1.2.3')).toBeTruthy();
@@ -176,14 +183,14 @@ describe('RegistryStatusDialog', () => {
 
   it('renders error section when loadErrors is non-empty', () => {
     registryState.loadErrors = [{ file: 'bad.yaml', message: 'invalid format' }];
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     expect(screen.getByText('Validation Errors')).toBeTruthy();
     expect(screen.getByText('bad.yaml')).toBeTruthy();
     expect(screen.getByText('invalid format')).toBeTruthy();
   });
 
   it('reload button calls reloadProjectLocal', () => {
-    render(<RegistryStatusDialog />);
+    renderInSession(<RegistryStatusDialog />, session);
     const btn = screen.getByTestId('registry-reload-btn');
     fireEvent.click(btn);
     expect(mockReloadProjectLocal).toHaveBeenCalledWith(mockFs);

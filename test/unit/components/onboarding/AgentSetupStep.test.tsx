@@ -1,9 +1,15 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentSetupStep } from '@/components/onboarding/AgentSetupStep';
 import { agentSetupPrompt } from '@/core/onboarding/agentPrompt';
-import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 function setClipboard(value: unknown) {
   Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
@@ -14,7 +20,7 @@ describe('AgentSetupStep', () => {
 
   beforeEach(() => {
     fs = new InMemoryFileSystem('Shop');
-    useFileStore.setState({ fs, status: 'needs_onboarding' });
+    session.file.setState({ fs, status: 'needs_onboarding' });
   });
 
   afterEach(() => {
@@ -22,7 +28,7 @@ describe('AgentSetupStep', () => {
   });
 
   it('shows the prompt for the open project', () => {
-    render(<AgentSetupStep onBack={vi.fn()} onOpen={vi.fn()} />);
+    renderInSession(<AgentSetupStep onBack={vi.fn()} onOpen={vi.fn()} />, session);
     const box = screen.getByRole('textbox') as HTMLTextAreaElement;
     expect(box.value).toContain(`Project: ${fs.getName()}`);
     expect(box.value).toContain('ArchCanvas format guide');
@@ -31,7 +37,7 @@ describe('AgentSetupStep', () => {
   it('copies the prompt and says Copied', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     setClipboard({ writeText });
-    render(<AgentSetupStep onBack={vi.fn()} onOpen={vi.fn()} />);
+    renderInSession(<AgentSetupStep onBack={vi.fn()} onOpen={vi.fn()} />, session);
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));
 
@@ -41,7 +47,7 @@ describe('AgentSetupStep', () => {
 
   it('falls back when the clipboard rejects', async () => {
     setClipboard({ writeText: vi.fn().mockRejectedValue(new Error('denied')) });
-    render(<AgentSetupStep onBack={vi.fn()} onOpen={vi.fn()} />);
+    renderInSession(<AgentSetupStep onBack={vi.fn()} onOpen={vi.fn()} />, session);
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));
 
@@ -52,7 +58,7 @@ describe('AgentSetupStep', () => {
 
   it('falls back when there is no clipboard', async () => {
     setClipboard(undefined);
-    render(<AgentSetupStep onBack={vi.fn()} onOpen={vi.fn()} />);
+    renderInSession(<AgentSetupStep onBack={vi.fn()} onOpen={vi.fn()} />, session);
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy prompt' }));
 
@@ -64,7 +70,7 @@ describe('AgentSetupStep', () => {
   it('Back and Open canvas call their handlers', () => {
     const onBack = vi.fn();
     const onOpen = vi.fn();
-    render(<AgentSetupStep onBack={onBack} onOpen={onOpen} />);
+    renderInSession(<AgentSetupStep onBack={onBack} onOpen={onOpen} />, session);
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open canvas' }));

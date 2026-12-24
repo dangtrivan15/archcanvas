@@ -1,23 +1,22 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { defaultSession } from '@/session/bridge';
 import path from 'node:path';
 import { rmSync } from 'node:fs';
-import { useFileStore } from '@/store/fileStore';
-import { useGraphStore } from '@/store/graphStore';
-import { useHistoryStore } from '@/store/historyStore';
-import { useDiffStore } from '@/store/diffStore';
-import { useDiskSyncStore } from '@/store/diskSyncStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { NodeFileSystem } from '@/platform/nodeFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { contentHash } from '@/storage/contentHash';
 import type { DiskChange } from '@/storage/diskWatcher';
-import { useBaseStore } from '@/store/baseStore';
 import { getCombined } from '@/store/combinedCanvas';
 import { copyFixtureGroup, fixtureGitHub } from '../../helpers/fixturePins';
 import { memorySource } from '@/platform/projectSource';
+import { createTestSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const M = 'archcanvas/main.yaml';
 const S = 'archcanvas/svc-api.yaml';
@@ -31,9 +30,9 @@ function yamlOf(data: Record<string, unknown>): string {
 const mainWith = (...extra: unknown[]) => yamlOf({ apiVersion: 'archcanvas/v1', project: { name: 'Test' }, nodes: [svcRef, db, ...extra] });
 const svcYaml = (displayName = 'API Service') => yamlOf({ id: 'svc-api', type: 'compute/service', displayName });
 
-const file = () => useFileStore.getState();
-const sync = () => useDiskSyncStore.getState();
-const graph = () => useGraphStore.getState();
+const file = () => session.file.getState();
+const sync = () => session.diskSync.getState();
+const graph = () => session.graph.getState();
 const nodeIds = (id: string) => file().getCanvas(id)!.data.nodes!.map((n) => n.id);
 
 describe('diskSyncStore', () => {
@@ -42,10 +41,10 @@ describe('diskSyncStore', () => {
   const gone = (p: string): DiskChange => ({ path: p, content: null });
 
   beforeEach(async () => {
-    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
-    useHistoryStore.getState().clear();
-    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY });
-    useDiffStore.getState().clear();
+    session.file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null });
+    session.history.getState().clear();
+    session.navigation.setState({ currentCanvasId: ROOT_CANVAS_KEY });
+    session.diff.getState().clear();
     sync().reset();
     fs = new InMemoryFileSystem('Test');
     fs.seed({ [M]: mainWith(), [S]: svcYaml() });
@@ -63,20 +62,20 @@ describe('diskSyncStore', () => {
     expect(nodeIds(ROOT_CANVAS_KEY)).toContain('cache');
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
     expect(file().project!.root.data.nodes!.map((n) => n.id)).toContain('cache');
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('cache');
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
-    useHistoryStore.getState().redo();
+    session.history.getState().redo();
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
   });
 
   it('an agent change after navigating away and back raises a conflict instead of reloading over unsaved edits', async () => {
-    useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }] });
+    session.navigation.setState({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }] });
     graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
-    useNavigationStore.getState().diveIn('svc-api');
-    useNavigationStore.getState().goUp();
+    session.navigation.getState().diveIn('svc-api');
+    session.navigation.getState().goUp();
     graph().addNode(ROOT_CANVAS_KEY, { id: 'temp', type: 'data/cache' });
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
 
     fs.seed({ [M]: mainWith({ id: 'cache', type: 'data/cache' }) });
     await sync().applyBatch([await change(M)]);
@@ -92,16 +91,16 @@ describe('diskSyncStore', () => {
     it("records no undo step and leaves the current canvas's undo and redo stacks alone", async () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'r1', type: 'data/cache' });
       graph().addNode(ROOT_CANVAS_KEY, { id: 'r2', type: 'data/cache' });
-      useHistoryStore.getState().undo();
-      const { undoStack, redoStack } = useHistoryStore.getState();
+      session.history.getState().undo();
+      const { undoStack, redoStack } = session.history.getState();
       fs.seed({ [S]: agent() });
       await sync().applyBatch([await change(S)]);
       expect(file().getCanvas('svc-api')!.data.displayName).toBe('Agent rename');
       expect(file().dirtyCanvases.has('svc-api')).toBe(false);
-      expect(useHistoryStore.getState().undoStack).toEqual(undoStack);
-      expect(useHistoryStore.getState().redoStack).toEqual(redoStack);
+      expect(session.history.getState().undoStack).toEqual(undoStack);
+      expect(session.history.getState().redoStack).toEqual(redoStack);
 
-      useHistoryStore.getState().undo();
+      session.history.getState().undo();
       expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('r1');
       expect(file().getCanvas('svc-api')!.data.displayName).toBe('Agent rename');
       expect(file().dirtyCanvases.has('svc-api')).toBe(false);
@@ -111,7 +110,7 @@ describe('diskSyncStore', () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
       fs.seed({ [S]: agent() });
       await sync().applyBatch([await change(S)]);
-      useHistoryStore.getState().undo();
+      session.history.getState().undo();
       await file().save();
       expect(await fs.readFile(S)).toBe(agent());
       expect(file().error).toBeNull();
@@ -120,10 +119,10 @@ describe('diskSyncStore', () => {
     it('drops older history entries of the reloaded canvas', async () => {
       graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
       await file().saveCanvas(fs, 'svc-api');
-      expect(useHistoryStore.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(true);
+      expect(session.history.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(true);
       fs.seed({ [S]: agent() });
       await sync().applyBatch([await change(S)]);
-      expect(useHistoryStore.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(false);
+      expect(session.history.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(false);
     });
 
     it('loadFromDisk on an off-screen canvas records no undo step', async () => {
@@ -134,15 +133,15 @@ describe('diskSyncStore', () => {
       await sync().loadFromDisk('svc-api');
       expect(file().getCanvas('svc-api')!.data.displayName).toBe('Agent rename');
       expect(file().dirtyCanvases.has('svc-api')).toBe(false);
-      expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+      expect(session.history.getState().undoStack).toHaveLength(0);
     });
 
     it('a reload of the subsystem on screen stays undoable', async () => {
-      useNavigationStore.setState({ currentCanvasId: 'svc-api' });
+      session.navigation.setState({ currentCanvasId: 'svc-api' });
       fs.seed({ [S]: agent() });
       await sync().applyBatch([await change(S)]);
-      expect(useHistoryStore.getState().undoStack).toHaveLength(1);
-      useHistoryStore.getState().undo();
+      expect(session.history.getState().undoStack).toHaveLength(1);
+      session.history.getState().undo();
       expect(file().getCanvas('svc-api')!.data.displayName).toBe('API Service');
       expect(file().dirtyCanvases.has('svc-api')).toBe(true);
     });
@@ -153,7 +152,7 @@ describe('diskSyncStore', () => {
     const c = await change(M);
     await sync().applyBatch([c]);
     await sync().applyBatch([c]);
-    expect(useHistoryStore.getState().undoStack).toHaveLength(1);
+    expect(session.history.getState().undoStack).toHaveLength(1);
     expect(sync().conflicts.size).toBe(0);
   });
 
@@ -192,7 +191,7 @@ describe('diskSyncStore', () => {
     expect(nodeIds(ROOT_CANVAS_KEY)).toEqual(['svc-api', 'db', 'theirs']);
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
     expect(sync().conflicts.size).toBe(0);
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(nodeIds(ROOT_CANVAS_KEY)).toContain('mine');
     expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('theirs');
     expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
@@ -215,13 +214,13 @@ describe('diskSyncStore', () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
       fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
       await sync().applyBatch([await change(M)]);
-      useHistoryStore.getState().undo();
+      session.history.getState().undo();
       expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
       sync().keepMine(ROOT_CANVAS_KEY);
       expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
       // No history state matches the disk version, so redo and undo never mark it clean.
-      useHistoryStore.getState().redo();
-      useHistoryStore.getState().undo();
+      session.history.getState().redo();
+      session.history.getState().undo();
       expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
       await file().save();
       expect(await fs.readFile(M)).not.toContain('theirs');
@@ -245,7 +244,7 @@ describe('diskSyncStore', () => {
     graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
     fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
     await sync().applyBatch([await change(M)]);
-    const spy = vi.spyOn(useDiffStore.getState(), 'computeFromCanvases').mockImplementation(() => {});
+    const spy = vi.spyOn(session.diff.getState(), 'computeFromCanvases').mockImplementation(() => {});
     sync().compare(ROOT_CANVAS_KEY);
     expect(spy).toHaveBeenCalledTimes(1);
     const [base, ref] = spy.mock.calls[0];
@@ -256,7 +255,7 @@ describe('diskSyncStore', () => {
   });
 
   describe('the disk compare overlay ends with its conflict', () => {
-    const diff = () => useDiffStore.getState();
+    const diff = () => session.diff.getState();
     const compared = async () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
       fs.seed({ [M]: mainWith({ id: 'theirs', type: 'data/cache' }) });
@@ -297,7 +296,7 @@ describe('diskSyncStore', () => {
 
     it('a clean reload once the edits are undone', async () => {
       await compared();
-      useHistoryStore.getState().undo();
+      session.history.getState().undo();
       expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
       fs.seed({ [M]: mainWith({ id: 'newer', type: 'data/cache' }) });
       await sync().applyBatch([await change(M)]);
@@ -357,7 +356,7 @@ describe('diskSyncStore', () => {
       expect(diff().canvasDiffs.get(ROOT_CANVAS_KEY)!.nodes.get('saved')?.status).toBe('added');
 
       await compared();
-      const compute = vi.spyOn(useDiffStore.getState(), 'computeFromCanvases');
+      const compute = vi.spyOn(session.diff.getState(), 'computeFromCanvases');
       await file().save();
       expect(compute).not.toHaveBeenCalled();
       expect(diff().baseRef).toBe('disk');
@@ -413,7 +412,7 @@ describe('diskSyncStore', () => {
     it('in a change that would reload the whole project, reloads nothing', async () => {
       const original = file().loadProject;
       const spy = vi.fn(async () => {});
-      useFileStore.setState({ loadProject: spy });
+      session.file.setState({ loadProject: spy });
       try {
         const extending = `${unmarked()}extends: base\n`;
         fs.seed({ [M]: extending });
@@ -421,7 +420,7 @@ describe('diskSyncStore', () => {
         expect(spy).not.toHaveBeenCalled();
         expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject(missingLine);
       } finally {
-        useFileStore.setState({ loadProject: original });
+        session.file.setState({ loadProject: original });
       }
     });
 
@@ -460,25 +459,25 @@ describe('diskSyncStore', () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
       await file().save();
       await breakMain();
-      const { undoStack, redoStack } = useHistoryStore.getState();
+      const { undoStack, redoStack } = session.history.getState();
       const data = file().getCanvas(ROOT_CANVAS_KEY)!.data;
-      useHistoryStore.getState().undo();
+      session.history.getState().undo();
       expect(file().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(data);
       expect(file().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
-      expect(useHistoryStore.getState().undoStack).toBe(undoStack);
-      expect(useHistoryStore.getState().redoStack).toBe(redoStack);
+      expect(session.history.getState().undoStack).toBe(undoStack);
+      expect(session.history.getState().redoStack).toBe(redoStack);
     });
 
     it('redo does nothing', async () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
-      useHistoryStore.getState().undo();
+      session.history.getState().undo();
       await breakMain();
-      const { undoStack, redoStack } = useHistoryStore.getState();
+      const { undoStack, redoStack } = session.history.getState();
       const data = file().getCanvas(ROOT_CANVAS_KEY)!.data;
-      useHistoryStore.getState().redo();
+      session.history.getState().redo();
       expect(file().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(data);
-      expect(useHistoryStore.getState().undoStack).toBe(undoStack);
-      expect(useHistoryStore.getState().redoStack).toBe(redoStack);
+      expect(session.history.getState().undoStack).toBe(undoStack);
+      expect(session.history.getState().redoStack).toBe(redoStack);
     });
   });
 
@@ -498,7 +497,7 @@ describe('diskSyncStore', () => {
     expect(sync().readOnly.size).toBe(0);
     expect(sync().conflicts.size).toBe(0);
     expect(file().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(before);
-    expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+    expect(session.history.getState().undoStack).toHaveLength(0);
   });
 
   it('deleting the file behind an invalid ref leaves the issue as ref-invalid', async () => {
@@ -537,14 +536,14 @@ describe('diskSyncStore', () => {
     await file().saveCanvas(fs, 'svc-api');
     await sync().applyBatch([gone(S)]);
     expect(file().project!.canvases.has('svc-api')).toBe(false);
-    expect(useHistoryStore.getState().undoStack.every((e) => e.canvasId === ROOT_CANVAS_KEY)).toBe(true);
+    expect(session.history.getState().undoStack.every((e) => e.canvasId === ROOT_CANVAS_KEY)).toBe(true);
 
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('r2');
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('r1');
-    expect(useHistoryStore.getState().canUndo).toBe(false);
-    useHistoryStore.getState().redo();
+    expect(session.history.getState().canUndo).toBe(false);
+    session.history.getState().redo();
     expect(nodeIds(ROOT_CANVAS_KEY)).toContain('r1');
   });
 
@@ -611,7 +610,7 @@ describe('diskSyncStore', () => {
       const dir = path.join(group, 'cluster');
       await file().openProject(memorySource(new NodeFileSystem(dir)));
       expect(file().project?.extends).toBe('app');
-      await vi.waitFor(() => expect(useBaseStore.getState().status).toBe('ready'));
+      await vi.waitFor(() => expect(session.base.getState().status).toBe('ready'));
       const text = await new NodeFileSystem(dir).readFile(M);
       // A typeless enrich entry: valid as a patch, rejected by the strict schema.
       const withEntry = text.replace(/\nedges:/, '\n  - id: api\n    displayName: Enriched\nedges:');
@@ -620,12 +619,12 @@ describe('diskSyncStore', () => {
       expect(sync().readOnly.size).toBe(0);
       expect(file().getCanvas(ROOT_CANVAS_KEY)!.data.nodes!.some((n) => n.id === 'api')).toBe(true);
       // The entry enriches the base's `api` in the combined view.
-      expect(useBaseStore.getState().status).toBe('ready');
-      const api = getCombined(defaultSession(), ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api') as { type?: string; displayName?: string };
+      expect(session.base.getState().status).toBe('ready');
+      const api = getCombined(session, ROOT_CANVAS_KEY)!.canvas.nodes!.find((n) => n.id === 'api') as { type?: string; displayName?: string };
       expect(api).toMatchObject({ type: 'compute/service', displayName: 'Enriched' });
     } finally {
       vi.unstubAllGlobals();
-      useBaseStore.getState().reset();
+      session.base.getState().reset();
       rmSync(group, { recursive: true, force: true });
     }
   });
@@ -667,8 +666,8 @@ describe('diskSyncStore', () => {
 
     it('compare logs a disk version that does not parse instead of ignoring it', async () => {
       const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const compute = vi.spyOn(useDiffStore.getState(), 'computeFromCanvases').mockImplementation(() => {});
-      useDiskSyncStore.setState({
+      const compute = vi.spyOn(session.diff.getState(), 'computeFromCanvases').mockImplementation(() => {});
+      session.diskSync.setState({
         conflicts: new Map([[ROOT_CANVAS_KEY, {
           canvasId: ROOT_CANVAS_KEY, filePath: M, kind: 'changed', origin: 'save', disk: { content: 'nodes: [', hash: 'h' },
         }]]),
@@ -716,7 +715,7 @@ describe('diskSyncStore', () => {
     it('a read-only canvas is never written', async () => {
       graph().addNode(ROOT_CANVAS_KEY, { id: 'mine', type: 'data/cache' });
       const before = await fs.readFile(M);
-      useDiskSyncStore.setState({
+      session.diskSync.setState({
         readOnly: new Map([[ROOT_CANVAS_KEY, { code: 'file-unparseable', severity: 'error', file: M, message: 'bad' }]]),
       });
       await expect(file().saveCanvas(fs, ROOT_CANVAS_KEY)).rejects.toThrow(/^Cannot save /);
@@ -884,14 +883,14 @@ describe('diskSyncStore', () => {
       await file().openProject(memorySource(fs));
       graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
       graph().removeNode(ROOT_CANVAS_KEY, 'svc-api');
-      const undo = useHistoryStore.getState().undoStack.length;
+      const undo = session.history.getState().undoStack.length;
       fs.seed({ [C]: cacheYaml({ id: 'more', type: 'data/cache' }) });
       await sync().applyBatch([await change(C)]);
       expect(sync().conflicts.size).toBe(0);
       expect(file().project!.canvases.has('svc-api')).toBe(true);
       // The cache reload is off screen, so it adds no undo step.
-      expect(useHistoryStore.getState().undoStack.length).toBe(undo);
-      expect(useHistoryStore.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(true);
+      expect(session.history.getState().undoStack.length).toBe(undo);
+      expect(session.history.getState().undoStack.some((e) => e.canvasId === 'svc-api')).toBe(true);
     });
 
     it('a file still referenced by another canvas stays loaded when one ref is dropped', async () => {
@@ -997,24 +996,24 @@ describe('diskSyncStore', () => {
     it('extends changed with nothing dirty reloads the whole project', async () => {
       const original = file().loadProject;
       const spy = vi.fn(async () => {});
-      useFileStore.setState({ loadProject: spy });
+      session.file.setState({ loadProject: spy });
       try {
-        useHistoryStore.getState().pushPatches(ROOT_CANVAS_KEY, [], []);
+        session.history.getState().pushPatches(ROOT_CANVAS_KEY, [], []);
         fs.seed({ [M]: withExtends() });
         await sync().applyBatch([await change(M)]);
         expect(spy).toHaveBeenCalledTimes(1);
-        expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+        expect(session.history.getState().undoStack).toHaveLength(0);
         expect(sync().conflicts.size).toBe(0);
         expect(sync().readOnly.size).toBe(0);
       } finally {
-        useFileStore.setState({ loadProject: original });
+        session.file.setState({ loadProject: original });
       }
     });
 
     it('extends changed with a dirty canvas raises one root conflict for a full reload', async () => {
       const original = file().loadProject;
       const spy = vi.fn(async () => {});
-      useFileStore.setState({ loadProject: spy });
+      session.file.setState({ loadProject: spy });
       try {
         graph().addNode('svc-api', { id: 'inner', type: 'data/cache' });
         fs.seed({ [M]: withExtends() });
@@ -1025,7 +1024,7 @@ describe('diskSyncStore', () => {
         expect(spy).toHaveBeenCalledTimes(1);
         expect(sync().conflicts.size).toBe(0);
       } finally {
-        useFileStore.setState({ loadProject: original });
+        session.file.setState({ loadProject: original });
       }
     });
 
@@ -1044,14 +1043,14 @@ describe('diskSyncStore', () => {
       });
 
       it('makes the root read-only and reloads nothing', async () => {
-        useHistoryStore.getState().pushPatches(ROOT_CANVAS_KEY, [], []);
+        session.history.getState().pushPatches(ROOT_CANVAS_KEY, [], []);
         const project = file().project;
         ext.seed({ [M]: dropped });
         await sync().applyBatch([{ path: M, content: dropped }]);
         expect(file().status).toBe('loaded');
         expect(file().project).toBe(project);
         expect(sync().readOnly.get(ROOT_CANVAS_KEY)).toMatchObject({ code: 'file-invalid', file: M });
-        expect(useHistoryStore.getState().undoStack).toHaveLength(1);
+        expect(session.history.getState().undoStack).toHaveLength(1);
       });
 
       it('with unsaved edits, is read-only rather than a full-reload conflict', async () => {
@@ -1105,7 +1104,7 @@ describe('diskSyncStore', () => {
       old.seed({ [M]: mainWith({ id: 'stale', type: 'data/cache' }) });
       await sync().applyBatch([await change(M)], old);
       expect(nodeIds(ROOT_CANVAS_KEY)).not.toContain('stale');
-      expect(useHistoryStore.getState().undoStack).toHaveLength(0);
+      expect(session.history.getState().undoStack).toHaveLength(0);
       expect(sync().conflicts.size).toBe(0);
     });
 
@@ -1120,7 +1119,7 @@ describe('diskSyncStore', () => {
         return read(p);
       });
       const running = sync().applyBatch([main]);
-      useFileStore.setState({ fs: new InMemoryFileSystem('Other') });
+      session.file.setState({ fs: new InMemoryFileSystem('Other') });
       release();
       await running;
       expect(file().project!.canvases.has('cache')).toBe(false);

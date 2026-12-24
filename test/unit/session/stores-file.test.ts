@@ -1,8 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach } from 'vitest';
 import { stringify } from 'yaml';
-import { createSession, defaultSession, type Session } from '@/session';
-import { useFileStore } from '@/store/fileStore';
+import { createSession, type Session } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -102,9 +101,5 @@ describe('file store', () => {
     expect(b.file.getState().project).toBe(before);
     expect(b.history.getState().canUndo).toBe(true);
     expect(a.history.getState().canUndo).toBe(false);
-  });
-
-  it('keeps the module hook bound to the default session', () => {
-    expect(useFileStore.getState()).toBe(defaultSession().file.getState());
   });
 });

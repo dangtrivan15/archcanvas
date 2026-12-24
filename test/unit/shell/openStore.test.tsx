@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { useOpenStore, setFilePicker, setLocalStorage, type RecentProject } from '@/shell/openStore';
 import { currentSession } from '@/shell/currentSession';
+import { renderInSession } from '../../helpers/session';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -9,8 +10,6 @@ import { memorySource, localFolderSource } from '@/platform/projectSource';
 import { serializeCanvas } from '@/storage/yamlCodec';
 
 // The page's side of opening a project: where a failure to open shows, and the recent list.
-
-const file = currentSession().file;
 
 function seededFs(name: string): InMemoryFileSystem {
   const fs = new InMemoryFileSystem(name);
@@ -37,7 +36,7 @@ function mockStorage(): Storage {
 }
 
 beforeEach(() => {
-  file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null, source: null });
+  currentSession().file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null, source: null });
   useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
   setFilePicker(null);
   setLocalStorage(null);
@@ -56,27 +55,27 @@ describe('a failed Open', () => {
     await useOpenStore.getState().open();
 
     expect(useOpenStore.getState().error).toBe("Couldn't open the folder: The folder is not allowed.");
-    expect(file.getState().status).toBe('idle');
-    expect(file.getState().error).toBeNull();
+    expect(currentSession().file.getState().status).toBe('idle');
+    expect(currentSession().file.getState().error).toBeNull();
 
-    render(<ProjectGate />);
+    renderInSession(<ProjectGate />, currentSession());
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Failed to load project');
     expect(alert).toHaveTextContent("Couldn't open the folder: The folder is not allowed.");
   });
 
   it('with a project open shows in the FileErrorBanner, and the project stays loaded', async () => {
-    await file.getState().openProject(memorySource(seededFs('Existing')));
+    await currentSession().file.getState().openProject(memorySource(seededFs('Existing')));
     setFilePicker({ pickDirectory: vi.fn().mockRejectedValue(new Error('Storage is full.')) });
 
     await useOpenStore.getState().open();
 
-    expect(file.getState().status).toBe('loaded');
-    expect(file.getState().project?.root.data.project?.name).toBe('Existing');
-    expect(file.getState().error).toBeNull();
+    expect(currentSession().file.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().project?.root.data.project?.name).toBe('Existing');
+    expect(currentSession().file.getState().error).toBeNull();
     expect(useOpenStore.getState().error).toBe("Couldn't open the folder: Storage is full.");
 
-    render(<FileErrorBanner />);
+    renderInSession(<FileErrorBanner />, currentSession());
     expect(screen.getByText("Couldn't open the folder: Storage is full.")).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(useOpenStore.getState().error).toBeNull();
@@ -85,7 +84,7 @@ describe('a failed Open', () => {
 
 describe('Open Recent', () => {
   it('with a project open opens a new tab, and keeps the project', async () => {
-    await file.getState().openProject(memorySource(seededFs('Current')));
+    await currentSession().file.getState().openProject(memorySource(seededFs('Current')));
     const windowOpen = vi.fn();
     const origOpen = window.open;
     const origLocation = Object.getOwnPropertyDescriptor(window, 'location');
@@ -102,7 +101,7 @@ describe('Open Recent', () => {
     try {
       await useOpenStore.getState().openRecent('/some/recent/path');
       expect(windowOpen).toHaveBeenCalledWith('http://localhost:5173/?recent=%2Fsome%2Frecent%2Fpath', '_blank');
-      expect(file.getState().project?.root.data.project?.name).toBe('Current');
+      expect(currentSession().file.getState().project?.root.data.project?.name).toBe('Current');
     } finally {
       Object.defineProperty(window, 'open', { value: origOpen, writable: true });
       if (origLocation) Object.defineProperty(window, 'location', origLocation);
@@ -141,7 +140,7 @@ describe('where a page failure shows when the session is already in its error st
   const refused = 'The folder you picked is the project folder itself.';
 
   function refuseAFolder() {
-    file.setState({ status: 'error', error: refused, fs: null });
+    currentSession().file.setState({ status: 'error', error: refused, fs: null });
   }
 
   function mockHandles(getHandle: () => Promise<unknown>) {
@@ -161,7 +160,7 @@ describe('where a page failure shows when the session is already in its error st
 
     await useOpenStore.getState().open();
 
-    render(<ProjectGate />);
+    renderInSession(<ProjectGate />, currentSession());
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Failed to load project');
     expect(alert).toHaveTextContent("Couldn't open the folder: The folder is not allowed.");
@@ -174,7 +173,7 @@ describe('where a page failure shows when the session is already in its error st
 
     await useOpenStore.getState().openRecent('/gone');
 
-    render(<ProjectGate />);
+    renderInSession(<ProjectGate />, currentSession());
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Project no longer accessible. Removed from recents.');
     expect(alert).not.toHaveTextContent(refused);
@@ -182,20 +181,20 @@ describe('where a page failure shows when the session is already in its error st
   });
 
   it('with a project and the error state set, a picker failure shows on the card', async () => {
-    await file.getState().openProject(memorySource(seededFs('Existing')));
-    file.setState({ status: 'error', error: null });
+    await currentSession().file.getState().openProject(memorySource(seededFs('Existing')));
+    currentSession().file.setState({ status: 'error', error: null });
     setFilePicker({ pickDirectory: vi.fn().mockRejectedValue(new Error('Storage is full.')) });
 
     await useOpenStore.getState().open();
 
-    render(<ProjectGate />);
+    renderInSession(<ProjectGate />, currentSession());
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't open the folder: Storage is full.");
     expect(screen.getAllByText("Couldn't open the folder: Storage is full.")).toHaveLength(1);
   });
 
   it('with a project and the error state set, a blocked new tab shows on the card', async () => {
-    await file.getState().openProject(memorySource(seededFs('Existing')));
-    file.setState({ status: 'error', error: null });
+    await currentSession().file.getState().openProject(memorySource(seededFs('Existing')));
+    currentSession().file.setState({ status: 'error', error: null });
     const origOpen = window.open;
     Object.defineProperty(window, 'open', { value: vi.fn().mockReturnValue(null), writable: true });
     mockHandles(() => Promise.resolve(null));
@@ -208,7 +207,7 @@ describe('where a page failure shows when the session is already in its error st
       Object.defineProperty(window, 'open', { value: origOpen, writable: true });
     }
 
-    render(<ProjectGate />);
+    renderInSession(<ProjectGate />, currentSession());
     expect(screen.getByRole('alert')).toHaveTextContent('The browser blocked the new tab.');
   });
 
@@ -219,7 +218,7 @@ describe('where a page failure shows when the session is already in its error st
 
     await useOpenStore.getState().openRecent('/gone');
 
-    render(<ProjectGate />);
+    renderInSession(<ProjectGate />, currentSession());
     expect(screen.getByRole('alert')).toHaveTextContent('Project no longer accessible. Removed from recents.');
     expect(screen.getAllByText('Project no longer accessible. Removed from recents.')).toHaveLength(1);
   });
@@ -244,17 +243,17 @@ describe('a page failure clears with the project failure line, as before the spl
 
   it('a save that succeeds clears it', async () => {
     const fs = seededFs('Saved');
-    await file.getState().openProject(memorySource(fs));
+    await currentSession().file.getState().openProject(memorySource(fs));
     useOpenStore.setState({ error: failure });
-    await file.getState().saveAll(fs);
+    await currentSession().file.getState().saveAll(fs);
     expect(useOpenStore.getState().error).toBeNull();
   });
 
   it('a successful load clears it', async () => {
     const fs = seededFs('Loaded');
-    await file.getState().openProject(memorySource(fs));
+    await currentSession().file.getState().openProject(memorySource(fs));
     useOpenStore.setState({ error: failure });
-    await file.getState().loadProject(fs);
+    await currentSession().file.getState().loadProject(fs);
     expect(useOpenStore.getState().error).toBeNull();
   });
 
@@ -278,11 +277,11 @@ describe('a project failure after a page failure', () => {
     vi.spyOn(fs, 'readFile').mockRejectedValue(new Error('Disk gone.'));
     showPageFailure();
 
-    await file.getState().loadProject(fs);
+    await currentSession().file.getState().loadProject(fs);
 
-    expect(file.getState().status).toBe('error');
+    expect(currentSession().file.getState().status).toBe('error');
     expect(useOpenStore.getState().error).toBeNull();
-    render(<ProjectGate />);
+    renderInSession(<ProjectGate />, currentSession());
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Failed to load project');
     expect(alert).toHaveTextContent('Disk gone.');
@@ -290,43 +289,43 @@ describe('a project failure after a page failure', () => {
   });
 
   it('from a template that fails to apply shows that failure', async () => {
-    await file.getState().openProject(memorySource(seededFs('Existing')));
+    await currentSession().file.getState().openProject(memorySource(seededFs('Existing')));
     showPageFailure();
 
-    file.setState({ status: 'error', error: 'Failed to apply template: nope', errorsRaised: file.getState().errorsRaised + 1 });
+    currentSession().file.setState({ status: 'error', error: 'Failed to apply template: nope', errorsRaised: currentSession().file.getState().errorsRaised + 1 });
 
     // A failed apply puts the session in `error`, so the start screen's card shows it.
-    render(<ProjectGate />);
+    renderInSession(<ProjectGate />, currentSession());
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Failed to apply template: nope');
     expect(alert).not.toHaveTextContent(pageFailure);
   });
 
   it('from a failing save shows the save failure', async () => {
-    await file.getState().openProject(memorySource(seededFs('Existing')));
-    const fs = file.getState().fs!;
-    file.getState().markDirty('__root__');
+    await currentSession().file.getState().openProject(memorySource(seededFs('Existing')));
+    const fs = currentSession().file.getState().fs!;
+    currentSession().file.getState().markDirty('__root__');
     vi.spyOn(fs, 'writeFile').mockRejectedValue(new Error('Read-only volume.'));
     // saveAll clears first, then fails: the page failure shown before the save is gone, the save failure shows.
     showPageFailure();
 
-    await file.getState().saveAll(fs);
+    await currentSession().file.getState().saveAll(fs);
 
-    expect(file.getState().error).toContain('Failed to save');
-    render(<FileErrorBanner />);
+    expect(currentSession().file.getState().error).toContain('Failed to save');
+    renderInSession(<FileErrorBanner />, currentSession());
     expect(screen.getByText(/Failed to save/)).toBeTruthy();
     expect(screen.queryByText(pageFailure)).toBeNull();
   });
 
   it('with the same message raised twice still replaces a page failure in between', async () => {
-    await file.getState().openProject(memorySource(seededFs('Existing')));
-    const raise = () => file.setState({ error: 'Failed to save: same', errorsRaised: file.getState().errorsRaised + 1 });
+    await currentSession().file.getState().openProject(memorySource(seededFs('Existing')));
+    const raise = () => currentSession().file.setState({ error: 'Failed to save: same', errorsRaised: currentSession().file.getState().errorsRaised + 1 });
     raise();
     showPageFailure();
 
     raise();
 
-    expect(file.getState().error).toBe('Failed to save: same');
+    expect(currentSession().file.getState().error).toBe('Failed to save: same');
     expect(useOpenStore.getState().error).toBeNull();
     expect(useOpenStore.getState().errorCard).toBe(false);
   });

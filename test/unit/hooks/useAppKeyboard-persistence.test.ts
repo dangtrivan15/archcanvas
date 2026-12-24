@@ -1,9 +1,15 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
-import { useFileStore } from '@/store/fileStore';
 import { useOpenStore } from '@/shell/openStore';
 import { useThemeStore } from '@/store/themeStore';
+import { createTestSession, wrapperFor } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 function press(key: string, opts: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean } = {}) {
   const event = new KeyboardEvent('keydown', {
@@ -19,19 +25,18 @@ function press(key: string, opts: { metaKey?: boolean; ctrlKey?: boolean; shiftK
 }
 
 describe('useAppKeyboard — persistence shortcuts and browser zoom', () => {
-  const original = { save: useFileStore.getState().save, open: useOpenStore.getState().open };
+  const originalOpen = useOpenStore.getState().open;
 
   afterEach(() => {
     cleanup();
-    useFileStore.setState({ save: original.save });
-    useOpenStore.setState({ open: original.open });
+    useOpenStore.setState({ open: originalOpen });
     vi.restoreAllMocks();
   });
 
   it('Cmd+S calls save()', () => {
     const save = vi.fn();
-    useFileStore.setState({ save } as any);
-    renderHook(() => useAppKeyboard());
+    session.file.setState({ save } as any);
+    renderHook(() => useAppKeyboard(), { wrapper: wrapperFor(session) });
 
     const event = press('s', { metaKey: true });
 
@@ -42,7 +47,7 @@ describe('useAppKeyboard — persistence shortcuts and browser zoom', () => {
   it('Ctrl+O calls open()', () => {
     const open = vi.fn();
     useOpenStore.setState({ open } as any);
-    renderHook(() => useAppKeyboard());
+    renderHook(() => useAppKeyboard(), { wrapper: wrapperFor(session) });
 
     const event = press('o', { ctrlKey: true });
 
@@ -53,7 +58,7 @@ describe('useAppKeyboard — persistence shortcuts and browser zoom', () => {
   it('leaves Cmd+=, Cmd+- and Cmd+0 to the browser zoom', () => {
     const setUiScale = vi.fn();
     useThemeStore.setState({ setUiScale } as any);
-    renderHook(() => useAppKeyboard());
+    renderHook(() => useAppKeyboard(), { wrapper: wrapperFor(session) });
 
     for (const key of ['=', '+', '-', '0']) {
       const event = press(key, { metaKey: true });

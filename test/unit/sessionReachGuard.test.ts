@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { SHELL_ENTRY, SHELL_TESTS, TEST_EXEMPT } from '../helpers/sessionExemptions';
 
 // Components and non-React modules act on the session they are given. Reaching a session store hook's state
 // directly, or the default session, would bind them to the one website session and break once a page holds several.
@@ -74,5 +75,61 @@ describe('session reach', () => {
     expect(CURRENT_IMPORT.test("import { useOpenStore } from '@/shell/openStore';")).toBe(false);
     expect(CURRENT_IMPORT.test(text('src-web/main.tsx'))).toBe(true);
     expect(checked.filter((f) => CURRENT_IMPORT.test(text(f)))).toEqual([]);
+  });
+
+  // Tests act on a session they made or were given. TEST_EXEMPT lists the ones that keep the default session
+  // on purpose (the default session, or text that names it, is what they test); SHELL_TESTS lists the ones that
+  // reach the website's session the way the shell does, through currentSession().
+  const testFiles = files(join(ROOT, 'test'))
+    .map((f) => relative(ROOT, f).split('\\').join('/'))
+    .filter((f) => /\.tsx?$/.test(f));
+  // The two files whose literals match CURRENT_IMPORT: this guard, and the codemod test whose fixtures hold imports.
+  const LITERAL_FILES = ['test/unit/sessionReachGuard.test.ts', 'test/unit/codemods/testsToSessions.test.ts'];
+  const reachesTest = (f: string) => REACH.test(text(f));
+
+  it('no test outside TEST_EXEMPT reaches a session store hook or the default session, and each exempt test still does', () => {
+    const checked = testFiles.filter((f) => !TEST_EXEMPT.includes(f));
+    // Positive controls: the walk sees a store test, a component test, a mocked test and a shell test.
+    expect(checked).toContain('test/unit/store/graphStore.test.ts');
+    expect(checked).toContain('test/components/canvas/UnavailableCanvas.test.tsx');
+    expect(checked).toContain('test/unit/components/shared/CommandPalette.test.tsx');
+    expect(checked).toContain('test/store/fileStore-open.test.ts');
+    // Self-pruning: every exemption is still needed, so a converted file leaves the list.
+    for (const f of TEST_EXEMPT) {
+      expect(testFiles, f).toContain(f);
+      expect(reachesTest(f), f).toBe(true);
+    }
+    expect(checked.filter(reachesTest)).toEqual([]);
+  });
+
+  it('only tests of the shell import shell/currentSession, and each shell test still drives the shell', () => {
+    const importing = testFiles.filter((f) => CURRENT_IMPORT.test(text(f)));
+    const allowed = [...SHELL_TESTS, ...LITERAL_FILES];
+    expect(importing.filter((f) => !allowed.includes(f))).toEqual([]);
+    // Positive control: the pattern finds real imports and the literal files.
+    expect(importing).toContain('test/unit/shell/openStore.test.tsx');
+    for (const f of LITERAL_FILES) expect(importing, f).toContain(f);
+    // Self-pruning: every shell test calls a real shell entry point; importing currentSession alone does not count.
+    for (const f of SHELL_TESTS) {
+      expect(testFiles, f).toContain(f);
+      expect(SHELL_ENTRY.test(text(f)), f).toBe(true);
+    }
+  });
+
+  it('no test outside SHELL_TESTS and TEST_EXEMPT calls a shell entry point', () => {
+    // Positive control: a fixture with one entry point matches, and a currentSession call alone does not.
+    expect(SHELL_ENTRY.test('startRegistryService(session);')).toBe(true);
+    expect(SHELL_ENTRY.test('currentSession().types.getState()')).toBe(false);
+    const allowed = [...SHELL_TESTS, ...TEST_EXEMPT];
+    // sessionExemptions.ts holds the pattern as a literal.
+    const holders = testFiles.filter((f) => f !== 'test/helpers/sessionExemptions.ts' && SHELL_ENTRY.test(text(f)));
+    expect(holders.filter((f) => !allowed.includes(f))).toEqual([]);
+  });
+
+  it('the test pattern catches a mocked static and passes a mock definition and the converted forms', () => {
+    expect(REACH.test('vi.mocked(useGraphStore.getState)')).toBe(true);
+    expect(REACH.test('useGraphStore: { getState }')).toBe(false);
+    expect(REACH.test('session.graph.getState()')).toBe(false);
+    expect(REACH.test('currentSession().file.getState()')).toBe(false);
   });
 });

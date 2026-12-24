@@ -1,10 +1,15 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { DiffTooltip } from '@/components/nodes/DiffTooltip';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
-import { useDiffStore } from '@/store/diffStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import type { CanvasDiff } from '@/core/diff/types';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const arrowOf = (text: string) =>
   screen.getAllByText(text)[0].closest('[data-slot="tooltip-content"]')!.querySelector('svg')!;
@@ -12,25 +17,25 @@ const classesOf = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
 
 describe('tooltip arrow', () => {
   it('is drawn in the tooltip colour by default', () => {
-    render(
+    renderInSession(
       <TooltipProvider>
         <Tooltip open>
           <TooltipTrigger>t</TooltipTrigger>
           <TooltipContent>tip text</TooltipContent>
         </Tooltip>
-      </TooltipProvider>,
+      </TooltipProvider>, session
     );
     expect(classesOf(arrowOf('tip text'))).toEqual(expect.arrayContaining(['bg-foreground', 'fill-foreground']));
   });
 
   it('takes its colour from arrowClassName', () => {
-    render(
+    renderInSession(
       <TooltipProvider>
         <Tooltip open>
           <TooltipTrigger>t</TooltipTrigger>
           <TooltipContent arrowClassName="bg-popover fill-popover">tip text</TooltipContent>
         </Tooltip>
-      </TooltipProvider>,
+      </TooltipProvider>, session
     );
     const classes = classesOf(arrowOf('tip text'));
     expect(classes).toEqual(expect.arrayContaining(['bg-popover', 'fill-popover']));
@@ -41,7 +46,7 @@ describe('tooltip arrow', () => {
 
 describe('DiffTooltip', () => {
   beforeEach(() => {
-    const canvasId = useNavigationStore.getState().currentCanvasId;
+    const canvasId = session.navigation.getState().currentCanvasId;
     const diff: CanvasDiff = {
       canvasId,
       nodes: new Map([
@@ -50,16 +55,16 @@ describe('DiffTooltip', () => {
       edges: new Map(),
       summary: { nodesAdded: 0, nodesRemoved: 0, nodesModified: 1, edgesAdded: 0, edgesRemoved: 0, edgesModified: 0 },
     };
-    useDiffStore.setState({ canvasDiffs: new Map([[canvasId, diff]]) });
+    session.diff.setState({ canvasDiffs: new Map([[canvasId, diff]]) });
   });
 
   it('points at the badge with an arrow in the popover surface, outlined like the tooltip', () => {
-    render(
+    renderInSession(
       <TooltipProvider delayDuration={0}>
         <DiffTooltip nodeId="api">
           <button>~ Modified</button>
         </DiffTooltip>
-      </TooltipProvider>,
+      </TooltipProvider>, session
     );
     fireEvent.focus(screen.getByRole('button', { name: '~ Modified' }));
 

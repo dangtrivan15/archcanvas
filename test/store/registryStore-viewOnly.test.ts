@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource, VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { GatedFileSystem } from '@/platform/writeGate';
-import { useFileStore } from '@/store/fileStore';
-import { useRegistryStore } from '@/store/registryStore';
 import {
   applyUpdate,
   checkForUpdates,
@@ -46,14 +44,12 @@ async function spyingReadOnlyFs() {
     mkdir: vi.spyOn(source.fs, 'mkdir'),
     deleteFile: vi.spyOn(source.fs, 'deleteFile'),
   };
-  await useFileStore.getState().openProject(source);
-  const fs = useFileStore.getState().fs as GatedFileSystem;
+  await currentSession().file.getState().openProject(source);
+  const fs = currentSession().file.getState().fs as GatedFileSystem;
   const writeCount = () =>
     fs.refused.length + writes.writeFile.mock.calls.length + writes.mkdir.mock.calls.length + writes.deleteFile.mock.calls.length;
   return { fs, writeCount };
 }
-
-const session = currentSession();
 
 describe('registryStore on a view-only project', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -67,19 +63,19 @@ describe('registryStore on a view-only project', () => {
   afterEach(() => {
     stopService?.();
     stopService = undefined;
-    useFileStore.getState().closeProject();
+    currentSession().file.getState().closeProject();
     vi.useRealTimers();
   });
 
   it('initialize makes no write, no request, no timer', async () => {
     const { fs, writeCount } = await spyingReadOnlyFs();
     const timers = vi.getTimerCount();
-    await useRegistryStore.getState().initialize(fs);
+    await currentSession().types.getState().initialize(fs);
     await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
     expect(writeCount()).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(timers);
-    const s = useRegistryStore.getState();
+    const s = currentSession().types.getState();
     expect(s.status).toBe('ready');
     expect(s.resolve('mine/x')).toBeDefined();
     expect(s.lockfile).not.toBeNull();
@@ -87,47 +83,47 @@ describe('registryStore on a view-only project', () => {
 
   it('reloadProjectLocal never rewrites the lockfile', async () => {
     const { fs, writeCount } = await spyingReadOnlyFs();
-    await useRegistryStore.getState().initialize(fs);
-    await useRegistryStore.getState().reloadProjectLocal(fs);
+    await currentSession().types.getState().initialize(fs);
+    await currentSession().types.getState().reloadProjectLocal(fs);
     expect(writeCount()).toBe(0);
-    expect(useRegistryStore.getState().lockfile).not.toBeNull();
-    expect(useRegistryStore.getState().loadErrors).toEqual([]);
-    expect(useRegistryStore.getState().resolve('mine/x')).toBeDefined();
+    expect(currentSession().types.getState().lockfile).not.toBeNull();
+    expect(currentSession().types.getState().loadErrors).toEqual([]);
+    expect(currentSession().types.getState().resolve('mine/x')).toBeDefined();
   });
 
   it('install/uninstall/applyUpdate/syncOfficialNodeDefs refuse on a read-only fs', async () => {
     const { fs, writeCount } = await spyingReadOnlyFs();
-    await useRegistryStore.getState().initialize(fs);
-    await expect(installRemoteNodeDef(session, fs, { namespace: 'a', name: 'b', latestVer: '1.0.0' })).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(uninstallRemoteNodeDef(session, fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(applyUpdate(session, fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
-    await expect(syncOfficialNodeDefs(session, fs)).rejects.toThrow(VIEW_ONLY_TEXT);
+    await currentSession().types.getState().initialize(fs);
+    await expect(installRemoteNodeDef(currentSession(), fs, { namespace: 'a', name: 'b', latestVer: '1.0.0' })).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(uninstallRemoteNodeDef(currentSession(), fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(applyUpdate(currentSession(), fs, 'a', 'b')).rejects.toThrow(VIEW_ONLY_TEXT);
+    await expect(syncOfficialNodeDefs(currentSession(), fs)).rejects.toThrow(VIEW_ONLY_TEXT);
     expect(writeCount()).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('an unvendored community type uses the unknown-type fallback', async () => {
     const { fs } = await spyingReadOnlyFs();
-    await useRegistryStore.getState().initialize(fs);
-    expect(useRegistryStore.getState().resolve('community/not-vendored')).toBeUndefined();
+    await currentSession().types.getState().initialize(fs);
+    expect(currentSession().types.getState().resolve('community/not-vendored')).toBeUndefined();
   });
 
   it('checkForUpdates makes no request for a view-only project, even with remote types known', async () => {
     const { fs } = await spyingReadOnlyFs();
-    await useRegistryStore.getState().initialize(fs);
-    useRegistryStore.setState({ remoteInstalledVersions: new Map([['a/b', '1.0.0']]) });
-    await checkForUpdates(session);
+    await currentSession().types.getState().initialize(fs);
+    currentSession().types.setState({ remoteInstalledVersions: new Map([['a/b', '1.0.0']]) });
+    await checkForUpdates(currentSession());
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(useRegistryStore.getState().updatesCheckStatus).toBe('idle');
+    expect(currentSession().types.getState().updatesCheckStatus).toBe('idle');
   });
 
   it('opening a view-only copy stops the start-up poll', async () => {
     fetchMock.mockImplementation(() => Promise.reject(new Error('network')));
-    await useRegistryStore.getState().initialize();
+    await currentSession().types.getState().initialize();
     stopService = startRegistryService();
     expect(fetchMock).toHaveBeenCalled();
     const { fs } = await spyingReadOnlyFs();
-    await useRegistryStore.getState().initialize(fs);
+    await currentSession().types.getState().initialize(fs);
     fetchMock.mockClear();
     await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
     expect(fetchMock).toHaveBeenCalledTimes(0);
@@ -137,10 +133,10 @@ describe('registryStore on a view-only project', () => {
     fetchMock.mockImplementation(() => Promise.reject(new Error('network')));
     stopService = startRegistryService();
     const { fs } = await spyingReadOnlyFs();
-    await useRegistryStore.getState().initialize(fs);
+    await currentSession().types.getState().initialize(fs);
     const writable = new InMemoryFileSystem('w');
     writable.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject: { name: w }\nnodes:\n  - { id: a, type: compute/service }\n' });
-    await useFileStore.getState().openProject(memorySource(writable));
+    await currentSession().file.getState().openProject(memorySource(writable));
     fetchMock.mockClear();
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1000);
     expect(fetchMock).toHaveBeenCalled();

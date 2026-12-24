@@ -1,15 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { NotesTab } from '@/components/panels/NotesTab';
-import { useGraphStore } from '@/store/graphStore';
+import type { Session } from '@/session';
+import { createTestSession, renderInSession } from '../../../helpers/session';
 
-// Mock graphStore to capture what gets saved
-vi.mock('@/store/graphStore', () => {
-  const getState = vi.fn(() => ({
-    updateNode: vi.fn(),
-    updateEdge: vi.fn(),
-  }));
-  return { useGraphStore: { getState }, createGraphStore: () => ({ getState }) };
+// The session's graph store has its actions replaced, to capture what gets saved.
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
 });
 
 describe('NotesTab', () => {
@@ -17,16 +15,11 @@ describe('NotesTab', () => {
 
   beforeEach(() => {
     mockUpdateNode = vi.fn();
-    vi.mocked(useGraphStore.getState).mockReturnValue({
-      updateNode: mockUpdateNode,
-      updateEdge: vi.fn(),
-    } as any);
+    session.graph.setState({ updateNode: mockUpdateNode, updateEdge: vi.fn() } as never);
   });
 
   it('generates id and createdAt when adding a new note', async () => {
-    render(
-      <NotesTab notes={[]} canvasId="main" nodeId="api" />,
-    );
+    renderInSession(<NotesTab notes={[]} canvasId="main" nodeId="api" />, session);
 
     // Click "+ Add Note"
     fireEvent.click(screen.getByText('+ Add Note'));
@@ -65,9 +58,7 @@ describe('NotesTab', () => {
       createdAt: '2026-03-12T10:00:00.000Z',
     };
 
-    render(
-      <NotesTab notes={[existingNote]} canvasId="main" nodeId="api" />,
-    );
+    renderInSession(<NotesTab notes={[existingNote]} canvasId="main" nodeId="api" />, session);
 
     // Click Edit on the existing note
     fireEvent.click(screen.getByText('Edit'));
@@ -89,9 +80,7 @@ describe('NotesTab', () => {
     const legacyNote = { author: 'van', content: 'old note' };
 
     // Should render without errors
-    const { container } = render(
-      <NotesTab notes={[legacyNote]} canvasId="main" nodeId="api" />,
-    );
+    const { container } = renderInSession(<NotesTab notes={[legacyNote]} canvasId="main" nodeId="api" />, session);
 
     expect(screen.getByText('old note')).toBeDefined();
     // Verify it rendered (no key warning crash)
@@ -105,22 +94,22 @@ describe('NotesTab — notes written as { append } in a patch file', () => {
 
   beforeEach(() => {
     mockUpdateNode = vi.fn();
-    vi.mocked(useGraphStore.getState).mockReturnValue({ updateNode: mockUpdateNode, updateEdge: vi.fn() } as any);
+    session.graph.setState({ updateNode: mockUpdateNode, updateEdge: vi.fn() } as never);
   });
 
   it('lists the entries with the caption', () => {
-    render(<NotesTab notes={{ append: [kept] }} canvasId="main" nodeId="api" />);
+    renderInSession(<NotesTab notes={{ append: [kept] }} canvasId="main" nodeId="api" />, session);
     expect(screen.getByText('from the patch')).toBeDefined();
     expect(screen.getByText("Added to the base's list")).toBeDefined();
   });
 
   it('a plain list has no caption', () => {
-    render(<NotesTab notes={[kept]} canvasId="main" nodeId="api" />);
+    renderInSession(<NotesTab notes={[kept]} canvasId="main" nodeId="api" />, session);
     expect(screen.queryByText("Added to the base's list")).toBeNull();
   });
 
   it('adding a note keeps the append form', () => {
-    render(<NotesTab notes={{ append: [kept] }} canvasId="main" nodeId="api" />);
+    renderInSession(<NotesTab notes={{ append: [kept] }} canvasId="main" nodeId="api" />, session);
     fireEvent.click(screen.getByText('+ Add Note'));
     fireEvent.change(screen.getByPlaceholderText('Note content...'), { target: { value: 'second' } });
     fireEvent.click(screen.getByText('Save'));

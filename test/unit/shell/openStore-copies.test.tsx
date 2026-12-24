@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import {
   useOpenStore,
   setSnapshotStore,
@@ -7,6 +7,7 @@ import {
   COPY_NO_SPACE_TEXT,
 } from '@/shell/openStore';
 import { currentSession } from '@/shell/currentSession';
+import { renderInSession } from '../../helpers/session';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -29,8 +30,6 @@ vi.mock('@/components/templates/TemplatePickerDialog', () => ({
 }));
 
 // The page's side of copies, the replace prompt and onboarding.
-
-const file = currentSession().file;
 
 const SHOP = serializeCanvas({
   apiVersion: 'archcanvas/v1',
@@ -62,7 +61,7 @@ const offline = (() => Promise.reject(new Error('no network in this test'))) as 
 const shopFolder = () => pick({ 'shop/archcanvas/main.yaml': SHOP, 'shop/README.md': '# shop' });
 
 beforeEach(() => {
-  file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null, source: null, projectPath: null });
+  currentSession().file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null, source: null, projectPath: null });
   useOpenStore.setState({ recentProjects: [], error: null, errorCard: false, pendingReplace: null });
   setLocalStorage(mockStorage());
   records = new Map();
@@ -85,7 +84,7 @@ describe('copy pick, replace prompt, replace or keep both', () => {
     await useOpenStore.getState().pickCopy(shopFolder());
     const first = useOpenStore.getState().recentProjects.filter((r) => r.kind === 'copy');
     expect(first).toHaveLength(1);
-    expect(file.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
 
     await useOpenStore.getState().pickCopy(shopFolder());
     expect(useOpenStore.getState().pendingReplace?.name).toBe('Shop');
@@ -119,9 +118,9 @@ describe('a copy failure', () => {
 
     expect(useOpenStore.getState().error).toBe(COPY_NO_SPACE_TEXT);
     expect(useOpenStore.getState().errorCard).toBe(true);
-    expect(file.getState().status).toBe('idle');
-    expect(file.getState().error).toBeNull();
-    render(<ProjectGate />);
+    expect(currentSession().file.getState().status).toBe('idle');
+    expect(currentSession().file.getState().error).toBeNull();
+    renderInSession(<ProjectGate />, currentSession());
     expect(screen.getByRole('alert')).toHaveTextContent(COPY_NO_SPACE_TEXT);
     expect(screen.queryByText('Loading project...')).toBeNull();
   });
@@ -129,13 +128,13 @@ describe('a copy failure', () => {
   it('with a project open shows in the banner and leaves the project loaded', async () => {
     const existing = new InMemoryFileSystem('Existing');
     existing.seed({ 'archcanvas/main.yaml': SHOP });
-    await file.getState().openProject(memorySource(existing));
+    await currentSession().file.getState().openProject(memorySource(existing));
     await useOpenStore.getState().openCopy('missing-id');
 
-    expect(file.getState().status).toBe('loaded');
-    expect(file.getState().error).toBeNull();
+    expect(currentSession().file.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().error).toBeNull();
     expect(useOpenStore.getState().errorCard).toBe(false);
-    render(<FileErrorBanner />);
+    renderInSession(<FileErrorBanner />, currentSession());
     expect(screen.getByText('This copy is gone — pick the folder again')).toBeTruthy();
   });
 });
@@ -143,8 +142,8 @@ describe('a copy failure', () => {
 describe('onboarding', () => {
   async function toOnboarding(name = 'Fresh') {
     const fs = new InMemoryFileSystem(name);
-    await file.getState().openProject(memorySource(fs));
-    expect(file.getState().status).toBe('needs_onboarding');
+    await currentSession().file.getState().openProject(memorySource(fs));
+    expect(currentSession().file.getState().status).toBe('needs_onboarding');
     return fs;
   }
 
@@ -158,11 +157,11 @@ describe('onboarding', () => {
 
     useOpenStore.getState().cancelOnboarding();
 
-    expect(file.getState().fs).toBeNull();
-    expect(file.getState().source).toBeNull();
-    expect(file.getState().status).toBe('idle');
-    expect(file.getState().project).toBeNull();
-    expect(file.getState().projectPath).toBeNull();
+    expect(currentSession().file.getState().fs).toBeNull();
+    expect(currentSession().file.getState().source).toBeNull();
+    expect(currentSession().file.getState().status).toBe('idle');
+    expect(currentSession().file.getState().project).toBeNull();
+    expect(currentSession().file.getState().projectPath).toBeNull();
     expect(useOpenStore.getState().recentProjects).toHaveLength(1);
     expect(useOpenStore.getState().error).toBeNull();
   });
@@ -173,7 +172,7 @@ describe('onboarding', () => {
     await useOpenStore.getState().completeOnboarding('blank');
 
     expect(await fs.exists('archcanvas/main.yaml')).toBe(true);
-    expect(file.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
     expect(useOpenStore.getState().recentProjects.map((r) => r.name)).toEqual(['Fresh']);
   });
 });
@@ -183,21 +182,21 @@ describe('a stale page error', () => {
     useOpenStore.getState();
     useOpenStore.setState({ error: 'Permission denied. Please try again.', errorCard: false });
     await useOpenStore.getState().pickCopy(shopFolder());
-    expect(file.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
     expect(useOpenStore.getState().error).toBeNull();
   });
 
   it('clears when a template is applied through the template picker', async () => {
     const fs = new InMemoryFileSystem('Tpl');
     fs.seed({ 'archcanvas/main.yaml': SHOP });
-    await file.getState().openProject(memorySource(fs));
+    await currentSession().file.getState().openProject(memorySource(fs));
     useOpenStore.setState({ error: 'Permission denied. Please try again.', errorCard: false });
-    render(<TemplatePickerDialogWrapper />);
+    renderInSession(<TemplatePickerDialogWrapper />, currentSession());
 
     fireEvent.click(screen.getByText('Pick template'));
 
     await waitFor(() => expect(useOpenStore.getState().error).toBeNull());
-    expect(file.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
   });
 });
 
@@ -205,13 +204,13 @@ describe('a copy failure with a project still bound', () => {
   it('after a failed load shows the card with its message, not the old workbench', async () => {
     const first = new InMemoryFileSystem('First');
     first.seed({ 'archcanvas/main.yaml': SHOP });
-    await file.getState().openProject(memorySource(first));
+    await currentSession().file.getState().openProject(memorySource(first));
     // A second open fails to load: status 'error', the first project's fs still bound.
     const broken = new InMemoryFileSystem('Broken');
     broken.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nnodes: [oops' });
-    await file.getState().openProject(memorySource(broken));
-    expect(file.getState().status).toBe('error');
-    expect((file.getState().fs as GatedFileSystem).inner).toBe(first);
+    await currentSession().file.getState().openProject(memorySource(broken));
+    expect(currentSession().file.getState().status).toBe('error');
+    expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(first);
 
     setSnapshotStore(createSnapshotStore({
       root: async () => memorySnapshotRoot(root),
@@ -220,9 +219,9 @@ describe('a copy failure with a project still bound', () => {
     }));
     await useOpenStore.getState().pickCopy(shopFolder());
 
-    expect(file.getState().status).not.toBe('idle');
-    expect(file.getState().status).toBe('error');
-    render(<App />);
+    expect(currentSession().file.getState().status).not.toBe('idle');
+    expect(currentSession().file.getState().status).toBe('error');
+    renderInSession(<App />, currentSession());
     expect(screen.getByRole('alert')).toHaveTextContent(COPY_NO_SPACE_TEXT);
   });
 });
@@ -230,28 +229,28 @@ describe('a copy failure with a project still bound', () => {
 describe('onboarding failures replace a stale page error', () => {
   it('a main.yaml that is not ours shows onboarding\'s message', async () => {
     const fs = new InMemoryFileSystem('Fresh');
-    await file.getState().openProject(memorySource(fs));
+    await currentSession().file.getState().openProject(memorySource(fs));
     fs.seed({ 'archcanvas/main.yaml': 'name: someone else\n' });
     useOpenStore.setState({ error: "Couldn't open the folder: stale", errorCard: true });
 
     await useOpenStore.getState().completeOnboarding('blank');
 
     expect(useOpenStore.getState().error).toBeNull();
-    expect(file.getState().error).toBe(NOT_A_PROJECT_TEXT);
+    expect(currentSession().file.getState().error).toBe(NOT_A_PROJECT_TEXT);
   });
 
   it('a load that fails shows the load message', async () => {
     const fs = new InMemoryFileSystem('Fresh');
-    await file.getState().openProject(memorySource(fs));
+    await currentSession().file.getState().openProject(memorySource(fs));
     useOpenStore.setState({ error: "Couldn't open the folder: stale", errorCard: true });
-    vi.spyOn(file.getState(), 'loadProject').mockImplementation(async () => {
-      file.setState({ status: 'error', error: 'load failed' });
+    vi.spyOn(currentSession().file.getState(), 'loadProject').mockImplementation(async () => {
+      currentSession().file.setState({ status: 'error', error: 'load failed' });
     });
 
     await useOpenStore.getState().completeOnboarding('blank');
 
     expect(useOpenStore.getState().error).toBeNull();
     expect(useOpenStore.getState().errorCard).toBe(false);
-    expect(file.getState().error).toBe('load failed');
+    expect(currentSession().file.getState().error).toBe('load failed');
   });
 });

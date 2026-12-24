@@ -1,8 +1,14 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { createSession, defaultSession, type Session } from '@/session';
+import { createSession, type Session } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { createTestSession } from '../../helpers/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const M = 'archcanvas/main.yaml';
 
@@ -19,7 +25,7 @@ const yamlOf = (data: Record<string, unknown>) => serializeCanvas(data as any);
 afterEach(() => {
   vi.useRealTimers();
   for (const s of sessions.splice(0)) s.dispose();
-  defaultSession().diskSync.getState().reset();
+  session.diskSync.getState().reset();
 });
 
 describe('disk-sync store', () => {

@@ -1,17 +1,16 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { enablePatches } from 'immer';
-import { useFileStore } from '@/store/fileStore';
-import { useRegistryStore } from '@/store/registryStore';
-import { useGraphStore } from '@/store/graphStore';
-import { useHistoryStore } from '@/store/historyStore';
-import { usePlacementStore } from '@/store/placementStore';
-import { useCanvasStore } from '@/store/canvasStore';
-import { useClipboardStore } from '@/store/clipboardStore';
-import { useDiskSyncStore } from '@/store/diskSyncStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { memorySource } from '@/platform/projectSource';
+import { createTestSession, openInSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 enablePatches();
 
@@ -39,19 +38,8 @@ function makeMainYaml() {
 }
 
 async function setupStores() {
-  // Reset fileStore
-  useFileStore.setState({
-    project: null,
-    dirtyCanvases: new Set(),
-    status: 'idle',
-    error: null,
-  });
-
-  const fs = new InMemoryFileSystem();
-  fs.seed({ 'archcanvas/main.yaml': makeMainYaml() });
-
-  await useFileStore.getState().openProject(memorySource(fs));
-  await useRegistryStore.getState().initialize();
+  const fs = await openInSession(session, { 'archcanvas/main.yaml': makeMainYaml() });
+  await session.types.getState().initialize();
 
   return fs;
 }
@@ -63,21 +51,21 @@ describe('graphStore', () => {
 
   it('edits on a read-only canvas return CANVAS_READ_ONLY and change nothing', () => {
     const issue = { code: 'file-unparseable' as const, severity: 'error' as const, file: 'x', message: 'bad' };
-    useDiskSyncStore.setState({ readOnly: new Map([[ROOT_CANVAS_KEY, issue]]) });
+    session.diskSync.setState({ readOnly: new Map([[ROOT_CANVAS_KEY, issue]]) });
     try {
-      const before = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
-      const result = useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'n', type: 'compute/service' });
+      const before = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+      const result = session.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'n', type: 'compute/service' });
       expect(result).toEqual({ ok: false, error: { code: 'CANVAS_READ_ONLY', canvasId: ROOT_CANVAS_KEY } });
-      expect(useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(before);
+      expect(session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data).toBe(before);
     } finally {
-      useDiskSyncStore.getState().reset();
+      session.diskSync.getState().reset();
     }
   });
 
   // --- CANVAS_NOT_FOUND guard ---
 
   it('returns CANVAS_NOT_FOUND for an unknown canvasId', () => {
-    const result = useGraphStore.getState().addNode('nonexistent', {
+    const result = session.graph.getState().addNode('nonexistent', {
       id: 'new-node',
       type: 'compute/service',
     });
@@ -89,7 +77,7 @@ describe('graphStore', () => {
 
   it('CANVAS_NOT_FOUND guard works for all methods', () => {
     const id = 'does-not-exist';
-    const gs = useGraphStore.getState();
+    const gs = session.graph.getState();
     const checks = [
       gs.addNode(id, { id: 'x', type: 'compute/service' }),
       gs.removeNode(id, 'x'),
@@ -113,7 +101,7 @@ describe('graphStore', () => {
   // --- addNode ---
 
   it('addNode writes the new node back to fileStore', () => {
-    const result = useGraphStore.getState().addNode(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().addNode(ROOT_CANVAS_KEY, {
       id: 'new-svc',
       type: 'compute/service',
       displayName: 'New Service',
@@ -121,24 +109,24 @@ describe('graphStore', () => {
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const ids = (canvas.data.nodes ?? []).map((n) => n.id);
     expect(ids).toContain('new-svc');
   });
 
   it('addNode marks the canvas as dirty', () => {
-    useGraphStore.getState().addNode(ROOT_CANVAS_KEY, {
+    session.graph.getState().addNode(ROOT_CANVAS_KEY, {
       id: 'another-svc',
       type: 'compute/service',
     });
 
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('addNode returns engine error (DUPLICATE_NODE_ID) without modifying fileStore', () => {
-    const before = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.length ?? 0;
+    const before = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.length ?? 0;
 
-    const result = useGraphStore.getState().addNode(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().addNode(ROOT_CANVAS_KEY, {
       id: 'node-a', // already exists
       type: 'compute/service',
     });
@@ -148,12 +136,12 @@ describe('graphStore', () => {
       expect(result.error.code).toBe('DUPLICATE_NODE_ID');
     }
 
-    const after = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.length ?? 0;
+    const after = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.length ?? 0;
     expect(after).toBe(before);
   });
 
   it('addNode result includes patches and inversePatches', () => {
-    const result = useGraphStore.getState().addNode(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().addNode(ROOT_CANVAS_KEY, {
       id: 'patch-test',
       type: 'compute/service',
     });
@@ -169,11 +157,11 @@ describe('graphStore', () => {
 
   it('removeNode removes the node and connected edges from fileStore', () => {
     // node-a → node-b edge exists in seed; removing node-a should drop the edge
-    const result = useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'node-a');
+    const result = session.graph.getState().removeNode(ROOT_CANVAS_KEY, 'node-a');
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const ids = (canvas.data.nodes ?? []).map((n) => n.id);
     expect(ids).not.toContain('node-a');
 
@@ -183,35 +171,35 @@ describe('graphStore', () => {
   });
 
   it('removeNode marks canvas dirty', () => {
-    useFileStore.setState({ dirtyCanvases: new Set() }); // reset
-    useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'node-b');
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    session.file.setState({ dirtyCanvases: new Set() }); // reset
+    session.graph.getState().removeNode(ROOT_CANVAS_KEY, 'node-b');
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('removeNode returns NODE_NOT_FOUND without modifying fileStore', () => {
-    const before = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.length ?? 0;
+    const before = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.length ?? 0;
 
-    const result = useGraphStore.getState().removeNode(ROOT_CANVAS_KEY, 'ghost-node');
+    const result = session.graph.getState().removeNode(ROOT_CANVAS_KEY, 'ghost-node');
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.code).toBe('NODE_NOT_FOUND');
     }
 
-    const after = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.length ?? 0;
+    const after = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.nodes?.length ?? 0;
     expect(after).toBe(before);
   });
 
   // --- updateNode ---
 
   it('updateNode updates the display name in fileStore', () => {
-    const result = useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'node-a', {
+    const result = session.graph.getState().updateNode(ROOT_CANVAS_KEY, 'node-a', {
       displayName: 'Updated A',
     });
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const node = (canvas.data.nodes ?? []).find((n) => n.id === 'node-a');
     expect(node).toBeDefined();
     if (node && !('ref' in node)) {
@@ -220,13 +208,13 @@ describe('graphStore', () => {
   });
 
   it('updateNode marks canvas dirty', () => {
-    useFileStore.setState({ dirtyCanvases: new Set() });
-    useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'node-a', { displayName: 'Dirty' });
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    session.file.setState({ dirtyCanvases: new Set() });
+    session.graph.getState().updateNode(ROOT_CANVAS_KEY, 'node-a', { displayName: 'Dirty' });
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('updateNode returns NODE_NOT_FOUND without modifying fileStore', () => {
-    const result = useGraphStore.getState().updateNode(ROOT_CANVAS_KEY, 'ghost', {
+    const result = session.graph.getState().updateNode(ROOT_CANVAS_KEY, 'ghost', {
       displayName: 'X',
     });
 
@@ -239,38 +227,38 @@ describe('graphStore', () => {
   // --- updateNodePosition ---
 
   it('updateNodePosition updates the position in fileStore', () => {
-    const result = useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'node-a', {
+    const result = session.graph.getState().updateNodePosition(ROOT_CANVAS_KEY, 'node-a', {
       x: 42,
       y: 99,
     });
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const node = (canvas.data.nodes ?? []).find((n) => n.id === 'node-a');
     expect(node?.position).toEqual({ x: 42, y: 99 });
   });
 
   it('updateNodePosition marks canvas dirty', () => {
-    useFileStore.setState({ dirtyCanvases: new Set() });
-    useGraphStore.getState().updateNodePosition(ROOT_CANVAS_KEY, 'node-b', { x: 1, y: 2 });
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    session.file.setState({ dirtyCanvases: new Set() });
+    session.graph.getState().updateNodePosition(ROOT_CANVAS_KEY, 'node-b', { x: 1, y: 2 });
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   // --- addEdge ---
 
   it('addEdge writes the edge to fileStore', () => {
     // First add a third node so we have an available pair
-    useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'node-c', type: 'compute/service' });
+    session.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'node-c', type: 'compute/service' });
 
-    const result = useGraphStore.getState().addEdge(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().addEdge(ROOT_CANVAS_KEY, {
       from: { node: 'node-b' },
       to: { node: 'node-c' },
     });
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const edge = (canvas.data.edges ?? []).find(
       (e) => e.from.node === 'node-b' && e.to.node === 'node-c',
     );
@@ -278,19 +266,19 @@ describe('graphStore', () => {
   });
 
   it('addEdge marks canvas dirty', () => {
-    useGraphStore.getState().addNode(ROOT_CANVAS_KEY, { id: 'node-d', type: 'compute/service' });
-    useFileStore.setState({ dirtyCanvases: new Set() });
-    useGraphStore.getState().addEdge(ROOT_CANVAS_KEY, {
+    session.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'node-d', type: 'compute/service' });
+    session.file.setState({ dirtyCanvases: new Set() });
+    session.graph.getState().addEdge(ROOT_CANVAS_KEY, {
       from: { node: 'node-a' },
       to: { node: 'node-d' },
     });
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('addEdge returns DUPLICATE_EDGE without modifying fileStore', () => {
-    const before = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
+    const before = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
 
-    const result = useGraphStore.getState().addEdge(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().addEdge(ROOT_CANVAS_KEY, {
       from: { node: 'node-a' },
       to: { node: 'node-b' },
     });
@@ -300,53 +288,53 @@ describe('graphStore', () => {
       expect(result.error.code).toBe('DUPLICATE_EDGE');
     }
 
-    const after = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
+    const after = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
     expect(after).toBe(before);
   });
 
   // --- removeEdge ---
 
   it('removeEdge removes the edge from fileStore', () => {
-    const result = useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } });
+    const result = session.graph.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } });
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const edges = canvas.data.edges ?? [];
     const still = edges.find((e) => e.from.node === 'node-a' && e.to.node === 'node-b');
     expect(still).toBeUndefined();
   });
 
   it('removeEdge marks canvas dirty', () => {
-    useFileStore.setState({ dirtyCanvases: new Set() });
-    useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } });
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    session.file.setState({ dirtyCanvases: new Set() });
+    session.graph.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } });
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('removeEdge returns EDGE_NOT_FOUND without modifying fileStore', () => {
-    const before = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
+    const before = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
 
-    const result = useGraphStore.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'ghost-a' }, to: { node: 'ghost-b' } });
+    const result = session.graph.getState().removeEdge(ROOT_CANVAS_KEY, { from: { node: 'ghost-a' }, to: { node: 'ghost-b' } });
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.code).toBe('EDGE_NOT_FOUND');
     }
 
-    const after = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
+    const after = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges?.length ?? 0;
     expect(after).toBe(before);
   });
 
   // --- updateEdge ---
 
   it('updateEdge updates the edge label in fileStore', () => {
-    const result = useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } }, {
+    const result = session.graph.getState().updateEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } }, {
       label: 'REST',
     });
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const edge = (canvas.data.edges ?? []).find(
       (e) => e.from.node === 'node-a' && e.to.node === 'node-b',
     );
@@ -354,37 +342,37 @@ describe('graphStore', () => {
   });
 
   it('updateEdge marks canvas as dirty', () => {
-    useGraphStore.getState().updateEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } }, {
+    session.graph.getState().updateEdge(ROOT_CANVAS_KEY, { from: { node: 'node-a' }, to: { node: 'node-b' } }, {
       label: 'gRPC',
     });
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   // --- addEntity ---
 
   it('addEntity writes the entity to fileStore', () => {
-    const result = useGraphStore.getState().addEntity(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().addEntity(ROOT_CANVAS_KEY, {
       name: 'Payment',
       description: 'Payment entity',
     });
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const entity = (canvas.data.entities ?? []).find((e) => e.name === 'Payment');
     expect(entity).toBeDefined();
   });
 
   it('addEntity marks canvas dirty', () => {
-    useFileStore.setState({ dirtyCanvases: new Set() });
-    useGraphStore.getState().addEntity(ROOT_CANVAS_KEY, { name: 'Invoice' });
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    session.file.setState({ dirtyCanvases: new Set() });
+    session.graph.getState().addEntity(ROOT_CANVAS_KEY, { name: 'Invoice' });
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('addEntity returns DUPLICATE_ENTITY without modifying fileStore', () => {
-    const before = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.entities?.length ?? 0;
+    const before = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.entities?.length ?? 0;
 
-    const result = useGraphStore.getState().addEntity(ROOT_CANVAS_KEY, {
+    const result = session.graph.getState().addEntity(ROOT_CANVAS_KEY, {
       name: 'Order', // already in seed
     });
 
@@ -393,30 +381,30 @@ describe('graphStore', () => {
       expect(result.error.code).toBe('DUPLICATE_ENTITY');
     }
 
-    const after = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!.data.entities?.length ?? 0;
+    const after = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.entities?.length ?? 0;
     expect(after).toBe(before);
   });
 
   // --- removeEntity ---
 
   it('removeEntity removes the entity from fileStore', () => {
-    const result = useGraphStore.getState().removeEntity(ROOT_CANVAS_KEY, 'Order');
+    const result = session.graph.getState().removeEntity(ROOT_CANVAS_KEY, 'Order');
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const entity = (canvas.data.entities ?? []).find((e) => e.name === 'Order');
     expect(entity).toBeUndefined();
   });
 
   it('removeEntity marks canvas dirty', () => {
-    useFileStore.setState({ dirtyCanvases: new Set() });
-    useGraphStore.getState().removeEntity(ROOT_CANVAS_KEY, 'Order');
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    session.file.setState({ dirtyCanvases: new Set() });
+    session.graph.getState().removeEntity(ROOT_CANVAS_KEY, 'Order');
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('removeEntity returns ENTITY_NOT_FOUND without modifying fileStore', () => {
-    const result = useGraphStore.getState().removeEntity(ROOT_CANVAS_KEY, 'Ghost');
+    const result = session.graph.getState().removeEntity(ROOT_CANVAS_KEY, 'Ghost');
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -427,25 +415,25 @@ describe('graphStore', () => {
   // --- updateEntity ---
 
   it('updateEntity updates the description in fileStore', () => {
-    const result = useGraphStore.getState().updateEntity(ROOT_CANVAS_KEY, 'Order', {
+    const result = session.graph.getState().updateEntity(ROOT_CANVAS_KEY, 'Order', {
       description: 'Updated order description',
     });
 
     expect(result.ok).toBe(true);
 
-    const canvas = useFileStore.getState().getCanvas(ROOT_CANVAS_KEY)!;
+    const canvas = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!;
     const entity = (canvas.data.entities ?? []).find((e) => e.name === 'Order');
     expect(entity?.description).toBe('Updated order description');
   });
 
   it('updateEntity marks canvas dirty', () => {
-    useFileStore.setState({ dirtyCanvases: new Set() });
-    useGraphStore.getState().updateEntity(ROOT_CANVAS_KEY, 'Order', { description: 'x' });
-    expect(useFileStore.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
+    session.file.setState({ dirtyCanvases: new Set() });
+    session.graph.getState().updateEntity(ROOT_CANVAS_KEY, 'Order', { description: 'x' });
+    expect(session.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('updateEntity returns ENTITY_NOT_FOUND without modifying fileStore', () => {
-    const result = useGraphStore.getState().updateEntity(ROOT_CANVAS_KEY, 'Ghost', {
+    const result = session.graph.getState().updateEntity(ROOT_CANVAS_KEY, 'Ghost', {
       description: 'x',
     });
 
@@ -465,12 +453,12 @@ describe('graphStore pinning of auto-placed nodes', () => {
   const shown = () =>
     new Map([[id, new Map([['b', { x: 10, y: 20 }], ['c', { x: 30, y: 40 }]])]]);
   const nodeOf = (nid: string) =>
-    useFileStore.getState().getCanvas(id)!.data.nodes!.find((n) => n.id === nid)!;
+    session.file.getState().getCanvas(id)!.data.nodes!.find((n) => n.id === nid)!;
 
   beforeEach(async () => {
-    useFileStore.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
-    useHistoryStore.getState().clear();
-    useDiskSyncStore.setState({ readOnly: new Map() });
+    session.file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null });
+    session.history.getState().clear();
+    session.diskSync.setState({ readOnly: new Map() });
     const fs = new InMemoryFileSystem();
     fs.seed({
       'archcanvas/main.yaml': serializeCanvas({
@@ -483,67 +471,67 @@ describe('graphStore pinning of auto-placed nodes', () => {
         ],
       } as any),
     });
-    await useFileStore.getState().openProject(memorySource(fs));
-    await useRegistryStore.getState().initialize();
-    usePlacementStore.setState({ results: new Map(), displayed: shown() });
+    await session.file.getState().openProject(memorySource(fs));
+    await session.types.getState().initialize();
+    session.placement.setState({ results: new Map(), displayed: shown() });
   });
 
   it('updateNodePosition pins every displayed node in the same undo step', () => {
-    const before = useHistoryStore.getState().undoStack.length;
-    useGraphStore.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
+    const before = session.history.getState().undoStack.length;
+    session.graph.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
     expect(nodeOf('a').position).toMatchObject({ x: 1, y: 2 });
     expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
     expect(nodeOf('c').position).toEqual({ x: 30, y: 40 });
-    expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
-    useHistoryStore.getState().undo();
+    expect(session.history.getState().undoStack.length).toBe(before + 1);
+    session.history.getState().undo();
     for (const n of ['a', 'b', 'c']) expect(nodeOf(n).position).toBeUndefined();
   });
 
   it('undo of a pin returns the canvas to clean when it was clean before', () => {
-    expect(useFileStore.getState().isDirty()).toBe(false);
-    useGraphStore.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
-    expect(useFileStore.getState().isDirty()).toBe(true);
-    useHistoryStore.getState().undo();
-    expect(useFileStore.getState().isDirty()).toBe(false);
+    expect(session.file.getState().isDirty()).toBe(false);
+    session.graph.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
+    expect(session.file.getState().isDirty()).toBe(true);
+    session.history.getState().undo();
+    expect(session.file.getState().isDirty()).toBe(false);
   });
 
   it('addNode with a position pins; addNode without one does not', () => {
-    useGraphStore.getState().addNode(id, { id: 'd', type: 'compute/service' });
+    session.graph.getState().addNode(id, { id: 'd', type: 'compute/service' });
     expect(nodeOf('b').position).toBeUndefined();
-    useGraphStore.getState().addNode(id, { id: 'e', type: 'compute/service', position: { x: 7, y: 8 } });
+    session.graph.getState().addNode(id, { id: 'e', type: 'compute/service', position: { x: 7, y: 8 } });
     expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
     expect(nodeOf('c').position).toEqual({ x: 30, y: 40 });
     expect(nodeOf('e').position).toMatchObject({ x: 7, y: 8 });
   });
 
   it('paste on an auto-placed canvas is one undo step including the pins', async () => {
-    useClipboardStore.getState().setPayload({
+    session.clipboard.getState().setPayload({
       nodes: [{ id: 'p', type: 'compute/service', position: { x: 3, y: 4 } }],
       edges: [],
     } as any);
-    const before = useHistoryStore.getState().undoStack.length;
-    await useCanvasStore.getState().pasteFromClipboard(id);
-    expect(useHistoryStore.getState().undoStack.length).toBe(before + 1);
+    const before = session.history.getState().undoStack.length;
+    await session.canvas.getState().pasteFromClipboard(id);
+    expect(session.history.getState().undoStack.length).toBe(before + 1);
     expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
-    useHistoryStore.getState().undo();
+    session.history.getState().undo();
     expect(nodeOf('b').position).toBeUndefined();
-    expect(useFileStore.getState().getCanvas(id)!.data.nodes!.some((n) => n.id !== 'a' && n.id !== 'b' && n.id !== 'c')).toBe(false);
+    expect(session.file.getState().getCanvas(id)!.data.nodes!.some((n) => n.id !== 'a' && n.id !== 'b' && n.id !== 'c')).toBe(false);
   });
 
   it('a read-only canvas refuses the op and writes no pins', () => {
     const issue = { code: 'file-unparseable' as const, severity: 'error' as const, file: 'x', message: 'bad' };
-    useDiskSyncStore.setState({ readOnly: new Map([[id, issue]]) });
-    const r = useGraphStore.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
+    session.diskSync.setState({ readOnly: new Map([[id, issue]]) });
+    const r = session.graph.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
     expect(r.ok).toBe(false);
     for (const n of ['a', 'b', 'c']) expect(nodeOf(n).position).toBeUndefined();
-    expect(useHistoryStore.getState().undoStack.length).toBe(0);
+    expect(session.history.getState().undoStack.length).toBe(0);
   });
 
   it('a node still waiting (not in displayed) stays without a position after a drag', () => {
-    usePlacementStore.setState({
+    session.placement.setState({
       displayed: new Map([[id, new Map([['b', { x: 10, y: 20 }]])]]),
     });
-    useGraphStore.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
+    session.graph.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
     expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
     expect(nodeOf('c').position).toBeUndefined();
   });

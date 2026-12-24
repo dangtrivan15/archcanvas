@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { CodeRefsTab } from '@/components/panels/CodeRefsTab';
-import { useGraphStore } from '@/store/graphStore';
+import type { Session } from '@/session';
+import { createTestSession, renderInSession } from '../../../helpers/session';
 
-vi.mock('@/store/graphStore', () => {
-  const getState = vi.fn(() => ({ updateNode: vi.fn() }));
-  return { useGraphStore: { getState }, createGraphStore: () => ({ getState }) };
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
 });
 
 describe('CodeRefsTab — codeRefs written as { append } in a patch file', () => {
@@ -13,7 +14,7 @@ describe('CodeRefsTab — codeRefs written as { append } in a patch file', () =>
 
   beforeEach(() => {
     mockUpdateNode = vi.fn();
-    vi.mocked(useGraphStore.getState).mockReturnValue({ updateNode: mockUpdateNode } as never);
+    session.graph.setState({ updateNode: mockUpdateNode } as never);
   });
 
   const add = (path: string) => {
@@ -23,7 +24,7 @@ describe('CodeRefsTab — codeRefs written as { append } in a patch file', () =>
   };
 
   it('lists the entries with the caption, and adding one keeps the append form', () => {
-    render(<CodeRefsTab codeRefs={{ append: ['src/a.ts'] }} canvasId="main" nodeId="api" />);
+    renderInSession(<CodeRefsTab codeRefs={{ append: ['src/a.ts'] }} canvasId="main" nodeId="api" />, session);
     expect(screen.getByText('src/a.ts')).toBeDefined();
     expect(screen.getByText("Added to the base's list")).toBeDefined();
     add('src/b.ts');
@@ -31,13 +32,13 @@ describe('CodeRefsTab — codeRefs written as { append } in a patch file', () =>
   });
 
   it('removing an entry keeps the append form', () => {
-    render(<CodeRefsTab codeRefs={{ append: ['src/a.ts', 'src/b.ts'] }} canvasId="main" nodeId="api" />);
+    renderInSession(<CodeRefsTab codeRefs={{ append: ['src/a.ts', 'src/b.ts'] }} canvasId="main" nodeId="api" />, session);
     fireEvent.click(screen.getAllByTitle('Remove')[0]);
     expect(mockUpdateNode).toHaveBeenCalledWith('main', 'api', { codeRefs: { append: ['src/b.ts'] } });
   });
 
   it('a plain list stays a plain list, without the caption', () => {
-    render(<CodeRefsTab codeRefs={['src/a.ts']} canvasId="main" nodeId="api" />);
+    renderInSession(<CodeRefsTab codeRefs={['src/a.ts']} canvasId="main" nodeId="api" />, session);
     expect(screen.queryByText("Added to the base's list")).toBeNull();
     add('src/b.ts');
     expect(mockUpdateNode).toHaveBeenCalledWith('main', 'api', { codeRefs: ['src/a.ts', 'src/b.ts'] });

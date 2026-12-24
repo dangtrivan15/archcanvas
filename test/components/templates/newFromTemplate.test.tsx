@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { TemplatePickerDialogWrapper } from '@/components/templates/TemplatePickerDialogWrapper';
-import { useFileStore } from '@/store/fileStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { snapshotSource, memorySource, VIEW_ONLY_TEXT } from '@/platform/projectSource';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
 
 const apply = vi.fn();
 vi.mock('@/core/templates/apply', () => ({ applyTemplate: (...args: unknown[]) => apply(...args) }));
@@ -14,37 +15,42 @@ vi.mock('@/components/templates/TemplatePickerDialog', () => ({
   ),
 }));
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 beforeEach(() => apply.mockReset());
 afterEach(() => {
   cleanup();
-  useFileStore.setState({ source: null, error: null, status: 'idle' });
+  session.file.setState({ source: null, error: null, status: 'idle' });
 });
 
 describe('New from template', () => {
   it('on a view-only project refuses up front, with the project still loaded', async () => {
     const fs = new InMemoryFileSystem('p');
     const loadProject = vi.fn();
-    useFileStore.setState({ source: snapshotSource(fs, 'p', '19 Dec 2026'), fs, status: 'ready', loadProject } as never);
-    render(<TemplatePickerDialogWrapper />);
+    session.file.setState({ source: snapshotSource(fs, 'p', '19 Dec 2026'), fs, status: 'ready', loadProject } as never);
+    renderInSession(<TemplatePickerDialogWrapper />, session);
 
     fireEvent.click(screen.getByText('Pick template'));
 
-    await waitFor(() => expect(useFileStore.getState().error).toBe(VIEW_ONLY_TEXT));
+    await waitFor(() => expect(session.file.getState().error).toBe(VIEW_ONLY_TEXT));
     expect(apply).not.toHaveBeenCalled();
     expect(loadProject).not.toHaveBeenCalled();
-    expect(useFileStore.getState().status).toBe('ready');
+    expect(session.file.getState().status).toBe('ready');
   });
 
   it('on a writable project applies the template and reloads', async () => {
     const fs = new InMemoryFileSystem('p');
     const loadProject = vi.fn();
-    useFileStore.setState({ source: memorySource(fs), fs, status: 'ready', loadProject } as never);
-    render(<TemplatePickerDialogWrapper />);
+    session.file.setState({ source: memorySource(fs), fs, status: 'ready', loadProject } as never);
+    renderInSession(<TemplatePickerDialogWrapper />, session);
 
     fireEvent.click(screen.getByText('Pick template'));
 
     await waitFor(() => expect(loadProject).toHaveBeenCalledWith(fs));
     expect(apply).toHaveBeenCalledWith(fs, template);
-    expect(useFileStore.getState().error).toBeNull();
+    expect(session.file.getState().error).toBeNull();
   });
 });

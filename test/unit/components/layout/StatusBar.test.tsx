@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { StatusBar } from '@/components/layout/StatusBar';
-import { useCanvasStore } from '@/store/canvasStore';
-import { usePinActionStore } from '@/store/pinActionStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useThemeStore } from '@/store/themeStore';
-import { useValidationStore } from '@/store/validationStore';
 import { version } from '../../../../package.json';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
 
 // Mock motion/react — required for happy-dom test environment
 vi.mock('motion/react', () => ({
@@ -88,58 +87,63 @@ vi.mock('@/store/navigationStore', () => ({
   ),
 }));
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 describe('StatusBar selection count', () => {
   beforeEach(() => {
-    useCanvasStore.setState({
+    session.canvas.setState({
       selectedNodeIds: new Set(),
       selectedEdgeKeys: new Set(),
     });
   });
 
   it('does not show selection count when nothing is selected', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(screen.queryByTestId('selection-count')).toBeNull();
   });
 
   it('shows selection count when nodes are selected', () => {
-    useCanvasStore.setState({ selectedNodeIds: new Set(['a', 'b']), selectedEdgeKeys: new Set() });
-    render(<StatusBar />);
+    session.canvas.setState({ selectedNodeIds: new Set(['a', 'b']), selectedEdgeKeys: new Set() });
+    renderInSession(<StatusBar />, session);
     const pill = screen.getByTestId('selection-count');
     expect(pill.textContent).toContain('2 selected');
   });
 
   it('shows selection count when edges are selected', () => {
-    useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set(['a→b']) });
-    render(<StatusBar />);
+    session.canvas.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set(['a→b']) });
+    renderInSession(<StatusBar />, session);
     const pill = screen.getByTestId('selection-count');
     expect(pill.textContent).toContain('1 selected');
   });
 
   it('shows combined count for nodes and edges', () => {
-    useCanvasStore.setState({ selectedNodeIds: new Set(['a']), selectedEdgeKeys: new Set(['b→c']) });
-    render(<StatusBar />);
+    session.canvas.setState({ selectedNodeIds: new Set(['a']), selectedEdgeKeys: new Set(['b→c']) });
+    renderInSession(<StatusBar />, session);
     const pill = screen.getByTestId('selection-count');
     expect(pill.textContent).toContain('2 selected');
   });
 });
 
 describe('StatusBar pin update error', () => {
-  beforeEach(() => usePinActionStore.getState().dismiss());
+  beforeEach(() => session.pinAction.getState().dismiss());
 
   it('shows nothing until a pin action fails', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(screen.queryByTestId('pin-update-error')).toBeNull();
   });
 
   it('shows a short label with the full message in its title, and a click clears it', () => {
-    usePinActionStore.getState().setError('GitHub rate limit reached; try again after 14:05');
-    render(<StatusBar />);
+    session.pinAction.getState().setError('GitHub rate limit reached; try again after 14:05');
+    renderInSession(<StatusBar />, session);
     const item = screen.getByTestId('pin-update-error');
     expect(item.textContent).toBe('Update failed');
     expect(item.getAttribute('title')).toBe('GitHub rate limit reached; try again after 14:05');
     fireEvent.click(item);
     expect(screen.queryByTestId('pin-update-error')).toBeNull();
-    expect(usePinActionStore.getState().error).toBeNull();
+    expect(session.pinAction.getState().error).toBeNull();
   });
 });
 
@@ -147,7 +151,7 @@ describe('StatusBar density', () => {
   const mockedUseThemeStore = vi.mocked(useThemeStore);
 
   beforeEach(() => {
-    useCanvasStore.setState({
+    session.canvas.setState({
       selectedNodeIds: new Set(),
       selectedEdgeKeys: new Set(),
     });
@@ -159,7 +163,7 @@ describe('StatusBar density', () => {
   });
 
   it('renders with data-testid status-bar', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(screen.getByTestId('status-bar')).toBeTruthy();
   });
 
@@ -169,7 +173,7 @@ describe('StatusBar density', () => {
         statusBarDensity: 'compact',
       } as ReturnType<typeof useThemeStore.getState>),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const bar = screen.getByTestId('status-bar');
     expect(bar.className).toContain('h-5');
     expect(bar.className).toContain('text-[10px]');
@@ -177,7 +181,7 @@ describe('StatusBar density', () => {
   });
 
   it('applies comfortable density classes (default)', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const bar = screen.getByTestId('status-bar');
     expect(bar.className).toContain('h-6');
     expect(bar.className).toContain('text-xs');
@@ -190,7 +194,7 @@ describe('StatusBar density', () => {
         statusBarDensity: 'expanded',
       } as ReturnType<typeof useThemeStore.getState>),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const bar = screen.getByTestId('status-bar');
     expect(bar.className).toContain('h-8');
     expect(bar.className).toContain('text-[13px]');
@@ -202,7 +206,7 @@ describe('StatusBar registry indicator', () => {
   const mockedUseRegistryStore = vi.mocked(useRegistryStore);
 
   beforeEach(() => {
-    useCanvasStore.setState({
+    session.canvas.setState({
       selectedNodeIds: new Set(),
       selectedEdgeKeys: new Set(),
     });
@@ -222,7 +226,7 @@ describe('StatusBar registry indicator', () => {
   });
 
   it('shows builtin count', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const indicator = screen.getByTestId('registry-indicator');
     expect(indicator.textContent).toContain('32');
     expect(indicator.textContent).toContain('types');
@@ -241,14 +245,14 @@ describe('StatusBar registry indicator', () => {
         communityTotalCount: 0,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const indicator = screen.getByTestId('registry-indicator');
     expect(indicator.textContent).toContain('32');
     expect(indicator.textContent).toContain('3');
   });
 
   it('clicking indicator calls openRegistryPanel', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     fireEvent.click(screen.getByTestId('registry-indicator'));
     expect(mockOpenRegistryPanel).toHaveBeenCalled();
   });
@@ -258,7 +262,7 @@ describe('StatusBar nodedef updates badge', () => {
   const mockedUseRegistryStore = vi.mocked(useRegistryStore);
 
   beforeEach(() => {
-    useCanvasStore.setState({
+    session.canvas.setState({
       selectedNodeIds: new Set(),
       selectedEdgeKeys: new Set(),
     });
@@ -277,7 +281,7 @@ describe('StatusBar nodedef updates badge', () => {
   });
 
   it('hides badge when no updates are available', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(screen.queryByTestId('nodedef-updates-badge')).toBeNull();
   });
 
@@ -294,7 +298,7 @@ describe('StatusBar nodedef updates badge', () => {
         communityTotalCount: 0,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const badge = screen.getByTestId('nodedef-updates-badge');
     expect(badge.textContent).toContain('Updates (1)');
   });
@@ -312,7 +316,7 @@ describe('StatusBar nodedef updates badge', () => {
         communityTotalCount: 0,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(screen.queryByTestId('nodedef-updates-badge')).toBeNull();
   });
 
@@ -332,7 +336,7 @@ describe('StatusBar nodedef updates badge', () => {
         communityTotalCount: 0,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const badge = screen.getByTestId('nodedef-updates-badge');
     expect(badge.textContent).toContain('Updates (1)');
   });
@@ -350,7 +354,7 @@ describe('StatusBar nodedef updates badge', () => {
         communityTotalCount: 0,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const badge = screen.getByTestId('nodedef-updates-badge');
     expect(badge.textContent).toContain('Updates (1)');
   });
@@ -358,32 +362,32 @@ describe('StatusBar nodedef updates badge', () => {
 
 describe('StatusBar validation indicator', () => {
   beforeEach(() => {
-    useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
-    useValidationStore.setState({ report: null, status: 'idle' });
+    session.canvas.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
+    session.validation.setState({ report: null, status: 'idle' });
     mockOpenValidationPanel.mockClear();
   });
 
   function setSummary(summary: { error?: number; critical: number; warning: number; info: number; total: number }) {
-    useValidationStore.setState({
+    session.validation.setState({
       report: { canvasId: '__root__', findings: [], summary: { error: 0, ...summary }, ranAt: 0 },
       status: 'done',
     });
   }
 
   it('hides the badge when there is no report', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(screen.queryByTestId('validation-indicator')).toBeNull();
   });
 
   it('hides the badge when critical + warning counts are zero', () => {
     setSummary({ critical: 0, warning: 0, info: 3, total: 3 });
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(screen.queryByTestId('validation-indicator')).toBeNull();
   });
 
   it('shows the badge with combined critical+warning count, tinted as a warning when no critical findings', () => {
     setSummary({ critical: 0, warning: 2, info: 0, total: 2 });
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const indicator = screen.getByTestId('validation-indicator');
     expect(indicator.textContent).toContain('2');
     expect(indicator.className).toContain('text-warning-foreground');
@@ -391,7 +395,7 @@ describe('StatusBar validation indicator', () => {
 
   it('tints the badge as destructive when there is at least one critical finding', () => {
     setSummary({ critical: 1, warning: 1, info: 0, total: 2 });
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const indicator = screen.getByTestId('validation-indicator');
     expect(indicator.textContent).toContain('2');
     expect(indicator.className).toContain('text-destructive');
@@ -399,7 +403,7 @@ describe('StatusBar validation indicator', () => {
 
   it('calls openValidationPanel when clicked', () => {
     setSummary({ critical: 1, warning: 0, info: 0, total: 1 });
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     fireEvent.click(screen.getByTestId('validation-indicator'));
     expect(mockOpenValidationPanel).toHaveBeenCalled();
   });
@@ -409,7 +413,7 @@ describe('StatusBar registry remote status dot', () => {
   const mockedUseRegistryStore = vi.mocked(useRegistryStore);
 
   beforeEach(() => {
-    useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
+    session.canvas.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
   });
 
   it('shows green dot when remoteStatus is online', () => {
@@ -425,7 +429,7 @@ describe('StatusBar registry remote status dot', () => {
         communityTotalCount: 42,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const dot = screen.getByTestId('registry-status-dot');
     expect(dot.className).toContain('bg-success-foreground');
   });
@@ -443,7 +447,7 @@ describe('StatusBar registry remote status dot', () => {
         communityTotalCount: 0,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const dot = screen.getByTestId('registry-status-dot');
     expect(dot.className).toContain('bg-destructive');
   });
@@ -461,7 +465,7 @@ describe('StatusBar registry remote status dot', () => {
         communityTotalCount: 0,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const dot = screen.getByTestId('registry-status-dot');
     expect(dot.className).toContain('bg-warning-foreground');
   });
@@ -479,7 +483,7 @@ describe('StatusBar registry remote status dot', () => {
         communityTotalCount: 0,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const dot = screen.getByTestId('registry-status-dot');
     expect(dot.className).toContain('bg-muted-foreground');
   });
@@ -497,7 +501,7 @@ describe('StatusBar registry remote status dot', () => {
         communityTotalCount: 99,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const indicator = screen.getByTestId('registry-indicator');
     expect(indicator.textContent).toContain('99 community');
   });
@@ -515,7 +519,7 @@ describe('StatusBar registry remote status dot', () => {
         communityTotalCount: 99,
       } as any),
     );
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     const indicator = screen.getByTestId('registry-indicator');
     expect(indicator.textContent).not.toContain('community');
   });
@@ -523,7 +527,7 @@ describe('StatusBar registry remote status dot', () => {
 
 describe('StatusBar version', () => {
   it('shows the version from package.json', () => {
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(screen.getByText(`ArchCanvas v${version}`)).toBeTruthy();
   });
 });

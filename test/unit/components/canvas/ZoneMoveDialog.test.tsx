@@ -1,7 +1,14 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { ZoneMoveDialog } from '@/components/canvas/ZoneMoveDialog';
-import { useZoneDialogStore, zoneRowText, type ZoneDialogAnswer, type ZoneDialogRequest } from '@/store/zoneDialogStore';
+import { zoneRowText, type ZoneDialogAnswer, type ZoneDialogRequest } from '@/store/zoneDialogStore';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const REQ: ZoneDialogRequest = {
   kind: 'move',
@@ -18,7 +25,7 @@ const REQ: ZoneDialogRequest = {
 function ask(req = REQ) {
   let answer!: Promise<ZoneDialogAnswer>;
   act(() => {
-    answer = useZoneDialogStore.getState().ask(req);
+    answer = session.zoneDialog.getState().ask(req);
   });
   return answer;
 }
@@ -27,16 +34,16 @@ const rowTexts = () => screen.queryAllByTestId('zone-dialog-row').map((li) => li
 
 describe('ZoneMoveDialog', () => {
   beforeEach(() => {
-    act(() => useZoneDialogStore.getState().dismiss());
+    act(() => session.zoneDialog.getState().dismiss());
   });
 
   it('renders nothing while no request is pending', () => {
-    render(<ZoneMoveDialog />);
+    renderInSession(<ZoneMoveDialog />, session);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it("shows the title, one row per change and the request's labels", () => {
-    render(<ZoneMoveDialog />);
+    renderInSession(<ZoneMoveDialog />, session);
     void ask();
     const dialog = screen.getByRole('alertdialog', { name: 'Change zone membership?' });
     expect(dialog).toBeInTheDocument();
@@ -56,7 +63,7 @@ describe('ZoneMoveDialog', () => {
       confirmLabel: 'Add to Private',
       declineLabel: 'Keep outside',
     };
-    render(<ZoneMoveDialog />);
+    renderInSession(<ZoneMoveDialog />, session);
     const answer = ask(create);
     const dialog = screen.getByRole('alertdialog', { name: 'Add 2 new nodes to Private?' });
     expect(rowTexts()).toEqual(['Service → Private · trust: private', 'Cache → Team']);
@@ -72,7 +79,7 @@ describe('ZoneMoveDialog', () => {
   });
 
   it('Move answers confirm; Cancel answers decline', async () => {
-    render(<ZoneMoveDialog />);
+    renderInSession(<ZoneMoveDialog />, session);
     const moved = ask();
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Move' }));
@@ -84,12 +91,12 @@ describe('ZoneMoveDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     });
     await expect(cancelled).resolves.toBe('decline');
-    expect(useZoneDialogStore.getState().pending).toBeNull();
+    expect(session.zoneDialog.getState().pending).toBeNull();
   });
 
   it('a request asked while the last dialog is still closing gets its own dialog and its own answer', async () => {
     const next: ZoneDialogRequest = { ...REQ, rows: [{ nodeId: 'team', nodeName: 'Team', fromName: 'Internal', toName: 'Public' }] };
-    render(<ZoneMoveDialog />);
+    renderInSession(<ZoneMoveDialog />, session);
     const first = ask();
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

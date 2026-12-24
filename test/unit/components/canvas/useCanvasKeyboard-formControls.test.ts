@@ -1,9 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
 import { useCanvasKeyboard } from '@/components/canvas/hooks/useCanvasKeyboard';
-import { useToolStore } from '@/store/toolStore';
-import { useCanvasStore } from '@/store/canvasStore';
-import { useHistoryStore } from '@/store/historyStore';
+import { createTestSession, wrapperFor } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 type Mods = { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean };
 
@@ -74,17 +78,17 @@ describe('useCanvasKeyboard — bare keys and form controls', () => {
 
   beforeEach(() => {
     for (const fn of [deleteSelection, clearSelection, clearHighlight, undo, openPalette, onGoUp]) fn.mockReset();
-    useToolStore.setState({ mode: 'select' });
-    useCanvasStore.setState({
+    session.tool.setState({ mode: 'select' });
+    session.canvas.setState({
       deleteSelection,
       clearSelection,
       clearHighlight,
       selectedNodeIds: new Set(['node-1']),
       selectedEdgeKeys: new Set(),
     } as never);
-    useHistoryStore.setState({ undo } as never);
+    session.history.setState({ undo } as never);
     window.addEventListener('archcanvas:open-palette', openPalette);
-    renderHook(() => useCanvasKeyboard({ onGoUp }));
+    renderHook(() => useCanvasKeyboard({ onGoUp }), { wrapper: wrapperFor(session) });
   });
 
   afterEach(() => {
@@ -95,7 +99,7 @@ describe('useCanvasKeyboard — bare keys and form controls', () => {
 
   /** Nothing on the canvas reacted to the keys pressed. */
   function expectCanvasUntouched(label: string) {
-    expect(useToolStore.getState().mode, label).toBe('select');
+    expect(session.tool.getState().mode, label).toBe('select');
     expect(deleteSelection, label).not.toHaveBeenCalled();
     expect(openPalette, label).not.toHaveBeenCalled();
     expect(clearHighlight, label).not.toHaveBeenCalled();
@@ -105,16 +109,16 @@ describe('useCanvasKeyboard — bare keys and form controls', () => {
 
   it('H switches to Pan and V back to Select', () => {
     press('h');
-    expect(useToolStore.getState().mode).toBe('pan');
+    expect(session.tool.getState().mode).toBe('pan');
     press('v');
-    expect(useToolStore.getState().mode).toBe('select');
+    expect(session.tool.getState().mode).toBe('select');
   });
 
   it('ignores V and H with Shift or a modifier', () => {
     press('h', { shiftKey: true });
-    expect(useToolStore.getState().mode).toBe('select');
+    expect(session.tool.getState().mode).toBe('select');
     press('h', { metaKey: true });
-    expect(useToolStore.getState().mode).toBe('select');
+    expect(session.tool.getState().mode).toBe('select');
   });
 
   it('skips every bare-key shortcut while focus is in any form control', () => {
@@ -143,7 +147,7 @@ describe('useCanvasKeyboard — bare keys and form controls', () => {
 
     focusMenubarTrigger(false);
     press('h');
-    expect(useToolStore.getState().mode).toBe('pan');
+    expect(session.tool.getState().mode).toBe('pan');
     press('Delete');
     expect(deleteSelection).toHaveBeenCalledTimes(1);
   });
@@ -152,7 +156,7 @@ describe('useCanvasKeyboard — bare keys and form controls', () => {
     // Clicking a detail-panel tab leaves focus on it; H, V and Delete must still drive the canvas.
     focusInRole('tablist').querySelector('button')!.setAttribute('role', 'tab');
     press('h');
-    expect(useToolStore.getState().mode).toBe('pan');
+    expect(session.tool.getState().mode).toBe('pan');
     press('Delete');
     expect(deleteSelection).toHaveBeenCalledTimes(1);
   });
@@ -198,7 +202,7 @@ describe('useCanvasKeyboard — bare keys and form controls', () => {
   it('Escape on the canvas clears the selection, then goes up a level', () => {
     press('Escape');
     expect(clearSelection).toHaveBeenCalledTimes(1);
-    useCanvasStore.setState({ selectedNodeIds: new Set() } as never);
+    session.canvas.setState({ selectedNodeIds: new Set() } as never);
     press('Escape');
     expect(onGoUp).toHaveBeenCalledTimes(1);
   });

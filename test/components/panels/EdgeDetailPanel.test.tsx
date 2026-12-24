@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import type { Edge } from '@/types';
 
 // ---------------------------------------------------------------------------
@@ -46,6 +46,13 @@ vi.mock('@/storage/patchCanvases', () => ({
 // ---------------------------------------------------------------------------
 
 import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
+import { createTestSession, renderInSession } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -65,7 +72,7 @@ const testEdgeWithAssigned: Edge = {
 };
 
 function setup(edge: Edge = testEdge) {
-  render(<EdgeDetailPanel edge={edge} canvasId="__root__" />);
+  renderInSession(<EdgeDetailPanel edge={edge} canvasId="__root__" />, session);
 }
 
 // ---------------------------------------------------------------------------

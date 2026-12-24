@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useFileStore } from '@/store/fileStore';
 import { useOpenStore, setFilePicker, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { FilePicker } from '@/platform/filePicker';
@@ -7,6 +6,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { localFolderSource, memorySource, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
 import { isProjectManifest } from '@/core/projectFolder';
 import type { GatedFileSystem } from '@/platform/writeGate';
+import { currentSession } from '@/shell/currentSession';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -65,7 +65,7 @@ function createMockPicker(fs: InMemoryFileSystem | null): FilePicker {
 
 describe('fileStore — onboarding', () => {
   beforeEach(() => {
-    useFileStore.setState({
+    currentSession().file.setState({
       project: null,
       dirtyCanvases: new Set(),
       status: 'idle',
@@ -93,11 +93,11 @@ describe('fileStore — onboarding', () => {
       const fs = new InMemoryFileSystem('bare-project');
       // No files at all — bare directory
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
-      expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
-      expect(useFileStore.getState().error).toBeNull();
+      expect(currentSession().file.getState().status).toBe('needs_onboarding');
+      expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(fs);
+      expect(currentSession().file.getState().error).toBeNull();
     });
 
     it('sets needs_onboarding when archcanvas/ exists but main.yaml does not', async () => {
@@ -106,10 +106,10 @@ describe('fileStore — onboarding', () => {
         'archcanvas/other.yaml': 'id: other',
       });
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
-      expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
+      expect(currentSession().file.getState().status).toBe('needs_onboarding');
+      expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(fs);
     });
 
     it('sets needs_onboarding when main.yaml is empty', async () => {
@@ -118,10 +118,10 @@ describe('fileStore — onboarding', () => {
         'archcanvas/main.yaml': '',
       });
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
-      expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
+      expect(currentSession().file.getState().status).toBe('needs_onboarding');
+      expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(fs);
     });
 
     it('sets needs_onboarding when main.yaml is whitespace-only', async () => {
@@ -130,10 +130,10 @@ describe('fileStore — onboarding', () => {
         'archcanvas/main.yaml': '   \n  \n  ',
       });
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
-      expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
+      expect(currentSession().file.getState().status).toBe('needs_onboarding');
+      expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(fs);
     });
 
     it('sets needs_onboarding when main.yaml is valid but canvas is empty', async () => {
@@ -148,10 +148,10 @@ describe('fileStore — onboarding', () => {
         }),
       });
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
-      expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
+      expect(currentSession().file.getState().status).toBe('needs_onboarding');
+      expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(fs);
     });
 
     it('loads, not onboarding, when a root with no entries extends another project', async () => {
@@ -161,22 +161,22 @@ describe('fileStore — onboarding', () => {
       const fs = new InMemoryFileSystem('root-only-extension');
       fs.seed({ 'archcanvas/main.yaml': content });
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
-      expect(useFileStore.getState().status).toBe('loaded');
-      expect(useFileStore.getState().extendsBase).toBe('app');
+      expect(currentSession().file.getState().status).toBe('loaded');
+      expect(currentSession().file.getState().extendsBase).toBe('app');
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(content);
     });
 
     it('loads normally with valid main.yaml (existing behavior preserved)', async () => {
       const fs = createSeededFs('Valid Project');
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
-      expect(useFileStore.getState().status).toBe('loaded');
-      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
-      expect(useFileStore.getState().project).not.toBeNull();
-      expect(useFileStore.getState().project?.root.data.project?.name).toBe('Valid Project');
+      expect(currentSession().file.getState().status).toBe('loaded');
+      expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(fs);
+      expect(currentSession().file.getState().project).not.toBeNull();
+      expect(currentSession().file.getState().project?.root.data.project?.name).toBe('Valid Project');
     });
 
     it('sets error status on corrupt YAML (existing behavior preserved)', async () => {
@@ -185,20 +185,20 @@ describe('fileStore — onboarding', () => {
         'archcanvas/main.yaml': '{{ invalid yaml: [',
       });
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
-      expect(useFileStore.getState().status).toBe('error');
-      expect(useFileStore.getState().error).toBeTruthy();
+      expect(currentSession().file.getState().status).toBe('error');
+      expect(currentSession().file.getState().error).toBeTruthy();
     });
 
     it('sets fs in the same set() call as status for loaded path', async () => {
       const fs = createSeededFs('Loaded');
 
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
       // fs should be set after loaded
-      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(fs);
-      expect(useFileStore.getState().status).toBe('loaded');
+      expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(fs);
+      expect(currentSession().file.getState().status).toBe('loaded');
     });
   });
 
@@ -210,13 +210,13 @@ describe('fileStore — onboarding', () => {
     it('blank: writes main.yaml, loads project, status is loaded', async () => {
       const fs = new InMemoryFileSystem('MyProject');
       // Simulate needs_onboarding state: fs set, no archcanvas/
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
-      expect(useFileStore.getState().status).toBe('loaded');
-      expect(useFileStore.getState().project).not.toBeNull();
-      expect(useFileStore.getState().project?.root.data.project?.name).toBe('MyProject');
+      expect(currentSession().file.getState().status).toBe('loaded');
+      expect(currentSession().file.getState().project).not.toBeNull();
+      expect(currentSession().file.getState().project?.root.data.project?.name).toBe('MyProject');
 
       // Verify file was written
       const content = await fs.readFile('archcanvas/main.yaml');
@@ -225,17 +225,17 @@ describe('fileStore — onboarding', () => {
 
     it('blank: description is empty string', async () => {
       const fs = new InMemoryFileSystem('BlankProject');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
-      const root = useFileStore.getState().project?.root;
+      const root = currentSession().file.getState().project?.root;
       expect(root?.data.project?.description).toBe('');
     });
 
     it('blank: the main.yaml it writes carries the project marker', async () => {
       const fs = new InMemoryFileSystem('Marked');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
@@ -246,7 +246,7 @@ describe('fileStore — onboarding', () => {
 
     it('template: a foreign main.yaml that appears while the wizard is open is left alone', async () => {
       const fs = new InMemoryFileSystem('Raced');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
       const foreign = 'name: someone-elses\nkind: other\n';
       fs.seed({ 'archcanvas/main.yaml': foreign });
       const template = (await import('@/core/templates/loader')).getTemplateById('microservices')!;
@@ -254,43 +254,43 @@ describe('fileStore — onboarding', () => {
       await useOpenStore.getState().completeOnboarding('template', template);
 
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
-      expect(useFileStore.getState().status).toBe('error');
-      expect(useFileStore.getState().error).toBe(NOT_A_PROJECT_TEXT);
+      expect(currentSession().file.getState().status).toBe('error');
+      expect(currentSession().file.getState().error).toBe(NOT_A_PROJECT_TEXT);
     });
 
     it.each(['blank', 'agent'] as const)('%s: a foreign main.yaml is left alone, with the error set', async (type) => {
       const fs = new InMemoryFileSystem('Raced');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
       const foreign = 'name: someone-elses\n';
       fs.seed({ 'archcanvas/main.yaml': foreign });
 
       await useOpenStore.getState().completeOnboarding(type);
 
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
-      expect(useFileStore.getState().status).toBe('error');
-      expect(useFileStore.getState().error).toBe(NOT_A_PROJECT_TEXT);
+      expect(currentSession().file.getState().status).toBe('error');
+      expect(currentSession().file.getState().error).toBe(NOT_A_PROJECT_TEXT);
     });
 
     it('template: replaces a marked, empty-canvas main.yaml as before', async () => {
       const fs = new InMemoryFileSystem('Empty');
       fs.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nproject:\n  name: Empty\n' });
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
       const template = (await import('@/core/templates/loader')).getTemplateById('microservices')!;
 
       await useOpenStore.getState().completeOnboarding('template', template);
 
-      expect(useFileStore.getState().status).toBe('loaded');
-      expect((useFileStore.getState().project?.root.data.nodes ?? []).length).toBeGreaterThan(0);
+      expect(currentSession().file.getState().status).toBe('loaded');
+      expect((currentSession().file.getState().project?.root.data.nodes ?? []).length).toBeGreaterThan(0);
     });
 
     it("'agent' writes a blank main.yaml when none exists", async () => {
       const fs = new InMemoryFileSystem('AgentProject');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('agent');
 
-      expect(useFileStore.getState().status).toBe('loaded');
-      const root = useFileStore.getState().project?.root;
+      expect(currentSession().file.getState().status).toBe('loaded');
+      const root = currentSession().file.getState().project?.root;
       expect(root?.data.nodes ?? []).toHaveLength(0);
       expect(root?.data.project?.name).toBe(fs.getName());
     });
@@ -303,13 +303,13 @@ describe('fileStore — onboarding', () => {
         nodes: [{ id: 'agent-made', type: 'compute/service' }],
       });
       fs.seed({ 'archcanvas/main.yaml': content });
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('agent');
 
-      expect(useFileStore.getState().status).toBe('loaded');
+      expect(currentSession().file.getState().status).toBe('loaded');
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(content);
-      const ids = (useFileStore.getState().project?.root.data.nodes ?? []).map((n) => n.id);
+      const ids = (currentSession().file.getState().project?.root.data.nodes ?? []).map((n) => n.id);
       expect(ids).toContain('agent-made');
     });
 
@@ -318,15 +318,15 @@ describe('fileStore — onboarding', () => {
         it(`'${type}' writes a blank canvas over an ${label} main.yaml`, async () => {
           const fs = new InMemoryFileSystem('EmptyMain');
           fs.seed({ 'archcanvas/main.yaml': empty });
-          useFileStore.setState({ fs, status: 'needs_onboarding' });
+          currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
           await useOpenStore.getState().completeOnboarding(type);
 
-          expect(useFileStore.getState().status).toBe('loaded');
+          expect(currentSession().file.getState().status).toBe('loaded');
           const content = await fs.readFile('archcanvas/main.yaml');
           expect(content.trim()).not.toBe('');
-          expect(useFileStore.getState().project?.root.data.project?.name).toBe('EmptyMain');
-          expect(useFileStore.getState().project?.root.data.nodes ?? []).toHaveLength(0);
+          expect(currentSession().file.getState().project?.root.data.project?.name).toBe('EmptyMain');
+          expect(currentSession().file.getState().project?.root.data.nodes ?? []).toHaveLength(0);
         });
       }
     }
@@ -339,29 +339,29 @@ describe('fileStore — onboarding', () => {
         nodes: [{ id: 'agent-made', type: 'compute/service' }],
       });
       fs.seed({ 'archcanvas/main.yaml': content });
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(content);
-      const ids = (useFileStore.getState().project?.root.data.nodes ?? []).map((n) => n.id);
+      const ids = (currentSession().file.getState().project?.root.data.nodes ?? []).map((n) => n.id);
       expect(ids).toContain('agent-made');
     });
 
     it('blank: does NOT re-trigger needs_onboarding (bypasses empty-canvas check)', async () => {
       const fs = new InMemoryFileSystem('BlankBypass');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
       // completeOnboarding uses _loadAndDisplay, not openProject,
       // so the empty-canvas check is bypassed and status is 'loaded'
-      expect(useFileStore.getState().status).toBe('loaded');
+      expect(currentSession().file.getState().status).toBe('loaded');
     });
 
     it('creates archcanvas directory if it does not exist', async () => {
       const fs = new InMemoryFileSystem('NewDir');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
@@ -372,7 +372,7 @@ describe('fileStore — onboarding', () => {
 
     it('does not create archcanvas/.gitignore', async () => {
       const fs = new InMemoryFileSystem('NewDir');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
@@ -382,11 +382,11 @@ describe('fileStore — onboarding', () => {
     it('does not fail if archcanvas already exists', async () => {
       const fs = new InMemoryFileSystem('ExistingDir');
       fs.seed({ 'archcanvas/other.yaml': 'id: other' });
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
-      expect(useFileStore.getState().status).toBe('loaded');
+      expect(currentSession().file.getState().status).toBe('loaded');
     });
   });
 
@@ -401,10 +401,10 @@ describe('fileStore — onboarding', () => {
 
       await useOpenStore.getState().open();
 
-      expect(useFileStore.getState().status).toBe('needs_onboarding');
-      expect((useFileStore.getState().fs as GatedFileSystem).inner).toBe(bareFs);
+      expect(currentSession().file.getState().status).toBe('needs_onboarding');
+      expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(bareFs);
       // Should NOT be error status
-      expect(useFileStore.getState().error).toBeNull();
+      expect(currentSession().file.getState().error).toBeNull();
     });
 
     it('does not update recents on needs_onboarding', async () => {
@@ -416,7 +416,7 @@ describe('fileStore — onboarding', () => {
 
       await useOpenStore.getState().open();
 
-      expect(useFileStore.getState().status).toBe('needs_onboarding');
+      expect(currentSession().file.getState().status).toBe('needs_onboarding');
       expect(useOpenStore.getState().recentProjects.length).toBe(0);
     });
 
@@ -429,7 +429,7 @@ describe('fileStore — onboarding', () => {
 
       await useOpenStore.getState().open();
 
-      expect(useFileStore.getState().status).toBe('loaded');
+      expect(currentSession().file.getState().status).toBe('loaded');
       expect(useOpenStore.getState().recentProjects.length).toBe(1);
       expect(useOpenStore.getState().recentProjects[0].name).toBe('RecentProject');
     });
@@ -445,9 +445,9 @@ describe('fileStore — onboarding', () => {
       setLocalStorage(mockStorage);
 
       const bareFs = new InMemoryFileSystem('NoRecent');
-      await useFileStore.getState().openProject(memorySource(bareFs));
+      await currentSession().file.getState().openProject(memorySource(bareFs));
 
-      expect(useFileStore.getState().status).toBe('needs_onboarding');
+      expect(currentSession().file.getState().status).toBe('needs_onboarding');
       expect(useOpenStore.getState().recentProjects.length).toBe(0);
     });
 
@@ -456,11 +456,11 @@ describe('fileStore — onboarding', () => {
       setLocalStorage(mockStorage);
 
       const fs = new InMemoryFileSystem('OnboardedProject');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
-      expect(useFileStore.getState().status).toBe('loaded');
+      expect(currentSession().file.getState().status).toBe('loaded');
       const recents = useOpenStore.getState().recentProjects;
       expect(recents.length).toBe(1);
       expect(recents[0].name).toBe('OnboardedProject');
@@ -473,27 +473,27 @@ describe('fileStore — onboarding', () => {
 
   describe('projectPath', () => {
     it('is null initially', () => {
-      expect(useFileStore.getState().projectPath).toBeNull();
+      expect(currentSession().file.getState().projectPath).toBeNull();
     });
 
     it('openProject does NOT overwrite projectPath for InMemoryFileSystem (getPath returns null)', async () => {
       // Manually set a projectPath first
-      useFileStore.setState({ projectPath: '/manually/set/path' });
+      currentSession().file.setState({ projectPath: '/manually/set/path' });
 
       const fs = createSeededFs('Test');
-      await useFileStore.getState().openProject(memorySource(fs));
+      await currentSession().file.getState().openProject(memorySource(fs));
 
       // InMemoryFileSystem.getPath() returns null, so projectPath should be preserved
-      expect(useFileStore.getState().projectPath).toBe('/manually/set/path');
+      expect(currentSession().file.getState().projectPath).toBe('/manually/set/path');
     });
 
     it('completeOnboarding (blank) does NOT set projectPath', async () => {
       const fs = new InMemoryFileSystem('BlankProject');
-      useFileStore.setState({ fs, status: 'needs_onboarding' });
+      currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
       await useOpenStore.getState().completeOnboarding('blank');
 
-      expect(useFileStore.getState().projectPath).toBeNull();
+      expect(currentSession().file.getState().projectPath).toBeNull();
     });
   });
 
@@ -508,7 +508,7 @@ describe('fileStore — onboarding', () => {
 
       await useOpenStore.getState().open();
 
-      expect(useFileStore.getState().status).toBe('loaded');
+      expect(currentSession().file.getState().status).toBe('loaded');
     });
   });
 });

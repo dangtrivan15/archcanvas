@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useFileStore, TYPE_LOAD_WAIT_MS } from '@/store/fileStore';
+import { TYPE_LOAD_WAIT_MS } from '@/store/fileStore';
 import { useOpenStore } from '@/shell/openStore';
-import { useRegistryStore } from '@/store/registryStore';
 import { NODE_FONTS, NODE_FONT_WAIT_MS } from '@/lib/nodeFonts';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
+import { currentSession } from '@/shell/currentSession';
 
 // Opening a project includes its own types: the project shows ('loaded') once they are loaded,
 // or once TYPE_LOAD_WAIT_MS has passed, so nothing draws the project's nodes with built-ins only.
@@ -81,14 +81,14 @@ class HeldFs extends InMemoryFileSystem {
   }
 }
 
-const resolvesQueue = () => useRegistryStore.getState().resolve('local/queue') !== undefined;
+const resolvesQueue = () => currentSession().types.getState().resolve('local/queue') !== undefined;
 
 describe('opening a project waits for its own types', () => {
   beforeEach(async () => {
-    useFileStore.setState({ project: null, fs: null, status: 'idle', error: null, dirtyCanvases: new Set(), extendsBase: undefined });
-    useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map() });
+    currentSession().file.setState({ project: null, fs: null, status: 'idle', error: null, dirtyCanvases: new Set(), extendsBase: undefined });
+    currentSession().types.setState({ registry: null, status: 'idle', inherited: new Map() });
     // As at app start: the built-ins, before any project.
-    await useRegistryStore.getState().initialize();
+    await currentSession().types.getState().initialize();
   });
 
   afterEach(() => {
@@ -100,18 +100,18 @@ describe('opening a project waits for its own types', () => {
     const fs = new HeldFs('app');
     const read = fs.hold(TYPE_FILE);
     const atLoaded: boolean[] = [];
-    const unsub = useFileStore.subscribe((s, p) => {
+    const unsub = currentSession().file.subscribe((s, p) => {
       if (s.status === 'loaded' && p.status !== 'loaded') atLoaded.push(resolvesQueue());
     });
 
-    const open = useFileStore.getState().openProject(memorySource(fs));
+    const open = currentSession().file.getState().openProject(memorySource(fs));
     await read.reached;
-    expect(useFileStore.getState().status).toBe('loading');
+    expect(currentSession().file.getState().status).toBe('loading');
     read.release();
     await open;
     unsub();
 
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
     expect(atLoaded).toEqual([true]);
   });
 
@@ -120,12 +120,12 @@ describe('opening a project waits for its own types', () => {
     const write = fs.hold('archcanvas/registry.lock.yaml', 'write');
     let opened = false;
 
-    const open = useFileStore.getState().openProject(memorySource(fs)).then(() => (opened = true));
+    const open = currentSession().file.getState().openProject(memorySource(fs)).then(() => (opened = true));
     await write.reached;
     for (let i = 0; i < 20 && !opened; i++) await new Promise((r) => setImmediate(r));
 
     expect(opened).toBe(true);
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
     expect(resolvesQueue()).toBe(true);
     write.release();
     await open;
@@ -137,32 +137,32 @@ describe('opening a project waits for its own types', () => {
     const fs = new HeldFs('app');
     const read = fs.hold(TYPE_FILE);
 
-    const open = useFileStore.getState().openProject(memorySource(fs));
+    const open = currentSession().file.getState().openProject(memorySource(fs));
     await read.reached;
     await vi.advanceTimersByTimeAsync(TYPE_LOAD_WAIT_MS - 1);
-    expect(useFileStore.getState().status).toBe('loading');
+    expect(currentSession().file.getState().status).toBe('loading');
     await vi.advanceTimersByTimeAsync(1);
     await open;
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
     expect(resolvesQueue()).toBe(false);
-    expect(useRegistryStore.getState().resolve('compute/service')).toBeDefined();
+    expect(currentSession().types.getState().resolve('compute/service')).toBeDefined();
 
     read.release();
     await vi.waitFor(() => expect(resolvesQueue()).toBe(true));
-    expect(useRegistryStore.getState().status).toBe('ready');
+    expect(currentSession().types.getState().status).toBe('ready');
   });
 
   it('a reload of the open project (a disk change) never loads or waits for its types', async () => {
     const fs = new HeldFs('app');
-    await useFileStore.getState().openProject(memorySource(fs));
+    await currentSession().file.getState().openProject(memorySource(fs));
     expect(resolvesQueue()).toBe(true);
-    const initialize = vi.spyOn(useRegistryStore.getState(), 'initialize');
+    const initialize = vi.spyOn(currentSession().types.getState(), 'initialize');
     fs.hold(TYPE_FILE); // never released: a reload that waited would never finish
 
-    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
+    await currentSession().file.getState().loadProject(currentSession().file.getState().fs!);
 
     expect(initialize).not.toHaveBeenCalled();
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
   });
 
   it('a type load that fails still opens the project, and its failure is handled', async () => {
@@ -170,26 +170,26 @@ describe('opening a project waits for its own types', () => {
     fs.listFailure = new Error('the nodedefs folder cannot be listed');
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await useFileStore.getState().openProject(memorySource(fs));
+    await currentSession().file.getState().openProject(memorySource(fs));
 
-    expect(useFileStore.getState().status).toBe('loaded');
-    expect(useRegistryStore.getState().status).toBe('error');
-    expect(useRegistryStore.getState().resolve('compute/service')).toBeDefined();
+    expect(currentSession().file.getState().status).toBe('loaded');
+    expect(currentSession().types.getState().status).toBe('error');
+    expect(currentSession().types.getState().resolve('compute/service')).toBeDefined();
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('types'), fs.listFailure);
   });
 
   it('finishing onboarding loads the new project\'s types before it shows', async () => {
     const fs = new HeldFs('app');
     const read = fs.hold(TYPE_FILE);
-    useFileStore.setState({ fs, status: 'needs_onboarding' });
+    currentSession().file.setState({ fs, status: 'needs_onboarding' });
 
     const done = useOpenStore.getState().completeOnboarding('blank');
     await read.reached;
-    expect(useFileStore.getState().status).toBe('needs_onboarding');
+    expect(currentSession().file.getState().status).toBe('needs_onboarding');
     read.release();
     await done;
 
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
     expect(resolvesQueue()).toBe(true);
   });
 });
@@ -213,9 +213,9 @@ describe('opening a project waits for the fonts its nodes are set in', () => {
   }
 
   beforeEach(async () => {
-    useFileStore.setState({ project: null, fs: null, status: 'idle', error: null, dirtyCanvases: new Set(), extendsBase: undefined });
-    useRegistryStore.setState({ registry: null, status: 'idle', inherited: new Map() });
-    await useRegistryStore.getState().initialize();
+    currentSession().file.setState({ project: null, fs: null, status: 'idle', error: null, dirtyCanvases: new Set(), extendsBase: undefined });
+    currentSession().types.setState({ registry: null, status: 'idle', inherited: new Map() });
+    await currentSession().types.getState().initialize();
   });
 
   afterEach(() => {
@@ -229,47 +229,47 @@ describe('opening a project waits for the fonts its nodes are set in', () => {
     const fonts = stubFonts();
     const fs = new HeldFs('app');
 
-    const open = useFileStore.getState().openProject(memorySource(fs));
+    const open = currentSession().file.getState().openProject(memorySource(fs));
     await vi.waitFor(() => expect(resolvesQueue()).toBe(true));
-    expect(useFileStore.getState().status).toBe('loading');
+    expect(currentSession().file.getState().status).toBe('loading');
     expect(fonts.load.mock.calls.map((c) => (c as unknown[])[0])).toEqual(NODE_FONTS);
 
     fonts.release();
     await open;
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
   });
 
   it('opens once the limit passes when the fonts never arrive', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const fonts = stubFonts();
-    const open = useFileStore.getState().openProject(memorySource(new HeldFs('app')));
+    const open = currentSession().file.getState().openProject(memorySource(new HeldFs('app')));
     // The limit starts when the fonts are asked for (setImmediate is not faked here).
     while (fonts.load.mock.calls.length === 0) await new Promise((r) => setImmediate(r));
 
     await vi.advanceTimersByTimeAsync(NODE_FONT_WAIT_MS - 1);
-    expect(useFileStore.getState().status).toBe('loading');
+    expect(currentSession().file.getState().status).toBe('loading');
     await vi.advanceTimersByTimeAsync(1);
     await open;
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
   });
 
   it('a font that fails to load still opens the project', async () => {
     const fonts = stubFonts();
     fonts.fail(new Error('font download failed'));
 
-    await useFileStore.getState().openProject(memorySource(new HeldFs('app')));
+    await currentSession().file.getState().openProject(memorySource(new HeldFs('app')));
 
-    expect(useFileStore.getState().status).toBe('loaded');
+    expect(currentSession().file.getState().status).toBe('loaded');
   });
 
   it('a reload of the open project never waits for fonts', async () => {
     const fonts = stubFonts();
     fonts.release();
     const fs = new HeldFs('app');
-    await useFileStore.getState().openProject(memorySource(fs));
+    await currentSession().file.getState().openProject(memorySource(fs));
     fonts.load.mockClear();
 
-    await useFileStore.getState().loadProject(useFileStore.getState().fs!);
+    await currentSession().file.getState().loadProject(currentSession().file.getState().fs!);
 
     expect(fonts.load).not.toHaveBeenCalled();
   });

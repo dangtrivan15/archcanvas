@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render } from '@testing-library/react';
 import type { CanvasNodeData, KeyArg, NodeBadges } from '@/components/canvas/types';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { InlineNode } from '@/types/schema';
@@ -50,6 +49,13 @@ vi.mock('@/store/fileStore', () => {
 
 // Import AFTER mocks
 import { NodeRenderer } from '@/components/nodes/NodeRenderer';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 // ------------------------------------------------------------------ helpers
 
@@ -97,7 +103,7 @@ describe('NodeRenderer — key args display', () => {
       { name: 'tier', value: 'pro' },
     ];
 
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -106,7 +112,7 @@ describe('NodeRenderer — key args display', () => {
           isRef: false,
           keyArgs,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     expect(container.textContent).toContain('replicas');
@@ -117,7 +123,7 @@ describe('NodeRenderer — key args display', () => {
   });
 
   it('does not render key args section when empty', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -126,14 +132,14 @@ describe('NodeRenderer — key args display', () => {
           isRef: false,
           keyArgs: [],
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     expect(container.querySelector('.arch-node-key-args')).toBeNull();
   });
 
   it('does not render key args section when undefined', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -141,7 +147,7 @@ describe('NodeRenderer — key args display', () => {
           isSelected: false,
           isRef: false,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     expect(container.querySelector('.arch-node-key-args')).toBeNull();
@@ -156,7 +162,7 @@ describe('NodeRenderer — metadata badges', () => {
   it('renders notes badge when hasNotes is true', () => {
     const badges: NodeBadges = { hasNotes: true, hasCodeRefs: false, childCount: 0 };
 
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -165,7 +171,7 @@ describe('NodeRenderer — metadata badges', () => {
           isRef: false,
           badges,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     expect(container.querySelector('.arch-node-badges')).toBeTruthy();
@@ -179,7 +185,7 @@ describe('NodeRenderer — metadata badges', () => {
   it('renders code refs badge when hasCodeRefs is true', () => {
     const badges: NodeBadges = { hasNotes: false, hasCodeRefs: true, childCount: 0 };
 
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -188,7 +194,7 @@ describe('NodeRenderer — metadata badges', () => {
           isRef: false,
           badges,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     const code = container.querySelector<HTMLButtonElement>('button[data-badge="codeRefs"]');
@@ -199,7 +205,7 @@ describe('NodeRenderer — metadata badges', () => {
   it('renders child count badge when childCount > 0', () => {
     const badges: NodeBadges = { hasNotes: false, hasCodeRefs: false, childCount: 5 };
 
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -208,7 +214,7 @@ describe('NodeRenderer — metadata badges', () => {
           isRef: false,
           badges,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     const count = container.querySelector<HTMLButtonElement>('button[data-badge="children"]');
@@ -219,7 +225,7 @@ describe('NodeRenderer — metadata badges', () => {
   it('names one node inside in the singular', () => {
     const badges: NodeBadges = { hasNotes: false, hasCodeRefs: false, childCount: 1 };
 
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -228,7 +234,7 @@ describe('NodeRenderer — metadata badges', () => {
           isRef: false,
           badges,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     expect(container.querySelector('[data-badge="children"]')?.getAttribute('aria-label')).toBe('Open My Service (1 node inside)');
@@ -237,7 +243,7 @@ describe('NodeRenderer — metadata badges', () => {
   it('ends the icons with one "…" mark, hidden from assistive tech, and counts the icons for the stylesheet', () => {
     const badges: NodeBadges = { hasNotes: true, hasCodeRefs: true, childCount: 0 };
 
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -246,7 +252,7 @@ describe('NodeRenderer — metadata badges', () => {
           isRef: false,
           badges,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     const strip = container.querySelector('.arch-node-badges')!;
@@ -266,7 +272,7 @@ describe('NodeRenderer — metadata badges', () => {
   it('does not render badges section when all flags are false/zero', () => {
     const badges: NodeBadges = { hasNotes: false, hasCodeRefs: false, childCount: 0 };
 
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -275,7 +281,7 @@ describe('NodeRenderer — metadata badges', () => {
           isRef: false,
           badges,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     expect(container.querySelector('.arch-node-badges')).toBeNull();
@@ -290,7 +296,7 @@ describe('NodeRenderer — child summary', () => {
   it('renders child summary text for RefNodes', () => {
     const refNode = { id: 'ref-1', ref: 'sub.yaml' } as any;
 
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: refNode,
@@ -299,7 +305,7 @@ describe('NodeRenderer — child summary', () => {
           isRef: true,
           childSummary: '3 compute · 2 data',
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     expect(container.textContent).toContain('3 compute · 2 data');
@@ -307,7 +313,7 @@ describe('NodeRenderer — child summary', () => {
   });
 
   it('does not render child summary when undefined', () => {
-    const { container } = render(
+    const { container } = renderInSession(
       <NodeRenderer
         {...(makeProps({
           node: makeInlineNode(),
@@ -316,7 +322,7 @@ describe('NodeRenderer — child summary', () => {
           isRef: false,
           childSummary: undefined,
         }) as Parameters<typeof NodeRenderer>[0])}
-      />,
+      />, session
     );
 
     expect(container.querySelector('.arch-node-child-summary')).toBeNull();

@@ -1,11 +1,15 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { screen } from '@testing-library/react';
 import type { Canvas } from '@/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { useBaseStore } from '@/store/baseStore';
-import { useFileStore } from '@/store/fileStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { StatusBar } from '@/components/layout/StatusBar';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const c = (x: Record<string, unknown>) => x as unknown as Canvas;
 
@@ -23,7 +27,7 @@ function open(status: 'ready' | 'loading') {
     filePath: 'archcanvas/main.yaml',
     data: c({ nodes: [{ id: 'cache', type: 'data/cache', add: true }] }),
   };
-  useFileStore.setState({
+  session.file.setState({
     project: {
       root,
       canvases: new Map([[ROOT_CANVAS_KEY, root]]),
@@ -33,13 +37,13 @@ function open(status: 'ready' | 'loading') {
     } as never,
     dirtyCanvases: new Set(),
   });
-  useBaseStore.setState({
+  session.base.setState({
     status,
     baseName: 'core',
     canvases: status === 'ready' ? new Map([[ROOT_CANVAS_KEY, baseRoot]]) : new Map(),
     version: 1,
   });
-  useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY } as never);
+  session.navigation.setState({ currentCanvasId: ROOT_CANVAS_KEY } as never);
 }
 
 const count = (id: string) => screen.getByTestId(id).getAttribute('data-count');
@@ -47,7 +51,7 @@ const count = (id: string) => screen.getByTestId(id).getAttribute('data-count');
 describe('StatusBar counts on an extending project', () => {
   it('counts the nodes and edges the canvas shows: the base with this project applied', () => {
     open('ready');
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(count('node-count')).toBe('3');
     expect(count('edge-count')).toBe('1');
   });
@@ -55,16 +59,16 @@ describe('StatusBar counts on an extending project', () => {
   it('counts a canvas only the base has, which the project has no file for', () => {
     open('ready');
     const sub = c({ nodes: [{ id: 'worker', type: 'compute/service' }] });
-    useBaseStore.setState({ canvases: new Map([[ROOT_CANVAS_KEY, baseRoot], ['svc', sub]]), version: 2 });
-    useNavigationStore.setState({ currentCanvasId: 'svc' } as never);
-    render(<StatusBar />);
+    session.base.setState({ canvases: new Map([[ROOT_CANVAS_KEY, baseRoot], ['svc', sub]]), version: 2 });
+    session.navigation.setState({ currentCanvasId: 'svc' } as never);
+    renderInSession(<StatusBar />, session);
     expect(count('node-count')).toBe('1');
     expect(count('edge-count')).toBe('0');
   });
 
   it("counts the project's own file while the base is not loaded", () => {
     open('loading');
-    render(<StatusBar />);
+    renderInSession(<StatusBar />, session);
     expect(count('node-count')).toBe('1');
     expect(count('edge-count')).toBe('0');
   });

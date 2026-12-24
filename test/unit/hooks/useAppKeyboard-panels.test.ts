@@ -2,6 +2,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { useUiStore, _resetPanelRefs } from '@/store/uiStore';
+import { createTestSession, wrapperFor } from '../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 /**
  * Dispatch a synthetic keyboard event on the window.
@@ -38,7 +45,7 @@ describe('useAppKeyboard — panel shortcuts', () => {
 
   // Helper: render the hook so it registers event listeners
   function renderKeyboard() {
-    return renderHook(() => useAppKeyboard());
+    return renderHook(() => useAppKeyboard(), { wrapper: wrapperFor(session) });
   }
 
   it('Cmd+B calls toggleLeftPanel', () => {

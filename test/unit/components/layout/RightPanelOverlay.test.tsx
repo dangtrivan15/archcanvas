@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { useFileStore } from '@/store/fileStore';
-import { useCanvasStore } from '@/store/canvasStore';
-import { useNavigationStore } from '@/store/navigationStore';
 import { useUiStore } from '@/store/uiStore';
 import { RightPanelOverlay } from '@/components/layout/RightPanel';
 import { OVERLAY_SLIDE_EASING, OVERLAY_SLIDE_MS, noteCanvasPointer, overlayPassThroughMs } from '@/lib/overlayTiming';
+import { createTestSession, renderInSession } from '../../../helpers/session';
+import type { Session } from '@/session';
+
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
 
 const overlay = () => screen.queryByTestId('details-overlay');
 const settling = () => overlay()?.hasAttribute('data-settling');
 const select = (...ids: string[]) =>
-  act(() => useCanvasStore.setState({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() }));
+  act(() => session.canvas.setState({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() }));
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
 beforeEach(() => {
@@ -20,11 +24,11 @@ beforeEach(() => {
     filePath: 'archcanvas/main.yaml',
     data: { nodes: [{ id: 'q', ref: 'q.yaml' }, { id: 'r', ref: 'r.yaml' }] },
   };
-  useFileStore.setState({
+  session.file.setState({
     project: { root, canvases: new Map([[ROOT_CANVAS_KEY, root]]), byFile: new Map([[root.filePath, root]]), errors: [] } as never,
     dirtyCanvases: new Set(),
   });
-  useNavigationStore.setState({ currentCanvasId: ROOT_CANVAS_KEY } as never);
+  session.navigation.setState({ currentCanvasId: ROOT_CANVAS_KEY } as never);
   useUiStore.setState({
     rightPanelOverlay: true,
     rightOverlayOpen: false,
@@ -32,12 +36,12 @@ beforeEach(() => {
     rightPanelMode: 'details',
     focusMode: false,
   });
-  useCanvasStore.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
-  render(
+  session.canvas.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
+  renderInSession(
     <>
       <div data-testid="main-canvas" tabIndex={-1} />
       <RightPanelOverlay />
-    </>,
+    </>, session
   );
 });
 
@@ -89,7 +93,7 @@ describe('the details panel over the canvas', () => {
     fireEvent.click(close);
     expect(overlay()).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId('main-canvas'));
-    expect([...useCanvasStore.getState().selectedNodeIds]).toEqual(['q']);
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['q']);
   });
 
   it('closes on Escape, hands focus to the canvas and keeps the selection', () => {
@@ -100,7 +104,7 @@ describe('the details panel over the canvas', () => {
     expect(key).toBe(false); // handled: the canvas's own Escape doesn't also clear the selection
     expect(overlay()).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId('main-canvas'));
-    expect([...useCanvasStore.getState().selectedNodeIds]).toEqual(['q']);
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['q']);
   });
 
   it('leaves an Escape that something in it already handled', () => {

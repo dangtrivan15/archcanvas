@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act } from '@testing-library/react';
 import { InstallNodeDefDialog } from '@/components/InstallNodeDefDialog';
 import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStore';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 import type { RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
-import { defaultSession } from '@/session';
+import type { Session } from '@/session';
+import { createTestSession, renderInSession } from '../../helpers/session';
 
 // ---------------------------------------------------------------------------
 // Store mocks
@@ -98,6 +99,11 @@ vi.mock('@/components/ui/Button', () => ({
   ),
 }));
 
+let session: Session;
+beforeEach(() => {
+  session = createTestSession();
+});
+
 // ---------------------------------------------------------------------------
 // Helpers to reassign reactive mocks
 // ---------------------------------------------------------------------------
@@ -135,33 +141,33 @@ describe('InstallNodeDefDialog', () => {
   // ----- Open / close rendering -----
 
   it('renders when open is true', () => {
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     expect(screen.getByTestId('dialog')).toBeTruthy();
     expect(screen.getByTestId('dialog-title').textContent).toBe('Install Community NodeDef');
   });
 
   it('does not render when open is false', () => {
     setUiState({ showInstallNodeDefDialog: false });
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     expect(screen.queryByTestId('dialog')).toBeNull();
   });
 
   // ----- Summary display -----
 
   it('displays namespace, name, version from summary', () => {
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     expect(screen.getByText('acme/widget')).toBeTruthy();
     expect(screen.getByText('v1.2.3')).toBeTruthy();
   });
 
   it('displays displayName and description when present', () => {
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     expect(screen.getByText('Widget')).toBeTruthy();
     expect(screen.getByText('A reusable widget component.')).toBeTruthy();
   });
 
   it('keeps summary visible during close animation (ref persists after pendingInstall → null)', () => {
-    const { rerender } = render(<InstallNodeDefDialog />);
+    const { rerender } = renderInSession(<InstallNodeDefDialog />, session);
     // Dialog is still open but pendingInstall has been cleared (simulates mid-animation state)
     setUiState({ pendingInstall: null });
     rerender(<InstallNodeDefDialog />);
@@ -173,7 +179,7 @@ describe('InstallNodeDefDialog', () => {
 
   it('calls installRemoteNodeDef with correct args on confirm', async () => {
     mockInstallRemoteNodeDef.mockResolvedValue(undefined);
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('install-nodedef-confirm'));
@@ -181,12 +187,12 @@ describe('InstallNodeDefDialog', () => {
 
     expect(mockInstallRemoteNodeDef).toHaveBeenCalledWith(expect.anything(), mockFs, aSummary);
     // The session in context (compared by identity: a deep compare would build its stores).
-    expect(mockInstallRemoteNodeDef.mock.lastCall?.[0]).toBe(defaultSession());
+    expect(mockInstallRemoteNodeDef.mock.lastCall?.[0]).toBe(session);
   });
 
   it('calls close after successful install', async () => {
     mockInstallRemoteNodeDef.mockResolvedValue(undefined);
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('install-nodedef-confirm'));
@@ -198,7 +204,7 @@ describe('InstallNodeDefDialog', () => {
   it('shows "Installing…" while install is in progress', async () => {
     let resolveInstall!: () => void;
     mockInstallRemoteNodeDef.mockReturnValue(new Promise<void>((r) => { resolveInstall = r; }));
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
 
     act(() => { fireEvent.click(screen.getByTestId('install-nodedef-confirm')); });
 
@@ -212,7 +218,7 @@ describe('InstallNodeDefDialog', () => {
 
   it('shows error message when install fails', async () => {
     mockInstallRemoteNodeDef.mockRejectedValue(new Error('Network error'));
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('install-nodedef-confirm'));
@@ -224,7 +230,7 @@ describe('InstallNodeDefDialog', () => {
 
   it('resets installing to false after failed install', async () => {
     mockInstallRemoteNodeDef.mockRejectedValue(new Error('boom'));
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('install-nodedef-confirm'));
@@ -236,7 +242,7 @@ describe('InstallNodeDefDialog', () => {
 
   it('does not close on failure', async () => {
     mockInstallRemoteNodeDef.mockRejectedValue(new Error('boom'));
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('install-nodedef-confirm'));
@@ -249,7 +255,7 @@ describe('InstallNodeDefDialog', () => {
 
   it('resets stale error when dialog reopens', async () => {
     mockInstallRemoteNodeDef.mockRejectedValue(new Error('old error'));
-    const { rerender } = render(<InstallNodeDefDialog />);
+    const { rerender } = renderInSession(<InstallNodeDefDialog />, session);
 
     // Trigger failure
     await act(async () => {
@@ -274,7 +280,7 @@ describe('InstallNodeDefDialog', () => {
 
   it('disables confirm button when fs is null', () => {
     setFileState({ fs: null });
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     const btn = screen.getByTestId('install-nodedef-confirm') as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
   });
@@ -283,13 +289,13 @@ describe('InstallNodeDefDialog', () => {
 
   it('does NOT show override warning when key does not collide with a built-in', () => {
     setRegistryState({ builtinKeys: new Set() });
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     expect(screen.queryByTestId('install-override-warning')).toBeNull();
   });
 
   it('shows override warning when key collides with a built-in', () => {
     setRegistryState({ builtinKeys: new Set(['acme/widget']) });
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     const warning = screen.getByTestId('install-override-warning');
     expect(warning).toBeTruthy();
     expect(warning.textContent).toMatch(/built-in/i);
@@ -298,7 +304,7 @@ describe('InstallNodeDefDialog', () => {
 
   it('confirm button label changes to "Override and Install" on collision', () => {
     setRegistryState({ builtinKeys: new Set(['acme/widget']) });
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     expect(screen.getByTestId('install-nodedef-confirm').textContent).toBe('Override and Install');
   });
 });
@@ -317,7 +323,7 @@ describe('InstallNodeDefDialog — offline and view only', () => {
 
   it('offline: confirm is disabled with "Needs a connection" and installs nothing', () => {
     useConnectivityStore.setState({ online: false });
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     const confirm = screen.getByTestId('install-nodedef-confirm') as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     expect(screen.getByTestId('install-blocked-reason').textContent).toBe(NEEDS_CONNECTION);
@@ -327,7 +333,7 @@ describe('InstallNodeDefDialog — offline and view only', () => {
 
   it('back online: confirm is enabled again, with no reason', () => {
     useConnectivityStore.setState({ online: false });
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     act(() => useConnectivityStore.setState({ online: true }));
     expect((screen.getByTestId('install-nodedef-confirm') as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByTestId('install-blocked-reason')).toBeNull();
@@ -336,7 +342,7 @@ describe('InstallNodeDefDialog — offline and view only', () => {
   it('view-only: confirm is disabled with the view-only text, which wins over offline', () => {
     fileState = { ...fileState, source: { capabilities: { write: false } } };
     useConnectivityStore.setState({ online: false });
-    render(<InstallNodeDefDialog />);
+    renderInSession(<InstallNodeDefDialog />, session);
     expect((screen.getByTestId('install-nodedef-confirm') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('install-blocked-reason').textContent).toBe(VIEW_ONLY_TEXT);
   });
