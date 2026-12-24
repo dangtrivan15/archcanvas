@@ -13,7 +13,7 @@ import { loadProjectLocal } from '../core/registry';
 import { loadBuiltins } from '../core/registry/loader';
 import { loadLockfile } from '../core/registry/lockfile';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 /**
  * `needs-cli`: GitHub won't show a repository of the chain without a token (it is private, or missing). The web app
@@ -147,6 +147,7 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
 
   return createStore<BaseStoreState>()((set, get) => {
     async function run(showLoading: boolean): Promise<void> {
+      if (session.disposed) return;
       const { fs, project } = session.file.getState();
       const extendsName = project?.extends;
       if (!fs || !project || !extendsName) {
@@ -286,7 +287,3 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
 }
 
 export const useBaseStore = sessionStore('base');
-
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_baseStore__ = useBaseStore;
-}

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { NEEDS_APPLE_WEBKIT, pickFolder, webkitOffMac } from './helpers/folderPick';
 import { test } from './helpers/webkitStorage';
 import { openUnmarkedMemoryProject } from './helpers/memoryProject';
-import { node } from './helpers/zoneProject';
+import { boxOf, centre, node } from './helpers/zoneProject';
+import { waitForViewportToSettle } from './e2e-helpers';
 
 /**
  * A browser without folder access (Safari, Firefox, every iPad browser) opens a view-only copy: the
@@ -59,6 +60,34 @@ const viewOnlyChip = (page: Page) => page.getByRole('button', { name: 'View only
 
 /** The start screen's Recent entries for copies of the fixture project. */
 const recentCopies = (page: Page) => page.getByRole('button', { name: /^Copy Project\s*view only · copied / });
+
+/** The subsystem both slate projects hold: `queue`. */
+const SLATE_ORDERS = `apiVersion: v1
+id: orders
+type: compute/service
+displayName: Orders
+nodes:
+  - { id: queue, type: messaging/message-queue, displayName: Queue, position: { x: 0, y: 0 } }
+`;
+
+/** Copy A: `api`, and the subsystem `orders`. */
+const SLATE_A = `apiVersion: archcanvas/v1
+project:
+  name: Slate A
+nodes:
+  - { id: api, type: compute/service, displayName: API, position: { x: 0, y: 0 } }
+  - { id: orders, ref: orders.yaml, position: { x: 400, y: 0 } }
+`;
+
+/** Copy B: `queue` on its root too, so a selection carried over from A would show there. */
+const SLATE_B = `apiVersion: archcanvas/v1
+project:
+  name: Slate B
+nodes:
+  - { id: queue, type: messaging/message-queue, displayName: Queue, position: { x: 0, y: 0 } }
+  - { id: orders, ref: orders.yaml, position: { x: 400, y: 0 } }
+  - { id: web, type: client/web-app, displayName: Web, position: { x: 0, y: 300 } }
+`;
 
 /** The files of every copy in the site's private storage, by copy id. */
 const storedCopies = (page: Page) =>
@@ -209,6 +238,51 @@ test.describe('view-only copies @view', () => {
     await expect(page.getByText(GONE_TEXT)).toBeVisible();
     await expect(recentCopies(page)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Open a folder to view' })).toBeVisible();
+  });
+
+  test('a copy opened over another opens at its root, with nothing selected', async ({ page, hasTouch }, testInfo) => {
+    const slateA = await folderOnDisk(testInfo.outputPath('slate-a'), {
+      'archcanvas/main.yaml': SLATE_A,
+      'archcanvas/orders.yaml': SLATE_ORDERS,
+    });
+    const slateB = await folderOnDisk(testInfo.outputPath('slate-b'), {
+      'archcanvas/main.yaml': SLATE_B,
+      'archcanvas/orders.yaml': SLATE_ORDERS,
+    });
+    const breadcrumb = page.getByTestId('breadcrumb');
+    await page.goto('/');
+    await pickFolder(page, slateA, openFolderToView(page));
+    await expect(node(page, 'api')).toBeVisible();
+
+    // Into A's subsystem: a double-click, or on a touch screen a double-tap.
+    await waitForViewportToSettle(page);
+    if (hasTouch) {
+      const at = centre(await boxOf(page, 'orders'));
+      await page.touchscreen.tap(at.x, at.y);
+      await page.touchscreen.tap(at.x, at.y);
+    } else {
+      await node(page, 'orders').dblclick();
+    }
+    await expect(node(page, 'queue')).toBeVisible();
+    await expect(breadcrumb).toContainText('Orders');
+    await waitForViewportToSettle(page);
+    await (hasTouch ? node(page, 'queue').tap() : node(page, 'queue').click());
+    await expect(node(page, 'queue')).toHaveClass(/\bselected\b/);
+
+    // B is a new project name, so it opens with no prompt.
+    await pickFolder(page, slateB, fileOpen(page));
+
+    await expect(node(page, 'web')).toBeVisible();
+    await expect(breadcrumb).toHaveText('Root');
+    await expect(node(page, 'queue')).toBeVisible();
+    await expect(node(page, 'queue')).not.toHaveClass(/\bselected\b/);
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        () => (window as any).__archcanvas_fileStore__.getState().project?.root.data.project?.name,
+      ),
+    ).toBe('Slate B');
   });
 });
 

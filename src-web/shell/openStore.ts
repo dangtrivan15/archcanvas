@@ -1,5 +1,5 @@
 import { createStore, useStore, type StoreApi } from 'zustand';
-import type { BoundStore } from '../session/bridge';
+import type { Session } from '../session';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
 import { localFolderSource, NOT_A_PROJECT_TEXT, type ProjectSource } from '../platform/projectSource';
@@ -10,7 +10,7 @@ import { serializeCanvas } from '../storage/yamlCodec';
 import { PROJECT_FOLDER, MAIN_PATH, isProjectManifest, PROJECT_API_VERSION } from '../core/projectFolder';
 import type { ArchTemplate } from '../core/templates/schema';
 import type { CopyMeta, Selection, SnapshotStore } from './snapshot';
-import { currentSession } from './currentSession';
+import { currentSession, replaceSession, subscribeCurrentSession } from './currentSession';
 
 // ---------------------------------------------------------------------------
 // The page's side of opening a project: the recent list, the failure an open leaves on the
@@ -193,6 +193,8 @@ export interface OpenStoreState {
   /** What a successful Open does once the folder is chosen: load it, list it in recents, keep its handle. */
   openPickedFolder: (source: ProjectSource) => Promise<void>;
   openRecent: (path: string) => Promise<void>;
+  /** Opens a folder Recent already lists, once its handle is granted: Recent is left as it is. */
+  reopenFolder: (source: ProjectSource) => Promise<void>;
   /** Lists a project at the front of Recent. */
   addRecent: (entry: Omit<RecentProject, 'lastOpened'>) => void;
   removeRecent: (path: string) => void;
@@ -227,11 +229,10 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     pendingReplace: null,
 
     open: async () => {
-      const file = currentSession().file;
       // Both failures go: a save that failed is cleared by the next Open, as it always was.
       // The message goes; where the next one shows (`errorCard`) stays until a load starts, as the session's `status` did.
       if (get().error) set({ error: null });
-      if (file.getState().error) file.setState({ error: null });
+      if (currentSession().file.getState().error) currentSession().file.setState({ error: null });
       // Without folder access, Open… copies a folder to view. The input shows in this call, while the click or
       // key press still allows it; the folder arrives in `pickCopy`.
       if (!isDirectoryPickerSupported()) {
@@ -248,7 +249,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         // One project per tab: with one already loaded, the folder opens in a new tab. The picker
         // shows here, where the click was (a new tab can't show one on load); the folder goes over
         // through IndexedDB, as Open Recent's handles do.
-        if (file.getState().fs !== null && typeof window !== 'undefined' && typeof window.open === 'function') {
+        if (currentSession().file.getState().fs !== null && typeof window !== 'undefined' && typeof window.open === 'function') {
           if (!('getRootHandle' in fs)) return;
           const handle = (fs as { getRootHandle(): FileSystemDirectoryHandle }).getRootHandle();
           const key = `open:${crypto.randomUUID()}`;
@@ -267,7 +268,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         if (useUiStore.getState().appUpdated) return;
         const error = `Couldn't open the folder: ${err instanceof Error ? err.message : String(err)}`;
         // A tab with a project keeps it, and shows the failure in a banner (FileErrorBanner).
-        set({ error, errorCard: get().errorCard || file.getState().fs === null });
+        set({ error, errorCard: get().errorCard || currentSession().file.getState().fs === null });
         return;
       }
 
@@ -275,14 +276,14 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     },
 
     openPickedFolder: async (source: ProjectSource) => {
-      const file = currentSession().file;
       const fs = source.fs;
       set({ error: null, errorCard: false });
-      await file.getState().openProject(source);
+      const session = await openInFreshSession(source);
 
-      // Update recents only on successful load (not needs_onboarding)
-      if (file.getState().status === 'loaded') {
-        const projectName = file.getState().project?.root.data.project?.name ?? 'Unknown';
+      // Update recents only on successful load (not needs_onboarding), and not for an open another has replaced
+      const file = session?.file.getState();
+      if (file?.status === 'loaded') {
+        const projectName = file.project?.root.data.project?.name ?? 'Unknown';
         const path = fs.getPath() ?? fs.getName();
         get().addRecent({ name: projectName, path });
 
@@ -298,9 +299,6 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     },
 
     openRecent: async (path: string) => {
-      const file = currentSession().file;
-      const hasProject = file.getState().fs !== null;
-
       try {
         const { getHandle, requestHandlePermission } = await import('../platform/handleStore');
         const handle = await getHandle(path);
@@ -316,7 +314,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
           set({ error: 'Permission denied. Please try again.' });
           return;
         }
-        if (hasProject) {
+        if (currentSession().file.getState().fs !== null) {
           // Project loaded — open in new tab
           window.open(
             `${window.location.origin}${window.location.pathname}?recent=${encodeURIComponent(path)}`,
@@ -325,12 +323,16 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         } else {
           // No project — load in-place
           const { WebFileSystem } = await import('../platform/webFileSystem');
-          set({ error: null, errorCard: false });
-          await file.getState().openProject(localFolderSource(new WebFileSystem(handle)));
+          await get().reopenFolder(localFolderSource(new WebFileSystem(handle)));
         }
       } catch {
         set({ error: 'Failed to open recent project.' });
       }
+    },
+
+    reopenFolder: async (source) => {
+      set({ error: null, errorCard: false });
+      await openInFreshSession(source);
     },
 
     addRecent: (entry) => set({ recentProjects: addToRecent(get().recentProjects, entry) }),
@@ -378,7 +380,6 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     },
 
     openCopy: async (copyId) => {
-      const file = currentSession().file;
       let store: SnapshotStore;
       let opened: Awaited<ReturnType<SnapshotStore['open']>>;
       try {
@@ -397,7 +398,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         reportCopyFailure(COPY_GONE_TEXT);
         return;
       }
-      await file.getState().openProject(opened.source);
+      await openInFreshSession(opened.source);
     },
 
     removeCopy: async (copyId) => {
@@ -413,20 +414,23 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     },
 
     completeOnboarding: async (type, template) => {
-      const file = currentSession().file;
+      // The wizard's session, which the project goes on in: the open that found no project made it (R2).
+      const session = currentSession();
+      const file = session.file;
       const { fs } = file.getState();
       if (!fs) return;
       // Scaffolding writes `archcanvas/`; a view-only source never gets that far.
-      if (!currentSession().canEdit().ok) return;
+      if (!session.canEdit().ok) return;
 
       const name = fs.getName();
 
       // 0. Never write over someone else's main.yaml: one without the project
       // marker that appeared while the wizard was open is not ours to replace.
       if (!(await isMissingOrEmpty(fs, MAIN_PATH)) && !isProjectManifest(await fs.readFile(MAIN_PATH))) {
+        // Another open has replaced the wizard's session since: what shows is that open's.
+        if (currentSession() !== session) return;
         // Onboarding's own failure is what shows, not an older page failure.
-        set({ error: null, errorCard: false });
-        file.getState().raiseError(NOT_A_PROJECT_TEXT, { status: 'error' });
+        toStartScreen(NOT_A_PROJECT_TEXT);
         return;
       }
 
@@ -456,10 +460,16 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
 
       // 3. Load the project (bypass onboarding checks — user already chose)
       await file.getState().loadProject(fs);
-      if (file.getState().status === 'error') set({ error: null, errorCard: false });
+      // Another open has replaced the wizard's session since: what shows is that open's.
+      if (currentSession() !== session) return;
+      const { status, error } = file.getState();
+      if (status === 'error') {
+        toStartScreen(error);
+        return;
+      }
 
       // 4. Update recents (only if loaded successfully)
-      if (file.getState().status === 'loaded') {
+      if (status === 'loaded') {
         const path = fs.getPath() ?? fs.getName();
         get().addRecent({ name, path });
       }
@@ -467,9 +477,33 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
 
     cancelOnboarding: () => {
       // Recent is the page's and stays, so the start screen still shows history.
-      currentSession().file.getState().closeProject();
+      toStartScreen(null);
     },
   }));
+
+  /**
+   * Hands `source` to a fresh website session: the swap and the open's start happen in one tick, after every
+   * step that can be cancelled or fail, so a failure before here leaves the project on screen. Returns the
+   * session once its load has finished; null when another open has replaced it since (the newer open shows),
+   * or when its load failed (the start screen shows why, in a fresh session of its own).
+   */
+  async function openInFreshSession(source: ProjectSource): Promise<Session | null> {
+    const session = replaceSession();
+    await session.file.getState().openProject(source);
+    if (currentSession() !== session) return null;
+    const { status, error } = session.file.getState();
+    if (status === 'error') {
+      toStartScreen(error);
+      return null;
+    }
+    return session;
+  }
+
+  /** Back to the start screen, in a fresh session. A failure's message goes to the page's card. */
+  function toStartScreen(message: string | null): void {
+    replaceSession();
+    store.setState(message ? { error: message, errorCard: true } : { error: null, errorCard: false });
+  }
 
   /** The session status `copyAndOpen` replaced with 'loading', for a failure to put back. */
   let statusBeforeCopy: FileStoreState['status'] | null = null;
@@ -512,15 +546,23 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     }
   }
   // One failure line used to serve the page and the project, so the newest showed: whatever clears the project's
-  // (a load starts or succeeds, a save succeeds, onboarding is cancelled) or replaces it (`errorsRaised`) clears
-  // the page's. Subscribed on first use, not at import.
-  let { errorsCleared, errorsRaised } = currentSession().file.getState();
-  currentSession().file.subscribe((state) => {
-    if (state.errorsCleared === errorsCleared && state.errorsRaised === errorsRaised) return;
-    errorsCleared = state.errorsCleared;
-    errorsRaised = state.errorsRaised;
-    const { error, errorCard } = store.getState();
-    if (error !== null || errorCard) store.setState({ error: null, errorCard: false });
+  // (a load starts or succeeds, a save succeeds) or replaces it (`errorsRaised`) clears the page's. Only the
+  // current session's count: each swap moves the watch to the new session, from its own counts. Subscribed on
+  // first use, not at import.
+  function watchErrors(session: Session): () => void {
+    let { errorsCleared, errorsRaised } = session.file.getState();
+    return session.file.subscribe((state) => {
+      if (state.errorsCleared === errorsCleared && state.errorsRaised === errorsRaised) return;
+      errorsCleared = state.errorsCleared;
+      errorsRaised = state.errorsRaised;
+      const { error, errorCard } = store.getState();
+      if (error !== null || errorCard) store.setState({ error: null, errorCard: false });
+    });
+  }
+  let unwatchErrors = watchErrors(currentSession());
+  subscribeCurrentSession((next) => {
+    unwatchErrors();
+    unwatchErrors = watchErrors(next);
   });
   return store;
 }
@@ -529,6 +571,12 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
 // before it is honoured, and nothing runs at import.
 let built: StoreApi<OpenStoreState> | undefined;
 const openApi = (): StoreApi<OpenStoreState> => (built ??= buildOpenStore());
+
+/** A store hook, `useX()` or `useX(selector)`, with the store's API attached as statics. */
+type BoundStore<T> = {
+  (): T;
+  <U>(selector: (state: T) => U): U;
+} & StoreApi<T>;
 
 function useBoundOpenStore(selector?: (state: OpenStoreState) => unknown) {
   return useStore(openApi(), selector ?? ((state: OpenStoreState) => state));

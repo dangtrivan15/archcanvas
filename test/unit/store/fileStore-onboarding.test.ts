@@ -6,7 +6,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { localFolderSource, memorySource, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
 import { isProjectManifest } from '@/core/projectFolder';
 import type { GatedFileSystem } from '@/platform/writeGate';
-import { currentSession } from '@/shell/currentSession';
+import { currentSession, replaceSession } from '@/shell/currentSession';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -65,14 +65,7 @@ function createMockPicker(fs: InMemoryFileSystem | null): FilePicker {
 
 describe('fileStore — onboarding', () => {
   beforeEach(() => {
-    currentSession().file.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      fs: null,
-      projectPath: null,
-    });
+    replaceSession();
     useOpenStore.setState({ recentProjects: [] });
 
     setFilePicker(null);
@@ -80,6 +73,7 @@ describe('fileStore — onboarding', () => {
   });
 
   afterEach(() => {
+    currentSession().dispose();
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -254,11 +248,12 @@ describe('fileStore — onboarding', () => {
       await useOpenStore.getState().completeOnboarding('template', template);
 
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
-      expect(currentSession().file.getState().status).toBe('error');
-      expect(currentSession().file.getState().error).toBe(NOT_A_PROJECT_TEXT);
+      // The refusal is on the start screen's card, in a fresh session.
+      expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null });
+      expect(useOpenStore.getState()).toMatchObject({ error: NOT_A_PROJECT_TEXT, errorCard: true });
     });
 
-    it.each(['blank', 'agent'] as const)('%s: a foreign main.yaml is left alone, with the error set', async (type) => {
+    it.each(['blank', 'agent'] as const)('%s: a foreign main.yaml is left alone, with the error on the start screen', async (type) => {
       const fs = new InMemoryFileSystem('Raced');
       currentSession().file.setState({ fs, status: 'needs_onboarding' });
       const foreign = 'name: someone-elses\n';
@@ -267,8 +262,9 @@ describe('fileStore — onboarding', () => {
       await useOpenStore.getState().completeOnboarding(type);
 
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
-      expect(currentSession().file.getState().status).toBe('error');
-      expect(currentSession().file.getState().error).toBe(NOT_A_PROJECT_TEXT);
+      // The refusal is on the start screen's card, in a fresh session.
+      expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null });
+      expect(useOpenStore.getState()).toMatchObject({ error: NOT_A_PROJECT_TEXT, errorCard: true });
     });
 
     it('template: replaces a marked, empty-canvas main.yaml as before', async () => {

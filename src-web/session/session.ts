@@ -91,6 +91,7 @@ export interface Session extends SessionStores {
   readonly files: SessionFileNames;
   /**
    * The one answer to "can this be edited?", read at the moment of asking, never cached. No project means editable.
+   * A disposed session refuses every scope.
    * - no scope: the session's current source;
    * - a canvas id: that too, and the disk sync may hold the canvas unreadable. The project reason comes first:
    *   an unreadable canvas is moot in a view-only project;
@@ -129,6 +130,7 @@ export function createSession(): Session {
       return disposed;
     },
     canEdit(scope?: string | FileSystem): EditGate {
+      if (disposed) return { ok: false, reason: 'project-view-only' };
       const opening = typeof scope === 'object' ? session.file.getState().openingSource(scope) : undefined;
       if (!sourceWritable(opening ?? session.file.getState().source)) return { ok: false, reason: 'project-view-only' };
       if (typeof scope === 'string' && session.diskSync.getState().readOnly.has(scope)) {

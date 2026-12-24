@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useOpenStore, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { getTemplateById } from '@/core/templates/loader';
 import { parseCanvas } from '@/storage/yamlCodec';
-import { currentSession } from '@/shell/currentSession';
+import { currentSession, replaceSession } from '@/shell/currentSession';
 
 /** Simple in-memory localStorage mock */
 function createMockStorage(): Storage {
@@ -21,16 +21,11 @@ function createMockStorage(): Storage {
 describe('fileStore.completeOnboarding with template', () => {
   beforeEach(() => {
     setLocalStorage(createMockStorage());
-    currentSession().file.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      fs: null,
-      projectPath: null,
-    });
+    replaceSession();
     useOpenStore.setState({ recentProjects: [] });
   });
+
+  afterEach(() => currentSession().dispose());
 
   it('creates a project from a template', async () => {
     const fs = new InMemoryFileSystem('TestProject');

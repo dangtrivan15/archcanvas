@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { createSession, defaultSession, type Session } from '@/session';
+import type { Session } from '@/session';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { wrapperFor } from '../../../helpers/session';
+import { createTestSession, wrapperFor } from '../../../helpers/session';
 
 const reactFlow = vi.hoisted(() => ({
   getViewport: vi.fn(),
@@ -37,9 +37,9 @@ describe('useCanvasNavigation acts on the session in context', () => {
     vi.useRealTimers();
   });
 
-  it('going to the root moves the provider session, not the default one', () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('going to the root moves the provider session, not the other one', () => {
+    const a = createTestSession();
+    const b = createTestSession();
     inSvc(a);
     inSvc(b);
 

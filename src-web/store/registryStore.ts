@@ -6,7 +6,7 @@ import { loadBuiltins, loadProjectLocal, createRegistry } from '@/core/registry'
 import { loadLockfile, saveLockfile, generateLockfile } from '@/core/registry/lockfile';
 import type { LockfileData } from '@/core/registry/lockfile';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 export type RegistryStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -366,8 +366,3 @@ export function createTypesStore(session: Session): StoreApi<RegistryStoreState>
 }
 
 export const useRegistryStore = sessionStore('types');
-
-// Expose for E2E tests
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_registryStore__ = useRegistryStore;
-}

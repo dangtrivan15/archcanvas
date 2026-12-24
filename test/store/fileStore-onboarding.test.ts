@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useOpenStore, setLocalStorage } from '@/shell/openStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
-import { currentSession } from '@/shell/currentSession';
+import { currentSession, replaceSession } from '@/shell/currentSession';
 
 /** Simple in-memory localStorage mock (recents persistence writes here). */
 function createMockStorage(): Storage {
@@ -17,23 +17,14 @@ function createMockStorage(): Storage {
   };
 }
 
-function resetStore() {
-  currentSession().file.setState({
-    project: null,
-    dirtyCanvases: new Set(),
-    status: 'idle',
-    error: null,
-    fs: null,
-    projectPath: null,
-  });
-  useOpenStore.setState({ recentProjects: [] });
-}
-
 describe('onboarding: archcanvas is created only after a choice (invariant)', () => {
   beforeEach(() => {
     setLocalStorage(createMockStorage());
-    resetStore();
+    replaceSession();
+    useOpenStore.setState({ recentProjects: [] });
   });
+
+  afterEach(() => currentSession().dispose());
 
   it('opening an empty folder shows the wizard WITHOUT creating archcanvas', async () => {
     const fs = new InMemoryFileSystem('EmptyProject');

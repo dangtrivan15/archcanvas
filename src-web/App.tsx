@@ -80,11 +80,6 @@ export function App() {
   }, [session]);
 
   useEffect(() => {
-    // Fast startup: builtins only (no fs needed)
-    session.types.getState().initialize();
-  }, [session]);
-
-  useEffect(() => {
     // The registry status poll, and each project's registry follow-up work.
     const stopRegistryService = startRegistryService();
 
@@ -158,14 +153,15 @@ export function App() {
     return <OnboardingWizard />;
   }
 
-  // Error or loading with fs set (e.g., completeOnboarding → openProject failure)
-  // — route back to ProjectGate which handles both states (error banner, loading text)
+  // A load in progress, or a reload of the project that failed (e.g. a template applied over it): ProjectGate
+  // shows the loading text or the error. An open or onboarding that fails ends on the start screen instead,
+  // in a fresh session.
   if (status === 'error' || status === 'loading') {
     return <ProjectGate />;
   }
 
   return (
-    <TooltipProvider delayDuration={300}>
+    <TooltipProvider key={session.id} delayDuration={300}>
       <ReactFlowProvider>
         <div className="flex h-screen flex-col">
           <TopMenubar />

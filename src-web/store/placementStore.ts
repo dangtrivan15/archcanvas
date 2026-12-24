@@ -9,7 +9,7 @@ import {
   type PlacementInput,
 } from '@/core/layout/placement';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 type Positions = ReadonlyMap<string, { x: number; y: number }>;
 
@@ -78,6 +78,8 @@ function samePositions(a: Positions | undefined, b: Positions | undefined): bool
 export function createPlacementStore(session: Session): StoreApi<PlacementStoreState> {
   /** Key of the run currently computing for each canvas. Internal coordination, not reactive state. */
   const inFlight = new Map<string, string>();
+  // Clearing orphans every run in flight, as reset() does: a result that lands after dispose is dropped.
+  session.own(() => inFlight.clear());
 
   /**
    * canvasId → what each frame zone last showed this session. Read while rendering and written after,
@@ -91,6 +93,7 @@ export function createPlacementStore(session: Session): StoreApi<PlacementStoreS
     pushed: new Map(),
 
     ensure(canvasId, input) {
+      if (session.disposed) return;
       const key = placementKey(input);
       if (key === null) {
         inFlight.delete(canvasId); // orphan any outstanding run

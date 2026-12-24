@@ -31,7 +31,7 @@ import {
 import { isPatchCanvas, isBaseOwnedEntry, isReferenced } from '@/storage/patchCanvases';
 import { APP_MANAGED_PATHS } from '@/core/overlay/unreferenced';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 import { getCombined } from './combinedCanvas';
 import { isBaseNode } from '@/core/graph/combined';
 import type { Canvas } from '@/types';
@@ -599,7 +599,3 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
 }
 
 export const useGraphStore = sessionStore('graph');
-
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_graphStore__ = useGraphStore;
-}

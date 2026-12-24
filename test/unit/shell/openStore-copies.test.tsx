@@ -6,8 +6,8 @@ import {
   setLocalStorage,
   COPY_NO_SPACE_TEXT,
 } from '@/shell/openStore';
-import { currentSession } from '@/shell/currentSession';
-import { renderInSession } from '../../helpers/session';
+import { currentSession, replaceSession } from '@/shell/currentSession';
+import { renderInShell } from '../../helpers/session';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -17,7 +17,6 @@ import { App } from '@/App';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { createSnapshotStore, memorySnapshotRoot, type CopyMeta, type MetaStore } from '@/shell/snapshot';
 import { pick } from '../../shell/snapshot/pickedFiles';
-import type { GatedFileSystem } from '@/platform/writeGate';
 
 const template = {
   id: 't', name: 'T', description: '', tags: [],
@@ -61,7 +60,7 @@ const offline = (() => Promise.reject(new Error('no network in this test'))) as 
 const shopFolder = () => pick({ 'shop/archcanvas/main.yaml': SHOP, 'shop/README.md': '# shop' });
 
 beforeEach(() => {
-  currentSession().file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null, source: null, projectPath: null });
+  replaceSession();
   useOpenStore.setState({ recentProjects: [], error: null, errorCard: false, pendingReplace: null });
   setLocalStorage(mockStorage());
   records = new Map();
@@ -74,6 +73,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  currentSession().dispose();
   setSnapshotStore(null);
   setLocalStorage(null);
   vi.restoreAllMocks();
@@ -120,7 +120,7 @@ describe('a copy failure', () => {
     expect(useOpenStore.getState().errorCard).toBe(true);
     expect(currentSession().file.getState().status).toBe('idle');
     expect(currentSession().file.getState().error).toBeNull();
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByRole('alert')).toHaveTextContent(COPY_NO_SPACE_TEXT);
     expect(screen.queryByText('Loading project...')).toBeNull();
   });
@@ -134,8 +134,49 @@ describe('a copy failure', () => {
     expect(currentSession().file.getState().status).toBe('loaded');
     expect(currentSession().file.getState().error).toBeNull();
     expect(useOpenStore.getState().errorCard).toBe(false);
-    renderInSession(<FileErrorBanner />, currentSession());
+    renderInShell(<FileErrorBanner />);
     expect(screen.getByText('This copy is gone — pick the folder again')).toBeTruthy();
+  });
+
+  it("over a project in its error state puts that state back, in the same session, with the failure on the card", async () => {
+    // A template that fails to apply leaves the project bound, in 'error' (the start screen's card).
+    const existing = new InMemoryFileSystem('Existing');
+    existing.seed({ 'archcanvas/main.yaml': SHOP });
+    await currentSession().file.getState().openProject(memorySource(existing));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(existing, 'writeFile').mockRejectedValue(new Error('Read-only volume.'));
+    const { unmount } = renderInShell(<TemplatePickerDialogWrapper />);
+    fireEvent.click(screen.getByText('Pick template'));
+    await waitFor(() => expect(currentSession().file.getState().status).toBe('error'));
+    expect(currentSession().file.getState().error).toBe('Failed to apply template: Read-only volume.');
+    unmount();
+    const before = currentSession();
+    const statuses: string[] = [];
+    before.file.subscribe((s, prev) => {
+      if (s.status !== prev.status) statuses.push(s.status);
+    });
+    // The copy is made; opening it fails, before any swap.
+    setSnapshotStore({
+      ...createSnapshotStore({ root: async () => memorySnapshotRoot(root), meta, ensure: { fetch: offline, tokenFor: async () => undefined } }),
+      open: () => Promise.reject(new Error('disk gone')),
+    });
+
+    await useOpenStore.getState().pickCopy(shopFolder());
+
+    // Positive control: the copy did put the screen in 'loading'; the failure put 'error' back.
+    expect(statuses).toEqual(['loading', 'error']);
+    expect(currentSession()).toBe(before);
+    expect(before.disposed).toBe(false);
+    expect(before.file.getState().status).toBe('error');
+    expect(before.file.getState().fs).not.toBeNull();
+    // The copy's start cleared the session's own message, as a load starting does: the card says what failed now.
+    expect(before.file.getState().error).toBeNull();
+    expect(useOpenStore.getState()).toMatchObject({ error: "Couldn't open the copy: disk gone", errorCard: true });
+    renderInShell(<App />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load project');
+    expect(alert).toHaveTextContent("Couldn't open the copy: disk gone");
+    expect(screen.queryByTestId('main-canvas')).toBeNull();
   });
 });
 
@@ -147,16 +188,19 @@ describe('onboarding', () => {
     return fs;
   }
 
-  it('cancelOnboarding returns to the start screen with the session reset and recents kept', async () => {
+  it('cancelOnboarding returns to the start screen in a fresh session, with recents kept', async () => {
     await toOnboarding();
     useOpenStore.setState({
       recentProjects: [{ name: 'Prev', path: '/prev', lastOpened: '2026-01-01T00:00:00.000Z' }],
       error: 'stale',
       errorCard: true,
     });
+    const wizard = currentSession();
 
     useOpenStore.getState().cancelOnboarding();
 
+    expect(currentSession()).not.toBe(wizard);
+    expect(wizard.disposed).toBe(true);
     expect(currentSession().file.getState().fs).toBeNull();
     expect(currentSession().file.getState().source).toBeNull();
     expect(currentSession().file.getState().status).toBe('idle');
@@ -191,7 +235,7 @@ describe('a stale page error', () => {
     fs.seed({ 'archcanvas/main.yaml': SHOP });
     await currentSession().file.getState().openProject(memorySource(fs));
     useOpenStore.setState({ error: 'Permission denied. Please try again.', errorCard: false });
-    renderInSession(<TemplatePickerDialogWrapper />, currentSession());
+    renderInShell(<TemplatePickerDialogWrapper />);
 
     fireEvent.click(screen.getByText('Pick template'));
 
@@ -200,17 +244,18 @@ describe('a stale page error', () => {
   });
 });
 
-describe('a copy failure with a project still bound', () => {
-  it('after a failed load shows the card with its message, not the old workbench', async () => {
+describe('a copy failure after a failed load', () => {
+  it('shows the card with its message, not the old workbench', async () => {
     const first = new InMemoryFileSystem('First');
     first.seed({ 'archcanvas/main.yaml': SHOP });
-    await currentSession().file.getState().openProject(memorySource(first));
-    // A second open fails to load: status 'error', the first project's fs still bound.
+    await useOpenStore.getState().openPickedFolder(memorySource(first));
+    expect(currentSession().file.getState().status).toBe('loaded');
+    // A second open fails to load: the start screen's card, in a fresh session with no project.
     const broken = new InMemoryFileSystem('Broken');
     broken.seed({ 'archcanvas/main.yaml': 'apiVersion: archcanvas/v1\nnodes: [oops' });
-    await currentSession().file.getState().openProject(memorySource(broken));
-    expect(currentSession().file.getState().status).toBe('error');
-    expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(first);
+    await useOpenStore.getState().openPickedFolder(memorySource(broken));
+    expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null });
+    expect(useOpenStore.getState().errorCard).toBe(true);
 
     setSnapshotStore(createSnapshotStore({
       root: async () => memorySnapshotRoot(root),
@@ -219,10 +264,11 @@ describe('a copy failure with a project still bound', () => {
     }));
     await useOpenStore.getState().pickCopy(shopFolder());
 
-    expect(currentSession().file.getState().status).not.toBe('idle');
-    expect(currentSession().file.getState().status).toBe('error');
-    renderInSession(<App />, currentSession());
+    // The copy's 'loading' is undone, back to the start screen it replaced.
+    expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null });
+    renderInShell(<App />);
     expect(screen.getByRole('alert')).toHaveTextContent(COPY_NO_SPACE_TEXT);
+    expect(screen.queryByTestId('main-canvas')).toBeNull();
   });
 });
 
@@ -232,11 +278,14 @@ describe('onboarding failures replace a stale page error', () => {
     await currentSession().file.getState().openProject(memorySource(fs));
     fs.seed({ 'archcanvas/main.yaml': 'name: someone else\n' });
     useOpenStore.setState({ error: "Couldn't open the folder: stale", errorCard: true });
+    const wizard = currentSession();
 
     await useOpenStore.getState().completeOnboarding('blank');
 
-    expect(useOpenStore.getState().error).toBeNull();
-    expect(currentSession().file.getState().error).toBe(NOT_A_PROJECT_TEXT);
+    // On the start screen's card, in a fresh session.
+    expect(useOpenStore.getState()).toMatchObject({ error: NOT_A_PROJECT_TEXT, errorCard: true });
+    expect(currentSession()).not.toBe(wizard);
+    expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null, error: null });
   });
 
   it('a load that fails shows the load message', async () => {
@@ -246,11 +295,13 @@ describe('onboarding failures replace a stale page error', () => {
     vi.spyOn(currentSession().file.getState(), 'loadProject').mockImplementation(async () => {
       currentSession().file.setState({ status: 'error', error: 'load failed' });
     });
+    const wizard = currentSession();
 
     await useOpenStore.getState().completeOnboarding('blank');
 
-    expect(useOpenStore.getState().error).toBeNull();
-    expect(useOpenStore.getState().errorCard).toBe(false);
-    expect(currentSession().file.getState().error).toBe('load failed');
+    // On the start screen's card, in a fresh session.
+    expect(useOpenStore.getState()).toMatchObject({ error: 'load failed', errorCard: true });
+    expect(currentSession()).not.toBe(wizard);
+    expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null, error: null });
   });
 });

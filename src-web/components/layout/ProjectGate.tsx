@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useSession } from '@/session';
 import { useFileStore } from '@/store/fileStore';
 import { useOpenStore } from '@/shell/openStore';
 import { Shine } from '@/components/ui/shine';
@@ -31,7 +30,6 @@ import { duration, ease } from '@/lib/motion';
  * - ?recent=<key> — loads project from IndexedDB handle (web Open Recent)
  */
 export function ProjectGate() {
-  const session = useSession();
   const status = useFileStore((s) => s.status);
   const sessionError = useFileStore((s) => s.error);
   // The card shows once a failure has put the screen in its error state, and any failure after it: the page's
@@ -100,7 +98,7 @@ export function ProjectGate() {
             return;
           }
           const { WebFileSystem } = await import('../../platform/webFileSystem');
-          await session.file.getState().openProject(localFolderSource(new WebFileSystem(handle)));
+          await useOpenStore.getState().reopenFolder(localFolderSource(new WebFileSystem(handle)));
         } catch (err) {
           useOpenStore.getState().reportLoadFailure(
             `Failed to open recent project: ${err instanceof Error ? err.message : String(err)}`,
@@ -108,7 +106,7 @@ export function ProjectGate() {
         }
       }
     })();
-  }, [session]);
+  }, []);
 
   const pickerUnsupported = !isDirectoryPickerSupported();
 

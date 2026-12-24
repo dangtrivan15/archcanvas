@@ -49,10 +49,6 @@ describe('file store', () => {
     a.file.getState().markDirty(ROOT_CANVAS_KEY);
     expect([...a.file.getState().dirtyCanvases]).toEqual([ROOT_CANVAS_KEY]);
     expect(b.file.getState().dirtyCanvases.size).toBe(0);
-
-    b.file.getState().closeProject();
-    expect(b.file.getState().status).toBe('idle');
-    expect(a.file.getState().status).toBe('loaded');
   });
 
   it('save writes only its own session\'s fs', async () => {

@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { act, fireEvent, screen } from '@testing-library/react';
-import { createSession, defaultSession } from '@/session';
 import { ZoneMoveDialog } from '@/components/canvas/ZoneMoveDialog';
 import type { ZoneDialogRequest } from '@/store/zoneDialogStore';
-import { renderInSession } from '../../../helpers/session';
+import { createTestSession, renderInSession } from '../../../helpers/session';
 
 const REQ: ZoneDialogRequest = {
   kind: 'move',
@@ -14,9 +13,9 @@ const REQ: ZoneDialogRequest = {
 };
 
 describe('ZoneMoveDialog answers in the session in context', () => {
-  it('Move settles the provider session request and leaves the default session alone', async () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('Move settles the provider session request and leaves the other session alone', async () => {
+    const a = createTestSession();
+    const b = createTestSession();
     let askedB!: Promise<string>;
     renderInSession(<ZoneMoveDialog />, b);
     act(() => {
@@ -33,9 +32,9 @@ describe('ZoneMoveDialog answers in the session in context', () => {
     expect(a.zoneDialog.getState().pending).toBeNull();
   });
 
-  it('a request pending in the default session is not answered by a click in the provider session', async () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('a request pending in the other session is not answered by a click in the provider session', async () => {
+    const a = createTestSession();
+    const b = createTestSession();
     renderInSession(<ZoneMoveDialog />, b);
     act(() => {
       void a.zoneDialog.getState().ask(REQ);

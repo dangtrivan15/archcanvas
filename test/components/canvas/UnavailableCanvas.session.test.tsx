@@ -1,12 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { UnavailableCanvas } from '@/components/canvas/UnavailableCanvas';
-import { createSession, defaultSession } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { renderInSession } from '../../helpers/session';
+import { createTestSession, renderInSession } from '../../helpers/session';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -23,9 +22,9 @@ vi.mock('motion/react', () => ({
 const yamlOf = (d: Record<string, unknown>) => serializeCanvas(d as any);
 
 describe('UnavailableCanvas acts on the session in context', () => {
-  it('Go to parent moves the provider session, not the default one', async () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('Go to parent moves the provider session, not the other one', async () => {
+    const a = createTestSession();
+    const b = createTestSession();
     const fs = new InMemoryFileSystem('Test');
     fs.seed({
       'archcanvas/main.yaml': yamlOf({

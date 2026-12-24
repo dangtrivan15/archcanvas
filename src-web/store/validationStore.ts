@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 import { validateArchitecture, integrityFinding } from '@/core/validation';
 import type { ValidationReport } from '@/core/validation';
 import { viewOf } from './combinedCanvas';
@@ -146,10 +146,4 @@ export function subscribeValidationAutoRun(session: Session): () => void {
   // On a disposed session own() runs stop before it returns, so release is not yet assigned.
   release = session.own(stop);
   return stop;
-}
-
-// Expose for E2E tests
-if (typeof window !== 'undefined') {
-  (window as unknown as Record<string, unknown>).__archcanvas_validationStore__ =
-    useValidationStore;
 }

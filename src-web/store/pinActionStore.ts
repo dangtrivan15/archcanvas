@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 export interface PinActionState {
   /** Why the last pin action (Update, View on GitHub, Forget token) failed; null when none did or it was dismissed. */

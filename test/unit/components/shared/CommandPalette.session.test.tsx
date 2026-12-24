@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen } from '@testing-library/react';
-import { createSession, defaultSession, type Session } from '@/session';
+import type { Session } from '@/session';
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { createNodeFromType } from '@/lib/createNodeFromType';
-import { renderInSession } from '../../../helpers/session';
+import { createTestSession, renderInSession } from '../../../helpers/session';
 
 // Plain DOM stand-ins for cmdk, which needs ResizeObserver and scrollIntoView.
 vi.mock('cmdk', () => {
@@ -41,21 +41,13 @@ describe('CommandPalette acts on the session in context', () => {
   let b: Session;
 
   beforeEach(async () => {
-    a = defaultSession();
-    b = createSession();
+    a = createTestSession();
+    b = createTestSession();
     a.file.setState({ project: projectWith('a1', 'Alpha Node', 'AlphaEntity', 'a-sub') });
     b.file.setState({ project: projectWith('b1', 'Beta Node', 'BetaEntity') });
     a.navigation.setState({ currentCanvasId: 'a-sub' } as never);
-    a.canvas.getState().clearSelection();
-    a.tool.getState().setMode('select');
     vi.mocked(createNodeFromType).mockClear();
     await b.types.getState().initialize();
-  });
-  afterEach(() => {
-    a.file.setState({ project: null });
-    a.navigation.setState({ currentCanvasId: '__root__' } as never);
-    a.canvas.getState().clearSelection();
-    a.tool.getState().setMode('select');
   });
 
   it('search results come from the provider session project', async () => {
@@ -67,7 +59,7 @@ describe('CommandPalette acts on the session in context', () => {
     expect(text).not.toContain('AlphaEntity');
   });
 
-  it('Select All and Pan Mode change the provider session and not the default one', async () => {
+  it('Select All and Pan Mode change the provider session and not the other one', async () => {
     renderInSession(<CommandPalette open onClose={vi.fn()} />, b);
     await act(async () => { fireEvent.click(find('Select All')); });
     expect(b.canvas.getState().selectedNodeIds.has('b1')).toBe(true);

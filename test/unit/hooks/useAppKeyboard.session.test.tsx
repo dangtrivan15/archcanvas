@@ -1,20 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
-import { createSession, defaultSession } from '@/session';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
-import { wrapperFor } from '../../helpers/session';
+import { createTestSession, wrapperFor } from '../../helpers/session';
 
-afterEach(() => {
-  cleanup();
-  defaultSession().file.setState({ source: null });
-});
+afterEach(cleanup);
 
 describe('useAppKeyboard acts on the session in context', () => {
-  it('Ctrl+S saves the provider session, not the default one', () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('Ctrl+S saves the provider session, not the other one', () => {
+    const a = createTestSession();
+    const b = createTestSession();
     const saveA = vi.fn();
     const saveB = vi.fn();
     a.file.setState({ source: memorySource(new InMemoryFileSystem('alpha')), save: saveA } as never);

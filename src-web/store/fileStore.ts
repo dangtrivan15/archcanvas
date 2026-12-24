@@ -26,7 +26,7 @@ import { settleWithin } from '../lib/settleWithin';
 import { loadNodeFonts } from '../lib/nodeFonts';
 import { PROJECT_FOLDER, MAIN_PATH, projectPath, isProjectManifest } from '../core/projectFolder';
 import { sourceWritable, type Session } from '@/session/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -103,19 +103,7 @@ export interface FileStoreState {
   isDirty: () => boolean;
   /** Reload path keeps its signature; `openProject` passes `source` so it lands in the same `set` as `fs`. */
   loadProject: (fs: FileSystem, source?: ProjectSource) => Promise<void>;
-  /**
-   * Back to the start screen with no project: the session's project fields reset, as before a first open.
-   * Nothing is written to disk, so there's nothing to clean up. The page's choices (recents) are not the session's.
-   */
-  closeProject: () => void;
 }
-
-// Expose store on window for E2E test access (Playwright can't import bundled modules)
-const exposeStore = (store: unknown) => {
-  if (typeof window !== 'undefined') {
-    (window as unknown as Record<string, unknown>).__archcanvas_fileStore__ = store;
-  }
-};
 
 /** `project` with one canvas swapped for `next`, keeping `root` and `byFile` in sync. */
 function withCanvas(project: ResolvedProject, canvasId: string, next: LoadedCanvas): ResolvedProject {
@@ -572,25 +560,7 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
         get().raiseError(err instanceof Error ? err.message : String(err), { status: 'error' });
       }
     },
-
-    closeProject: () => {
-      // Back to the start screen (App renders ProjectGate whenever fs === null). No disk cleanup: a folder
-      // abandoned at onboarding was only bound in memory, and `archcanvas` is created lazily by completeOnboarding.
-      set({
-        source: null,
-        fs: null,
-        status: 'idle',
-        projectPath: null,
-        error: null,
-        errorsCleared: get().errorsCleared + 1,
-        project: null,
-        extendsBase: undefined,
-        dirtyCanvases: new Set(),
-      });
-    },
   }));
 }
 
 export const useFileStore = sessionStore('file');
-
-exposeStore(useFileStore);

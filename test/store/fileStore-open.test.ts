@@ -22,7 +22,7 @@ import {
 } from '@/shell/snapshot';
 import { pick } from '../shell/snapshot/pickedFiles';
 import type { GatedFileSystem } from '@/platform/writeGate';
-import { currentSession } from '@/shell/currentSession';
+import { currentSession, replaceSession } from '@/shell/currentSession';
 
 function yamlOf(data: Record<string, unknown>): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,19 +64,14 @@ function createMockPicker(fs: InMemoryFileSystem | null): FilePicker {
 
 describe('fileStore.open()', () => {
   beforeEach(() => {
-    currentSession().file.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      fs: null,
-    });
+    replaceSession();
     useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
     setFilePicker(null);
     setLocalStorage(null);
   });
 
   afterEach(() => {
+    currentSession().dispose();
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -223,30 +218,6 @@ describe('fileStore.open()', () => {
     expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(emptyFs);
   });
 
-  it('dirty canvases remain unchanged on needs_onboarding (no project loaded)', async () => {
-    currentSession().file.setState({ dirtyCanvases: new Set(['old-canvas']) });
-
-    const emptyFs = new InMemoryFileSystem('NewProject');
-    setFilePicker(createMockPicker(emptyFs));
-
-    await useOpenStore.getState().open();
-
-    // needs_onboarding doesn't clear dirty canvases (no project load happened)
-    expect(currentSession().file.getState().status).toBe('needs_onboarding');
-  });
-
-  it('clears dirty canvases when opening existing project', async () => {
-    currentSession().file.setState({ dirtyCanvases: new Set(['old-canvas']) });
-
-    const existingFs = createSeededFs('Existing');
-    setFilePicker(createMockPicker(existingFs));
-
-    await useOpenStore.getState().open();
-
-    expect(currentSession().file.getState().status).toBe('loaded');
-    expect(currentSession().file.getState().dirtyCanvases.size).toBe(0);
-  });
-
   describe('with a project already open', () => {
     let mockWindowOpen: ReturnType<typeof vi.fn>;
     let restore: () => void;
@@ -370,19 +341,14 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
   const originalPickerDescriptor = Object.getOwnPropertyDescriptor(window, 'showDirectoryPicker');
 
   beforeEach(() => {
-    currentSession().file.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      fs: null,
-    });
+    replaceSession();
     useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
     setFilePicker(null);
     setLocalStorage(null);
   });
 
   afterEach(() => {
+    currentSession().dispose();
     setFilePicker(null);
     setLocalStorage(null);
     if (originalPickerDescriptor) {
@@ -455,19 +421,14 @@ describe('fileStore.open() — directory picker unsupported guard', () => {
 
 describe('fileStore.openRecent()', () => {
   beforeEach(() => {
-    currentSession().file.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      fs: null,
-    });
+    replaceSession();
     useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
     setFilePicker(null);
     setLocalStorage(null);
   });
 
   afterEach(() => {
+    currentSession().dispose();
     setFilePicker(null);
     setLocalStorage(null);
   });
@@ -558,21 +519,14 @@ describe('view-only copies', () => {
   const shopFolder = (main = SHOP) => pick({ 'shop/archcanvas/main.yaml': main, 'shop/README.md': '# shop' });
   const nodeIds = () => currentSession().file.getState().project?.root.data.nodes?.map((n) => n.id);
   const storedRecents = (): RecentProject[] => JSON.parse(storage.getItem('archcanvas:recentProjects') ?? '[]');
-  /** Back to the start screen, as after a reload: nothing open, recents as stored. */
+  /** Back to the start screen, as after a reload: a fresh session with nothing open, recents as stored. */
   const toStartScreen = () => {
-    currentSession().file.setState({ project: null, source: null, fs: null, status: 'idle', error: null });
+    replaceSession();
     useOpenStore.setState({ recentProjects: storedRecents() });
   };
 
   beforeEach(() => {
-    currentSession().file.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      source: null,
-      fs: null,
-    });
+    replaceSession();
     useOpenStore.setState({ recentProjects: [], error: null, errorCard: false, pendingReplace: null });
     storage = createMockStorage();
     setLocalStorage(storage);
@@ -589,6 +543,7 @@ describe('view-only copies', () => {
   });
 
   afterEach(() => {
+    currentSession().dispose();
     setSnapshotStore(null);
     setLocalStorage(null);
     vi.restoreAllMocks();
