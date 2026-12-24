@@ -6,41 +6,10 @@
  * This module fetches the font files, encodes them as base64, and injects
  * `@font-face` declarations directly into the cloned DOM.
  *
- * Fonts embedded:
- *  - Inter (variable weight) — used for all UI text
- *  - Monaspace Argon (Regular + Medium) — used for code/type labels
+ * The faces and family names come from `lib/fonts.ts`.
  */
 
-interface FontSpec {
-  family: string;
-  weight: string;
-  style: string;
-  url: string;
-}
-
-/**
- * The fonts used by ArchCanvas. Paths are relative to the public directory.
- */
-const FONT_SPECS: FontSpec[] = [
-  {
-    family: 'Inter',
-    weight: '100 700',
-    style: 'normal',
-    url: '/fonts/inter/InterVariable.woff2',
-  },
-  {
-    family: 'Monaspace Argon',
-    weight: '400',
-    style: 'normal',
-    url: '/fonts/monaspace-argon/MonaspaceArgon-Regular.woff2',
-  },
-  {
-    family: 'Monaspace Argon',
-    weight: '500',
-    style: 'normal',
-    url: '/fonts/monaspace-argon/MonaspaceArgon-Medium.woff2',
-  },
-];
+import { FONT_FACES } from '../lib/fonts';
 
 /**
  * Fetch a font file and return it as a base64 data URL.
@@ -72,7 +41,7 @@ async function fetchFontAsBase64(url: string): Promise<string | null> {
  */
 export async function embedFonts(container: HTMLElement): Promise<void> {
   const results = await Promise.all(
-    FONT_SPECS.map(async (spec) => {
+    FONT_FACES.map(async (spec) => {
       const dataUrl = await fetchFontAsBase64(spec.url);
       if (!dataUrl) return null;
       return `@font-face {

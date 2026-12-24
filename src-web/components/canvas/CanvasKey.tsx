@@ -4,9 +4,6 @@ import { useUiStore } from '@/store/uiStore';
 import { BUILT_IN_NAMESPACES } from '@/core/namespaceColors';
 import { deepActiveElement, useGuest } from '@/guest';
 import { isFormControl } from './hooks/useCanvasKeyboard';
-import '../nodes/nodeShapes.css';
-import '../nodes/zoneFrame.css';
-import './CanvasKey.css';
 
 /** The built-in outlines, each with the job it stands for. */
 const OUTLINES = [
