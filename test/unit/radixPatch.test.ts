@@ -47,7 +47,7 @@ describe('the Radix FocusScope patch', () => {
   });
 
   it('postinstall applies patches', () => {
-    expect((JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts.postinstall).toBe('patch-package');
+    expect((JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts.postinstall).toBe('patch-package --error-on-fail');
   });
 
   it('the Dockerfile copies patches before it installs', () => {

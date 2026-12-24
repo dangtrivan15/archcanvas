@@ -41,6 +41,7 @@ describe('uiStore overlay mode', () => {
   afterEach(() => {
     unwatch?.();
     unwatch = null;
+    vi.unstubAllGlobals();
   });
 
   it('follows the window width across 1100px', () => {
@@ -77,7 +78,6 @@ describe('uiStore overlay mode', () => {
     observers.forEach((cb) => cb());
     expect(useUiStore.getState().rightPanelOverlay).toBe(true);
     expect(window.innerWidth).toBe(1400);
-    vi.unstubAllGlobals();
   });
 
   it('forgets, at each crossing, that the panel was open over the canvas', () => {

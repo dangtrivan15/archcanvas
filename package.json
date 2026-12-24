@@ -4,7 +4,7 @@
   "version": "0.34.3",
   "type": "module",
   "scripts": {
-    "postinstall": "patch-package",
+    "postinstall": "patch-package --error-on-fail",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:cli": "bun build --compile src-cli/index.ts --outfile dist-cli/archcanvas",
