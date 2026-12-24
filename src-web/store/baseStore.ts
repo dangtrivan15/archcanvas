@@ -147,6 +147,7 @@ export function createBaseStore(session: Session): StoreApi<BaseStoreState> {
 
   return createStore<BaseStoreState>()((set, get) => {
     async function run(showLoading: boolean): Promise<void> {
+      if (session.disposed) return;
       const { fs, project } = session.file.getState();
       const extendsName = project?.extends;
       if (!fs || !project || !extendsName) {
