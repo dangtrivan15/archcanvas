@@ -20,8 +20,10 @@ import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStor
 // Mock cmdk — replace all Command.* with simple plain HTML elements.
 // The mock exposes the same tree structure the component renders, but without
 // any of the library's internal DOM effects (ResizeObserver, scrollIntoView).
+// Dialog keeps cmdk's Radix Dialog Root, which the palette's title needs.
 // ---------------------------------------------------------------------------
-vi.mock('cmdk', () => {
+vi.mock('cmdk', async () => {
+  const RadixDialog = await import('@radix-ui/react-dialog');
   // Dialog: renders children when `open` prop is true; calls onOpenChange(false) on Escape.
   const Dialog = ({
     open,
@@ -40,16 +42,18 @@ vi.mock('cmdk', () => {
   }) => {
     if (!open) return null;
     return (
-      <div
-        data-testid="cmdk-dialog"
-        aria-label={label}
-        role="dialog"
-        onKeyDown={(e: { key: string }) => {
-          if (e.key === 'Escape') onOpenChange?.(false);
-        }}
-      >
-        {children}
-      </div>
+      <RadixDialog.Root open>
+        <div
+          data-testid="cmdk-dialog"
+          aria-label={label}
+          role="dialog"
+          onKeyDown={(e: { key: string }) => {
+            if (e.key === 'Escape') onOpenChange?.(false);
+          }}
+        >
+          {children}
+        </div>
+      </RadixDialog.Root>
     );
   };
   Dialog.displayName = 'Command.Dialog';

@@ -4,6 +4,7 @@ import { waitForViewportToSettle } from './e2e-helpers';
 import { openMemoryProject } from './helpers/memoryProject';
 import { screenMatrix } from './helpers/svgScreen';
 import { fingersDown, fingersMove, fingersUp } from './helpers/touch';
+import { canvasCommand } from './helpers/canvasCommand';
 
 // The dash on an async edge flows only on the edge being looked at (hovered or selected): a
 // flowing dash repaints every frame, and one on screen costs as much as many. Even then it is
@@ -193,7 +194,7 @@ test.describe('Async edge dash', { tag: '@view' }, () => {
     );
     await open(page, main, 2);
     const fit = async () => {
-      await page.evaluate(() => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')));
+      await canvasCommand(page, { type: 'fit-view' });
       await waitForViewportToSettle(page);
     };
     await fit();

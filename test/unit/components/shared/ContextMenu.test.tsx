@@ -3,6 +3,7 @@ import { act } from '@testing-library/react';
 import { ContextMenu } from '@/components/shared/ContextMenu';
 import { CanvasKey } from '@/components/canvas/CanvasKey';
 import { useUiStore } from '@/store/uiStore';
+import { websiteGuest } from '@/guest';
 import { createTestSession, renderInSession } from '../../../helpers/session';
 import type { Session } from '@/session';
 
@@ -45,8 +46,7 @@ describe('ContextMenu Escape', () => {
   let canvasEscape: ReturnType<typeof vi.fn<(e: KeyboardEvent) => void>>;
   beforeEach(() => {
     canvasEscape = vi.fn<(e: KeyboardEvent) => void>();
-    window.addEventListener('keydown', canvasEscape);
-    return () => window.removeEventListener('keydown', canvasEscape);
+    return websiteGuest().keys.listen(canvasEscape);
   });
 
   it('closes only the menu when the Key was opened first', () => {

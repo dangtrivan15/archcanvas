@@ -1,6 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
-import { useUiStore, _resetPanelRefs, watchWindowWidth, OVERLAY_BREAKPOINT_PX } from '@/store/uiStore';
+import { websiteGuest } from '@/guest';
+import { mountEmbedGuest } from '../../helpers/guest';
+import { useUiStore, _resetPanelRefs, watchBoxWidth, OVERLAY_BREAKPOINT_PX } from '@/store/uiStore';
 
 /** A panel handle that records what it was asked to do. */
 function mockPanel(collapsed: boolean) {
@@ -39,12 +41,13 @@ describe('uiStore overlay mode', () => {
   afterEach(() => {
     unwatch?.();
     unwatch = null;
+    vi.unstubAllGlobals();
   });
 
   it('follows the window width across 1100px', () => {
     expect(OVERLAY_BREAKPOINT_PX).toBe(1100);
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 834 });
-    unwatch = watchWindowWidth();
+    unwatch = watchBoxWidth(websiteGuest());
     expect(useUiStore.getState().rightPanelOverlay).toBe(true);
     resizeTo(1100);
     expect(useUiStore.getState().rightPanelOverlay).toBe(false);
@@ -52,9 +55,34 @@ describe('uiStore overlay mode', () => {
     expect(useUiStore.getState().rightPanelOverlay).toBe(true);
   });
 
+  it('in an embed, follows the box width and not the window width', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 });
+    const observers: Array<() => void> = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { observers.push(cb); }
+      observe() {}
+      disconnect() {}
+    });
+    const { guest, box } = mountEmbedGuest();
+    let width = 800;
+    box.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 600 }) as DOMRect;
+    unwatch = watchBoxWidth(guest);
+    expect(useUiStore.getState().rightPanelOverlay).toBe(true);
+    useUiStore.getState().openRightPanel();
+    expect(useUiStore.getState().rightOverlayOpen).toBe(true);
+    width = 1200;
+    observers.forEach((cb) => cb());
+    expect(useUiStore.getState().rightPanelOverlay).toBe(false);
+    expect(useUiStore.getState().rightOverlayOpen).toBe(false);
+    width = 1000;
+    observers.forEach((cb) => cb());
+    expect(useUiStore.getState().rightPanelOverlay).toBe(true);
+    expect(window.innerWidth).toBe(1400);
+  });
+
   it('forgets, at each crossing, that the panel was open over the canvas', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 834 });
-    unwatch = watchWindowWidth();
+    unwatch = watchBoxWidth(websiteGuest());
     useUiStore.getState().openRightPanel();
     expect(useUiStore.getState().rightOverlayOpen).toBe(true);
     resizeTo(1024);
@@ -81,7 +109,7 @@ describe('uiStore overlay mode', () => {
 
   it('folds again, across the breakpoint, the panels the user folded', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 834 });
-    unwatch = watchWindowWidth();
+    unwatch = watchBoxWidth(websiteGuest());
     // The group laid both panels out from their default sizes: unfolded.
     const left = mockPanel(false);
     const right = mockPanel(false);
@@ -96,7 +124,7 @@ describe('uiStore overlay mode', () => {
 
   it('unfolds the details panel the user unfolded, and leaves the panels alone on either side of the breakpoint', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 834 });
-    unwatch = watchWindowWidth();
+    unwatch = watchBoxWidth(websiteGuest());
     const left = mockPanel(false);
     const right = mockPanel(true);
     useUiStore.getState().setLeftPanelRef(left.ref);

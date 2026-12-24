@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { getCanvasBackground, filterGhostElements } from '@/export/domUtils';
+import { mountEmbedGuest } from '../../helpers/guest';
 
 describe('getCanvasBackground', () => {
   let root: HTMLElement;
@@ -49,6 +50,18 @@ describe('getCanvasBackground', () => {
     container.style.backgroundColor = 'rgb(255, 0, 0)';
     const other = document.createElement('div');
     expect(getCanvasBackground(other)).not.toBe('rgb(255, 0, 0)');
+  });
+
+  it.each(['embed', 'website'])("%s: falls back to the canvas element's --color-background, not <html>'s", (name) => {
+    const canvas = document.createElement('div');
+    (name === 'embed' ? mountEmbedGuest().app : document.body).appendChild(canvas);
+    onTestFinished(() => canvas.remove());
+    // happy-dom resolves no inherited custom properties (design section 8), so the value is set on the element read.
+    // In a browser the website's canvas inherits it from <html>, and an embed's from its box.
+    canvas.style.setProperty('--color-background', 'rgb(1, 2, 3)');
+    document.documentElement.style.setProperty('--color-background', 'rgb(9, 9, 9)');
+    onTestFinished(() => void document.documentElement.style.removeProperty('--color-background'));
+    expect(getCanvasBackground(canvas)).toBe('rgb(1, 2, 3)');
   });
 });
 

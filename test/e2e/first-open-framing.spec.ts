@@ -1,5 +1,6 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
+import { canvasCommand } from './helpers/canvasCommand';
 
 // Opening a project with explicit positions must frame the whole diagram: every node inside the
 // pane, the diagram centred in it, and filling most of it. The project is opened the way a user
@@ -184,7 +185,7 @@ async function expectFramed(page: Page, testInfo: TestInfo) {
 
 /** The settled viewport after Fit View, which measures the nodes as they are now. */
 async function fitViewTransform(page: Page): Promise<string> {
-  await page.evaluate(() => window.dispatchEvent(new Event('archcanvas:fit-view')));
+  await canvasCommand(page, { type: 'fit-view' });
   await waitForSettledViewport(page);
   return viewportTransform(page);
 }

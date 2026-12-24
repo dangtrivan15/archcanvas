@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, cleanup, fireEvent } from '@testing-library/react';
-import type { Session } from '@/session';
+import { registerCanvasCommands, type Session } from '@/session';
 import { TopMenubar } from '@/components/layout/TopMenubar';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
@@ -53,5 +53,18 @@ describe('TopMenubar acts on the session in context', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /^Save/ }));
     expect(s.saveB).toHaveBeenCalledTimes(1);
     expect(s.saveA).not.toHaveBeenCalled();
+  });
+
+  it('Fit View reaches the provider session\'s canvas and not another session\'s', () => {
+    const toA = vi.fn();
+    const toB = vi.fn();
+    const releaseA = registerCanvasCommands(a.view, toA);
+    const releaseB = registerCanvasCommands(b.view, toB);
+    open('View');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Fit View' }));
+    expect(toB).toHaveBeenCalledWith({ type: 'fit-view' });
+    expect(toA).not.toHaveBeenCalled();
+    releaseA();
+    releaseB();
   });
 });

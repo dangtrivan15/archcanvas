@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useProjectWritable } from '@/store/editGate';
+import { useGuest } from '@/guest';
+import { useSession, sendToCanvas } from '@/session';
 import type { CanvasNodeData, CanvasEdgeData } from '@/components/canvas/types';
 
 // ---------------------------------------------------------------------------
@@ -87,11 +89,13 @@ export function ContextMenu({
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const writable = useProjectWritable();
+  const guest = useGuest();
+  const session = useSession();
 
   // Close on click outside
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      if (menuRef.current && !e.composedPath().includes(menuRef.current)) {
         onClose();
       }
     };
@@ -99,18 +103,13 @@ export function ContextMenu({
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [onClose]);
 
-  // Close on Escape. Capture phase, and the event is consumed: Escape closes the menu
-  // and nothing else (the canvas Key, the selection), whichever mounted first.
+  // Escape closes the menu and nothing else (the canvas Key, the selection), whichever mounted first.
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
+    return guest.keys.pushEscape('menu', () => {
       onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+      return true;
+    });
+  }, [guest, onClose]);
 
   const { target, x, y } = menu;
 
@@ -120,9 +119,10 @@ export function ContextMenu({
     const el = menuRef.current;
     if (!el) return;
     const { width, height } = el.getBoundingClientRect();
-    el.style.left = `${keepInside(x, width, window.innerWidth)}px`;
-    el.style.top = `${keepInside(y, height, window.innerHeight)}px`;
-  }, [x, y]);
+    const box = guest.rect();
+    el.style.left = `${keepInside(x - box.left, width, box.width)}px`;
+    el.style.top = `${keepInside(y - box.top, height, box.height)}px`;
+  }, [x, y, guest]);
 
   return (
     <div
@@ -140,23 +140,21 @@ export function ContextMenu({
               <MenuItem
                 label="Add Node..."
                 onClick={() => {
-                  window.dispatchEvent(new CustomEvent('archcanvas:open-palette'));
+                  sendToCanvas(session, { type: 'open-palette' });
                   onClose();
                 }}
               />
               <MenuItem
                 label="Create Subsystem..."
                 onClick={() => {
-                  window.dispatchEvent(
-                    new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
-                  );
+                  sendToCanvas(session, { type: 'open-palette', mode: 'subsystem' });
                   onClose();
                 }}
               />
               <MenuItem
                 label="Auto Layout"
                 onClick={() => {
-                  window.dispatchEvent(new CustomEvent('archcanvas:auto-layout'));
+                  sendToCanvas(session, { type: 'auto-layout' });
                   onClose();
                 }}
               />

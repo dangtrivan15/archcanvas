@@ -1,5 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { websiteGuest } from '@/guest';
+import { mountEmbedGuest } from '../../helpers/guest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { createSession, type Session } from '@/session/session';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
@@ -217,8 +219,17 @@ describe('base commands', () => {
   it('View on GitHub opens the pinned tree in a new tab without an opener', async () => {
     await open(OLD);
     const spy = vi.spyOn(window, 'open').mockReturnValue(null);
-    viewBaseOnGitHub(session);
+    viewBaseOnGitHub(session, websiteGuest().openExternal);
     expect(spy).toHaveBeenCalledWith(`https://github.com/fixtures/core/tree/${OLD}`, '_blank', 'noopener');
+  });
+
+  it('View on GitHub hands the tree URL to the embed opener, and never calls window.open', async () => {
+    await open(OLD);
+    const spy = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { guest, opened } = mountEmbedGuest();
+    viewBaseOnGitHub(session, guest.openExternal);
+    expect(opened).toEqual([`https://github.com/fixtures/core/tree/${OLD}`]);
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('Update of a private pin says to run archcanvas update, and sends no token', async () => {

@@ -23,9 +23,10 @@ import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Canvas } from "@/components/canvas/Canvas";
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { useSession } from '@/session';
+import { useGuest } from '@/guest';
 import { startRegistryService } from '@/shell/registryService';
 import { useFileStore } from '@/store/fileStore';
-import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout, watchWindowWidth } from '@/store/uiStore';
+import { useUiStore, SIDEBAR_WIDTH_PRESETS, persistPanelLayout, watchBoxWidth } from '@/store/uiStore';
 import { AppearanceDialog } from '@/components/AppearanceDialog';
 import { TemplatePickerDialogWrapper } from '@/components/templates/TemplatePickerDialogWrapper';
 import { ExportDialog } from '@/components/ExportDialog';
@@ -40,6 +41,7 @@ enablePatches();
 
 export function App() {
   const session = useSession();
+  const guest = useGuest();
   const leftPanelRef = useRef<PanelImperativeHandle>(null);
   const rightPanelRef = useRef<PanelImperativeHandle>(null);
 
@@ -119,7 +121,7 @@ export function App() {
   }, []);
 
   // Below OVERLAY_BREAKPOINT_PX the details panel opens over the canvas. Known before the panels mount.
-  useLayoutEffect(() => watchWindowWidth(), []);
+  useLayoutEffect(() => watchBoxWidth(guest), [guest]);
 
   // The panels mount only once a project is open, after the gate. Their saved collapse
   // state is applied as they mount, before the first paint, so the canvas never changes

@@ -23,6 +23,8 @@ describe('exportSvg', () => {
   let mockCloneViewport: HTMLElement;
   let mockWrapper: HTMLElement;
   let mockCleanup: ReturnType<typeof vi.fn<() => void>>;
+  /** The guest's pop-up parent, where the clone is measured. */
+  let container: HTMLElement;
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -32,6 +34,7 @@ describe('exportSvg', () => {
     canvasElement = document.createElement('div');
     canvasElement.appendChild(viewport);
     document.body.appendChild(canvasElement);
+    container = document.createElement('div');
     session = {
       view: { reactFlow: null, canvasElement },
     } as unknown as Session;
@@ -53,21 +56,21 @@ describe('exportSvg', () => {
     document.querySelectorAll('[data-decoy]').forEach((el) => el.remove());
   });
 
-  it('calls prepareExportClone with the original viewport', async () => {
+  it('calls prepareExportClone with the original viewport and the container', async () => {
     const svgContent = '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>';
     vi.mocked(renderToSvgString).mockReturnValue(svgContent);
 
-    await exportSvg(session);
+    await exportSvg(session, container);
 
     expect(prepareExportClone).toHaveBeenCalledTimes(1);
-    expect(prepareExportClone).toHaveBeenCalledWith(viewport);
+    expect(prepareExportClone).toHaveBeenCalledWith(viewport, container);
   });
 
   it('calls renderToSvgString with the cloned viewport and returns an SVG blob', async () => {
     const svgContent = '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>';
     vi.mocked(renderToSvgString).mockReturnValue(svgContent);
 
-    const result = await exportSvg(session);
+    const result = await exportSvg(session, container);
 
     expect(renderToSvgString).toHaveBeenCalledTimes(1);
     expect(renderToSvgString).toHaveBeenCalledWith(mockCloneViewport, expect.objectContaining({
@@ -85,7 +88,7 @@ describe('exportSvg', () => {
     viewport.remove();
 
     try {
-      await exportSvg(session);
+      await exportSvg(session, container);
       expect.unreachable('Expected ExportError');
     } catch (err) {
       expect(err).toBeInstanceOf(ExportError);
@@ -99,7 +102,7 @@ describe('exportSvg', () => {
     });
 
     try {
-      await exportSvg(session);
+      await exportSvg(session, container);
       expect.unreachable('Expected ExportError');
     } catch (err) {
       expect(err).toBeInstanceOf(ExportError);
@@ -112,7 +115,7 @@ describe('exportSvg', () => {
     const svgContent = '<svg><rect/></svg>';
     vi.mocked(renderToSvgString).mockReturnValue(svgContent);
 
-    await exportSvg(session);
+    await exportSvg(session, container);
 
     expect(mockCleanup).toHaveBeenCalledTimes(1);
   });
@@ -123,7 +126,7 @@ describe('exportSvg', () => {
     });
 
     try {
-      await exportSvg(session);
+      await exportSvg(session, container);
     } catch {
       // expected
     }
@@ -134,7 +137,7 @@ describe('exportSvg', () => {
   it('throws NO_VIEWPORT when no canvas element is registered', async () => {
     session = { view: { reactFlow: null, canvasElement: null } } as unknown as Session;
 
-    await expect(exportSvg(session)).rejects.toMatchObject({ code: 'NO_VIEWPORT' });
+    await expect(exportSvg(session, container)).rejects.toMatchObject({ code: 'NO_VIEWPORT' });
   });
 
   it('finds the viewport inside the registered element, not elsewhere on the page', async () => {
@@ -144,9 +147,9 @@ describe('exportSvg', () => {
     document.body.insertBefore(decoy, document.body.firstChild);
     vi.mocked(renderToSvgString).mockReturnValue('<svg/>');
 
-    await exportSvg(session);
+    await exportSvg(session, container);
 
-    expect(prepareExportClone).toHaveBeenCalledWith(viewport);
-    expect(prepareExportClone).not.toHaveBeenCalledWith(decoy);
+    expect(prepareExportClone).toHaveBeenCalledWith(viewport, container);
+    expect(prepareExportClone).not.toHaveBeenCalledWith(decoy, container);
   });
 });

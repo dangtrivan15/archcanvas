@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { Command } from 'cmdk';
+import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import {
   Box,
@@ -43,7 +44,9 @@ import { useUiStore } from '@/store/uiStore';
 import { useDiffStore } from '@/store/diffStore';
 import { toggleDiffOverlay } from '@/session/gitDiff';
 import { NodeIcon } from '@/components/nodes/NodeIcon';
-import { useSession, type Session } from '@/session';
+import { useSession, sendToCanvas, type Session } from '@/session';
+import { popupParent, useGuest, type Guest } from '@/guest';
+import { BoxModalHold } from '@/guest/BoxModalHold';
 import { createNodeFromType } from '@/lib/createNodeFromType';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
@@ -186,23 +189,23 @@ function createActionProvider(category: string, actions: ActionDef[]): PalettePr
 // Action definitions by category
 // ---------------------------------------------------------------------------
 
-function exportAction(session: Session, format: 'svg' | 'markdown'): () => void {
+function exportAction(session: Session, guest: Guest, format: 'svg' | 'markdown'): () => void {
   return () => {
-    import('@/export').then(({ exportAndSave }) => exportAndSave(session, { format })).catch((err) => {
+    import('@/export').then(({ exportAndSave }) => exportAndSave(session, { format }, popupParent(guest))).catch((err) => {
       console.error('Export failed:', err);
       window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   };
 }
 
-function fileActions(session: Session): ActionDef[] {
+function fileActions(session: Session, guest: Guest): ActionDef[] {
   return [
     { id: 'action:open', title: 'Open…', shortcut: '⌘O', icon: FolderOpen, category: 'File', execute: () => useOpenStore.getState().open() },
     { id: 'action:save', title: 'Save', shortcut: '⌘S', icon: Save, category: 'File', execute: () => session.file.getState().save() },
     { id: 'action:new-from-template', title: 'New from Template…', icon: LayoutTemplate, category: 'File', execute: () => useUiStore.getState().openTemplatePickerDialog() },
     { id: 'action:export', title: 'Export…', shortcut: '⇧⌘E', icon: FileOutput, category: 'File', execute: () => useUiStore.getState().openExportDialog() },
-    { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: exportAction(session, 'svg') },
-    { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: exportAction(session, 'markdown') },
+    { id: 'action:export-svg', title: 'Export as SVG', subtitle: 'Vector image', icon: Image, category: 'File', execute: exportAction(session, guest, 'svg') },
+    { id: 'action:export-md', title: 'Export as Markdown', subtitle: 'Text + Mermaid', icon: FileText, category: 'File', execute: exportAction(session, guest, 'markdown') },
   ];
 }
 
@@ -221,17 +224,15 @@ function editActions(session: Session): ActionDef[] {
     { id: 'action:clear-selection', title: 'Clear Selection', shortcut: 'Esc', icon: CircleSlash, category: 'Edit', execute: () => session.canvas.getState().clearSelection() },
     { id: 'action:delete-selection', title: 'Delete Selection', shortcut: 'Delete', icon: Trash2, category: 'Edit', execute: () => session.canvas.getState().deleteSelection(session.navigation.getState().currentCanvasId) },
     { id: 'action:create-subsystem', title: 'Create Subsystem...', icon: SquareStack, category: 'Edit',
-      execute: () => setTimeout(() => window.dispatchEvent(
-        new CustomEvent('archcanvas:open-palette', { detail: { mode: 'subsystem' } }),
-      ), 0),
+      execute: () => setTimeout(() => sendToCanvas(session, { type: 'open-palette', mode: 'subsystem' }), 0),
     },
   ];
 }
 
 function viewActions(session: Session): ActionDef[] {
   return [
-    { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:fit-view')) },
-    { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')) },
+    { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => sendToCanvas(session, { type: 'fit-view' }) },
+    { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => sendToCanvas(session, { type: 'auto-layout' }) },
     { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay(session) },
     { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => session.diff.getState().disable() },
     { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', shortcut: '⌘B', icon: PanelLeft, category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },
@@ -252,7 +253,7 @@ function toolActions(session: Session): ActionDef[] {
 }
 
 /** Actions on the git pins of the opened project. */
-function pinActions(session: Session): ActionDef[] {
+function pinActions(session: Session, guest: Guest): ActionDef[] {
   const online = isOnline();
   const project = session.file.getState().project;
   const category = 'Base project';
@@ -272,7 +273,7 @@ function pinActions(session: Session): ActionDef[] {
           title: `View base project on GitHub (${project.extends})`,
           icon: ExternalLink,
           category,
-          execute: () => viewBaseOnGitHub(session),
+          execute: () => viewBaseOnGitHub(session, guest.openExternal),
         } satisfies ActionDef]
       : []),
   ];
@@ -404,9 +405,10 @@ interface Providers {
 
 /**
  * Every provider reads and writes `session` when it searches or is chosen, never when it is built,
- * so one set serves a session for as long as the session lives.
+ * so one set serves a session for as long as the session lives. An export measures its image in
+ * `guest`'s pop-up parent.
  */
-function buildProviders(session: Session): Providers {
+function buildProviders(session: Session, guest: Guest): Providers {
   const nodeSearch = nodeSearchProvider(session);
   const nodeType = nodeTypeProvider(session);
   const entity = entityProvider(session);
@@ -417,7 +419,7 @@ function buildProviders(session: Session): Providers {
     entity,
     scope,
     actions: [
-      createActionProvider('File', fileActions(session)),
+      createActionProvider('File', fileActions(session, guest)),
       createActionProvider('Edit', editActions(session)),
       createActionProvider('View', viewActions(session)),
       createActionProvider('Tool', toolActions(session)),
@@ -454,6 +456,14 @@ function resolveProviders(
 // CommandPalette component
 // ---------------------------------------------------------------------------
 
+const PALETTE_LABEL = 'Command palette';
+/** The classes on cmdk's dialog parts. An embed's palette draws the same parts itself. */
+const paletteClassName = {
+  root: 'fixed inset-0 z-50 flex items-start justify-center pt-[15vh]',
+  overlay: 'fixed inset-0 z-40 bg-black/40',
+  content: 'w-full max-w-xl',
+};
+
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
@@ -464,6 +474,7 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onClose, initialInput = '', mode = 'default', onSelectSubsystemType }: CommandPaletteProps) {
   const session = useSession();
+  const guest = useGuest();
   const [inputValue, setInputValue] = useState('');
   const diffAvailable = useDiffStore((s) => s.available);
   const writable = useProjectWritable();
@@ -490,8 +501,8 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose],
   );
 
-  const all = useMemo(() => buildProviders(session), [session]);
-  const pinProvider = createActionProvider('Base project', pinActions(session));
+  const all = useMemo(() => buildProviders(session, guest), [session, guest]);
+  const pinProvider = createActionProvider('Base project', pinActions(session, guest));
 
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, all, pinProvider);
 
@@ -629,24 +640,16 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose, mode, onSelectSubsystemType, remoteSummaries],
   );
 
-  return (
-    <Command.Dialog
-      open={open}
-      onOpenChange={handleOpenChange}
-      shouldFilter={false}
-      label="Command palette"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]"
-      overlayClassName="fixed inset-0 z-40 bg-black/40"
-      contentClassName="w-full max-w-xl"
-    >
+  const body = (
+    <>
       {/* Click-outside backdrop — closes palette when clicking outside the content */}
       <div className="fixed inset-0 z-[-1]" onClick={onClose} />
       <div className="w-full max-w-xl rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl overflow-hidden">
         <VisuallyHidden.Root asChild>
-          <h2>Command palette</h2>
+          <Dialog.Title>{PALETTE_LABEL}</Dialog.Title>
         </VisuallyHidden.Root>
         <VisuallyHidden.Root asChild>
-          <p>Search commands, nodes, and entities</p>
+          <Dialog.Description>Search commands, nodes, and entities</Dialog.Description>
         </VisuallyHidden.Root>
         <Command.Input
           value={inputValue}
@@ -710,6 +713,39 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
           </p>
         )}
       </div>
+    </>
+  );
+
+  if (guest.modal === 'box') {
+    // cmdk's dialog gives its Radix Root only `open` and `onOpenChange`, so it is always modal to the page. In a box,
+    // the same parts go on a non-modal Root, with a plain dim.
+    return (
+      <Dialog.Root open={open} onOpenChange={handleOpenChange} modal={false}>
+        <Dialog.Portal container={guest.popupContainer}>
+          <div className={paletteClassName.overlay} />
+          <Dialog.Content aria-label={PALETTE_LABEL} cmdk-dialog="" className={paletteClassName.content}>
+            <Command label={PALETTE_LABEL} shouldFilter={false} className={paletteClassName.root}>
+              {body}
+              <BoxModalHold />
+            </Command>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    );
+  }
+
+  return (
+    <Command.Dialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      container={guest.popupContainer}
+      shouldFilter={false}
+      label={PALETTE_LABEL}
+      className={paletteClassName.root}
+      overlayClassName={paletteClassName.overlay}
+      contentClassName={paletteClassName.content}
+    >
+      {body}
     </Command.Dialog>
   );
 }

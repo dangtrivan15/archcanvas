@@ -88,12 +88,12 @@ export async function updatePinnedProject(session: Session, name: string): Promi
 }
 
 /** Opens the base project's folder at its pinned commit on GitHub in a new tab. */
-export function viewBaseOnGitHub(session: Session): void {
+export function viewBaseOnGitHub(session: Session, open: (url: string) => void): void {
   const project = session.file.getState().project;
   if (!project?.extends) return;
   try {
     const pin = parsePin(project.extends, declaredBaseEntry(project));
-    window.open(gitHubTreeUrl(pin), '_blank', 'noopener');
+    open(gitHubTreeUrl(pin));
   } catch (err) {
     reportError(session, err);
   }

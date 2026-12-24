@@ -17,6 +17,7 @@ import { prepareExportClone } from '@/export/prepareExportClone';
 import { inlineStyles } from '@/export/inlineStyles';
 import { materializePseudos } from '@/export/materializePseudos';
 import { embedFonts } from '@/export/embedFonts';
+import { mountEmbedGuest } from '../../helpers/guest';
 
 describe('prepareExportClone', () => {
   let viewport: HTMLElement;
@@ -37,7 +38,7 @@ describe('prepareExportClone', () => {
   });
 
   it('returns a clone of the viewport', async () => {
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     expect(result.viewport).toBeInstanceOf(HTMLElement);
     expect(result.viewport).not.toBe(viewport);
@@ -46,8 +47,8 @@ describe('prepareExportClone', () => {
     result.cleanup();
   });
 
-  it('appends the wrapper to document.body', async () => {
-    const result = await prepareExportClone(viewport);
+  it("appends the wrapper to the container it is given: document.body, the website's pop-up parent", async () => {
+    const result = await prepareExportClone(viewport, document.body);
 
     expect(result.wrapper.parentNode).toBe(document.body);
     expect(result.wrapper.style.position).toBe('fixed');
@@ -56,8 +57,20 @@ describe('prepareExportClone', () => {
     result.cleanup();
   });
 
+  it("appends the wrapper to the container it is given: an embed's pop-up parent, in the shadow root", async () => {
+    const embed = mountEmbedGuest();
+    const result = await prepareExportClone(viewport, embed.popups);
+
+    expect(result.wrapper.parentNode).toBe(embed.popups);
+    expect(embed.root.contains(result.wrapper)).toBe(true);
+    expect(document.body.contains(result.wrapper)).toBe(false);
+
+    result.cleanup();
+    expect(result.wrapper.parentNode).toBeNull();
+  });
+
   it('cleanup removes the wrapper from the DOM', async () => {
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     expect(result.wrapper.parentNode).toBe(document.body);
     result.cleanup();
@@ -65,7 +78,7 @@ describe('prepareExportClone', () => {
   });
 
   it('calls inlineStyles with original and clone', async () => {
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     expect(inlineStyles).toHaveBeenCalledTimes(1);
     expect(inlineStyles).toHaveBeenCalledWith(viewport, result.viewport);
@@ -74,7 +87,7 @@ describe('prepareExportClone', () => {
   });
 
   it('calls materializePseudos with original and clone', async () => {
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     expect(materializePseudos).toHaveBeenCalledTimes(1);
     expect(materializePseudos).toHaveBeenCalledWith(viewport, result.viewport);
@@ -83,7 +96,7 @@ describe('prepareExportClone', () => {
   });
 
   it('calls embedFonts with the wrapper', async () => {
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     expect(embedFonts).toHaveBeenCalledTimes(1);
     expect(embedFonts).toHaveBeenCalledWith(result.wrapper);
@@ -98,7 +111,7 @@ describe('prepareExportClone', () => {
     ghost.textContent = 'ghost';
     viewport.appendChild(ghost);
 
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     const ghostInClone = result.viewport.querySelector('[data-ghost="true"]');
     expect(ghostInClone).toBeNull();
@@ -111,7 +124,7 @@ describe('prepareExportClone', () => {
     minimap.className = 'react-flow__minimap';
     viewport.appendChild(minimap);
 
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     const minimapInClone = result.viewport.querySelector('.react-flow__minimap');
     expect(minimapInClone).toBeNull();
@@ -124,7 +137,7 @@ describe('prepareExportClone', () => {
     controls.className = 'react-flow__controls';
     viewport.appendChild(controls);
 
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     const controlsInClone = result.viewport.querySelector('.react-flow__controls');
     expect(controlsInClone).toBeNull();
@@ -133,7 +146,7 @@ describe('prepareExportClone', () => {
   });
 
   it('cleanup is safe to call multiple times', async () => {
-    const result = await prepareExportClone(viewport);
+    const result = await prepareExportClone(viewport, document.body);
 
     result.cleanup();
     expect(() => result.cleanup()).not.toThrow();

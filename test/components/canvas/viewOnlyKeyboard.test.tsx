@@ -1,11 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
 import { useCanvasKeyboard } from '@/components/canvas/hooks/useCanvasKeyboard';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource } from '@/platform/projectSource';
 import { createTestSession, wrapperFor } from '../../helpers/session';
-import type { Session } from '@/session';
+import { registerCanvasCommands, type CanvasCommand, type Session } from '@/session';
 
 let session: Session;
 beforeEach(() => {
@@ -28,7 +28,8 @@ const EDIT_KEYS: [string, KeyboardEventInit][] = [
 ];
 
 let spies: ReturnType<typeof vi.fn>[];
-let palette: () => void;
+let palette: Mock<(c: CanvasCommand) => void>;
+let releaseCommands: () => void;
 let autoLayout: () => void;
 let save: ReturnType<typeof vi.fn>;
 
@@ -39,15 +40,15 @@ beforeEach(() => {
     vi.spyOn(canvas, 'deleteSelection'), vi.spyOn(canvas, 'cutSelection'), vi.spyOn(canvas, 'pasteFromClipboard'),
     vi.spyOn(canvas, 'duplicateSelection'), vi.spyOn(history, 'undo'), vi.spyOn(history, 'redo'),
   ].map((s) => s.mockImplementation(() => undefined as never)) as never;
-  palette = vi.fn() as never;
+  palette = vi.fn<(c: CanvasCommand) => void>();
   autoLayout = vi.fn() as never;
-  window.addEventListener('archcanvas:open-palette', palette);
+  releaseCommands = registerCanvasCommands(session.view, palette);
   save = vi.spyOn(session.file.getState(), 'save').mockImplementation(async () => undefined) as never;
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  window.removeEventListener('archcanvas:open-palette', palette);
+  releaseCommands();
   session.file.setState({ source: null });
 });
 
@@ -68,6 +69,7 @@ describe('edit keys', () => {
     for (const [name, init] of EDIT_KEYS) if (name !== 'Shift+N') press(init);
     for (const s of spies) expect(s).toHaveBeenCalledTimes(s === spies[0] ? 2 : 1);
     expect(palette).toHaveBeenCalledTimes(1);
+    expect(palette).toHaveBeenCalledWith({ type: 'open-palette', prefix: '+' });
     expect(autoLayout).toHaveBeenCalledTimes(1);
   });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act, within } from '@testing-library/react';
 
 const allNodeDefs = [
   {
@@ -97,7 +97,9 @@ vi.mock('@/components/nodes/iconMap', () => ({
 import type { Session } from '@/session';
 import { NodeTypeOverlay } from '@/components/layout/NodeTypeOverlay';
 import { createNodeFromType } from '@/lib/createNodeFromType';
+import { websiteGuest } from '@/guest';
 import { createTestSession, renderInSession } from '../../../helpers/session';
+import { mountEmbedGuest, renderInGuest } from '../../../helpers/guest';
 
 let session: Session;
 beforeEach(() => {
@@ -173,7 +175,7 @@ describe('NodeTypeOverlay', () => {
     expect(call[2]).toBe('compute/service');
   });
 
-  it('calls startDrag with typeKey on pointerDown', () => {
+  it('calls startDrag with typeKey on pointerDown, as a guest of the website', () => {
     renderInSession(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, session);
     const items = screen.getAllByTestId('node-type-item');
     const serviceItem = items.find((el) => el.textContent?.includes('Service'));
@@ -181,10 +183,22 @@ describe('NodeTypeOverlay', () => {
     fireEvent.pointerDown(serviceItem!, { button: 0 });
     expect(mockStartDrag).toHaveBeenCalledWith(
       expect.objectContaining({ view: expect.any(Object) }),
+      websiteGuest(),
       'compute/service',
       'Service',
       expect.any(Object),
     );
+  });
+
+  it('in an embed, starts the drag as a guest of the box', () => {
+    const embed = mountEmbedGuest();
+    renderInGuest(<NodeTypeOverlay visible={true} pinned={false} onPin={vi.fn()} />, { session, guest: embed });
+    // The overlay is drawn in document.body, or in the box once pop-ups go to the guest's container.
+    const items = [document.body, embed.box].flatMap((el) => within(el).queryAllByTestId('node-type-item'));
+    const serviceItem = items.find((el) => el.textContent?.includes('Service'));
+
+    fireEvent.pointerDown(serviceItem!, { button: 0 });
+    expect(mockStartDrag).toHaveBeenCalledWith(session, embed.guest, 'compute/service', 'Service', expect.any(Object));
   });
 
   it('auto-pins overlay on pointer down', () => {

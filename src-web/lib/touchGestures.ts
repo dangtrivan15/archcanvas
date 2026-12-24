@@ -4,6 +4,8 @@
  * pen pointers are left alone.
  */
 
+import { eventOrigin } from '@/guest/dom';
+
 /** How long a finger is held still before it is a long-press. */
 export const LONG_PRESS_MS = 500,
   /** How far a finger may drift and still be held still, or still tap the same spot twice. */
@@ -85,7 +87,7 @@ export function attachTouchGestures(el: HTMLElement, h: TouchGestureHandlers): (
     if (e.isPrimary) fingersDown.clear();
     fingersDown.add(e.pointerId);
     endPress();
-    if (fingersDown.size > 1 || !el.contains(e.target as Node)) {
+    if (fingersDown.size > 1 || !el.contains(eventOrigin(e) as Node)) {
       lastTap = null;
       return;
     }
@@ -93,7 +95,7 @@ export function attachTouchGestures(el: HTMLElement, h: TouchGestureHandlers): (
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      target: h.tapTarget ? h.tapTarget(e.target) : e.target,
+      target: h.tapTarget ? h.tapTarget(eventOrigin(e)) : eventOrigin(e),
       latest: e,
       timer: setTimeout(() => {
         endPress();
@@ -145,7 +147,7 @@ export function attachTouchGestures(el: HTMLElement, h: TouchGestureHandlers): (
   };
 
   const onDblClick = (e: MouseEvent) => {
-    if (lastPointerType !== 'touch' || !el.contains(e.target as Node)) return;
+    if (lastPointerType !== 'touch' || !el.contains(eventOrigin(e) as Node)) return;
     browserSendsDblclick = true;
     if (!fallbackRan) return;
     fallbackRan = false;

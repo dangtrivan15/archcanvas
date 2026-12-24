@@ -2,6 +2,7 @@ import { useEffect, useId, type ReactNode } from 'react';
 import { Cloud, CloudCog } from 'lucide-react';
 import { useUiStore } from '@/store/uiStore';
 import { BUILT_IN_NAMESPACES } from '@/core/namespaceColors';
+import { deepActiveElement, useGuest } from '@/guest';
 import { isFormControl } from './hooks/useCanvasKeyboard';
 import '../nodes/nodeShapes.css';
 import '../nodes/zoneFrame.css';
@@ -70,24 +71,19 @@ export function CanvasKey() {
   const show = useUiStore((s) => s.showCanvasKey);
   const toggle = useUiStore((s) => s.toggleCanvasKey);
   const titleId = useId();
+  const guest = useGuest();
 
   // While open, Escape closes the Key instead of reaching the canvas's own Escape
-  // (useCanvasKeyboard: clear the selection, or go up). That handler listens on
-  // window in the bubble phase; document's bubble listeners run before it.
+  // (useCanvasKeyboard: clear the selection, or go up), unless a menu drawn over it takes it first.
+  // A focused form control keeps its Escape, exactly where the canvas would leave it too.
   useEffect(() => {
     if (!show) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Left to whatever already took it (a dialog, a menu) and to a focused form control,
-      // exactly where the canvas would leave it too.
-      if (e.key !== 'Escape' || e.defaultPrevented || isFormControl(document.activeElement)) return;
-      if (!useUiStore.getState().showCanvasKey) return;
-      e.preventDefault();
-      e.stopPropagation();
+    return guest.keys.pushEscape('panel', () => {
+      if (isFormControl(deepActiveElement())) return false;
       useUiStore.getState().toggleCanvasKey();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [show]);
+      return true;
+    });
+  }, [show, guest]);
 
   if (!show) return null;
 

@@ -54,6 +54,8 @@ describe('exportAndSave', () => {
   });
 
   let canvasElement: HTMLElement;
+  /** The guest's pop-up parent, where the SVG export measures its clone. */
+  const container = document.createElement('div');
 
   function makeSession(
     projectName: string = 'Test',
@@ -79,7 +81,7 @@ describe('exportAndSave', () => {
 
   it('saves markdown via saveText', async () => {
     const session = makeSession();
-    const result = await exportAndSave(session, { format: 'markdown' });
+    const result = await exportAndSave(session, { format: 'markdown' }, container);
 
     expect(result).toBe(true);
     expect(mockSaver.saveText).toHaveBeenCalledTimes(1);
@@ -96,9 +98,10 @@ describe('exportAndSave', () => {
   it('saves SVG via saveBlob', async () => {
     const session = makeSession();
 
-    const result = await exportAndSave(session, { format: 'svg' });
+    const result = await exportAndSave(session, { format: 'svg' }, container);
 
     expect(result).toBe(true);
+    expect(prepareExportClone).toHaveBeenCalledWith(expect.any(HTMLElement), container);
     expect(mockSaver.saveBlob).toHaveBeenCalledTimes(1);
     expect(mockSaver.saveBlob).toHaveBeenCalledWith(
       expect.any(Blob),
@@ -114,13 +117,13 @@ describe('exportAndSave', () => {
     const session = makeSession();
     mockSaver.saveText.mockResolvedValue(false);
 
-    const result = await exportAndSave(session, { format: 'markdown' });
+    const result = await exportAndSave(session, { format: 'markdown' }, container);
     expect(result).toBe(false);
   });
 
   it('propagates ExportError for empty canvas', async () => {
     const session = makeSession('Test', { data: { nodes: [], edges: [] } });
 
-    await expect(exportAndSave(session, { format: 'markdown' })).rejects.toThrow(ExportError);
+    await expect(exportAndSave(session, { format: 'markdown' }, container)).rejects.toThrow(ExportError);
   });
 });

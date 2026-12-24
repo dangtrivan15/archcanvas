@@ -31,7 +31,8 @@ import { useThemeStore } from "@/store/themeStore";
 import { useFileStore } from "@/store/fileStore";
 import { useProjectWritable } from "@/store/editGate";
 import { useDiffStore } from "@/store/diffStore";
-import { useSession } from "@/session";
+import { useSession, sendToCanvas } from "@/session";
+import { eventOrigin, useGuest } from "@/guest";
 import { toggleDiffOverlay, refreshDiffAvailability } from "@/session/gitDiff";
 import { useThemeToggler } from "@/components/ui/theme-toggler";
 import { NodeTypeOverlay } from "@/components/layout/NodeTypeOverlay";
@@ -45,6 +46,7 @@ export function LeftToolbar() {
   const diffEnabled = useDiffStore((s) => s.enabled);
   const diffAvailable = useDiffStore((s) => s.available);
   const session = useSession();
+  const guest = useGuest();
   const fs = useFileStore((s) => s.fs);
   const writable = useProjectWritable();
   const canvasKeyVisible = useUiStore((s) => s.showCanvasKey);
@@ -96,25 +98,21 @@ export function LeftToolbar() {
     }
   }, [pinned]);
 
-  // Close overlay on Escape
+  // Close overlay on Escape, unless something drawn over it (a type drag from it, a tooltip) takes it first
   useEffect(() => {
     if (!pinned) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setPinned(false);
-        setOverlayVisible(false);
-      }
-    };
-    window.addEventListener('keydown', handler, { capture: true });
-    return () => window.removeEventListener('keydown', handler, { capture: true });
-  }, [pinned]);
+    return guest.keys.pushEscape('menu', () => {
+      setPinned(false);
+      setOverlayVisible(false);
+      return true;
+    });
+  }, [pinned, guest]);
 
   // Close overlay on click-outside
   useEffect(() => {
     if (!pinned) return;
     const handler = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
+      const target = eventOrigin(e) as HTMLElement;
       if (!target.closest('[data-testid="node-type-overlay"]') &&
           !target.closest('[aria-label*="Add Node"]')) {
         setPinned(false);
@@ -177,7 +175,7 @@ export function LeftToolbar() {
       icon: Search,
       label: "Search",
       shortcut: "⌘K",
-      onClick: () => window.dispatchEvent(new CustomEvent('archcanvas:open-palette')),
+      onClick: () => sendToCanvas(session, { type: 'open-palette' }),
     },
     {
       icon: Library,
@@ -192,7 +190,7 @@ export function LeftToolbar() {
       label: "Auto Layout",
       edits: true,
       shortcut: "⌘⇧L",
-      onClick: () => window.dispatchEvent(new CustomEvent('archcanvas:auto-layout')),
+      onClick: () => sendToCanvas(session, { type: 'auto-layout' }),
     },
     {
       icon: Undo2,

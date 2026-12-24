@@ -1,20 +1,12 @@
 import { useEffect } from 'react';
-import { useSession } from '@/session';
+import { useSession, sendToCanvas } from '@/session';
+import { deepActiveElement, isTextEntry, useGuest } from '@/guest';
 import { listNodes } from '@/core/graph/query';
 
 interface KeyboardOptions {
   onOpenPalette?: () => void;
   onAutoLayout?: () => void;
   onGoUp?: () => void;
-}
-
-/** Focus is where typing edits text: there, ⌘ shortcuts (⌘Z, ⌘C, ⌘V, ⌘A) act on the text too. */
-function isTextEntry(el: Element | null): boolean {
-  return (
-    el instanceof HTMLInputElement ||
-    el instanceof HTMLTextAreaElement ||
-    (el instanceof HTMLElement && el.contentEditable === 'true')
-  );
 }
 
 /**
@@ -47,13 +39,14 @@ function isEditKey(e: KeyboardEvent, mod: boolean): boolean {
 export function useCanvasKeyboard(options?: KeyboardOptions) {
   const { onOpenPalette, onAutoLayout, onGoUp } = options ?? {};
   const session = useSession();
+  const guest = useGuest();
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       // Already handled, e.g. the Escape that closed a menu or dialog.
       if (e.defaultPrevented) return;
 
-      const el = document.activeElement;
+      const el = deepActiveElement();
       const mod = e.metaKey || e.ctrlKey;
 
       // In a form control, bare keys (no ⌘/Ctrl) — N, V, H, Delete, Backspace, Escape — type,
@@ -135,9 +128,7 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
       if (e.key === 'n' || e.key === 'N') {
         if (!mod && !e.shiftKey) {
           e.preventDefault();
-          window.dispatchEvent(
-            new CustomEvent('archcanvas:open-palette', { detail: { prefix: '+' } }),
-          );
+          sendToCanvas(session, { type: 'open-palette', prefix: '+' });
           return;
         }
       }
@@ -181,7 +172,6 @@ export function useCanvasKeyboard(options?: KeyboardOptions) {
       }
     };
 
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [session, onOpenPalette, onAutoLayout, onGoUp]);
+    return guest.keys.listen(handler);
+  }, [guest, session, onOpenPalette, onAutoLayout, onGoUp]);
 }

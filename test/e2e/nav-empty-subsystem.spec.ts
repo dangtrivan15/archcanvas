@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { REV, test } from './helpers/githubRoute';
 import { openMemoryProject } from './helpers/memoryProject';
 import { diveIntoSubsystem, gotoApp, waitForViewportToSettle } from './e2e-helpers';
+import { canvasCommand } from './helpers/canvasCommand';
 
 const ROOT = `apiVersion: v1
 project: { name: nested }
@@ -115,9 +116,9 @@ test('double-click into an empty subsystem arrives at the default view and the f
   expect(await transform(page)).toEqual(entered);
 });
 
-const fitsOnAnEmptyCanvas: [string, (page: Page) => Promise<void>][] = [
-  ['Fit View', (page) => page.evaluate(() => void window.dispatchEvent(new Event('archcanvas:fit-view')))],
-  ['Auto Layout', (page) => page.evaluate(() => void window.dispatchEvent(new Event('archcanvas:auto-layout')))],
+const fitsOnAnEmptyCanvas: [string, (page: Page) => Promise<unknown>][] = [
+  ['Fit View', (page) => canvasCommand(page, { type: 'fit-view' })],
+  ['Auto Layout', (page) => canvasCommand(page, { type: 'auto-layout' })],
   ["the canvas menu's Fit View", async (page) => {
     await page.locator('[data-testid="main-canvas"] .react-flow__pane').click({ button: 'right' });
     await page.getByText('Fit View', { exact: true }).click();

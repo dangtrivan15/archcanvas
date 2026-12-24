@@ -17,6 +17,7 @@ import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
 import { RegistryPanel } from '@/components/registry/RegistryPanel';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
+import { useSession, type SessionView } from '@/session';
 import { isFormControl } from '@/components/canvas/hooks/useCanvasKeyboard';
 import { OVERLAY_SLIDE_EASING, OVERLAY_SLIDE_MS, overlayPassThroughMs } from '@/lib/overlayTiming';
 
@@ -72,8 +73,8 @@ export function RightPanelOverlay() {
 }
 
 /** Closes the panel over the canvas. Focus goes to the canvas, not to the page with the panel's controls. */
-function closeOverlay() {
-  document.querySelector<HTMLElement>('[data-testid="main-canvas"]')?.focus({ preventScroll: true });
+function closeOverlay(view: SessionView) {
+  view.canvasElement?.focus({ preventScroll: true });
   useUiStore.getState().setRightOverlayOpen(false);
 }
 
@@ -83,6 +84,7 @@ function closeOverlay() {
  * double-click still reaches the node it covers (overlayTiming.ts). Reduced motion drops the slide only.
  */
 function DetailsOverlay() {
+  const { view } = useSession();
   const [settling, setSettling] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setSettling(false), overlayPassThroughMs());
@@ -100,7 +102,7 @@ function DetailsOverlay() {
         // An Escape a menu or a field in the panel took is theirs.
         if (e.key !== 'Escape' || e.defaultPrevented || isFormControl(e.target as Element)) return;
         e.preventDefault();
-        closeOverlay();
+        closeOverlay(view);
       }}
     >
       <div className="flex shrink-0 justify-end border-b border-border">
@@ -108,7 +110,7 @@ function DetailsOverlay() {
           type="button"
           aria-label="Close details"
           className="flex size-11 items-center justify-center text-muted-foreground pressable-icon hover:bg-accent hover:text-accent-foreground"
-          onClick={closeOverlay}
+          onClick={() => closeOverlay(view)}
         >
           <X className="h-4 w-4" />
         </button>

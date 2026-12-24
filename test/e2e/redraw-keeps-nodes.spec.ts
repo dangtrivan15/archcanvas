@@ -5,6 +5,7 @@ import { drag } from './helpers/zoneProject';
 import { selectedBy } from './helpers/selection';
 import { screenMatrix } from './helpers/svgScreen';
 import { diveIntoSubsystem, waitForViewportToSettle } from './e2e-helpers';
+import { canvasCommand } from './helpers/canvasCommand';
 
 // Every node is mapped again when the node registry is replaced (the NodeDef watcher, an install,
 // the official sync) and after any edit. ReactFlow is given new node objects then; the nodes it
@@ -277,7 +278,7 @@ nodes:
     await waitForViewportToSettle(page);
     const entered = await transform(page);
 
-    await page.evaluate(() => window.dispatchEvent(new Event('archcanvas:fit-view')));
+    await canvasCommand(page, { type: 'fit-view' });
     await waitForViewportToSettle(page);
     const fitted = await transform(page);
     expect(Math.abs(entered.x - fitted.x)).toBeLessThan(1);

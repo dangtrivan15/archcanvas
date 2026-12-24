@@ -14,8 +14,8 @@ export function getCanvasBackground(root: HTMLElement | null): string {
       return bg;
     }
   }
-  // Fallback to the page background
-  return getComputedStyle(document.documentElement)
+  // Fallback to the canvas's background: the theme's colour, which the canvas element inherits
+  return getComputedStyle(root ?? document.documentElement)
     .getPropertyValue('--color-background')
     .trim() || '#ffffff';
 }

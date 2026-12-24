@@ -18,6 +18,7 @@ import { createTypesStore, type RegistryStoreState } from '@/store/registryStore
 import { createDiskSyncStore, type DiskSyncState } from '@/store/diskSyncStore';
 import type { ProjectSource } from '@/platform/projectSource';
 import type { FileSystem } from '@/platform/fileSystem';
+import type { CanvasCommand } from './canvasCommands';
 import { createSessionFiles, type SessionFileNames } from '@/storage/sessionFiles';
 
 /** One zustand store per key, each holding one open project's state. */
@@ -81,6 +82,8 @@ export function sourceWritable(source: ProjectSource | null): boolean {
 export interface SessionView {
   reactFlow: ReactFlowInstance | null;
   canvasElement: HTMLElement | null;
+  /** Where the Canvas takes commands (fit view, auto layout, open the palette). Null while no canvas is mounted. */
+  command: ((command: CanvasCommand) => void) | null;
 }
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
@@ -120,7 +123,7 @@ let lastId = 0;
 export function createSession(): Session {
   const stops: Array<{ stop: () => void }> = [];
   let disposed = false;
-  const view: SessionView = { reactFlow: null, canvasElement: null };
+  const view: SessionView = { reactFlow: null, canvasElement: null, command: null };
 
   const session = {
     id: `session-${++lastId}`,
@@ -168,6 +171,7 @@ export function createSession(): Session {
   session.own(() => {
     view.reactFlow = null;
     view.canvasElement = null;
+    view.command = null;
   });
 
   for (const key of Object.keys(builders) as Array<keyof SessionStores>) {

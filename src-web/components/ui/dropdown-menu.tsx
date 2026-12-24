@@ -3,11 +3,14 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useGuest } from "@/guest"
+import { BoxModalHold } from "@/guest/BoxModalHold"
 
 function DropdownMenu({
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+}: Omit<React.ComponentProps<typeof DropdownMenuPrimitive.Root>, "modal">) {
+  const { modal } = useGuest()
+  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} modal={modal === "page"} />
 }
 
 function DropdownMenuTrigger({
@@ -21,12 +24,14 @@ function DropdownMenuTrigger({
 function DropdownMenuPortal({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
-  return <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />
+  const { popupContainer } = useGuest()
+  return <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} container={popupContainer} />
 }
 
 function DropdownMenuContent({
   className,
   sideOffset = 4,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -39,7 +44,10 @@ function DropdownMenuContent({
           className
         )}
         {...props}
-      />
+      >
+        {children}
+        <BoxModalHold />
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPortal>
   )
 }

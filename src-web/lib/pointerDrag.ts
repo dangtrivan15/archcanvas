@@ -1,15 +1,19 @@
 import type { Session } from '@/session';
+import { popupParent, type Guest } from '@/guest/guest';
+import { elementAt } from '@/guest/dom';
 import { createNodeFromType } from './createNodeFromType';
 
 interface DragState {
   typeKey: string;
+  guest: Guest;
   ghost: HTMLElement;
   startX: number;
   startY: number;
   moved: boolean;
   onMove: (e: PointerEvent) => void;
   onUp: (e: PointerEvent) => void;
-  onKeyDown: (e: KeyboardEvent) => void;
+  /** Takes the drag off the guest's Escape stack. */
+  releaseEscape: () => void;
 }
 
 let active: DragState | null = null;
@@ -25,12 +29,12 @@ function cleanup(): void {
   document.removeEventListener('pointermove', active.onMove);
   document.removeEventListener('pointerup', active.onUp);
   document.removeEventListener('pointercancel', active.onUp);
-  document.removeEventListener('keydown', active.onKeyDown);
-  document.body.classList.remove('dragging');
+  active.releaseEscape();
+  active.guest.themeElement.toggleAttribute('data-type-drag', false);
   active = null;
 }
 
-function createGhost(displayName: string): HTMLElement {
+function createGhost(guest: Guest, displayName: string): HTMLElement {
   const ghost = document.createElement('div');
   ghost.className = 'archcanvas-drag-ghost';
   ghost.textContent = displayName;
@@ -49,7 +53,7 @@ function createGhost(displayName: string): HTMLElement {
     transform: 'translate(-50%, -50%)',
     display: 'none',
   });
-  document.body.appendChild(ghost);
+  popupParent(guest).appendChild(ghost);
   return ghost;
 }
 
@@ -62,6 +66,7 @@ const DRAG_THRESHOLD = 5;
  */
 export function startDrag(
   session: Session,
+  guest: Guest,
   typeKey: string,
   displayName: string,
   e: PointerEvent,
@@ -69,7 +74,7 @@ export function startDrag(
   // Clean up any stale drag (shouldn't happen, but defensive)
   if (active) cleanup();
 
-  const ghost = createGhost(displayName);
+  const ghost = createGhost(guest, displayName);
   const startX = e.clientX;
   const startY = e.clientY;
 
@@ -96,9 +101,10 @@ export function startDrag(
     // Only process as a drop if the user actually dragged
     if (!wasMoved || !ghostWasVisible) return;
 
-    // Check if pointer is over the canvas
-    const target = document.elementFromPoint(ue.clientX, ue.clientY);
-    if (!target || !session.view.canvasElement?.contains(target)) return;
+    // Check if pointer is over the canvas, asking the root the canvas lives in
+    const el = session.view.canvasElement;
+    const target = el && elementAt(el, ue.clientX, ue.clientY);
+    if (!el || !target || !el.contains(target)) return;
 
     const rf = session.view.reactFlow;
     if (!rf) return;
@@ -112,21 +118,20 @@ export function startDrag(
     createNodeFromType(session, canvasId, typeKey, position);
   };
 
-  const onKeyDown = (ke: KeyboardEvent) => {
-    if (ke.key === 'Escape') {
-      cleanup();
-    }
-  };
+  // The ghost is drawn over everything, so Escape cancels the drag, and closes nothing under it.
+  const releaseEscape = guest.keys.pushEscape('drag', () => {
+    cleanup();
+    return true;
+  });
 
-  active = { typeKey, ghost, startX, startY, moved: false, onMove, onUp, onKeyDown };
+  active = { typeKey, guest, ghost, startX, startY, moved: false, onMove, onUp, releaseEscape };
 
   // Prevent native text selection during drag (fixes WebKit blue highlight)
-  document.body.classList.add('dragging');
+  guest.themeElement.toggleAttribute('data-type-drag', true);
 
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
   document.addEventListener('pointercancel', onUp);
-  document.addEventListener('keydown', onKeyDown);
 }
 
 /** Cancel an in-progress drag (e.g., on Escape or overlay close). */

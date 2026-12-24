@@ -6,9 +6,12 @@ import { createNodeFromType } from '@/lib/createNodeFromType';
 import { createTestSession, renderInSession } from '../../../helpers/session';
 
 // Plain DOM stand-ins for cmdk, which needs ResizeObserver and scrollIntoView.
-vi.mock('cmdk', () => {
+// Dialog keeps cmdk's Radix Dialog Root, which the palette's title needs.
+vi.mock('cmdk', async () => {
+  const RadixDialog = await import('@radix-ui/react-dialog');
   type P = { children?: import('react').ReactNode };
-  const Dialog = ({ open, children }: P & { open: boolean }) => (open ? <div role="dialog">{children}</div> : null);
+  const Dialog = ({ open, children }: P & { open: boolean }) =>
+    open ? <RadixDialog.Root open><div role="dialog">{children}</div></RadixDialog.Root> : null;
   const Input = ({ value, onValueChange }: { value?: string; onValueChange?: (v: string) => void }) => (
     <input data-testid="cmdk-input" value={value ?? ''} onChange={(e) => onValueChange?.(e.target.value)} />
   );

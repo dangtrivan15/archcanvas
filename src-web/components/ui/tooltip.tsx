@@ -2,6 +2,7 @@ import * as React from "react"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { useGuest } from "@/guest"
 
 function TooltipProvider({
   delayDuration = 0,
@@ -38,8 +39,9 @@ function TooltipContent({
   /** Classes for the arrow; a tooltip that changes its surface passes the same surface here. */
   arrowClassName?: string
 }) {
+  const { popupContainer } = useGuest()
   return (
-    <TooltipPrimitive.Portal>
+    <TooltipPrimitive.Portal container={popupContainer}>
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
         sideOffset={sideOffset}

@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './helpers/offlineRegistry';
+import { canvasCommand } from './helpers/canvasCommand';
 
 // Opening a project from a real folder shows its own types from the first frame, and the opening
 // fit frames the sizes those types give. The folder is the browser's private file system behind
@@ -154,7 +155,7 @@ function parseTransform(transform: string) {
 
 /** The settled viewport after Fit View, from the same place the toolbar and the command palette ask for it. */
 async function fitViewTransform(page: Page): Promise<string> {
-  await page.evaluate(() => window.dispatchEvent(new Event('archcanvas:fit-view')));
+  await canvasCommand(page, { type: 'fit-view' });
   return settledTransform(page);
 }
 
