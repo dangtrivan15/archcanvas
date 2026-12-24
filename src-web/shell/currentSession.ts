@@ -25,7 +25,13 @@ export function replaceSession(): Session {
   // Before any 'loaded', or the watchers miss it.
   startSessionWatchers(next);
   current = next;
-  for (const listener of [...listeners]) listener(next);
+  for (const listener of [...listeners]) {
+    try {
+      listener(next);
+    } catch (err) {
+      console.error('[shell] A session listener failed:', err);
+    }
+  }
   try {
     previous?.dispose();
   } catch (err) {

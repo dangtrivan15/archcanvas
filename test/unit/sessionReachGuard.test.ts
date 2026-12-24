@@ -20,7 +20,10 @@ const REACH = new RegExp(`\\b${HOOK}${STATIC}|\\b${HOOK}\\s+as\\b[^;]*?\\)${STAT
 // The shell picks the website's session with currentSession(); components and the app root get theirs from useSession().
 // Importing shell/currentSession in any form (alias or relative, import or re-export) is the way in, so that is what is banned.
 const CURRENT_IMPORT = /\b(?:from|import)\s*\(?\s*['"][^'"]*\bshell\/currentSession(?:\.ts)?['"]/;
-const COMPONENT_SIDE = (f: string) => f.startsWith('src-web/components/') || f === 'src-web/App.tsx';
+// Only the shell and the entry module that starts it may import it; every other src-web module is given its session.
+const MAY_IMPORT_CURRENT = (f: string) => f.startsWith('src-web/shell/') || f === 'src-web/main.tsx';
+// A test that imports the shell's provider renders under the website's session, as one that imports currentSession does.
+const PROVIDER_IMPORT = /\b(?:from|import)\s*\(?\s*['"][^'"]*\bshell\/CurrentSessionProvider(?:\.tsx)?['"]/;
 // The session modules define createSession(), and the shell makes the website's sessions with it; nothing else does.
 const CREATES = /\bcreateSession\(/;
 const MAY_CREATE = (f: string) => f.startsWith('src-web/session/') || f.startsWith('src-web/shell/');
@@ -84,10 +87,12 @@ describe('session reach', () => {
     expect(seen.filter((f) => misplaced(f, text(f)))).toEqual([]);
   });
 
-  it('components and the app root never import shell/currentSession', () => {
-    const checked = seen.filter(COMPONENT_SIDE);
+  it('only the shell and main.tsx import shell/currentSession', () => {
+    const misplaced = (f: string, source: string) => !MAY_IMPORT_CURRENT(f) && CURRENT_IMPORT.test(source);
+    const checked = seen.filter((f) => !MAY_IMPORT_CURRENT(f));
     expect(checked).toContain('src-web/components/layout/ProjectGate.tsx');
     expect(checked).toContain('src-web/App.tsx');
+    expect(checked).toContain('src-web/store/graphStore.ts');
     // Positive controls: the pattern matches each import form, and a real file that imports it.
     expect(CURRENT_IMPORT.test("import { currentSession } from '@/shell/currentSession';")).toBe(true);
     expect(CURRENT_IMPORT.test("import { currentSession } from '../../shell/currentSession';")).toBe(true);
@@ -95,7 +100,15 @@ describe('session reach', () => {
     expect(CURRENT_IMPORT.test("const m = await import('@/shell/currentSession');")).toBe(true);
     expect(CURRENT_IMPORT.test("import { useOpenStore } from '@/shell/openStore';")).toBe(false);
     expect(CURRENT_IMPORT.test(text('src-web/main.tsx'))).toBe(true);
-    expect(checked.filter((f) => CURRENT_IMPORT.test(text(f)))).toEqual([]);
+    // A store, lib, export or session module that imports it breaks the rule; main.tsx and the shell do not.
+    const fixture = "import { currentSession } from '@/shell/currentSession';\ncurrentSession().file.getState();";
+    expect(misplaced('src-web/store/graphStore.ts', fixture)).toBe(true);
+    expect(misplaced('src-web/lib/fixture.ts', fixture)).toBe(true);
+    expect(misplaced('src-web/session/fixture.ts', "import { currentSession } from '../shell/currentSession';")).toBe(true);
+    expect(misplaced('src-web/components/layout/ProjectGate.tsx', fixture)).toBe(true);
+    expect(misplaced('src-web/main.tsx', fixture)).toBe(false);
+    expect(misplaced('src-web/shell/openStore.ts', fixture)).toBe(false);
+    expect(seen.filter((f) => misplaced(f, text(f)))).toEqual([]);
   });
 
   // Tests act on a session they made or were given. SHELL_TESTS lists the ones that reach the website's session
@@ -118,9 +131,16 @@ describe('session reach', () => {
     expect(checked.filter(reachesTest)).toEqual([]);
   });
 
-  it('only tests of the shell import shell/currentSession, and each shell test still drives the shell', () => {
-    const importing = testFiles.filter((f) => CURRENT_IMPORT.test(text(f)));
-    expect(importing.filter((f) => f !== GUARD && !SHELL_TESTS.includes(f))).toEqual([]);
+  it('only tests of the shell import shell/currentSession or its provider, and each shell test still drives the shell', () => {
+    // helpers/session.tsx imports the provider to define renderInShell, so it is the one file skipped.
+    const imports = (source: string) => CURRENT_IMPORT.test(source) || PROVIDER_IMPORT.test(source);
+    const importing = testFiles.filter((f) => imports(text(f)));
+    expect(importing.filter((f) => f !== GUARD && f !== 'test/helpers/session.tsx' && !SHELL_TESTS.includes(f))).toEqual([]);
+    // Positive controls: a fixture that imports only the provider is caught, in either specifier style.
+    expect(PROVIDER_IMPORT.test("import { CurrentSessionProvider } from '@/shell/CurrentSessionProvider';")).toBe(true);
+    expect(PROVIDER_IMPORT.test("import { CurrentSessionProvider } from '../../src-web/shell/CurrentSessionProvider';")).toBe(true);
+    expect(PROVIDER_IMPORT.test("import { useOpenStore } from '@/shell/openStore';")).toBe(false);
+    expect(importing).toContain('test/helpers/session.tsx');
     // Positive control: the pattern finds a real import, and this file's literals.
     expect(importing).toContain('test/unit/shell/openStore.test.tsx');
     expect(importing).toContain(GUARD);

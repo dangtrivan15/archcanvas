@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import '@/shell/windowHooks';
@@ -12,6 +12,8 @@ const HOOKS = {
   validationStore: 'validation',
   registryStore: 'types',
 } as const;
+
+afterEach(() => currentSession().dispose());
 
 const hook = (name: string) => (window as unknown as Record<string, unknown>)[`__archcanvas_${name}__`];
 

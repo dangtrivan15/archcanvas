@@ -81,6 +81,24 @@ describe('replaceSession', () => {
     expect(runSecond).toHaveBeenCalledTimes(1);
   });
 
+  it('a listener that throws is logged, and the other listeners still run and the previous session is disposed', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const previous = currentSession();
+    const failure = new Error('listener failed');
+    const offThrowing = subscribeCurrentSession(() => {
+      throw failure;
+    });
+    const second = vi.fn();
+    const offSecond = subscribeCurrentSession(second);
+    const next = replaceSession();
+    offThrowing();
+    offSecond();
+    expect(second).toHaveBeenCalledWith(next);
+    expect(previous.disposed).toBe(true);
+    expect(currentSession()).toBe(next);
+    expect(error).toHaveBeenCalledWith('[shell] A session listener failed:', failure);
+  });
+
   it('logs a previous session whose cleanup throws, and the swap completes', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const previous = currentSession();
