@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { useOpenStore, setFilePicker, setLocalStorage, type RecentProject } from '@/shell/openStore';
-import { currentSession } from '@/shell/currentSession';
+import { currentSession, replaceSession } from '@/shell/currentSession';
 import { renderInShell } from '../../helpers/session';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
@@ -36,7 +36,7 @@ function mockStorage(): Storage {
 }
 
 beforeEach(() => {
-  currentSession().file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null, source: null });
+  replaceSession();
   useOpenStore.setState({ recentProjects: [], error: null, errorCard: false });
   setFilePicker(null);
   setLocalStorage(null);
@@ -44,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  currentSession().dispose();
   setFilePicker(null);
   setLocalStorage(null);
 });
@@ -260,10 +261,10 @@ describe('a page failure clears with the project failure line, as before the spl
   it('cancelling onboarding clears it, in a fresh session', async () => {
     useOpenStore.getState().cancelOnboarding();
     useOpenStore.setState({ error: failure, errorCard: true });
-    const wizard = currentSession();
+    const before = currentSession();
     useOpenStore.getState().cancelOnboarding();
-    expect(currentSession()).not.toBe(wizard);
-    expect(wizard.disposed).toBe(true);
+    expect(currentSession()).not.toBe(before);
+    expect(before.disposed).toBe(true);
     expect(useOpenStore.getState().error).toBeNull();
     expect(useOpenStore.getState().errorCard).toBe(false);
   });

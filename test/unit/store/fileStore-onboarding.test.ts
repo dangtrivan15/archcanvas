@@ -6,7 +6,7 @@ import { serializeCanvas } from '@/storage/yamlCodec';
 import { localFolderSource, memorySource, NOT_A_PROJECT_TEXT } from '@/platform/projectSource';
 import { isProjectManifest } from '@/core/projectFolder';
 import type { GatedFileSystem } from '@/platform/writeGate';
-import { currentSession } from '@/shell/currentSession';
+import { currentSession, replaceSession } from '@/shell/currentSession';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -65,14 +65,7 @@ function createMockPicker(fs: InMemoryFileSystem | null): FilePicker {
 
 describe('fileStore — onboarding', () => {
   beforeEach(() => {
-    currentSession().file.setState({
-      project: null,
-      dirtyCanvases: new Set(),
-      status: 'idle',
-      error: null,
-      fs: null,
-      projectPath: null,
-    });
+    replaceSession();
     useOpenStore.setState({ recentProjects: [] });
 
     setFilePicker(null);
@@ -80,6 +73,7 @@ describe('fileStore — onboarding', () => {
   });
 
   afterEach(() => {
+    currentSession().dispose();
     setFilePicker(null);
     setLocalStorage(null);
   });

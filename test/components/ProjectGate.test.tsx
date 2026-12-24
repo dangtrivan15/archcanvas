@@ -8,7 +8,7 @@ import { pick } from '../shell/snapshot/pickedFiles';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { getHandle, removeHandle, requestHandlePermission } from '@/platform/handleStore';
 import { useUiStore } from '@/store/uiStore';
-import { currentSession } from '@/shell/currentSession';
+import { currentSession, replaceSession } from '@/shell/currentSession';
 import { renderInShell } from '../helpers/session';
 
 // Mock the stored-folder-handle store (web Open Recent)
@@ -31,7 +31,7 @@ const mockGetHandle = vi.mocked(getHandle);
 const mockRequestPermission = vi.mocked(requestHandlePermission);
 
 // ---------------------------------------------------------------------------
-// Reset store between tests
+// A fresh website session per test, as each open makes
 // ---------------------------------------------------------------------------
 
 // Preserve any real descriptor so we can restore it after the suite.
@@ -40,19 +40,12 @@ const originalPickerDescriptor = Object.getOwnPropertyDescriptor(
   'showDirectoryPicker',
 );
 
-// Tests replace actions with spies; each test starts from the real ones (the stores' initial state).
+// Tests replace actions with spies; each test starts from the real ones (the open store's initial state).
 const initialOpenState = useOpenStore.getState();
 
 beforeEach(() => {
-  currentSession().file.setState(currentSession().file.getInitialState(), true);
+  replaceSession();
   useOpenStore.setState(initialOpenState, true);
-  currentSession().file.setState({
-    project: null,
-    dirtyCanvases: new Set(),
-    status: 'idle',
-    error: null,
-    fs: null,
-  });
   useOpenStore.setState({ recentProjects: [] });
   setFilePicker(null);
   // Default to the SUPPORTED (Chromium) path so the gate renders the
@@ -64,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  currentSession().dispose();
   window.history.replaceState({}, '', '/');
   if (originalPickerDescriptor) {
     Object.defineProperty(window, 'showDirectoryPicker', originalPickerDescriptor);

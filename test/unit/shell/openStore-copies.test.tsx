@@ -6,7 +6,7 @@ import {
   setLocalStorage,
   COPY_NO_SPACE_TEXT,
 } from '@/shell/openStore';
-import { currentSession } from '@/shell/currentSession';
+import { currentSession, replaceSession } from '@/shell/currentSession';
 import { renderInShell } from '../../helpers/session';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
@@ -60,7 +60,7 @@ const offline = (() => Promise.reject(new Error('no network in this test'))) as 
 const shopFolder = () => pick({ 'shop/archcanvas/main.yaml': SHOP, 'shop/README.md': '# shop' });
 
 beforeEach(() => {
-  currentSession().file.setState({ project: null, dirtyCanvases: new Set(), status: 'idle', error: null, fs: null, source: null, projectPath: null });
+  replaceSession();
   useOpenStore.setState({ recentProjects: [], error: null, errorCard: false, pendingReplace: null });
   setLocalStorage(mockStorage());
   records = new Map();
@@ -73,6 +73,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  currentSession().dispose();
   setSnapshotStore(null);
   setLocalStorage(null);
   vi.restoreAllMocks();

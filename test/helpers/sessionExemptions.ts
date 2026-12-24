@@ -10,8 +10,8 @@ export const SHELL_TESTS: readonly string[] = [
   'test/store/fileStore-onboarding.test.ts', // completes and cancels onboarding through the open store
   'test/store/fileStore-open.test.ts', // opens folders, recents and copies through the open store
   'test/store/fileStore-template.test.ts', // completes onboarding from a template through the open store
-  'test/store/registryStore-viewOnly.test.ts', // starts the registry service
-  'test/store/viewOnlyWriters.test.ts', // completes onboarding through the open store in one test
+  'test/store/registryStore-viewOnly.shell.test.ts', // starts the registry service, then opens a view-only and a writable project under it
+  'test/store/viewOnlyWriters.shell.test.ts', // completes onboarding on a view-only source through the open store
   'test/unit/shell/currentSession.test.ts', // replaces the website's session
   'test/unit/shell/openStore.test.tsx', // the open store itself
   'test/unit/shell/openStore-copies.test.tsx', // the open store's copies
@@ -21,9 +21,9 @@ export const SHELL_TESTS: readonly string[] = [
   'test/unit/shell/registryService.test.ts', // starts the registry service
   'test/unit/shell/registryService.swap.test.ts', // starts the registry service, and swaps the website's session under it
   'test/unit/store/fileStore-onboarding.test.ts', // opens and completes onboarding through the open store
-  'test/unit/store/fileStore-typesGate.test.ts', // completes onboarding through the open store in one test
-  'test/unit/store/fileStore.test.ts', // opens through the open store in some tests
-  'test/unit/store/registryStore.test.ts', // starts the registry service in some tests
+  'test/unit/store/fileStore-typesGate.shell.test.ts', // completes onboarding through the open store, which loads the types
+  'test/unit/store/fileStore.shell.test.ts', // opens, saves and lists recents through the open store
+  'test/unit/store/registryStore.shell.test.ts', // starts the registry service, whose follow-up work a types load starts
 ];
 
 /** The real shell entry points a shell test calls or renders; importing `currentSession` alone is not one. */
