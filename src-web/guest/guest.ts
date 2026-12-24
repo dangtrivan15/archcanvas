@@ -16,6 +16,14 @@ export interface Guest {
   readonly modal: 'page' | 'box';
   /** Blocks the box's app while a box-modal pop-up is open, until every hold is released. A no-op on the website. */
   holdModal(): () => void;
+  /** The area the workbench has to draw in, in client coordinates: the window on the website, the box in an embed. */
+  rect(): { left: number; top: number; width: number; height: number };
+  /** The CSS length of the area's full height: `100vh` on the website, `100cqh` in an embed. */
+  readonly fullHeight: string;
+  /** Calls `onChange` whenever the area's size may have changed. Returns the function that stops it. */
+  watchSize(onChange: () => void): () => void;
+  /** Opens a link outside the workbench: a new tab on the website, the host page's choice in an embed. */
+  openExternal(url: string): void;
 }
 
 /** What a host page's box is made of: `.ac-root`, holding the app and its pop-ups. */
@@ -38,6 +46,15 @@ export function websiteGuest(): Guest {
     popupContainer: undefined,
     modal: 'page',
     holdModal: () => () => {},
+    rect: () => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }),
+    fullHeight: '100vh',
+    watchSize(onChange) {
+      window.addEventListener('resize', onChange);
+      return () => window.removeEventListener('resize', onChange);
+    },
+    openExternal: (url) => {
+      window.open(url, '_blank', 'noopener');
+    },
   };
   return website;
 }
@@ -59,6 +76,14 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
         if (--holds === 0) parts.app.inert = false;
       };
     },
+    rect: () => parts.box.getBoundingClientRect(),
+    fullHeight: '100cqh',
+    watchSize(onChange) {
+      const observer = new ResizeObserver(onChange);
+      observer.observe(parts.box);
+      return () => observer.disconnect();
+    },
+    openExternal: parts.openExternal,
   };
 }
 

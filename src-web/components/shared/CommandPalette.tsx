@@ -253,7 +253,7 @@ function toolActions(session: Session): ActionDef[] {
 }
 
 /** Actions on the git pins of the opened project. */
-function pinActions(session: Session): ActionDef[] {
+function pinActions(session: Session, guest: Guest): ActionDef[] {
   const online = isOnline();
   const project = session.file.getState().project;
   const category = 'Base project';
@@ -273,7 +273,7 @@ function pinActions(session: Session): ActionDef[] {
           title: `View base project on GitHub (${project.extends})`,
           icon: ExternalLink,
           category,
-          execute: () => viewBaseOnGitHub(session),
+          execute: () => viewBaseOnGitHub(session, guest.openExternal),
         } satisfies ActionDef]
       : []),
   ];
@@ -502,7 +502,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   );
 
   const all = useMemo(() => buildProviders(session, guest), [session, guest]);
-  const pinProvider = createActionProvider('Base project', pinActions(session));
+  const pinProvider = createActionProvider('Base project', pinActions(session, guest));
 
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, all, pinProvider);
 

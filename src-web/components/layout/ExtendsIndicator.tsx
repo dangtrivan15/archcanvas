@@ -6,6 +6,7 @@ import { declaredBaseEntry, useBaseStore } from '@/store/baseStore';
 import { parsePin, parsePinTarget } from '@/storage/pins/pin';
 import { updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
 import { useSession } from '@/session';
+import { useGuest } from '@/guest';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 /** The label of the base and, when its pin names a commit, the short commit; a menu only for a git pin. */
@@ -30,6 +31,7 @@ function usePinLabel(): { label: string; isPin: boolean } {
 /** Status bar item for an extending project: its base, and how many errors and warnings the combined view has. */
 export function ExtendsIndicator() {
   const session = useSession();
+  const guest = useGuest();
   const base = useFileStore((s) => s.extendsBase);
   const issues = useCombinedIssues();
   const errors = issues.filter((i) => i.severity === 'error').length;
@@ -57,7 +59,7 @@ export function ExtendsIndicator() {
             {writable && (
               <DropdownMenuItem onSelect={() => void updatePinnedProject(session, base)}>Update to latest</DropdownMenuItem>
             )}
-            <DropdownMenuItem onSelect={() => viewBaseOnGitHub(session)}>View on GitHub</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => viewBaseOnGitHub(session, guest.openExternal)}>View on GitHub</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (

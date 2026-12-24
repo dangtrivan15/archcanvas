@@ -119,9 +119,10 @@ export function ContextMenu({
     const el = menuRef.current;
     if (!el) return;
     const { width, height } = el.getBoundingClientRect();
-    el.style.left = `${keepInside(x, width, window.innerWidth)}px`;
-    el.style.top = `${keepInside(y, height, window.innerHeight)}px`;
-  }, [x, y]);
+    const box = guest.rect();
+    el.style.left = `${keepInside(x - box.left, width, box.width)}px`;
+    el.style.top = `${keepInside(y - box.top, height, box.height)}px`;
+  }, [x, y, guest]);
 
   return (
     <div

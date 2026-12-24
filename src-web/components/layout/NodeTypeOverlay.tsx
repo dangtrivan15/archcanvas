@@ -68,8 +68,9 @@ export function NodeTypeOverlay({
 
   // Compute fixed position from anchor element's bounding rect
   const anchorRect = anchorRef?.current?.getBoundingClientRect();
-  const fixedLeft = anchorRect ? anchorRect.right : 0;
-  const fixedTop = anchorRect ? anchorRect.top : 0;
+  const box = guest.rect();
+  const fixedLeft = anchorRect ? anchorRect.right - box.left : 0;
+  const fixedTop = anchorRect ? anchorRect.top - box.top : 0;
 
   return createPortal(
     <div
@@ -89,7 +90,7 @@ export function NodeTypeOverlay({
         className="w-80 overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-2xl"
         style={{
           borderColor: pinned ? 'var(--color-ring)' : 'var(--color-border)',
-          maxHeight: `calc(100vh - ${fixedTop + 16}px)`,
+          maxHeight: `calc(${guest.fullHeight} - ${fixedTop + 16}px)`,
         }}
       >
       {/* Header */}
@@ -113,7 +114,7 @@ export function NodeTypeOverlay({
       </div>
 
       {/* Type list */}
-      <div className="overflow-y-auto px-1.5 pb-2" style={{ maxHeight: `calc(100vh - ${fixedTop + 100}px)` }}>
+      <div className="overflow-y-auto px-1.5 pb-2" style={{ maxHeight: `calc(${guest.fullHeight} - ${fixedTop + 100}px)` }}>
         {Array.from(types.entries()).map(([namespace, defs]) => (
           <div key={namespace}>
             <div className="px-2 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">

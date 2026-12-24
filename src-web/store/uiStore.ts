@@ -5,6 +5,7 @@ import type { PanelImperativeHandle } from 'react-resizable-panels';
 import type { RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import type { NodeDef } from '@/types';
 import type { SidebarWidthPreset } from '@/core/theme/layoutProfiles';
+import type { Guest } from '@/guest';
 
 export const SIDEBAR_WIDTH_PRESETS: Record<SidebarWidthPreset, { defaultSize: string; minSize: string }> = {
   narrow:   { defaultSize: '18%', minSize: '160px' },
@@ -12,7 +13,7 @@ export const SIDEBAR_WIDTH_PRESETS: Record<SidebarWidthPreset, { defaultSize: st
   wide:     { defaultSize: '35%', minSize: '300px' },
 };
 
-/** Below this window width the details panel opens over the canvas instead of beside it. */
+/** Below this box width the details panel opens over the canvas instead of beside it. */
 export const OVERLAY_BREAKPOINT_PX = 1100;
 
 const SIDEBAR_WIDTH_STORAGE_KEY = 'archcanvas:sidebar-width';
@@ -92,7 +93,7 @@ interface UiState {
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   openRightPanel: () => void;
-  /** The window is narrower than OVERLAY_BREAKPOINT_PX, so the details panel opens over the canvas. Kept by watchWindowWidth. */
+  /** The workbench's box is narrower than OVERLAY_BREAKPOINT_PX, so the details panel opens over the canvas. Kept by watchBoxWidth. */
   rightPanelOverlay: boolean;
   /** Whether the details panel is open over the canvas, in overlay mode. */
   rightOverlayOpen: boolean;
@@ -361,15 +362,15 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * Keeps `rightPanelOverlay` to the window's width, from now until the returned function is called.
+ * Keeps `rightPanelOverlay` to the box's width (the window's, on the website), from now until the returned function is called.
  *
  * Crossing the breakpoint adds the details panel to the panel group or takes it out. The group
  * lays out a set of panels as it last had it, or from the panels' default sizes when it never had
  * it, so the panels the user folded are folded again once it has. The panel over the canvas
  * decides afresh whether to open (RightPanelOverlay).
  */
-export function watchWindowWidth(): () => void {
-  const overlayNow = () => window.innerWidth < OVERLAY_BREAKPOINT_PX;
+export function watchBoxWidth(guest: Guest): () => void {
+  const overlayNow = () => guest.rect().width < OVERLAY_BREAKPOINT_PX;
   useUiStore.setState({ rightPanelOverlay: overlayNow() });
   const onResize = () => {
     const overlay = overlayNow();
@@ -383,8 +384,7 @@ export function watchWindowWidth(): () => void {
       if (rightPanelCollapsed) right.collapse(); else right.expand();
     }
   };
-  window.addEventListener('resize', onResize);
-  return () => window.removeEventListener('resize', onResize);
+  return guest.watchSize(onResize);
 }
 
 // For testing: allow resetting module-level refs
