@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { ClipboardPayload } from '@/core/graph/clipboard';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 export interface ClipboardStoreState {
   /** The current clipboard contents, or null if empty. */

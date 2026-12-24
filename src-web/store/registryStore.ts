@@ -6,7 +6,7 @@ import { loadBuiltins, loadProjectLocal, createRegistry } from '@/core/registry'
 import { loadLockfile, saveLockfile, generateLockfile } from '@/core/registry/lockfile';
 import type { LockfileData } from '@/core/registry/lockfile';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 export type RegistryStatus = 'idle' | 'loading' | 'ready' | 'error';
 

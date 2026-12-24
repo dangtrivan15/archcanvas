@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 import type { Canvas } from '@/types';
 import type { CanvasDiff, DiffOptions, DiffStatus, ProjectDiff } from '@/core/diff/types';
 import { diffProject } from '@/core/diff/engine';

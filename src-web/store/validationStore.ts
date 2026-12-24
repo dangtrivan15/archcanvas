@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 import { validateArchitecture, integrityFinding } from '@/core/validation';
 import type { ValidationReport } from '@/core/validation';
 import { viewOf } from './combinedCanvas';

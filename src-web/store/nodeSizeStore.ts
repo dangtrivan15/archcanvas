@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from 'zustand';
 import type { Size } from '@/core/frames/types';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 export interface NodeSizeStoreState {
   /** canvasId → nodeId → the size ReactFlow last measured for that node. */

@@ -13,7 +13,7 @@ import { loadProjectLocal } from '../core/registry';
 import { loadBuiltins } from '../core/registry/loader';
 import { loadLockfile } from '../core/registry/lockfile';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 /**
  * `needs-cli`: GitHub won't show a repository of the chain without a token (it is private, or missing). The web app

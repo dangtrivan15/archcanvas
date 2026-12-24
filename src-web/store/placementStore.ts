@@ -9,7 +9,7 @@ import {
   type PlacementInput,
 } from '@/core/layout/placement';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 type Positions = ReadonlyMap<string, { x: number; y: number }>;
 

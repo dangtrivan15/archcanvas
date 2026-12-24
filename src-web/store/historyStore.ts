@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from 'zustand';
 import { applyPatches, enablePatches, type Patch } from 'immer';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 enablePatches();
 

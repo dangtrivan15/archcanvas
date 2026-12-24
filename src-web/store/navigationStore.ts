@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from 'zustand';
 import { viewOf } from './combinedCanvas';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import type { Edge } from '@/types';
 

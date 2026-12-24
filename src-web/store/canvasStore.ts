@@ -11,7 +11,7 @@ import { getCombined, viewOf } from './combinedCanvas';
 import { patchRemoveEdge, patchRemoveNode } from '@/core/graph/patchEdit';
 import { nodeOrigin } from '@/core/graph/combined';
 import type { Session } from '@/session';
-import { sessionStore } from '@/session/bridge';
+import { sessionStore } from '@/session/storeHook';
 
 /**
  * The canvas a copy is taken from, with each drawn position filled in: the combined
