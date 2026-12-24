@@ -33,6 +33,14 @@ const untitled = (): ReactElement => (
   </Dialog>
 );
 
+const noTitle = (): ReactElement => (
+  <AlertDialog defaultOpen>
+    <AlertDialogContent data-testid="content">
+      <AlertDialogDescription>Sure?</AlertDialogDescription>
+    </AlertDialogContent>
+  </AlertDialog>
+);
+
 const noDescription = (): ReactElement => (
   <AlertDialog defaultOpen>
     <AlertDialogContent data-testid="content">
@@ -55,7 +63,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const titleWarnings = () => error.mock.calls.filter((args: unknown[]) => String(args[0]).includes('requires a `DialogTitle`')).length;
+const titleWarningsMatching = (wording: RegExp) => error.mock.calls.filter((args: unknown[]) => wording.test(String(args[0]))).length;
+// Dialog names its title `DialogTitle`, AlertDialog `AlertDialogTitle`.
+const titleWarnings = () => titleWarningsMatching(/requires a `(Alert)?DialogTitle`/);
+const alertTitleWarnings = () => titleWarningsMatching(/`AlertDialogContent` requires a `AlertDialogTitle`/);
 // Dialog words it "Missing `Description`", AlertDialog "requires a description".
 const descriptionWarnings = () =>
   warn.mock.calls.filter((args: unknown[]) => /Missing `Description`|requires a description/.test(String(args[0]))).length;
@@ -90,6 +101,21 @@ describe('Radix\'s accessibility warnings look in the content\'s own root', () =
       renderInSession(untitled(), createTestSession());
       await waitFor(() => expect(titleWarnings()).toBe(1));
       expect(descriptionWarnings()).toBe(0);
+    });
+  });
+
+  describe('an AlertDialog with no title', () => {
+    it('embed: still warns, naming the AlertDialog\'s parts', async () => {
+      const guest = mountEmbedGuest();
+      renderInGuest(noTitle(), { session: createTestSession(), guest });
+      await waitFor(() => expect(alertTitleWarnings()).toBe(1));
+      expect(titleWarnings()).toBe(1);
+    });
+
+    it('website guest: the same', async () => {
+      renderInSession(noTitle(), createTestSession());
+      await waitFor(() => expect(alertTitleWarnings()).toBe(1));
+      expect(titleWarnings()).toBe(1);
     });
   });
 

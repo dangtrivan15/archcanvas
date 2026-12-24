@@ -19,7 +19,7 @@ describe('the Radix FocusScope patch', () => {
     expect(found.map(([, v]) => v.version)).toEqual(['1.1.7']);
   });
 
-  it.each(['@radix-ui/react-dialog', '@radix-ui/react-alert-dialog'])('the lockfile pins %s at the patched version, for every dependent', (name) => {
+  it.each(['@radix-ui/react-dialog'])('the lockfile pins %s at the patched version, for every dependent', (name) => {
     expect(entries(name).map(([, v]) => v.version)).toEqual(['1.1.15']);
     const asked = Object.values(lock.packages).flatMap((p) => {
       const range = (p as { dependencies?: Record<string, string> }).dependencies?.[name];
@@ -36,7 +36,6 @@ describe('the Radix FocusScope patch', () => {
   it('the patch files for those versions exist', () => {
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-focus-scope+1.1.7.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-dialog+1.1.15.patch'))).toBe(true);
-    expect(existsSync(resolve(root, 'patches/@radix-ui+react-alert-dialog+1.1.15.patch'))).toBe(true);
   });
 
   it('the installed module carries the patch', () => {
@@ -45,10 +44,6 @@ describe('the Radix FocusScope patch', () => {
 
   it('the installed dialog carries its patch', () => {
     expect(read('node_modules/@radix-ui/react-dialog/dist/index.mjs')).toContain('ArchCanvas patch: look the title and description up');
-  });
-
-  it('the installed alert dialog carries its patch', () => {
-    expect(read('node_modules/@radix-ui/react-alert-dialog/dist/index.mjs')).toContain('ArchCanvas patch: look the description up');
   });
 
   it('postinstall applies patches', () => {

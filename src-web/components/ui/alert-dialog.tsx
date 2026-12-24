@@ -44,8 +44,6 @@ function AlertDialog({
   );
 }
 
-const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
-
 function AlertDialogContent({
   className,
   children,
@@ -85,32 +83,34 @@ function AlertDialogContent({
 
   // What Radix's AlertDialogContent adds to a Dialog's content, on a non-modal Dialog with the box's own dim.
   return (
-    <AnimatePresence>
-      {open && (
-        <DialogPrimitive.Portal forceMount container={popupContainer}>
-          <motion.div {...m.overlay} className="fixed inset-0 z-50 bg-black/50" />
-          <DialogPrimitive.Content
-            forceMount
-            asChild
-            role="alertdialog"
-            {...props}
-            onOpenAutoFocus={(event) => {
-              props.onOpenAutoFocus?.(event);
-              if (event.defaultPrevented) return;
-              event.preventDefault();
-              cancelRef.current?.focus({ preventScroll: true });
-            }}
-            onPointerDownOutside={(event) => event.preventDefault()}
-            onInteractOutside={(event) => event.preventDefault()}
-          >
-            <motion.div {...m.content} className={contentClassName}>
-              <CancelContext.Provider value={cancelRef}>{children}</CancelContext.Provider>
-              <BoxModalHold />
-            </motion.div>
-          </DialogPrimitive.Content>
-        </DialogPrimitive.Portal>
-      )}
-    </AnimatePresence>
+    <DialogPrimitive.WarningProvider contentName="AlertDialogContent" titleName="AlertDialogTitle" docsSlug="alert-dialog">
+      <AnimatePresence>
+        {open && (
+          <DialogPrimitive.Portal forceMount container={popupContainer}>
+            <motion.div {...m.overlay} className="fixed inset-0 z-50 bg-black/50" />
+            <DialogPrimitive.Content
+              forceMount
+              asChild
+              role="alertdialog"
+              {...props}
+              onOpenAutoFocus={(event) => {
+                props.onOpenAutoFocus?.(event);
+                if (event.defaultPrevented) return;
+                event.preventDefault();
+                cancelRef.current?.focus({ preventScroll: true });
+              }}
+              onPointerDownOutside={(event) => event.preventDefault()}
+              onInteractOutside={(event) => event.preventDefault()}
+            >
+              <motion.div {...m.content} className={contentClassName}>
+                <CancelContext.Provider value={cancelRef}>{children}</CancelContext.Provider>
+                <BoxModalHold />
+              </motion.div>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        )}
+      </AnimatePresence>
+    </DialogPrimitive.WarningProvider>
   );
 }
 
@@ -161,7 +161,6 @@ function AlertDialogCancel({ className, ...props }: AlertDialogPrimitive.AlertDi
 
 export {
   AlertDialog,
-  AlertDialogTrigger,
   AlertDialogContent,
   AlertDialogHeader,
   AlertDialogFooter,

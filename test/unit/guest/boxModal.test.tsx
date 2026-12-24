@@ -214,6 +214,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   hostButton.remove();
+  vi.restoreAllMocks();
 });
 
 describe('holdModal', () => {
@@ -436,5 +437,18 @@ describe.each(GUESTS)('box-modal parts behave as the page-modal ones: $name gues
     expect(content.querySelector('[cmdk-root]')).toHaveClass('fixed', 'inset-0', 'z-50', 'flex', 'pt-[15vh]');
     expect(dimIn(w.popups, 'bg-black/40')).toHaveClass('fixed', 'inset-0', 'z-40');
     await waitFor(() => expect(w.active()).toBe(content.querySelector('[cmdk-input]')));
+  });
+
+  it('CommandPalette: titled and described in its own root, so Radix warns of neither', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    w.render(<CommandPalette open onClose={() => {}} />);
+    const content = await drawn(w.popups, '[cmdk-dialog]');
+    const root = content.getRootNode() as Document | ShadowRoot;
+    expect(root.getElementById(content.getAttribute('aria-labelledby')!)).toHaveTextContent('Command palette');
+    expect(root.getElementById(content.getAttribute('aria-describedby')!)).toHaveTextContent('Search commands, nodes, and entities');
+    const said = (spy: typeof error, wording: RegExp) => spy.mock.calls.filter((args: unknown[]) => wording.test(String(args[0])));
+    expect(said(error, /requires a `DialogTitle`/)).toEqual([]);
+    expect(said(warn, /Missing `Description`/)).toEqual([]);
   });
 });

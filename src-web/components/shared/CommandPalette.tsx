@@ -646,10 +646,10 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
       <div className="fixed inset-0 z-[-1]" onClick={onClose} />
       <div className="w-full max-w-xl rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl overflow-hidden">
         <VisuallyHidden.Root asChild>
-          <h2>Command palette</h2>
+          <Dialog.Title>{PALETTE_LABEL}</Dialog.Title>
         </VisuallyHidden.Root>
         <VisuallyHidden.Root asChild>
-          <p>Search commands, nodes, and entities</p>
+          <Dialog.Description>Search commands, nodes, and entities</Dialog.Description>
         </VisuallyHidden.Root>
         <Command.Input
           value={inputValue}
