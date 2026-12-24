@@ -1,7 +1,7 @@
 // The stores the E2E specs read off `window`. Each name follows the website's current session, so a
 // spec that reads it after a swap sees the new session's store. Imported first by main.tsx.
 import type { SessionStores } from '@/session';
-import { currentSession } from './currentSession';
+import { currentSession, subscribeCurrentSession } from './currentSession';
 
 const SESSION_HOOKS = {
   fileStore: 'file',
@@ -19,4 +19,6 @@ if (typeof window !== 'undefined') {
       get: () => currentSession()[key],
     });
   }
+  // For the view-only guarantees spec, whose open spy wraps each new session's open before it starts.
+  (window as unknown as Record<string, unknown>).__archcanvas_subscribeSession__ = subscribeCurrentSession;
 }

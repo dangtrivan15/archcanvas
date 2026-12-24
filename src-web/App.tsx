@@ -80,11 +80,6 @@ export function App() {
   }, [session]);
 
   useEffect(() => {
-    // Fast startup: builtins only (no fs needed)
-    session.types.getState().initialize();
-  }, [session]);
-
-  useEffect(() => {
     // The registry status poll, and each project's registry follow-up work.
     const stopRegistryService = startRegistryService();
 
@@ -165,7 +160,7 @@ export function App() {
   }
 
   return (
-    <TooltipProvider delayDuration={300}>
+    <TooltipProvider key={session.id} delayDuration={300}>
       <ReactFlowProvider>
         <div className="flex h-screen flex-col">
           <TopMenubar />

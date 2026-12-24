@@ -121,8 +121,9 @@ describe('session reach', () => {
     expect(SHELL_ENTRY.test('startRegistryService(session);')).toBe(true);
     expect(SHELL_ENTRY.test('currentSession().types.getState()')).toBe(false);
     const allowed = [...SHELL_TESTS, ...TEST_EXEMPT];
-    // sessionExemptions.ts holds the pattern as a literal.
-    const holders = testFiles.filter((f) => f !== 'test/helpers/sessionExemptions.ts' && SHELL_ENTRY.test(text(f)));
+    // sessionExemptions.ts holds the pattern as a literal, and helpers/session.tsx defines renderInShell.
+    const DEFINERS = ['test/helpers/sessionExemptions.ts', 'test/helpers/session.tsx'];
+    const holders = testFiles.filter((f) => !DEFINERS.includes(f) && SHELL_ENTRY.test(text(f)));
     expect(holders.filter((f) => !allowed.includes(f))).toEqual([]);
   });
 

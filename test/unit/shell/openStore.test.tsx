@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { useOpenStore, setFilePicker, setLocalStorage, type RecentProject } from '@/shell/openStore';
 import { currentSession } from '@/shell/currentSession';
-import { renderInSession } from '../../helpers/session';
+import { renderInShell } from '../../helpers/session';
 import { ProjectGate } from '@/components/layout/ProjectGate';
 import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -58,7 +58,7 @@ describe('a failed Open', () => {
     expect(currentSession().file.getState().status).toBe('idle');
     expect(currentSession().file.getState().error).toBeNull();
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Failed to load project');
     expect(alert).toHaveTextContent("Couldn't open the folder: The folder is not allowed.");
@@ -75,7 +75,7 @@ describe('a failed Open', () => {
     expect(currentSession().file.getState().error).toBeNull();
     expect(useOpenStore.getState().error).toBe("Couldn't open the folder: Storage is full.");
 
-    renderInSession(<FileErrorBanner />, currentSession());
+    renderInShell(<FileErrorBanner />);
     expect(screen.getByText("Couldn't open the folder: Storage is full.")).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(useOpenStore.getState().error).toBeNull();
@@ -160,7 +160,7 @@ describe('where a page failure shows when the session is already in its error st
 
     await useOpenStore.getState().open();
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Failed to load project');
     expect(alert).toHaveTextContent("Couldn't open the folder: The folder is not allowed.");
@@ -173,7 +173,7 @@ describe('where a page failure shows when the session is already in its error st
 
     await useOpenStore.getState().openRecent('/gone');
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Project no longer accessible. Removed from recents.');
     expect(alert).not.toHaveTextContent(refused);
@@ -187,7 +187,7 @@ describe('where a page failure shows when the session is already in its error st
 
     await useOpenStore.getState().open();
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't open the folder: Storage is full.");
     expect(screen.getAllByText("Couldn't open the folder: Storage is full.")).toHaveLength(1);
   });
@@ -207,7 +207,7 @@ describe('where a page failure shows when the session is already in its error st
       Object.defineProperty(window, 'open', { value: origOpen, writable: true });
     }
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByRole('alert')).toHaveTextContent('The browser blocked the new tab.');
   });
 
@@ -218,7 +218,7 @@ describe('where a page failure shows when the session is already in its error st
 
     await useOpenStore.getState().openRecent('/gone');
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByRole('alert')).toHaveTextContent('Project no longer accessible. Removed from recents.');
     expect(screen.getAllByText('Project no longer accessible. Removed from recents.')).toHaveLength(1);
   });
@@ -257,10 +257,13 @@ describe('a page failure clears with the project failure line, as before the spl
     expect(useOpenStore.getState().error).toBeNull();
   });
 
-  it('cancelling onboarding clears it', async () => {
+  it('cancelling onboarding clears it, in a fresh session', async () => {
     useOpenStore.getState().cancelOnboarding();
     useOpenStore.setState({ error: failure, errorCard: true });
+    const wizard = currentSession();
     useOpenStore.getState().cancelOnboarding();
+    expect(currentSession()).not.toBe(wizard);
+    expect(wizard.disposed).toBe(true);
     expect(useOpenStore.getState().error).toBeNull();
     expect(useOpenStore.getState().errorCard).toBe(false);
   });
@@ -281,7 +284,7 @@ describe('a project failure after a page failure', () => {
 
     expect(currentSession().file.getState().status).toBe('error');
     expect(useOpenStore.getState().error).toBeNull();
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Failed to load project');
     expect(alert).toHaveTextContent('Disk gone.');
@@ -295,7 +298,7 @@ describe('a project failure after a page failure', () => {
     currentSession().file.setState({ status: 'error', error: 'Failed to apply template: nope', errorsRaised: currentSession().file.getState().errorsRaised + 1 });
 
     // A failed apply puts the session in `error`, so the start screen's card shows it.
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Failed to apply template: nope');
     expect(alert).not.toHaveTextContent(pageFailure);
@@ -312,7 +315,7 @@ describe('a project failure after a page failure', () => {
     await currentSession().file.getState().saveAll(fs);
 
     expect(currentSession().file.getState().error).toContain('Failed to save');
-    renderInSession(<FileErrorBanner />, currentSession());
+    renderInShell(<FileErrorBanner />);
     expect(screen.getByText(/Failed to save/)).toBeTruthy();
     expect(screen.queryByText(pageFailure)).toBeNull();
   });

@@ -6,8 +6,8 @@ import { deleteSavedGitHubTokens } from "./platform/githubTokens";
 import { watchForAppUpdates } from "./platform/appUpdate";
 import { registerServiceWorker } from "./shell/serviceWorker";
 import { watchWindowControls } from "./platform/windowControls";
-import { SessionProvider, startSessionWatchers } from "./session";
-import { currentSession } from "./shell/currentSession";
+import { CurrentSessionProvider } from "./shell/CurrentSessionProvider";
+import { replaceSession } from "./shell/currentSession";
 import { useUiStore } from "./store/uiStore";
 import "./index.css";
 
@@ -18,15 +18,14 @@ watchWindowControls();
 // A browser without IndexedDB never saved a token, so a failure here has nothing to clean up.
 deleteSavedGitHubTokens().catch(() => {});
 
-// The website's one session watches its project files and validates from the start; a shell that
-// creates more sessions calls this for each.
-const session = currentSession();
-startSessionWatchers(session);
+// Each website session is made by replaceSession(), which loads its built-in types and starts its watchers (its
+// project files watched, validation run as it changes). This is the first; each open makes the next.
+replaceSession();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <SessionProvider session={session}>
+    <CurrentSessionProvider>
       <App />
-    </SessionProvider>
+    </CurrentSessionProvider>
   </StrictMode>,
 );

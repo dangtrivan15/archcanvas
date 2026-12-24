@@ -395,7 +395,10 @@ describe('fileStore', () => {
 
       await useOpenStore.getState().open();
 
-      expect(currentSession().file.getState().status).toBe('error');
+      // The failure is on the start screen's card, in a fresh session.
+      expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null });
+      expect(useOpenStore.getState().errorCard).toBe(true);
+      expect(useOpenStore.getState().error).toBeTruthy();
       expect(useOpenStore.getState().recentProjects.length).toBe(0);
     });
 

@@ -1,77 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
-import { snapshotSource } from '@/platform/projectSource';
-import type { FileSystem } from '@/platform/fileSystem';
 import * as service from '@/shell/registryService';
 import { startRegistryService, useRegistryStatusStore } from '@/shell/registryService';
 import { currentSession } from '@/shell/currentSession';
+import { CHECK, FIVE_MINUTES, STATS, stubRegistry, viewOnlyProjectIn, writableProject } from './registryFixtures';
 
-const STATS = 'https://registry.archcanvas.dev/api/v1/stats';
-const CHECK = 'https://registry.archcanvas.dev/api/v1/nodedefs/check-updates';
-const FIVE_MINUTES = 5 * 60 * 1000;
 const PINNED_KEY = 'archcanvas:registry-pinned-versions';
 
-const COMMUNITY_TYPE = `
-kind: NodeDef
-apiVersion: v1
-metadata:
-  name: widget
-  namespace: acme
-  version: "1.0.0"
-  displayName: Widget
-  description: An installed community type
-  icon: Box
-  shape: rectangle
-spec:
-  ports: []
-`;
-
-const LOCKFILE = [
-  'lockfileVersion: 1',
-  "resolvedAt: '2026-01-01T00:00:00.000Z'",
-  'entries:',
-  '  acme/widget:',
-  "    version: '1.0.0'",
-  '    source: remote',
-].join('\n');
-
-/** A project with one installed community type, so its load has an update check to run. */
-function writableProject(name = 'w'): FileSystem {
-  const fs = new InMemoryFileSystem(name);
-  fs.seed({
-    'archcanvas/nodedefs/acme-widget.yaml': COMMUNITY_TYPE,
-    'archcanvas/registry.lock.yaml': LOCKFILE,
-  });
-  return fs;
-}
-
-/** The same project, as the session's open view-only copy. */
-function viewOnlyProject(): FileSystem {
-  const copy = snapshotSource(writableProject('v'), 'v', 'copied just now');
-  currentSession().file.setState({ source: copy, fs: copy.fs });
-  return copy.fs;
-}
-
 /** Every request the registry got, by URL. */
-let requests: string[];
-const count = (url: string) => requests.filter((u) => u === url).length;
+let registry: ReturnType<typeof stubRegistry>;
+const count = (url: string) => registry.count(url);
 
 describe('registry service', () => {
   let stop: (() => void) | undefined;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    requests = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        requests.push(url);
-        if (url === STATS) return { ok: true, json: async () => ({ totalNodeDefs: 7, totalNamespaces: 1, totalDownloads: 0 }) };
-        if (url === CHECK) return { ok: true, json: async () => ({ updates: [] }) };
-        throw new Error(`unexpected request: ${url}`);
-      }),
-    );
+    registry = stubRegistry();
     useRegistryStatusStore.setState({ remoteStatus: 'unknown', communityTotalCount: 0 });
     currentSession().types.setState({ registry: null, status: 'idle', lockfile: null, updatesCheckStatus: 'idle' });
   });
@@ -105,7 +50,7 @@ describe('registry service', () => {
     const sync = vi.spyOn(service, 'syncOfficialNodeDefs').mockResolvedValue();
     stop = startRegistryService();
     await vi.advanceTimersByTimeAsync(4 * 60 * 1000);
-    requests = [];
+    registry.clear();
 
     const fs = writableProject();
     await currentSession().types.getState().initialize(fs);
@@ -130,7 +75,7 @@ describe('registry service', () => {
   it('a writable load with no community types installed runs no update check', async () => {
     const sync = vi.spyOn(service, 'syncOfficialNodeDefs').mockResolvedValue();
     stop = startRegistryService();
-    requests = [];
+    registry.clear();
 
     const fs = new InMemoryFileSystem('plain');
     await currentSession().types.getState().initialize(fs);
@@ -148,14 +93,14 @@ describe('registry service', () => {
     stop = startRegistryService();
     expect(count(STATS)).toBe(1);
     expect(vi.getTimerCount()).toBe(1);
-    requests = [];
+    registry.clear();
 
-    const load = currentSession().types.getState().initialize(viewOnlyProject());
+    const load = currentSession().types.getState().initialize(viewOnlyProjectIn(currentSession()));
     expect(vi.getTimerCount()).toBe(0);
     await load;
     await vi.advanceTimersByTimeAsync(3 * FIVE_MINUTES);
 
-    expect(requests).toEqual([]);
+    expect(registry.requests).toEqual([]);
     expect(sync).not.toHaveBeenCalled();
     expect(currentSession().types.getState().status).toBe('ready');
   });
@@ -167,13 +112,13 @@ describe('registry service', () => {
     await currentSession().types.getState().initialize(writableProject('b'));
     await vi.advanceTimersByTimeAsync(0);
     sync.mockClear();
-    requests = [];
+    registry.clear();
 
     currentSession().types.setState({ loaded: { fs: replaced, writable: true, seq: 1_000_000 } });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(sync).not.toHaveBeenCalled();
-    expect(requests).toEqual([]);
+    expect(registry.requests).toEqual([]);
   });
 
   it('nothing reacts to a load before the service starts or after it stops', async () => {
@@ -181,14 +126,14 @@ describe('registry service', () => {
     await currentSession().types.getState().initialize(writableProject());
     await vi.advanceTimersByTimeAsync(FIVE_MINUTES);
     expect(sync).not.toHaveBeenCalled();
-    expect(requests).toEqual([]);
+    expect(registry.requests).toEqual([]);
 
     startRegistryService()();
-    requests = [];
+    registry.clear();
     await currentSession().types.getState().initialize(writableProject());
     await vi.advanceTimersByTimeAsync(FIVE_MINUTES);
     expect(sync).not.toHaveBeenCalled();
-    expect(requests).toEqual([]);
+    expect(registry.requests).toEqual([]);
   });
 
   it('dismissUpdate pins the version and persists it', () => {

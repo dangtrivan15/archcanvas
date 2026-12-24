@@ -101,32 +101,40 @@ async function reload(page: Page, guard: NetworkGuard) {
  * the project's, and every write attempt on the project's file system goes to `window.__writes__`. The file
  * system object is patched in place, under the write gate the app puts in front of it; a write the gate
  * refuses never reaches it, so `__writes__` also lists the gate's refusals.
+ *
+ * Each open hands the project to a new session, made as the open starts: the spy wraps each new session's
+ * open as the session becomes the website's, before the shell calls it, and reads the refusals from the
+ * session on screen.
  */
 async function spyOnOpen(page: Page): Promise<void> {
   await page.evaluate(() => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const w = window as any;
-    const store = w.__archcanvas_fileStore__;
     const attempts: string[] = [];
     Object.defineProperty(w, '__writes__', {
       configurable: true,
-      get: () => [...attempts, ...(store.getState().fs?.refused ?? [])],
+      // Looked up on each read: the hook follows the website's current session.
+      get: () => [...attempts, ...(w.__archcanvas_fileStore__.getState().fs?.refused ?? [])],
     });
-    const open = store.getState().openProject;
-    store.setState({
-      openProject: async (source: { fs: Record<string, (...args: unknown[]) => unknown> }) => {
-        await w.__projectOpening__();
-        const fs = source.fs;
-        for (const method of ['writeFile', 'mkdir', 'deleteFile']) {
-          const write = fs[method];
-          fs[method] = (at: unknown, ...rest: unknown[]) => {
-            attempts.push(`${method} ${at}`);
-            return write.call(fs, at, ...rest);
-          };
-        }
-        w.__spiedFs__ = fs;
-        return open(source);
-      },
+    w.__archcanvas_subscribeSession__(() => {
+      // The new session's store: it is current while its subscribers run.
+      const store = w.__archcanvas_fileStore__;
+      const open = store.getState().openProject;
+      store.setState({
+        openProject: async (source: { fs: Record<string, (...args: unknown[]) => unknown> }) => {
+          await w.__projectOpening__();
+          const fs = source.fs;
+          for (const method of ['writeFile', 'mkdir', 'deleteFile']) {
+            const write = fs[method];
+            fs[method] = (at: unknown, ...rest: unknown[]) => {
+              attempts.push(`${method} ${at}`);
+              return write.call(fs, at, ...rest);
+            };
+          }
+          w.__spiedFs__ = fs;
+          return open(source);
+        },
+      });
     });
     /* eslint-enable @typescript-eslint/no-explicit-any */
   });

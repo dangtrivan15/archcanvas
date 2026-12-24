@@ -2,6 +2,7 @@ import { render, type RenderResult } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { expect, onTestFinished } from 'vitest';
 import { createSession, SessionProvider, type Session } from '@/session';
+import { CurrentSessionProvider } from '@/shell/CurrentSessionProvider';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource } from '@/platform/projectSource';
 import type { ProjectOpener } from '@/storage/extendsResolver';
@@ -67,4 +68,13 @@ export function wrapperFor(session: Session) {
 /** Renders `ui` under `session`. The session is required: a default would be a second session the test never set up. */
 export function renderInSession(ui: ReactElement, session: Session): RenderResult {
   return render(ui, { wrapper: wrapperFor(session) });
+}
+
+/**
+ * Renders `ui` as the website does: under its current session, and under each session an open replaces it
+ * with. For shell tests (SHELL_TESTS), whose opens swap the website's session; any other test renders in a
+ * session it made, with `renderInSession`.
+ */
+export function renderInShell(ui: ReactElement): RenderResult {
+  return render(ui, { wrapper: CurrentSessionProvider });
 }

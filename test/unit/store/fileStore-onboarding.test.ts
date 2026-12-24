@@ -254,11 +254,12 @@ describe('fileStore — onboarding', () => {
       await useOpenStore.getState().completeOnboarding('template', template);
 
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
-      expect(currentSession().file.getState().status).toBe('error');
-      expect(currentSession().file.getState().error).toBe(NOT_A_PROJECT_TEXT);
+      // The refusal is on the start screen's card, in a fresh session.
+      expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null });
+      expect(useOpenStore.getState()).toMatchObject({ error: NOT_A_PROJECT_TEXT, errorCard: true });
     });
 
-    it.each(['blank', 'agent'] as const)('%s: a foreign main.yaml is left alone, with the error set', async (type) => {
+    it.each(['blank', 'agent'] as const)('%s: a foreign main.yaml is left alone, with the error on the start screen', async (type) => {
       const fs = new InMemoryFileSystem('Raced');
       currentSession().file.setState({ fs, status: 'needs_onboarding' });
       const foreign = 'name: someone-elses\n';
@@ -267,8 +268,9 @@ describe('fileStore — onboarding', () => {
       await useOpenStore.getState().completeOnboarding(type);
 
       expect(await fs.readFile('archcanvas/main.yaml')).toBe(foreign);
-      expect(currentSession().file.getState().status).toBe('error');
-      expect(currentSession().file.getState().error).toBe(NOT_A_PROJECT_TEXT);
+      // The refusal is on the start screen's card, in a fresh session.
+      expect(currentSession().file.getState()).toMatchObject({ status: 'idle', fs: null });
+      expect(useOpenStore.getState()).toMatchObject({ error: NOT_A_PROJECT_TEXT, errorCard: true });
     });
 
     it('template: replaces a marked, empty-canvas main.yaml as before', async () => {

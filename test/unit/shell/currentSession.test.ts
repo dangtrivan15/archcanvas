@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import type { Session } from '@/session';
+import { createElement } from 'react';
+import { act, render, screen } from '@testing-library/react';
+import { useSession, type Session } from '@/session';
 import { currentSession, replaceSession, subscribeCurrentSession } from '@/shell/currentSession';
+import { CurrentSessionProvider } from '@/shell/CurrentSessionProvider';
+import { App } from '@/App';
+import { renderInShell } from '../../helpers/session';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -109,5 +114,38 @@ describe('subscribeCurrentSession', () => {
     replaceSession();
     expect(second).toHaveBeenCalledTimes(1);
     offSecond();
+  });
+});
+
+describe('CurrentSessionProvider', () => {
+  function SessionId() {
+    return createElement('p', { 'data-testid': 'session' }, useSession().id);
+  }
+
+  it('puts the current session in context, and follows a replace', () => {
+    const before = currentSession();
+    render(createElement(CurrentSessionProvider, null, createElement(SessionId)));
+    expect(screen.getByTestId('session').textContent).toBe(before.id);
+
+    let next: Session | undefined;
+    act(() => {
+      next = replaceSession();
+    });
+
+    expect(next).not.toBe(before);
+    expect(screen.getByTestId('session').textContent).toBe(next!.id);
+  });
+
+  it('a swap on the start screen keeps ProjectGate mounted: only the workbench is keyed on the session', () => {
+    renderInShell(createElement(App));
+    const heading = screen.getByRole('heading', { name: 'ArchCanvas' });
+    const before = currentSession();
+
+    act(() => {
+      replaceSession();
+    });
+
+    expect(currentSession()).not.toBe(before);
+    expect(screen.getByRole('heading', { name: 'ArchCanvas' })).toBe(heading);
   });
 });

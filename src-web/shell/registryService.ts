@@ -13,7 +13,7 @@ import { fetchRegistryStats, type RemoteNodeDefRef } from '@/core/registry/remot
 import { checkNodeDefUpdates } from '@/core/registry/updateChecker';
 import { syncOfficialNodeDefs as syncOfficialNodeDefsFn } from '@/core/registry/officialSync';
 import { projectPath } from '@/core/projectFolder';
-import { currentSession } from './currentSession';
+import { currentSession, subscribeCurrentSession } from './currentSession';
 // The service calls its own actions through its exports, as the registry store called them through
 // its state, so a test can replace one with vi.spyOn.
 import * as service from './registryService';
@@ -95,19 +95,30 @@ function pollStatus(): void {
 
 /**
  * Starts the service, once per page: the status poll runs from now, as it does while no project is
- * open, and each project's types load of the website session starts or stops the network work.
- * Returns the function that stops it.
+ * open, and each project's types load in the website's current session starts or stops the network
+ * work. Returns the function that stops it.
  */
 export function startRegistryService(): () => void {
-  const session = currentSession();
   pollStatus();
-  const unsubscribe = session.types.subscribe((state, prev) => {
-    if (state.loaded && state.loaded !== prev.loaded) onTypesLoad(session, state.loaded);
+  let unwatch = watchTypes(currentSession());
+  // A swap moves the watch to the new session and asks the registry nothing: the poll stays as the last
+  // load left it, so a view-only copy's poll stays stopped back on the start screen.
+  const unfollow = subscribeCurrentSession((next) => {
+    unwatch();
+    unwatch = watchTypes(next);
   });
   return () => {
-    unsubscribe();
+    unfollow();
+    unwatch();
     stopPoll();
   };
+}
+
+/** Follows `session`'s project types loads. Returns the unsubscribe. */
+function watchTypes(session: Session): () => void {
+  return session.types.subscribe((state, prev) => {
+    if (state.loaded && state.loaded !== prev.loaded) onTypesLoad(session, state.loaded);
+  });
 }
 
 function onTypesLoad(session: Session, { fs, writable }: TypesLoad): void {

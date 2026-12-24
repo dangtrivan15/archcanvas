@@ -9,7 +9,7 @@ import { ProjectGate } from '@/components/layout/ProjectGate';
 import { getHandle, removeHandle, requestHandlePermission } from '@/platform/handleStore';
 import { useUiStore } from '@/store/uiStore';
 import { currentSession } from '@/shell/currentSession';
-import { renderInSession } from '../helpers/session';
+import { renderInShell } from '../helpers/session';
 
 // Mock the stored-folder-handle store (web Open Recent)
 vi.mock('@/platform/handleStore', () => ({
@@ -78,7 +78,7 @@ afterEach(() => {
 
 describe('ProjectGate', () => {
   it('renders heading and description', () => {
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByText('ArchCanvas')).toBeInTheDocument();
     expect(
       screen.getByText(/open a project folder to get started/i),
@@ -86,7 +86,7 @@ describe('ProjectGate', () => {
   });
 
   it('renders Open… button with keyboard hint', () => {
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     const openBtn = screen.getByRole('button', { name: /open…/i });
     expect(openBtn).toBeInTheDocument();
     expect(openBtn.textContent).toContain('\u2318');
@@ -100,7 +100,7 @@ describe('ProjectGate', () => {
   it('shows error banner when status is error', () => {
     currentSession().file.setState({ status: 'error', error: 'File not found: archcanvas/main.yaml' });
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     const alert = screen.getByRole('alert');
     expect(alert).toBeInTheDocument();
     expect(alert).toHaveTextContent('Failed to load project');
@@ -108,7 +108,7 @@ describe('ProjectGate', () => {
   });
 
   it('does not show error banner when status is idle', () => {
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -119,14 +119,14 @@ describe('ProjectGate', () => {
   it('shows loading indicator when status is loading', () => {
     currentSession().file.setState({ status: 'loading' });
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByText(/loading project/i)).toBeInTheDocument();
   });
 
   it('disables button when loading', () => {
     currentSession().file.setState({ status: 'loading' });
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByRole('button', { name: /open…/i })).toBeDisabled();
   });
 
@@ -138,7 +138,7 @@ describe('ProjectGate', () => {
     const openSpy = vi.fn();
     useOpenStore.setState({ open: openSpy } as any);
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     fireEvent.click(screen.getByRole('button', { name: /open…/i }));
 
     expect(openSpy).toHaveBeenCalledTimes(1);
@@ -149,15 +149,14 @@ describe('ProjectGate', () => {
   // -------------------------------------------------------------------------
 
   it('does not open anything when there are no URL params', async () => {
-    const openProjectMock = vi.fn();
+    const reopenFolder = vi.fn();
     const openMock = vi.fn();
-    currentSession().file.setState({ openProject: openProjectMock } as any);
-    useOpenStore.setState({ open: openMock } as any);
+    useOpenStore.setState({ reopenFolder, open: openMock } as any);
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     await Promise.resolve();
 
-    expect(openProjectMock).not.toHaveBeenCalled();
+    expect(reopenFolder).not.toHaveBeenCalled();
     expect(openMock).not.toHaveBeenCalled();
     expect(mockGetHandle).not.toHaveBeenCalled();
   });
@@ -170,7 +169,7 @@ describe('ProjectGate', () => {
     useOpenStore.setState({ openPickedFolder } as any);
     window.history.replaceState({}, '', '/?open=open%3Aabc');
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
 
     await waitFor(() => expect(openPickedFolder).toHaveBeenCalledTimes(1));
     expect(mockGetHandle).toHaveBeenCalledWith('open:abc');
@@ -186,7 +185,7 @@ describe('ProjectGate', () => {
     useOpenStore.setState({ openPickedFolder } as any);
     window.history.replaceState({}, '', '/?open=open%3Agone');
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
 
     await waitFor(() =>
       expect(useOpenStore.getState().error).toBe('The folder to open did not reach this tab. Choose it again with Open….'),
@@ -201,7 +200,7 @@ describe('ProjectGate', () => {
     useOpenStore.setState({ open: openMock } as any);
     window.history.replaceState({}, '', '/?action=open');
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     await Promise.resolve();
 
     expect(openMock).not.toHaveBeenCalled();
@@ -209,7 +208,7 @@ describe('ProjectGate', () => {
 
   it('says when part of the app could not load since the page opened, with a reload', async () => {
     useUiStore.setState({ appUpdated: true });
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByText(/Part of ArchCanvas couldn't load: it was updated since this page opened/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
     useUiStore.setState({ appUpdated: false });
@@ -217,7 +216,7 @@ describe('ProjectGate', () => {
 
   it('shows an error that left the start screen as it was (an Open Recent failure), until dismissed', async () => {
     useOpenStore.setState({ error: 'Permission denied. Please try again.' });
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
     expect(screen.getByText('Permission denied. Please try again.')).toBeTruthy();
     expect(screen.queryByText('Failed to load project')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
@@ -228,49 +227,49 @@ describe('ProjectGate', () => {
     const handle = { name: 'proj' };
     mockGetHandle.mockResolvedValue(handle as any);
     mockRequestPermission.mockResolvedValue('granted');
-    const openProjectMock = vi.fn().mockResolvedValue(undefined);
-    currentSession().file.setState({ openProject: openProjectMock } as any);
+    const reopenFolder = vi.fn().mockResolvedValue(undefined);
+    useOpenStore.setState({ reopenFolder } as any);
     window.history.replaceState({}, '', '/?recent=my-key');
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
 
-    await waitFor(() => expect(openProjectMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reopenFolder).toHaveBeenCalledTimes(1));
     expect(mockGetHandle).toHaveBeenCalledWith('my-key');
     expect(mockRequestPermission).toHaveBeenCalledWith(handle);
-    expect(openProjectMock.mock.calls[0][0].fs.handle).toBe(handle);
+    expect(reopenFolder.mock.calls[0][0].fs.handle).toBe(handle);
   });
 
   it('reports a missing handle for ?recent=<key>', async () => {
     mockGetHandle.mockResolvedValue(undefined as any);
-    const openProjectMock = vi.fn();
-    currentSession().file.setState({ openProject: openProjectMock } as any);
+    const reopenFolder = vi.fn();
+    useOpenStore.setState({ reopenFolder } as any);
     window.history.replaceState({}, '', '/?recent=gone');
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
 
     await waitFor(() =>
       expect(useOpenStore.getState().error).toBe('Recent project no longer accessible.'),
     );
     expect(useOpenStore.getState().errorCard).toBe(true);
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load project');
-    expect(openProjectMock).not.toHaveBeenCalled();
+    expect(reopenFolder).not.toHaveBeenCalled();
   });
 
   it('reports a denied permission for ?recent=<key>', async () => {
     mockGetHandle.mockResolvedValue({} as any);
     mockRequestPermission.mockResolvedValue('denied');
-    const openProjectMock = vi.fn();
-    currentSession().file.setState({ openProject: openProjectMock } as any);
+    const reopenFolder = vi.fn();
+    useOpenStore.setState({ reopenFolder } as any);
     window.history.replaceState({}, '', '/?recent=denied-key');
 
-    renderInSession(<ProjectGate />, currentSession());
+    renderInShell(<ProjectGate />);
 
     await waitFor(() =>
       expect(useOpenStore.getState().error).toBe('Permission denied for this project folder.'),
     );
     expect(useOpenStore.getState().errorCard).toBe(true);
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load project');
-    expect(openProjectMock).not.toHaveBeenCalled();
+    expect(reopenFolder).not.toHaveBeenCalled();
   });
 
   // -------------------------------------------------------------------------
@@ -300,7 +299,7 @@ describe('ProjectGate', () => {
     afterEach(() => vi.restoreAllMocks());
 
     it('shows "Open a folder to view", what it does, and the Home Screen note', () => {
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
 
       expect(screen.getByRole('button', { name: 'Open a folder to view' })).toBeInTheDocument();
       expect(
@@ -313,7 +312,7 @@ describe('ProjectGate', () => {
 
     it('Open a folder to view opens the hidden folder input', () => {
       const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
-      const { container } = renderInSession(<ProjectGate />, currentSession());
+      const { container } = renderInShell(<ProjectGate />);
       const input = container.querySelector('input[type="file"][webkitdirectory][multiple]') as HTMLInputElement;
       expect(input).not.toBeNull();
       expect(input.hidden).toBe(true);
@@ -327,7 +326,7 @@ describe('ProjectGate', () => {
     it('the folder chosen in the input is copied, and the input is ready for the same folder again', () => {
       const pickCopy = vi.fn().mockResolvedValue(undefined);
       useOpenStore.setState({ pickCopy } as any);
-      const { container } = renderInSession(<ProjectGate />, currentSession());
+      const { container } = renderInShell(<ProjectGate />);
       const input = container.querySelector('input[webkitdirectory]') as HTMLInputElement;
       const files = [new File(['x'], 'main.yaml')];
       Object.defineProperty(input, 'files', { value: files, configurable: true });
@@ -348,7 +347,7 @@ describe('ProjectGate', () => {
         openRecent,
         recentProjects: [copyEntry('c2', NOW - 2 * 3_600_000), copyEntry('c1', NOW - 3 * 86_400_000, 'Docs')] });
 
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
 
       expect(label('view only · copied 2 h ago')).toBeInTheDocument();
       expect(label('view only · copied 3 d ago')).toBeInTheDocument();
@@ -371,7 +370,7 @@ describe('ProjectGate', () => {
       const second = NOW - 5_000;
       useOpenStore.setState({ recentProjects: [copyEntry('c2', second), copyEntry('c1', first), copyEntry('c0', NOW - 2 * 3_600_000, 'Docs')] });
 
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
 
       const labels = screen.getAllByText((_, el) => el?.tagName === 'SPAN' && /^view only · copied /.test(el.textContent ?? '') && el.children.length === 1).map((el) => el.textContent);
       expect(labels).toEqual([
@@ -395,7 +394,7 @@ describe('ProjectGate', () => {
         openRecent,
         recentProjects: [{ name: 'Old', path: 'old-folder', lastOpened: '2026-01-01T00:00:00.000Z' }] });
 
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
       fireEvent.click(screen.getByText('old-folder'));
 
       expect(openRecent).toHaveBeenCalledWith('old-folder');
@@ -408,7 +407,7 @@ describe('ProjectGate', () => {
       const existing = { id: 'c1', name: 'Shop', copiedAt: NOW - 2 * 3_600_000, files: 1 };
       useOpenStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
 
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
 
       const dialog = screen.getByRole('alertdialog');
       expect(dialog).toHaveTextContent('Replace the copy of Shop?');
@@ -424,7 +423,7 @@ describe('ProjectGate', () => {
       const existing = { id: 'c1', name: 'Shop', copiedAt: NOW, files: 1 };
       useOpenStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
 
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
       const cancel = screen.getByRole('button', { name: 'Cancel' });
       expect(cancel).toHaveFocus();
       fireEvent.click(cancel);
@@ -453,7 +452,7 @@ describe('ProjectGate', () => {
       const first = await store.create(sel);
 
       try {
-        renderInSession(<ProjectGate />, currentSession());
+        renderInShell(<ProjectGate />);
         await act(() =>
           useOpenStore.getState().pickCopy(pick({ 'shop/archcanvas/main.yaml': `${main}  - { id: db, type: data/database }\n` })),
         );
@@ -476,7 +475,7 @@ describe('ProjectGate', () => {
       const older = { id: 'c1', name: 'Shop', copiedAt: NOW - 30_000, files: 1 };
       useOpenStore.setState({ pendingReplace: { name: 'Shop', existing: [newest, older] } } as any);
 
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
 
       expect(screen.getByRole('alertdialog')).toHaveTextContent(
         `There are 2 copies. Replace updates the newest, made ${clockTime(newest.copiedAt, NOW)}, to the folder you picked.`,
@@ -488,7 +487,7 @@ describe('ProjectGate', () => {
       const existing = { id: 'c1', name: 'Shop', copiedAt: NOW, files: 1 };
       useOpenStore.setState({ resolveReplace, pendingReplace: { name: 'Shop', existing: [existing] } } as any);
 
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
       fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
 
       expect(resolveReplace).toHaveBeenCalledWith('replace');
@@ -498,7 +497,7 @@ describe('ProjectGate', () => {
 
   describe('with folder access (Chrome, Edge, Brave)', () => {
     it('shows Open… as today, and no copy button', () => {
-      renderInSession(<ProjectGate />, currentSession());
+      renderInShell(<ProjectGate />);
       expect(screen.getByRole('button', { name: /^open…/i })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Open a folder to view' })).not.toBeInTheDocument();
       expect(screen.queryByText(/Home Screen/)).not.toBeInTheDocument();

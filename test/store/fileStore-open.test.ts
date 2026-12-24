@@ -223,30 +223,6 @@ describe('fileStore.open()', () => {
     expect((currentSession().file.getState().fs as GatedFileSystem).inner).toBe(emptyFs);
   });
 
-  it('dirty canvases remain unchanged on needs_onboarding (no project loaded)', async () => {
-    currentSession().file.setState({ dirtyCanvases: new Set(['old-canvas']) });
-
-    const emptyFs = new InMemoryFileSystem('NewProject');
-    setFilePicker(createMockPicker(emptyFs));
-
-    await useOpenStore.getState().open();
-
-    // needs_onboarding doesn't clear dirty canvases (no project load happened)
-    expect(currentSession().file.getState().status).toBe('needs_onboarding');
-  });
-
-  it('clears dirty canvases when opening existing project', async () => {
-    currentSession().file.setState({ dirtyCanvases: new Set(['old-canvas']) });
-
-    const existingFs = createSeededFs('Existing');
-    setFilePicker(createMockPicker(existingFs));
-
-    await useOpenStore.getState().open();
-
-    expect(currentSession().file.getState().status).toBe('loaded');
-    expect(currentSession().file.getState().dirtyCanvases.size).toBe(0);
-  });
-
   describe('with a project already open', () => {
     let mockWindowOpen: ReturnType<typeof vi.fn>;
     let restore: () => void;
