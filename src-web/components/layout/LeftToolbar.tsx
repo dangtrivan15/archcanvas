@@ -1,11 +1,6 @@
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
   MousePointer2,
   Hand,
   Square,
@@ -16,23 +11,17 @@ import {
   Library,
   GitCompareArrows,
   Shapes,
-  Sun,
-  Moon,
-  Monitor,
 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { spring } from "@/lib/motion";
 import { useToolStore } from "@/store/toolStore";
 import type { ToolMode } from "@/store/toolStore";
 import { useUiStore } from "@/store/uiStore";
-import { useThemeStore } from "@/store/themeStore";
 import { useFileStore } from "@/store/fileStore";
 import { useProjectWritable } from "@/store/editGate";
 import { useDiffStore } from "@/store/diffStore";
 import { useSession, sendToCanvas } from "@/session";
 import { eventOrigin, useGuest } from "@/guest";
 import { toggleDiffOverlay, refreshDiffAvailability } from "@/session/gitDiff";
-import { useThemeToggler } from "@/components/ui/theme-toggler";
+import { ToolbarButton } from '@/components/layout/ToolbarButton';
 import { NodeTypeOverlay } from "@/components/layout/NodeTypeOverlay";
 import { useFeatures } from "@/workbench/features";
 
@@ -58,12 +47,6 @@ export function LeftToolbar() {
   const fs = useFileStore((s) => s.fs);
   const writable = useProjectWritable();
   const canvasKeyVisible = useUiStore((s) => s.showCanvasKey);
-  const themeMode = useThemeStore((s) => s.mode);
-  const resolvedMode = useThemeStore((s) => s.getResolvedMode());
-  const themeIcon = themeMode === 'system' ? Monitor : resolvedMode === 'dark' ? Moon : Sun;
-  const themeLabel = themeMode === 'system' ? 'System (auto)' : themeMode === 'dark' ? 'Dark mode' : 'Light mode';
-  const prefersReduced = useReducedMotion();
-  const { toggleTheme } = useThemeToggler('ltr');
 
   // ---------------------------------------------------------------------------
   // Overlay hover/pin state
@@ -238,16 +221,6 @@ export function LeftToolbar() {
       active: canvasKeyVisible,
       onClick: () => useUiStore.getState().toggleCanvasKey(),
     },
-    {
-      icon: themeIcon,
-      label: themeLabel,
-      shortcut: '',
-      onClick: () => {
-        const { mode } = useThemeStore.getState();
-        const next = mode === 'light' ? 'dark' : mode === 'dark' ? 'system' : 'light';
-        toggleTheme(next);
-      },
-    },
   ];
 
   const visibleTools = writable ? tools : tools.filter((t) => !t.edits);
@@ -258,40 +231,10 @@ export function LeftToolbar() {
     <div ref={toolbarRef} data-testid="left-toolbar" className="relative h-full">
       <ScrollArea className="h-full">
         <div className="flex flex-col items-center gap-1 p-2">
-          {visibleTools.map(({ icon: Icon, label, shortcut, mode, active, badge, tooltipSide, onClick, onMouseEnter, onMouseLeave }) => {
-            const isActive = active || (mode && activeMode === mode);
-
-            return (
-              <Tooltip key={label}>
-                <TooltipTrigger asChild>
-                  <button
-                    aria-label={shortcut ? `${label} (${shortcut})` : label}
-                    data-active={isActive ? "true" : undefined}
-                    className="toolbar-button relative flex items-center justify-center rounded-md text-muted-foreground pressable-icon hover:bg-accent hover:text-accent-foreground"
-                    style={{ width: 'var(--toolbar-button-size, 36px)', height: 'var(--toolbar-button-size, 36px)' }}
-                    onClick={onClick}
-                    onMouseEnter={onMouseEnter}
-                    onMouseLeave={onMouseLeave}
-                  >
-                    {isActive && (mode ? (
-                      <motion.div
-                        layoutId={prefersReduced ? undefined : "toolbar-mode-indicator"}
-                        className="absolute inset-0 rounded-md bg-accent"
-                        transition={spring.snappy}
-                      />
-                    ) : (
-                      <div className="absolute inset-0 rounded-md bg-accent" />
-                    ))}
-                    <Icon className="relative z-10 h-4 w-4" style={isActive ? { color: 'var(--color-accent-foreground)' } : undefined} />
-                    {badge}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side={tooltipSide ?? "right"}>
-                  {shortcut ? `${label} (${shortcut})` : label}
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
+          {visibleTools.map(({ label, ...tool }) => (
+            <ToolbarButton key={label} label={label} activeMode={activeMode} {...tool} />
+          ))}
+          {features.ThemeToggle && <features.ThemeToggle />}
         </div>
       </ScrollArea>
       <NodeTypeOverlay

@@ -11,8 +11,6 @@ import { useDiffStore } from "@/store/diffStore";
 import { usePinActionStore } from "@/store/pinActionStore";
 import { useUiStore } from "@/store/uiStore";
 import { useValidationStore } from "@/store/validationStore";
-import { useAuthStore } from '@/store/authStore';
-import { isKeycloakConfigured } from '@/core/auth/config';
 import { useThemeStore } from "@/store/themeStore";
 import type { StatusBarDensity } from "@/core/theme/layoutProfiles";
 import { ExtendsIndicator } from "@/components/layout/ExtendsIndicator";
@@ -56,8 +54,6 @@ export function StatusBar() {
 
   const openValidationPanel = useUiStore((s) => s.openValidationPanel);
   const validationSummary = useValidationStore((s) => s.report?.summary);
-  const { isAuthenticated, username } = useAuthStore();
-  const keycloakEnabled = isKeycloakConfigured();
 
   // Diff overlay state
   const diffEnabled = useDiffStore((s) => s.enabled);
@@ -235,11 +231,7 @@ export function StatusBar() {
           )}
         </AnimatePresence>
         {features.registry && <features.registry.StatusSegment />}
-        {isAuthenticated && username && keycloakEnabled && (
-          <span className="rounded bg-indicator/10 px-1.5 py-0.5 font-mono text-foreground">
-            @{username}
-          </span>
-        )}
+        {features.AccountSegment && <features.AccountSegment />}
         {shown ? (
           <>
             <span>{scopeName}</span>

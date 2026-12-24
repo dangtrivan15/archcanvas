@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { screen, cleanup, fireEvent, renderHook, act } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { screen, cleanup, fireEvent, renderHook, act, within } from '@testing-library/react';
 import { TopMenubar } from '@/components/layout/TopMenubar';
 import { LeftToolbar } from '@/components/layout/LeftToolbar';
 import { StatusBar } from '@/components/layout/StatusBar';
@@ -12,8 +12,13 @@ import { CommandPalette } from '@/components/shared/CommandPalette';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import { NO_FEATURES, useFeatures, type WorkbenchFeatures } from '@/workbench/features';
+import { Workbench } from '@/workbench/Workbench';
+import { useAuthStore } from '@/store/authStore';
 import { createTestSession, renderInSession } from '../../helpers/session';
 import type { Session } from '@/session';
+
+vi.mock('@/components/canvas/Canvas', () => ({ Canvas: () => null }));
+vi.mock('@/core/auth/config', () => ({ isKeycloakConfigured: () => true }));
 
 let session: Session;
 beforeEach(() => {
@@ -136,5 +141,61 @@ describe('the registry and the features', () => {
     expect(screen.getByTestId('registry-status-dot').className).toContain('bg-success-foreground');
     act(() => useRegistryStatusStore.setState({ remoteStatus: 'offline' }));
     expect(screen.getByTestId('registry-status-dot').className).toContain('bg-destructive');
+  });
+});
+
+describe('sign-in, the theme toggle, Appearance and the banners, and the features', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ isAuthenticated: true, username: 'ada' } as never);
+    useUiStore.setState({ showAppearanceDialog: true, appUpdated: true } as never);
+    session.file.setState({ error: 'Could not save.', status: 'ready' } as never);
+    session.file.setState({ extendsBase: 'base' } as never);
+    session.base.setState({ status: 'failed', message: 'It is gone.', baseName: 'base', downloading: false } as never);
+  });
+  afterEach(() => {
+    useAuthStore.setState({ isAuthenticated: false, username: null } as never);
+    useUiStore.setState({ showAppearanceDialog: false, appUpdated: false } as never);
+    session.file.setState({ error: null, extendsBase: undefined } as never);
+    session.base.setState({ status: 'idle', message: undefined } as never);
+  });
+
+  const BANNER = /Part of ArchCanvas couldn't load/;
+
+  it('(g) with no features, there is no sign-in, theme toggle, palette, mode, text size or app-update and file-error banner', () => {
+    renderInSession(<Workbench />, session, { features: {} });
+    expect(screen.queryByText('@ada')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Light mode|Dark mode|System \(auto\))$/, hidden: true })).toBeNull();
+    // The open dialog hides the rest of the page from the accessibility tree, hence `hidden`.
+    // Appearance keeps its layout section
+    expect(screen.getByText('Layout Profile')).toBeTruthy();
+    expect(screen.getByText('Status Bar Density')).toBeTruthy();
+    expect(screen.getByText('Sidebar Width')).toBeTruthy();
+    expect(screen.queryByText('Color Palette')).toBeNull();
+    expect(screen.queryByText('Mode')).toBeNull();
+    expect(screen.queryByTestId('ui-scale-slider')).toBeNull();
+    expect(screen.queryByText(BANNER)).toBeNull();
+    expect(screen.queryByText('Could not save.')).toBeNull();
+    // the workbench's own banners stay
+    expect(screen.getByText(/Showing only this project's files/)).toBeTruthy();
+  });
+
+  it("(h) with the website's features, they are all there, the toggle last in the toolbar, the banners before the base banner", () => {
+    renderInSession(<Workbench />, session);
+    expect(screen.getByText('@ada')).toBeTruthy();
+    const toolbarButtons = within(screen.getByTestId('left-toolbar')).getAllByRole('button', { hidden: true });
+    expect(toolbarButtons[toolbarButtons.length - 1].getAttribute('aria-label')).toMatch(/^(Light mode|Dark mode|System \(auto\))$/);
+    for (const t of ['Layout Profile', 'Color Palette', 'Mode', 'UI Scale', 'Status Bar Density', 'Sidebar Width']) {
+      expect(screen.getByText(t), t).toBeTruthy();
+    }
+    // the sections keep their order
+    const order = ['Layout Profile', 'Color Palette', 'Mode', 'UI Scale', 'Status Bar Density', 'Sidebar Width'].map((t) => screen.getByText(t));
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, order[i].textContent!).toBeTruthy();
+    }
+    const update = screen.getByText(BANNER);
+    const error = screen.getByText('Could not save.');
+    const base = screen.getByText(/Showing only this project's files/);
+    expect(update.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(error.compareDocumentPosition(base) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

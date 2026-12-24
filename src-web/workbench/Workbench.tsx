@@ -13,13 +13,12 @@ import { RightPanel, RightPanelOverlay } from "@/components/layout/RightPanel";
 import { StatusBar } from "@/components/layout/StatusBar";
 import { ExtendsBanner } from "@/components/layout/ExtendsBanner";
 import { DiskChangeBanner } from "@/components/layout/DiskChangeBanner";
-import { AppUpdatedBanner } from "@/components/layout/AppUpdatedBanner";
-import { FileErrorBanner } from "@/components/layout/FileErrorBanner";
 import { Canvas } from "@/components/canvas/Canvas";
 import { useUiStore, SIDEBAR_WIDTH_PRESETS } from '@/store/uiStore';
 import { saveSettings } from '@/settings/port';
 import { AppearanceDialog } from '@/components/AppearanceDialog';
 import { ExportDialog } from '@/components/ExportDialog';
+import { useFeatures } from '@/workbench/features';
 
 /**
  * The workbench: the menubar, the banners, the panels around the canvas, the status bar, and the dialogs the
@@ -33,6 +32,7 @@ import { ExportDialog } from '@/components/ExportDialog';
  * Key it on the session: a swap then re-registers the panel refs and re-applies the stored panel collapse.
  */
 export function Workbench() {
+  const features = useFeatures();
   const leftPanelRef = useRef<PanelImperativeHandle>(null);
   const rightPanelRef = useRef<PanelImperativeHandle>(null);
 
@@ -72,8 +72,7 @@ export function Workbench() {
       <ReactFlowProvider>
         <div className="flex h-full flex-col">
           <TopMenubar />
-          <AppUpdatedBanner />
-          <FileErrorBanner />
+          {features.Banners && <features.Banners />}
           <ExtendsBanner />
           <DiskChangeBanner />
           {/* Named panels: the group remembers the layout of each set of panels it has had, so the

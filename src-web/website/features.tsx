@@ -3,10 +3,13 @@ import { useOpenStore } from '@/shell/openStore';
 import { useUiStore } from '@/store/uiStore';
 import { OpenRecentItems } from './OpenRecentItems';
 import { registryFeature } from './registryFeature';
+import { AccountSegment } from './AccountSegment';
+import { ThemeToggle } from './ThemeToggle';
+import { AppearanceLook } from './AppearanceLook';
+import { WebsiteBanners } from './Banners';
 
 /**
  * Everything the website adds to the workbench. A host page provides none of it.
- * (The account segment, the banners, the theme toggle and Appearance's look join it as they leave the workbench.)
  */
 export const websiteFeatures: WorkbenchFeatures = {
   open: () => useOpenStore.getState().open(),
@@ -14,4 +17,8 @@ export const websiteFeatures: WorkbenchFeatures = {
   save: (session) => session.file.getState().save(),
   openTemplates: () => useUiStore.getState().openTemplatePickerDialog(),
   registry: registryFeature,
+  AccountSegment,
+  ThemeToggle,
+  AppearanceLook,
+  Banners: WebsiteBanners,
 };

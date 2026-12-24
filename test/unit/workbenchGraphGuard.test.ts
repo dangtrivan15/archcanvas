@@ -2,19 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, dirname, resolve } from 'node:path';
 
-// The workbench is one component, mounted by the website's App today and by a host page's box later. A host page has no
-// `src-web/shell/`: that folder is the website's page (its start screen, its recents, its registry polling). So nothing
-// the workbench reaches may import from `shell/`. The list below is every edge that still does; the tasks that move the
-// website-only UI out of the workbench remove its entries, and the list goes when it is empty.
+// The workbench is one component, mounted by the website's App today and by a host page's box later. A host page has
+// neither `src-web/shell/` (the website's page: its start screen, its recents, its registry polling) nor
+// `src-web/website/` (what the website adds to the workbench through its features). So nothing the workbench
+// reaches may import from either, and there are no exceptions.
 const ROOT = join(__dirname, '..', '..');
 const SRC = join(ROOT, 'src-web');
 
 const ROOTS = ['src-web/workbench/Workbench.tsx', 'src-web/components/hooks/useAppKeyboard.ts'];
-
-/** `'<importer> -> <shell module>'`, one per edge from the workbench's graph into the shell. */
-const ALLOWED_SHELL_EDGES: string[] = [
-  'src-web/components/layout/FileErrorBanner.tsx -> src-web/shell/openStore.ts',
-];
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -47,44 +42,45 @@ function importsOf(from: string, source: string): string[] {
 }
 
 const inShell = (f: string) => f.startsWith('src-web/shell/');
+const inWebsite = (f: string) => f.startsWith('src-web/website/');
+/** A module the workbench must not reach. */
+const forbidden = (f: string) => inShell(f) || inWebsite(f);
 
-/** Walk from the roots through non-shell modules. A shell module is recorded as an edge's end, and not walked into. */
+/** Walk from the roots through allowed modules. A forbidden module is recorded as an edge's end, and not walked into. */
 function graph(read: (f: string) => string = (f) => readFileSync(join(ROOT, f), 'utf8')) {
   const reached = new Set<string>();
-  const shellEdges: string[] = [];
+  const forbiddenEdges: string[] = [];
   const queue = [...ROOTS];
   while (queue.length) {
     const f = queue.pop()!;
     if (reached.has(f)) continue;
     reached.add(f);
     for (const to of importsOf(f, read(f))) {
-      if (inShell(to)) shellEdges.push(`${f} -> ${to}`);
+      if (forbidden(to)) forbiddenEdges.push(`${f} -> ${to}`);
       else queue.push(to);
     }
   }
-  return { reached, shellEdges: [...new Set(shellEdges)] };
+  return { reached, forbiddenEdges: [...new Set(forbiddenEdges)] };
 }
 
-const { reached, shellEdges } = graph();
+const { reached, forbiddenEdges } = graph();
 
 describe('the workbench import graph', () => {
   it('starts from modules that exist', () => {
     for (const r of ROOTS) expect(FILES.has(r), r).toBe(true);
   });
 
-  it('reaches the shell only through the listed edges', () => {
-    const unlisted = shellEdges.filter((e) => !ALLOWED_SHELL_EDGES.includes(e));
-    expect(unlisted).toEqual([]);
+  it('never reaches `src-web/shell/`', () => {
+    expect(forbiddenEdges.filter((e) => inShell(e.split(' -> ')[1]))).toEqual([]);
   });
 
-  it('lists only edges that still exist, so a fixed edge is removed from the list', () => {
-    const gone = ALLOWED_SHELL_EDGES.filter((e) => !shellEdges.includes(e));
-    expect(gone).toEqual([]);
+  it('never reaches `src-web/website/`, so the workbench never imports the website\'s side', () => {
+    expect(forbiddenEdges.filter((e) => inWebsite(e.split(' -> ')[1]))).toEqual([]);
   });
 
   it('never reaches the shell modules that hold the current session, directly', () => {
     const direct = ['currentSession.ts', 'CurrentSessionProvider.tsx', 'windowHooks.ts'].map((n) => `src-web/shell/${n}`);
-    expect(shellEdges.filter((e) => direct.some((d) => e.endsWith(` -> ${d}`)))).toEqual([]);
+    expect(forbiddenEdges.filter((e) => direct.some((d) => e.endsWith(` -> ${d}`)))).toEqual([]);
   });
 });
 
@@ -94,8 +90,8 @@ describe('the graph walker', () => {
     expect(reached.size).toBeGreaterThanOrEqual(250);
   });
 
-  it('stops at a shell module and does not walk into it', () => {
-    expect([...reached].filter(inShell)).toEqual([]);
+  it('stops at a shell or website module and does not walk into it', () => {
+    expect([...reached].filter(forbidden)).toEqual([]);
   });
 
   it('catches a single-line, a multi-line, a type-only, a re-export and a dynamic import of a shell module', () => {
@@ -122,13 +118,18 @@ describe('the graph walker', () => {
     expect(importsOf('src-web/workbench/Fixture.tsx', source)).toEqual([]);
   });
 
-  it('flags a shell edge added to a reachable module', () => {
+  it('flags a shell edge or a website edge added to a reachable module', () => {
     const target = 'src-web/components/layout/RightPanel.tsx';
     expect(reached.has(target)).toBe(true);
     const read = (f: string) => {
       const real = readFileSync(join(ROOT, f), 'utf8');
       return f === target ? `import { useOpenStore } from '@/shell/openStore';\n${real}` : real;
     };
-    expect(graph(read).shellEdges).toContain(`${target} -> src-web/shell/openStore.ts`);
+    expect(graph(read).forbiddenEdges).toContain(`${target} -> src-web/shell/openStore.ts`);
+    const readWebsite = (f: string) => {
+      const real = readFileSync(join(ROOT, f), 'utf8');
+      return f === target ? `import { websiteFeatures } from '@/website/features';\n${real}` : real;
+    };
+    expect(graph(readWebsite).forbiddenEdges).toContain(`${target} -> src-web/website/features.tsx`);
   });
 });
