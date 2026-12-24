@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
-import { createSession, defaultSession, type Session } from '@/session';
+import type { Session } from '@/session';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
@@ -10,7 +10,7 @@ import { NodeDetailPanel } from '@/components/panels/NodeDetailPanel';
 import { NotesTab } from '@/components/panels/NotesTab';
 import { CreateSubsystemDialog } from '@/components/CreateSubsystemDialog';
 import { InstalledTab } from '@/components/registry/InstalledTab';
-import { renderInSession } from '../../helpers/session';
+import { createTestSession, renderInSession } from '../../helpers/session';
 
 const fsWith = (projectName: string, nodeId: string, nodeName: string) => {
   const fs = new InMemoryFileSystem();
@@ -30,6 +30,7 @@ const nodeOf = (s: Session, canvasId: string, id: string) =>
 
 const nodeProp = (id: string, displayName: string) => ({ id, type: 'compute/service', displayName }) as InlineNode;
 
+let A: Session;
 let B: Session;
 let bFs: InMemoryFileSystem;
 
@@ -39,16 +40,16 @@ async function open(session: Session, fs: InMemoryFileSystem, viewOnly = false) 
 
 beforeEach(async () => {
   cleanup();
-  // A (the default session) holds another project, a different node and another current canvas.
-  await open(defaultSession(), fsWith('Project A', 'a-node', 'A Node'));
-  defaultSession().navigation.setState({ currentCanvasId: 'a-elsewhere' } as never);
-  B = createSession();
+  // A, the other session, holds another project, a different node and another current canvas.
+  A = createTestSession();
+  await open(A, fsWith('Project A', 'a-node', 'A Node'));
+  A.navigation.setState({ currentCanvasId: 'a-elsewhere' } as never);
+  B = createTestSession();
   bFs = fsWith('Project B', 'b-node', 'B Node');
 });
 
 afterEach(() => {
   cleanup();
-  B.dispose?.();
 });
 
 describe('panels write through the session in context', () => {
@@ -60,8 +61,8 @@ describe('panels write through the session in context', () => {
     fireEvent.change(input, { target: { value: 'B Renamed' } });
     fireEvent.blur(input);
     expect(nodeOf(B, ROOT_CANVAS_KEY, 'b-node')?.displayName).toBe('B Renamed');
-    expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'a-node')?.displayName).toBe('A Node');
-    expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
+    expect(nodeOf(A, ROOT_CANVAS_KEY, 'a-node')?.displayName).toBe('A Node');
+    expect(nodeOf(A, ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
   });
 
   it('a note saved in B lands in B', async () => {
@@ -71,14 +72,14 @@ describe('panels write through the session in context', () => {
     fireEvent.change(screen.getByPlaceholderText('Note content...'), { target: { value: 'b note' } });
     fireEvent.click(screen.getByText('Save'));
     expect(nodeOf(B, ROOT_CANVAS_KEY, 'b-node')?.notes?.map((n) => n.content)).toEqual(['b note']);
-    expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'a-node')?.notes).toBeUndefined();
-    expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
+    expect(nodeOf(A, ROOT_CANVAS_KEY, 'a-node')?.notes).toBeUndefined();
+    expect(nodeOf(A, ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
   });
 
   it('with A view-only and B writable, a panel edit lands in B and A stays unchanged', async () => {
-    await open(defaultSession(), fsWith('Project A', 'a-node', 'A Node'), true);
+    await open(A, fsWith('Project A', 'a-node', 'A Node'), true);
     await open(B, bFs);
-    expect(defaultSession().canEdit().ok).toBe(false);
+    expect(A.canEdit().ok).toBe(false);
     expect(B.canEdit().ok).toBe(true);
     renderInSession(<NodeDetailPanel node={nodeProp('b-node', 'B Node')} nodeDef={undefined} canvasId={ROOT_CANVAS_KEY} />, B);
     fireEvent.click(screen.getByText('B Node'));
@@ -86,8 +87,8 @@ describe('panels write through the session in context', () => {
     fireEvent.change(input, { target: { value: 'B Edited' } });
     fireEvent.blur(input);
     expect(nodeOf(B, ROOT_CANVAS_KEY, 'b-node')?.displayName).toBe('B Edited');
-    expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'a-node')?.displayName).toBe('A Node');
-    expect(nodeOf(defaultSession(), ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
+    expect(nodeOf(A, ROOT_CANVAS_KEY, 'a-node')?.displayName).toBe('A Node');
+    expect(nodeOf(A, ROOT_CANVAS_KEY, 'b-node')).toBeUndefined();
   });
 });
 
@@ -108,7 +109,7 @@ describe('CreateSubsystemDialog acts on the session in context', () => {
     typeName('Billing');
     fireEvent.click(screen.getByTestId('subsystem-create-btn'));
     await waitFor(() => expect(B.file.getState().getCanvas('billing')).toBeDefined());
-    expect(defaultSession().file.getState().getCanvas('billing')).toBeUndefined();
+    expect(A.file.getState().getCanvas('billing')).toBeUndefined();
   });
 });
 
@@ -118,7 +119,7 @@ describe('InstalledTab reloads through the session in context', () => {
     const reloadB = vi.fn();
     const reloadA = vi.fn();
     B.types.setState({ reloadProjectLocal: reloadB } as never);
-    defaultSession().types.setState({ reloadProjectLocal: reloadA } as never);
+    A.types.setState({ reloadProjectLocal: reloadA } as never);
     renderInSession(<InstalledTab />, B);
     fireEvent.click(screen.getByText('Reload'));
     expect(reloadB).toHaveBeenCalledTimes(1);

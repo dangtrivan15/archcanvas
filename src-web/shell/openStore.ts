@@ -1,5 +1,4 @@
 import { createStore, useStore, type StoreApi } from 'zustand';
-import type { BoundStore } from '../session/bridge';
 import type { Session } from '../session';
 import type { FilePicker } from '../platform/filePicker';
 import { createFilePicker, isDirectoryPickerSupported } from '../platform/filePicker';
@@ -572,6 +571,12 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
 // before it is honoured, and nothing runs at import.
 let built: StoreApi<OpenStoreState> | undefined;
 const openApi = (): StoreApi<OpenStoreState> => (built ??= buildOpenStore());
+
+/** A store hook, `useX()` or `useX(selector)`, with the store's API attached as statics. */
+type BoundStore<T> = {
+  (): T;
+  <U>(selector: (state: T) => U): U;
+} & StoreApi<T>;
 
 function useBoundOpenStore(selector?: (state: OpenStoreState) => unknown) {
   return useStore(openApi(), selector ?? ((state: OpenStoreState) => state));

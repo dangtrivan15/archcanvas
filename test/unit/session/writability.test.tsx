@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { createSession, defaultSession, SessionProvider, type Session } from '@/session';
+import { createSession, SessionProvider, type Session } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource, VIEW_ONLY_TEXT, type ProjectSource } from '@/platform/projectSource';
 import type { GatedFileSystem } from '@/platform/writeGate';
@@ -271,32 +271,28 @@ describe('the session write gate', () => {
   it('two sessions save independently: the view-only one refuses, the writable one writes', async () => {
     const a = make();
     const b = make();
+    // A third session, view-only: a save that asked it, not its own session, would refuse B.
+    const c = make();
     const copy = new Folder('Copy');
     const beta = new Folder('Beta');
     await a.file.getState().openProject(copyOf(copy));
     await b.file.getState().openProject(memorySource(beta));
+    await c.file.getState().openProject(copyOf(new Folder('Other')));
+    expect(c.canEdit().ok).toBe(false);
     await vi.waitFor(async () => expect(await beta.exists(LOCK)).toBe(true));
     copy.writes.length = 0;
     beta.writes.length = 0;
     for (const s of [a, b]) s.file.getState().markDirty(ROOT_CANVAS_KEY);
 
-    // The default session is view-only for the test: a save that asked it, not its own session, would refuse B.
-    const dflt = defaultSession().file;
-    const before = dflt.getState().source;
-    try {
-      dflt.setState({ source: copyOf(new Folder('Other')) });
-      await a.file.getState().save();
-      // A asked its own session and tried nothing: no refused write, no error banner.
-      expect(copy.writes).toEqual([]);
-      expect(gateOf(a).refused).toEqual([]);
-      expect(a.file.getState().error).toBeNull();
-      await b.file.getState().save();
-    } finally {
-      dflt.setState({ source: before });
-    }
+    await a.file.getState().save();
+    await b.file.getState().save();
     expect(beta.writes.length).toBeGreaterThan(0);
-    expect(a.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
     expect(b.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(false);
+    // A asked its own session and tried nothing: no refused write, no error banner.
+    expect(copy.writes).toEqual([]);
+    expect(gateOf(a).refused).toEqual([]);
+    expect(a.file.getState().error).toBeNull();
+    expect(a.file.getState().dirtyCanvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 });
 
@@ -336,27 +332,33 @@ describe('session.canEdit', () => {
   it('answers per session', async () => {
     const a = make();
     const b = make();
+    // A third session, view-only like A: B's answers come from neither.
+    const c = make();
     await a.file.getState().openProject(copyOf(new Folder('Copy')));
     await b.file.getState().openProject(memorySource(new Folder('Beta')));
+    await c.file.getState().openProject(copyOf(new Folder('Other')));
     b.diskSync.setState({ readOnly: new Map([[ROOT_CANVAS_KEY, issue]]) });
 
-    expect(a.canEdit()).toEqual({ ok: false, reason: 'project-view-only' });
     expect(b.canEdit()).toEqual({ ok: true });
     expect(b.canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: false, reason: 'canvas-unreadable' });
+    expect(a.canEdit()).toEqual({ ok: false, reason: 'project-view-only' });
     expect(a.canEdit('svc')).toEqual({ ok: false, reason: 'project-view-only' });
-    expect(defaultSession().canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: true });
+    expect(c.canEdit(ROOT_CANVAS_KEY)).toEqual({ ok: false, reason: 'project-view-only' });
   });
 
   it('useProjectWritable answers for the session in context, and follows its source', async () => {
     const s = make();
+    // Another session, view-only: once S is writable, an answer read from it would still be no.
+    const other = make();
     await s.file.getState().openProject(copyOf(new Folder('Copy')));
+    await other.file.getState().openProject(copyOf(new Folder('Other')));
     const wrapper = ({ children }: { children: ReactNode }) => <SessionProvider session={s}>{children}</SessionProvider>;
 
     const { result } = renderHook(() => useProjectWritable(), { wrapper });
     expect(result.current).toBe(false);
-    expect(defaultSession().canEdit().ok).toBe(true);
 
     act(() => s.file.setState({ source: memorySource(new Folder('Beta')) }));
     expect(result.current).toBe(true);
+    expect(other.canEdit().ok).toBe(false);
   });
 });

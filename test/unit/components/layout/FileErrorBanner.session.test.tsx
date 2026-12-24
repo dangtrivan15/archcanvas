@@ -1,18 +1,14 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { screen, fireEvent, cleanup } from '@testing-library/react';
-import { createSession, defaultSession } from '@/session';
 import { FileErrorBanner } from '@/components/layout/FileErrorBanner';
-import { renderInSession } from '../../../helpers/session';
+import { createTestSession, renderInSession } from '../../../helpers/session';
 
-afterEach(() => {
-  cleanup();
-  defaultSession().file.setState({ error: null });
-});
+afterEach(cleanup);
 
 describe('FileErrorBanner acts on the session in context', () => {
-  it('Dismiss clears the provider session error and leaves the default one', () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('Dismiss clears the provider session error and leaves the other one', () => {
+    const a = createTestSession();
+    const b = createTestSession();
     a.file.setState({ error: 'alpha failed' });
     b.file.setState({ error: 'beta failed' });
 

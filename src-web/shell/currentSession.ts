@@ -1,13 +1,13 @@
 // The one place that holds, and replaces, the website's session. Every shell module asks here for the
 // session it acts on, and a shell that starts a fresh session for each open swaps it here.
-import { createSession, defaultSession, startSessionWatchers, type Session } from '@/session';
+import { createSession, startSessionWatchers, type Session } from '@/session';
 
 let current: Session | undefined;
 const listeners = new Set<(session: Session) => void>();
 
 /** The website's current session. Built bare (no types load, no watchers) on its first read. */
 export function currentSession(): Session {
-  current ??= defaultSession();
+  current ??= createSession();
   return current;
 }
 

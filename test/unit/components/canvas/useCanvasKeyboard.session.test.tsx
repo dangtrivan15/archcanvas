@@ -1,15 +1,14 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, cleanup } from '@testing-library/react';
-import { createSession, defaultSession } from '@/session';
 import { useCanvasKeyboard } from '@/components/canvas/hooks/useCanvasKeyboard';
-import { wrapperFor } from '../../../helpers/session';
+import { createTestSession, wrapperFor } from '../../../helpers/session';
 
 afterEach(cleanup);
 
 describe('useCanvasKeyboard acts on the session in context', () => {
-  it('Ctrl+Z undoes in the provider session, not the default one', () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('Ctrl+Z undoes in the provider session, not the other one', () => {
+    const a = createTestSession();
+    const b = createTestSession();
     const undoA = vi.fn();
     const undoB = vi.fn();
     a.history.setState({ undo: undoA } as never);

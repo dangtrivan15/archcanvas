@@ -1,16 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { createSession, defaultSession } from '@/session';
+import type { Session } from '@/session';
 import { useCanvasInteractions } from '@/components/canvas/hooks/useCanvasInteractions';
-import { wrapperFor } from '../../../helpers/session';
+import { createTestSession, wrapperFor } from '../../../helpers/session';
 
-const select = (s: ReturnType<typeof createSession>, ...ids: string[]) =>
+const select = (s: Session, ...ids: string[]) =>
   s.canvas.setState({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() });
 
 describe('useCanvasInteractions acts on the session in context', () => {
-  it('a pane click clears the provider session selection, not the default one', () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('a pane click clears the provider session selection, not the other one', () => {
+    const a = createTestSession();
+    const b = createTestSession();
     select(a, 'x');
     select(b, 'y');
 
@@ -22,8 +22,8 @@ describe('useCanvasInteractions acts on the session in context', () => {
   });
 
   it('selecting a node by click goes to the provider session', () => {
-    const a = defaultSession();
-    const b = createSession();
+    const a = createTestSession();
+    const b = createTestSession();
     select(a, 'x');
     const { result } = renderHook(() => useCanvasInteractions(), { wrapper: wrapperFor(b) });
     result.current.onNodeClick({ shiftKey: false, metaKey: false, ctrlKey: false } as React.MouseEvent, { id: 'n', position: { x: 0, y: 0 }, data: {} } as never);
@@ -32,8 +32,8 @@ describe('useCanvasInteractions acts on the session in context', () => {
   });
 
   it('the same callback acts on the new session after the provider swaps it', () => {
-    const b = createSession();
-    const c = createSession();
+    const b = createTestSession();
+    const c = createTestSession();
     select(b, 'y');
     select(c, 'z');
     let current = b;

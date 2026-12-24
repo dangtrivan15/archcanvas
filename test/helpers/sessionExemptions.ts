@@ -1,37 +1,5 @@
-// Which tests may reach the default session (TEST_EXEMPT), and which reach the website's session through
-// the shell (SHELL_TESTS). The session reach guard reads both lists. The codemod
-// (scripts/codemods/tests-to-sessions.ts) reads TEST_EXEMPT only. The probe config (vitest.config.probe.ts)
-// excludes TEST_EXEMPT only, because under the probe the website's session is its own and SHELL_TESTS files
-// run there. Phase 6 empties TEST_EXEMPT along with the statics; SHELL_TESTS outlives Phase 6, since shell
-// code still acts on the website's session.
-
-/**
- * Tests that keep the default session until Phase 6, because the default session, or text that names
- * it, is what they test. Each entry must still reach it, so a converted file leaves the list.
- */
-export const TEST_EXEMPT: readonly string[] = [
-  'test/unit/sessionReachGuard.test.ts', // the guard: its patterns are string literals
-  'test/unit/codemods/testsToSessions.test.ts', // the codemod's fixtures are test source that holds the patterns
-  'test/unit/session/bridge.test.tsx', // tests the bridge that defines the default session
-  'test/unit/session/importOrder-storeFirst.test.ts', // the import order of a store module and the session modules is the test
-  'test/unit/session/importOrder-sessionFirst.test.ts', // the same, the other way round
-  'test/unit/session/writability.test.tsx', // sets the default view-only to prove a session asks itself
-  // Two-session tests whose session A is the default on purpose: a write that falls back lands in A.
-  'test/components/canvas/UnavailableCanvas.session.test.tsx', // A is the default
-  'test/components/panels/panels.session.test.tsx', // A is the default
-  'test/unit/components/canvas/useCanvasInteractions.session.test.tsx', // A is the default
-  'test/unit/components/canvas/useCanvasKeyboard.session.test.tsx', // A is the default
-  'test/unit/components/canvas/useCanvasNavigation.session.test.tsx', // A is the default
-  'test/unit/components/canvas/useCanvasRenderer.session.test.tsx', // A is the default
-  'test/unit/components/canvas/useLateTypesRefit.session.test.tsx', // A is the default
-  'test/unit/components/canvas/ZoneMoveDialog.session.test.tsx', // A is the default
-  'test/unit/components/layout/checkForUpdatesFromMenu.session.test.ts', // A is the default
-  'test/unit/components/layout/FileErrorBanner.session.test.tsx', // A is the default
-  'test/unit/components/layout/NodeTypeOverlay.session.test.tsx', // A is the default
-  'test/unit/components/layout/TopMenubar.session.test.tsx', // A is the default
-  'test/unit/components/shared/CommandPalette.session.test.tsx', // A is the default
-  'test/unit/hooks/useAppKeyboard.session.test.tsx', // A is the default
-];
+// Which tests reach the website's session through the shell (SHELL_TESTS), and the shell entry points they
+// call (SHELL_ENTRY). The session reach guard reads both. Every other test acts on a session it made or was given.
 
 /**
  * Tests of shell code, which acts on the website's session: they reach that session the way the shell does,

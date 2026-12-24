@@ -1,10 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { createSession, defaultSession } from '@/session';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import { serializeCanvas } from '@/storage/yamlCodec';
-import { wrapperFor } from '../../../helpers/session';
+import { createTestSession, wrapperFor } from '../../../helpers/session';
 
 type Pos = { x: number; y: number };
 const pendingRuns: Array<{ resolve: (m: Map<string, Pos>) => void }> = [];
@@ -19,9 +18,9 @@ vi.mock('@/core/layout/placement', async (importOriginal) => {
 import { useCanvasRenderer } from '@/components/canvas/hooks/useCanvasRenderer';
 
 describe('useCanvasRenderer writes placement to the session in context', () => {
-  it('fills the provider session placement and leaves the default session empty', async () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('fills the provider session placement and leaves the other session empty', async () => {
+    const a = createTestSession();
+    const b = createTestSession();
     const fs = new InMemoryFileSystem();
     fs.seed({
       'archcanvas/main.yaml': serializeCanvas({

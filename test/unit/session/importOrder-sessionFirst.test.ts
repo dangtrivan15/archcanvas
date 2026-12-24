@@ -1,11 +1,18 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, onTestFinished } from 'vitest';
+import { createElement, type ReactNode } from 'react';
+import { renderHook } from '@testing-library/react';
 // The order of these two imports is the test: the session modules load before any store module.
-import { createSession } from '@/session';
+// The wrapper is built here: the test helpers import the session modules, which would change that order.
+import { createSession, SessionProvider } from '@/session';
 import { useToolStore } from '@/store/toolStore';
 
 describe('module order: session first', () => {
   it('the store hook and createSession both work', () => {
-    expect(useToolStore.getState().mode).toBe('select');
-    expect(createSession().tool).toBeDefined();
+    const session = createSession();
+    onTestFinished(() => session.dispose());
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(SessionProvider, { session, children });
+    const { result } = renderHook(() => useToolStore((t) => t.mode), { wrapper });
+    expect(result.current).toBe('select');
+    expect(session.tool).toBeDefined();
   });
 });

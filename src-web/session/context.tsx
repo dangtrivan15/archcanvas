@@ -1,6 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { Session } from './session';
-import { defaultSession } from './bridge';
 
 const SessionContext = createContext<Session | null>(null);
 
@@ -9,8 +8,10 @@ export function SessionProvider({ session, children }: { session: Session; child
   return <SessionContext value={session}>{children}</SessionContext>;
 }
 
-/** The nearest provider's session, or the default session outside any provider. */
+/** The nearest provider's session. It throws outside any provider, and so does every session store hook. */
 // eslint-disable-next-line react-refresh/only-export-components -- the hook belongs with its provider; an edit here reloads the page
 export function useSession(): Session {
-  return useContext(SessionContext) ?? defaultSession();
+  const session = useContext(SessionContext);
+  if (!session) throw new Error('No session here: render this inside a <SessionProvider>.');
+  return session;
 }

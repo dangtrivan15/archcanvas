@@ -1,13 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { createSession, defaultSession } from '@/session';
 import { useLateTypesRefit } from '@/components/canvas/hooks/useLateTypesRefit';
-import { wrapperFor } from '../../../helpers/session';
+import { createTestSession, wrapperFor } from '../../../helpers/session';
 
 describe('useLateTypesRefit watches the session in context', () => {
-  it('refits when the provider session types arrive, not when the default session types do', () => {
-    const a = defaultSession();
-    const b = createSession();
+  it('refits when the provider session types arrive, not when the other session types do', () => {
+    const a = createTestSession();
+    const b = createTestSession();
     a.types.setState({ status: 'loading' });
     b.types.setState({ status: 'loading' });
     const refit = vi.fn();
