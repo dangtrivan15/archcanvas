@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { screen, cleanup, fireEvent, renderHook } from '@testing-library/react';
+import { screen, cleanup, fireEvent, renderHook, act } from '@testing-library/react';
 import { TopMenubar } from '@/components/layout/TopMenubar';
+import { LeftToolbar } from '@/components/layout/LeftToolbar';
+import { StatusBar } from '@/components/layout/StatusBar';
+import { RightPanel } from '@/components/layout/RightPanel';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { useUiStore } from '@/store/uiStore';
+import { computeEffectiveUpdateCount } from '@/store/registryStore';
+import { useRegistryStatusStore } from '@/shell/registryService';
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
@@ -71,5 +78,63 @@ describe('the palette and the features', () => {
     renderInSession(<CommandPalette open onClose={() => {}} />, session);
     const options = paletteTitles();
     for (const t of ['Open…', 'Save', 'New from Template…']) expect(has(options, t), t).toBe(true);
+  });
+});
+
+describe('the registry and the features', () => {
+  const REGISTRY_UPDATES = new Map([['a/x', '2.0.0'], ['a/y', '2.0.0'], ['a/z', '2.0.0']]);
+
+  beforeEach(() => {
+    useUiStore.setState({ rightPanelCollapsed: false, rightPanelMode: 'registry' } as never);
+    session.types.setState({ availableUpdates: REGISTRY_UPDATES } as never);
+    useRegistryStatusStore.setState({ pinnedVersions: new Map([['a/z', '2.0.0']]), remoteStatus: 'unknown' });
+  });
+  afterEach(() => {
+    useUiStore.setState({ rightPanelMode: 'properties' } as never);
+    session.types.setState({ availableUpdates: new Map() } as never);
+    useRegistryStatusStore.setState({ pinnedVersions: new Map(), remoteStatus: 'unknown' });
+  });
+
+  it('(e) with no features, there is no Registry menu, toolbar tool, status indicator or registry panel', () => {
+    renderInSession(
+      <TooltipProvider>
+        <TopMenubar />
+        <LeftToolbar />
+        <StatusBar />
+        <RightPanel />
+      </TooltipProvider>,
+      session,
+      { features: {} },
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Registry' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Open Registry/ })).toBeNull();
+    expect(screen.queryByTestId('registry-indicator')).toBeNull();
+    expect(screen.queryByTestId('tab-installed')).toBeNull();
+    // In 'registry' mode with no registry, the details view shows
+    expect(screen.getByText('Select a node to view its properties.')).toBeTruthy();
+  });
+
+  it("(f) with the website's features, all four are there, the badge counts the undismissed updates, and the dot follows remoteStatus", () => {
+    renderInSession(
+      <TooltipProvider>
+        <TopMenubar />
+        <LeftToolbar />
+        <StatusBar />
+        <RightPanel />
+      </TooltipProvider>,
+      session,
+    );
+    expect(screen.getByRole('menuitem', { name: 'Registry' })).toBeTruthy();
+    const tool = screen.getByRole('button', { name: /^Open Registry/ });
+    expect(tool.textContent).toBe(String(computeEffectiveUpdateCount(REGISTRY_UPDATES, new Map([['a/z', '2.0.0']]))));
+    expect(tool.textContent).toBe('2');
+    expect(screen.getByTestId('registry-indicator')).toBeTruthy();
+    expect(screen.getByTestId('tab-installed')).toBeTruthy();
+
+    expect(screen.getByTestId('registry-status-dot').className).toContain('bg-muted-foreground');
+    act(() => useRegistryStatusStore.setState({ remoteStatus: 'online' }));
+    expect(screen.getByTestId('registry-status-dot').className).toContain('bg-success-foreground');
+    act(() => useRegistryStatusStore.setState({ remoteStatus: 'offline' }));
+    expect(screen.getByTestId('registry-status-dot').className).toContain('bg-destructive');
   });
 });

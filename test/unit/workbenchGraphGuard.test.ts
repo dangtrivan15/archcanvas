@@ -14,12 +14,6 @@ const ROOTS = ['src-web/workbench/Workbench.tsx', 'src-web/components/hooks/useA
 /** `'<importer> -> <shell module>'`, one per edge from the workbench's graph into the shell. */
 const ALLOWED_SHELL_EDGES: string[] = [
   'src-web/components/layout/FileErrorBanner.tsx -> src-web/shell/openStore.ts',
-  'src-web/components/layout/LeftToolbar.tsx -> src-web/shell/registryService.ts',
-  'src-web/components/layout/StatusBar.tsx -> src-web/shell/registryService.ts',
-  'src-web/components/layout/checkForUpdatesFromMenu.ts -> src-web/shell/registryService.ts',
-  'src-web/components/registry/InstalledTab.tsx -> src-web/shell/registryService.ts',
-  'src-web/components/registry/NodeDefDetailView.tsx -> src-web/shell/registryService.ts',
-  'src-web/components/registry/RegistryPanel.tsx -> src-web/shell/registryService.ts',
 ];
 
 function walk(dir: string): string[] {

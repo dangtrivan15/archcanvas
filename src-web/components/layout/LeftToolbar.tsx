@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Tooltip,
@@ -25,8 +25,6 @@ import { spring } from "@/lib/motion";
 import { useToolStore } from "@/store/toolStore";
 import type { ToolMode } from "@/store/toolStore";
 import { useUiStore } from "@/store/uiStore";
-import { useRegistryStore, computeEffectiveUpdateCount } from '@/store/registryStore';
-import { useRegistryStatusStore } from '@/shell/registryService';
 import { useThemeStore } from "@/store/themeStore";
 import { useFileStore } from "@/store/fileStore";
 import { useProjectWritable } from "@/store/editGate";
@@ -36,13 +34,23 @@ import { eventOrigin, useGuest } from "@/guest";
 import { toggleDiffOverlay, refreshDiffAvailability } from "@/session/gitDiff";
 import { useThemeToggler } from "@/components/ui/theme-toggler";
 import { NodeTypeOverlay } from "@/components/layout/NodeTypeOverlay";
+import { useFeatures } from "@/workbench/features";
+
+/** The count on the registry tool: the pending updates, or nothing at zero. */
+function RegistryToolBadge({ useUpdateCount }: { useUpdateCount: () => number }) {
+  const count = useUpdateCount();
+  if (count <= 0) return null;
+  return (
+    <span className="absolute -top-1 -right-1 z-20 flex h-4 w-4 items-center justify-center rounded-full bg-warning text-[9px] font-bold text-warning-foreground ring-1 ring-warning-border">
+      {count}
+    </span>
+  );
+}
 
 export function LeftToolbar() {
   const activeMode = useToolStore((s) => s.mode);
   const rightPanelMode = useUiStore((s) => s.rightPanelMode);
-  const availableUpdates = useRegistryStore((s) => s.availableUpdates);
-  const pinnedVersions = useRegistryStatusStore((s) => s.pinnedVersions);
-  const effectiveUpdateCount = computeEffectiveUpdateCount(availableUpdates, pinnedVersions);
+  const features = useFeatures();
   const diffEnabled = useDiffStore((s) => s.enabled);
   const diffAvailable = useDiffStore((s) => s.available);
   const session = useSession();
@@ -139,7 +147,7 @@ export function LeftToolbar() {
     shortcut: string;
     mode?: ToolMode;
     active?: boolean;
-    badge?: number;
+    badge?: ReactNode;
     tooltipSide?: 'right' | 'top';
     /** Changes the project, so a view-only project doesn't show it. */
     edits?: boolean;
@@ -177,14 +185,18 @@ export function LeftToolbar() {
       shortcut: "⌘K",
       onClick: () => sendToCanvas(session, { type: 'open-palette' }),
     },
-    {
-      icon: Library,
-      label: "Open Registry",
-      shortcut: "⌘⇧R",
-      active: rightPanelMode === 'registry',
-      badge: effectiveUpdateCount > 0 ? effectiveUpdateCount : undefined,
-      onClick: () => useUiStore.getState().openRegistryPanel(),
-    },
+    ...(features.registry
+      ? [
+          {
+            icon: Library,
+            label: "Open Registry",
+            shortcut: "⌘⇧R",
+            active: rightPanelMode === 'registry',
+            badge: <RegistryToolBadge useUpdateCount={features.registry.useUpdateCount} />,
+            onClick: () => useUiStore.getState().openRegistryPanel(),
+          },
+        ]
+      : []),
     {
       icon: LayoutGrid,
       label: "Auto Layout",
@@ -271,11 +283,7 @@ export function LeftToolbar() {
                       <div className="absolute inset-0 rounded-md bg-accent" />
                     ))}
                     <Icon className="relative z-10 h-4 w-4" style={isActive ? { color: 'var(--color-accent-foreground)' } : undefined} />
-                    {badge !== undefined && badge > 0 && (
-                      <span className="absolute -top-1 -right-1 z-20 flex h-4 w-4 items-center justify-center rounded-full bg-warning text-[9px] font-bold text-warning-foreground ring-1 ring-warning-border">
-                        {badge}
-                      </span>
-                    )}
+                    {badge}
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side={tooltipSide ?? "right"}>

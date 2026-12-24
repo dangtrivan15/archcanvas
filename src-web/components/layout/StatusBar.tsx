@@ -8,8 +8,6 @@ import { useCanvasStore } from "@/store/canvasStore";
 import { useDiskSyncStore } from "@/store/diskSyncStore";
 import { unloadableRefs } from "@/store/diskSyncRefs";
 import { useDiffStore } from "@/store/diffStore";
-import { useRegistryStore, computeEffectiveUpdateCount } from "@/store/registryStore";
-import { useRegistryStatusStore } from "@/shell/registryService";
 import { usePinActionStore } from "@/store/pinActionStore";
 import { useUiStore } from "@/store/uiStore";
 import { useValidationStore } from "@/store/validationStore";
@@ -18,8 +16,8 @@ import { isKeycloakConfigured } from '@/core/auth/config';
 import { useThemeStore } from "@/store/themeStore";
 import type { StatusBarDensity } from "@/core/theme/layoutProfiles";
 import { ExtendsIndicator } from "@/components/layout/ExtendsIndicator";
-import { Layers, AlertTriangle, ArrowLeftRight } from "lucide-react";
 import { duration, ease } from "@/lib/motion";
+import { useFeatures } from "@/workbench/features";
 import { version } from '../../../package.json';
 
 /** Per-density visual configuration for the status bar. */
@@ -36,6 +34,7 @@ const DENSITY_CONFIG: Record<StatusBarDensity, {
 
 export function StatusBar() {
   const session = useSession();
+  const features = useFeatures();
   const currentCanvasId = useNavigationStore((s) => s.currentCanvasId);
   const breadcrumb = useNavigationStore((s) => s.breadcrumb);
   const dirtyCanvases = useFileStore((s) => s.dirtyCanvases);
@@ -55,17 +54,6 @@ export function StatusBar() {
   const pinError = usePinActionStore((s) => s.error);
   const dismissPinError = usePinActionStore((s) => s.dismiss);
 
-  // Registry metadata
-  const builtinCount = useRegistryStore((s) => s.builtinCount);
-  const projectLocalCount = useRegistryStore((s) => s.projectLocalCount);
-  const hasOverrides = useRegistryStore((s) => s.overrides.length > 0);
-  const hasErrors = useRegistryStore((s) => s.loadErrors.length > 0);
-  const availableUpdates = useRegistryStore((s) => s.availableUpdates);
-  const pinnedVersions = useRegistryStatusStore((s) => s.pinnedVersions);
-  const effectiveUpdateCount = computeEffectiveUpdateCount(availableUpdates, pinnedVersions);
-  const remoteStatus = useRegistryStatusStore((s) => s.remoteStatus);
-  const communityTotalCount = useRegistryStatusStore((s) => s.communityTotalCount);
-  const openRegistryPanel = useUiStore((s) => s.openRegistryPanel);
   const openValidationPanel = useUiStore((s) => s.openValidationPanel);
   const validationSummary = useValidationStore((s) => s.report?.summary);
   const { isAuthenticated, username } = useAuthStore();
@@ -246,44 +234,7 @@ export function StatusBar() {
             </motion.button>
           )}
         </AnimatePresence>
-        <button
-          data-testid="registry-indicator"
-          onClick={() => openRegistryPanel()}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-accent/50 pressable cursor-pointer"
-          title={`${builtinCount} built-in${projectLocalCount > 0 ? ` + ${projectLocalCount} project` : ''} types`}
-        >
-          <Layers className="size-3" />
-          <span
-            data-testid="registry-status-dot"
-            className={`inline-block w-2 h-2 rounded-full ${
-              remoteStatus === 'online' ? 'bg-success-foreground' :
-              remoteStatus === 'offline' ? 'bg-destructive' :
-              remoteStatus === 'checking' ? 'bg-warning-foreground' :
-              'bg-muted-foreground'
-            }`}
-          />
-          <span>{builtinCount}{projectLocalCount > 0 && ` + ${projectLocalCount}`} types</span>
-          {remoteStatus === 'online' && communityTotalCount > 0 && (
-            <span>· {communityTotalCount} community</span>
-          )}
-          {hasOverrides && <ArrowLeftRight className="size-3 text-warning-foreground" />}
-          {hasErrors && <AlertTriangle className="size-3 text-destructive" />}
-          <AnimatePresence>
-            {effectiveUpdateCount > 0 && (
-              <motion.span
-                data-testid="nodedef-updates-badge"
-                initial={prefersReduced ? false : { opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={prefersReduced ? undefined : { opacity: 0, scale: 0.95 }}
-                transition={{ duration: duration.normal, ease: ease.out }}
-                className="rounded bg-warning px-1 py-0.5 text-warning-foreground font-medium"
-                title="Community NodeDef updates available"
-              >
-                Updates ({effectiveUpdateCount})
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </button>
+        {features.registry && <features.registry.StatusSegment />}
         {isAuthenticated && username && keycloakEnabled && (
           <span className="rounded bg-indicator/10 px-1.5 py-0.5 font-mono text-foreground">
             @{username}

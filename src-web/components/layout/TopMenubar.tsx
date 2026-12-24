@@ -14,10 +14,8 @@ import { useSession, sendToCanvas } from "@/session";
 import { useFileStore } from "@/store/fileStore";
 import { useUiStore } from "@/store/uiStore";
 import { useProjectWritable } from "@/store/editGate";
-import { checkForUpdatesFromMenu } from "./checkForUpdatesFromMenu";
 import { ViewOnlyChip } from "./ViewOnlyChip";
 import { OfflineNote } from "./OfflineNote";
-import { NEEDS_CONNECTION, useConnectivityStore } from "@/store/connectivityStore";
 import { useFeatures } from "@/workbench/features";
 
 export function TopMenubar() {
@@ -26,7 +24,6 @@ export function TopMenubar() {
   const features = useFeatures();
   // A view-only project hides what would change it; a command that can't work here isn't shown at all.
   const writable = useProjectWritable();
-  const online = useConnectivityStore((s) => s.online);
   // A separator only divides groups that are there: Open and Open Recent, Save, then Export.
   const hasOpenGroup = !!(features.open || features.OpenRecentItems);
 
@@ -148,19 +145,14 @@ export function TopMenubar() {
       {/* ------------------------------------------------------------------ */}
       {/* Registry                                                            */}
       {/* ------------------------------------------------------------------ */}
-      <MenubarMenu>
-        <MenubarTrigger className="text-sm">Registry</MenubarTrigger>
-        <MenubarContent>
-          <MenubarItem onClick={() => useUiStore.getState().openRegistryPanel('community')}>
-            Browse Community Registry
-          </MenubarItem>
-          {writable && (
-            <MenubarItem disabled={!online} onClick={() => void checkForUpdatesFromMenu(session)}>
-              Check for Updates{online ? "" : ` — ${NEEDS_CONNECTION}`}
-            </MenubarItem>
-          )}
-        </MenubarContent>
-      </MenubarMenu>
+      {features.registry && (
+        <MenubarMenu>
+          <MenubarTrigger className="text-sm">Registry</MenubarTrigger>
+          <MenubarContent>
+            <features.registry.MenuItems />
+          </MenubarContent>
+        </MenubarMenu>
+      )}
     </Menubar>
   );
 }
