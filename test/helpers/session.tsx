@@ -7,6 +7,8 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource } from '@/platform/projectSource';
 import type { ProjectOpener } from '@/storage/extendsResolver';
 import { serializeCanvas } from '@/storage/yamlCodec';
+import { FeaturesProvider, type WorkbenchFeatures } from '@/workbench/features';
+import { websiteFeatures } from '@/website/features';
 
 export interface TestSessionOptions {
   /** How the session opens the projects a project extends. */
@@ -60,14 +62,24 @@ function seeded(files: ProjectFiles, name?: string): InMemoryFileSystem {
   return fs;
 }
 
-/** A wrapper for `render` / `renderHook` that puts `session` in context. */
-export function wrapperFor(session: Session) {
-  return ({ children }: { children: ReactNode }) => <SessionProvider session={session}>{children}</SessionProvider>;
+/** What a helper renders under besides the session. */
+export interface RenderOptions {
+  /** What the workbench shows beyond itself. The website's, unless a test is of the embed: pass `{}`. */
+  features?: WorkbenchFeatures;
+}
+
+/** A wrapper for `render` / `renderHook` that puts `session` and `features` in context. */
+export function wrapperFor(session: Session, features: WorkbenchFeatures = websiteFeatures) {
+  return ({ children }: { children: ReactNode }) => (
+    <SessionProvider session={session}>
+      <FeaturesProvider value={features}>{children}</FeaturesProvider>
+    </SessionProvider>
+  );
 }
 
 /** Renders `ui` under `session`. The session is required: a default would be a second session the test never set up. */
-export function renderInSession(ui: ReactElement, session: Session): RenderResult {
-  return render(ui, { wrapper: wrapperFor(session) });
+export function renderInSession(ui: ReactElement, session: Session, { features }: RenderOptions = {}): RenderResult {
+  return render(ui, { wrapper: wrapperFor(session, features) });
 }
 
 /**
@@ -75,6 +87,11 @@ export function renderInSession(ui: ReactElement, session: Session): RenderResul
  * with. For shell tests (SHELL_TESTS), whose opens swap the website's session; any other test renders in a
  * session it made, with `renderInSession`.
  */
-export function renderInShell(ui: ReactElement): RenderResult {
-  return render(ui, { wrapper: CurrentSessionProvider });
+export function renderInShell(ui: ReactElement, { features = websiteFeatures }: RenderOptions = {}): RenderResult {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <CurrentSessionProvider>
+      <FeaturesProvider value={features}>{children}</FeaturesProvider>
+    </CurrentSessionProvider>
+  );
+  return render(ui, { wrapper });
 }

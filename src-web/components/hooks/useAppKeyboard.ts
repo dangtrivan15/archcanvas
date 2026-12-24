@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
-import { useOpenStore } from '@/shell/openStore';
 import { useUiStore } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
 import { useSession } from '@/session';
 import { toggleDiffOverlay } from '@/session/gitDiff';
 import { deepActiveElement, useGuest } from '@/guest';
+import type { WorkbenchFeatures } from '@/workbench/features';
 
 /**
  * App-level keyboard shortcuts for persistence operations.
@@ -13,7 +13,7 @@ import { deepActiveElement, useGuest } from '@/guest';
  *
  * Contracts: C10.1–C10.5
  */
-export function useAppKeyboard() {
+export function useAppKeyboard(features: WorkbenchFeatures): void {
   const session = useSession();
   const guest = useGuest();
   useEffect(() => {
@@ -126,21 +126,21 @@ export function useAppKeyboard() {
       if (!mod) return;
 
       // C10.1: Cmd+S → save()
-      if (e.key === 's' && !e.shiftKey) {
+      if (e.key === 's' && !e.shiftKey && features.save) {
         e.preventDefault();
         // A view-only project has nothing to save; ⌘S does nothing rather than showing a refusal.
-        if (session.canEdit().ok) session.file.getState().save();
+        if (session.canEdit().ok) features.save(session);
         return;
       }
 
       // C10.2: Cmd+O → open()
-      if ((e.key === 'o' || e.key === 'O') && !e.shiftKey) {
+      if ((e.key === 'o' || e.key === 'O') && !e.shiftKey && features.open) {
         e.preventDefault();
-        useOpenStore.getState().open();
+        features.open();
         return;
       }
     };
 
     return guest.keys.listen(handler);
-  }, [guest, session]);
+  }, [guest, session, features]);
 }

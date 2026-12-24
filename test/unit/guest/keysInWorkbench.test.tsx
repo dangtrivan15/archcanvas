@@ -3,6 +3,7 @@ import { act, within, type RenderResult } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useCanvasKeyboard } from '@/components/canvas/hooks/useCanvasKeyboard';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
+import { websiteFeatures } from '@/website/features';
 import { CanvasKey } from '@/components/canvas/CanvasKey';
 import { ContextMenu } from '@/components/shared/ContextMenu';
 import { useUiStore } from '@/store/uiStore';
@@ -26,7 +27,7 @@ const noop = () => {};
 /** The canvas's and the app's keyboard hooks, in the app's order, with a focusable canvas root and two fields. */
 function Workbench({ onGoUp = noop }: { onGoUp?: () => void }) {
   useCanvasKeyboard({ onGoUp });
-  useAppKeyboard();
+  useAppKeyboard(websiteFeatures);
   return (
     <>
       <div data-testid="canvas-root" tabIndex={-1} />

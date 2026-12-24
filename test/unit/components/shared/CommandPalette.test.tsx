@@ -187,11 +187,6 @@ vi.mock('@/store/fileStore', () => ({
   },
   createFileStore: () => ({ getState: () => mockFileState }),
 }));
-vi.mock('@/shell/openStore', () => ({
-  useOpenStore: {
-    getState: () => ({ open: vi.fn() }),
-  },
-}));
 
 const allNodeDefs = [
   {
@@ -356,8 +351,11 @@ beforeEach(() => {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** The website's File commands, as spies. */
+const features = { open: vi.fn(), save: vi.fn(), openTemplates: vi.fn() };
+
 function renderPalette(open = true, onClose = vi.fn(), inSession: Session = session) {
-  return renderInSession(<CommandPalette open={open} onClose={onClose} />, inSession);
+  return renderInSession(<CommandPalette open={open} onClose={onClose} />, inSession, { features });
 }
 
 function getInput(): HTMLInputElement {

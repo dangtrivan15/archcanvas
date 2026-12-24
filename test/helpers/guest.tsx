@@ -3,6 +3,8 @@ import type { ReactElement, ReactNode } from 'react';
 import { onTestFinished } from 'vitest';
 import { SessionProvider, type Session } from '@/session';
 import { createEmbedGuest, GuestProvider, type Guest } from '@/guest';
+import { FeaturesProvider, type WorkbenchFeatures } from '@/workbench/features';
+import { websiteFeatures } from '@/website/features';
 
 /** A workbench box behind a shadow root, as a host page mounts one, with the guest made from it. */
 export interface MountedEmbed {
@@ -42,10 +44,15 @@ export function mountEmbedGuest(): MountedEmbed {
  * Renders `ui` into the embed's `app`, under `session` and the embed's guest. `screen` doesn't look into shadow roots:
  * query with `within(guest.box)`.
  */
-export function renderInGuest(ui: ReactElement, { session, guest }: { session: Session; guest: MountedEmbed }): RenderResult {
+export function renderInGuest(
+  ui: ReactElement,
+  { session, guest, features = websiteFeatures }: { session: Session; guest: MountedEmbed; features?: WorkbenchFeatures },
+): RenderResult {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <SessionProvider session={session}>
-      <GuestProvider guest={guest.guest}>{children}</GuestProvider>
+      <FeaturesProvider value={features}>
+        <GuestProvider guest={guest.guest}>{children}</GuestProvider>
+      </FeaturesProvider>
     </SessionProvider>
   );
   return render(ui, { container: guest.app, wrapper });

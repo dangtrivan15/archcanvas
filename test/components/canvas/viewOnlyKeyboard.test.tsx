@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 import { renderHook, cleanup } from '@testing-library/react';
 import { useCanvasKeyboard } from '@/components/canvas/hooks/useCanvasKeyboard';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
+import { websiteFeatures } from '@/website/features';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource, snapshotSource } from '@/platform/projectSource';
 import { createTestSession, wrapperFor } from '../../helpers/session';
@@ -85,14 +86,14 @@ describe('edit keys', () => {
 describe('⌘S', () => {
   it('view-only: does nothing', () => {
     session.file.setState({ source: snapshotSource(new InMemoryFileSystem('p'), 'p', 'x') });
-    renderHook(() => useAppKeyboard(), { wrapper: wrapperFor(session) });
+    renderHook(() => useAppKeyboard(websiteFeatures), { wrapper: wrapperFor(session) });
     press({ key: 's', metaKey: true });
     expect(save).not.toHaveBeenCalled();
   });
 
   it('writable: saves', () => {
     session.file.setState({ source: memorySource(new InMemoryFileSystem('p')) });
-    renderHook(() => useAppKeyboard(), { wrapper: wrapperFor(session) });
+    renderHook(() => useAppKeyboard(websiteFeatures), { wrapper: wrapperFor(session) });
     press({ key: 's', metaKey: true });
     expect(save).toHaveBeenCalledTimes(1);
   });

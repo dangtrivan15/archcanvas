@@ -5,6 +5,8 @@ import { CopyFolderInput } from "@/components/layout/CopyFolderInput";
 import { ReplaceCopyDialog } from "@/components/layout/ReplaceCopyDialog";
 import { OnboardingWizard } from '@/components/onboarding/OnboardingWizard';
 import { Workbench } from '@/workbench/Workbench';
+import { FeaturesProvider } from '@/workbench/features';
+import { websiteFeatures } from '@/website/features';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
 import { useSession } from '@/session';
 import { useGuest } from '@/guest';
@@ -20,12 +22,21 @@ import { forgetAiKeys } from '@/core/forgetAiKeys';
 
 enablePatches();
 
+/** The website: the workbench with every feature only the website has. */
 export function App() {
+  return (
+    <FeaturesProvider value={websiteFeatures}>
+      <Website />
+    </FeaturesProvider>
+  );
+}
+
+function Website() {
   const session = useSession();
   const guest = useGuest();
 
   // C10: App-level keyboard shortcuts (Cmd+S, Cmd+O, Cmd+Shift+S)
-  useAppKeyboard();
+  useAppKeyboard(websiteFeatures);
 
   // Project gate: check if a filesystem is bound
   const fs = useFileStore((s) => s.fs);
