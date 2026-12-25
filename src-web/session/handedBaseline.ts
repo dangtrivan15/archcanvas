@@ -3,7 +3,7 @@ import { readOnlyFileSystem } from '@/platform/readOnlyFileSystem';
 import { readFilesBaseline } from '@/core/diff/gitBaseline';
 import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolver';
 import { createPinOpener } from '@/storage/pins/opener';
-import { PinError } from '@/storage/pins/pin';
+import { PinError, copyDir, parsePin } from '@/storage/pins/pin';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import type { BeforeBase } from '@/store/combinedCanvas';
 import type { Canvas } from '@/types';
@@ -38,7 +38,12 @@ async function loadBaselineBase(
     for (const [id, c] of view.project.canvases) canvases.set(id, c.data);
     return { base: { name, canvases } };
   } catch (err) {
-    if (err instanceof PinError && err.kind === 'not-saved') return {};
+    if (err instanceof PinError && err.kind === 'not-saved') {
+      // No copy at all is no vendored base; a copy that is there but not intact is a damaged one.
+      const dir = `${copyDir(parsePin(name, projects[name]))}/`;
+      if (!Object.keys(files).some((path) => path.startsWith(dir))) return {};
+      return { failed: `The saved copy of '${name}' in the baseline is damaged or incomplete.` };
+    }
     return { failed: err instanceof Error ? err.message : String(err) };
   }
 }

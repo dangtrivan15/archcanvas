@@ -189,13 +189,16 @@ describe('the before side uses the baseline vendored base', () => {
     expect(statuses(session)).toEqual({});
   });
 
-  it('treats a copy that was edited after it was saved as no copy', async () => {
+  it('reports a copy that was edited after it was saved, and falls back', async () => {
     await open('Same');
     const files = await baselineOf('Older');
     const edited = Object.keys(files).find((p) => p.endsWith(`${REV_B}/archcanvas/main.yaml`))!;
     files[edited] = coreYaml('Tampered');
-    expect(await setHandedBaseline(session, files)).toEqual({});
+    const result = await setHandedBaseline(session, files);
+    expect(result.baseFailed).toContain("'core'");
     expect(diffOf(session).handed!.base).toBeUndefined();
+    await toggleDiffOverlay(session);
+    expect(statuses(session)).toEqual({});
   });
 
   it('keeps the baseline base when the open base reloads', async () => {
