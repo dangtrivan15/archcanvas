@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openDemo } from './helpers';
+import { openDemo, settledTransform } from './helpers';
 
 /**
  * The offline-renderer promise: nothing leaves the page except the bundle's own files. Every request is a `data:` or
@@ -21,7 +21,11 @@ test('browsing the box requests only the bundle\'s own files, and registers no s
   const allowed = new Set(emitted(path.resolve('dist-demo')));
   allowed.add('/');
   const requests: { method: string; url: string }[] = [];
-  page.on('request', (request) => requests.push({ method: request.method(), url: request.url() }));
+  // The context sees what the page's own request event misses, such as a service worker script fetched by `register`.
+  page.context().on('request', (request) => requests.push({ method: request.method(), url: request.url() }));
+
+  const sockets: string[] = [];
+  page.on('websocket', (socket) => sockets.push(socket.url()));
 
   await openDemo(page);
   const box = page.locator('#box');
@@ -31,11 +35,10 @@ test('browsing the box requests only the bundle\'s own files, and registers no s
   await expect(box.getByRole('menu')).toHaveCount(0);
   await box.locator('.react-flow__node[data-id="orders"]').dblclick();
   await expect(box.locator('.react-flow__node[data-id="events"]')).toBeVisible();
-  // The dive is still settling for a moment: a click on Root before then is lost, so click until it takes.
-  await expect(async () => {
-    await box.getByTestId('breadcrumb').getByRole('button', { name: 'Root' }).click();
-    await expect(box.getByTestId('breadcrumb')).not.toContainText('Orders', { timeout: 1000 });
-  }).toPass();
+  // The canvas ignores navigation while the dive tweens, so wait for it before leaving.
+  await settledTransform(page);
+  await box.getByTestId('breadcrumb').getByRole('button', { name: 'Root' }).click();
+  await expect(box.getByTestId('breadcrumb')).not.toContainText('Orders');
   await expect(box.locator('.react-flow__node[data-id="web"]')).toBeVisible();
   await page.keyboard.press('Meta+k');
   const palette = box.getByPlaceholder(/Type a command or search/);
@@ -52,6 +55,7 @@ test('browsing the box requests only the bundle\'s own files, and registers no s
   });
   expect(requests.length).toBeGreaterThan(3);
   expect(strays).toEqual([]);
+  expect(sockets).toEqual([]);
 
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
 });

@@ -1,29 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { ArchCanvasEvent } from '@archcanvas/react';
-import { events, openDemo } from './helpers';
+import { canvas, events, openDemo, settledTransform, transform } from './helpers';
 
 /** The contract's event stream and handle, from the host's side: what it hears, and when. */
 
-const canvas = (page: Page) => page.locator('#box [data-testid="main-canvas"]');
 const flowNode = (page: Page, id: string) => canvas(page).locator(`.react-flow__node[data-id="${id}"]`);
-const transform = (page: Page) =>
-  canvas(page).locator('.react-flow__viewport').evaluate((el) => (el as HTMLElement).style.transform);
 const ofType = async (page: Page, type: ArchCanvasEvent['type']) =>
   (await events(page)).filter((event) => event.type === type);
-
-/** The viewport's transform once it has stopped moving. */
-async function settledTransform(page: Page): Promise<string> {
-  let last = '';
-  await expect
-    .poll(async () => {
-      const now = await transform(page);
-      const same = now === last;
-      last = now;
-      return same;
-    }, { intervals: [250] })
-    .toBe(true);
-  return last;
-}
 
 test('(a) the first events are ready, navigate, an empty selection and issues, whose total is its findings', async ({ page }) => {
   await openDemo(page);

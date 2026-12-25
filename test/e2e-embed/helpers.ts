@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { ArchCanvasEvent } from '@archcanvas/react';
 import type { Demo } from '../../demo/main';
 
@@ -18,3 +18,27 @@ export async function openDemo(page: Page, query = ''): Promise<void> {
 /** Every event the page's boxes have sent so far, in order. */
 export const events = (page: Page): Promise<ArchCanvasEvent[]> =>
   page.evaluate(() => (window as DemoWindow).__demo!.log);
+
+/** The first box's main canvas. */
+export const canvas = (page: Page) => page.locator('#box [data-testid="main-canvas"]');
+
+/** The canvas's React Flow viewport transform, as it is now. */
+export const transform = (page: Page): Promise<string> =>
+  canvas(page).locator('.react-flow__viewport').evaluate((el) => (el as HTMLElement).style.transform);
+
+/**
+ * The viewport's transform once it has stopped moving. The canvas ignores navigation while a dive or climb tweens,
+ * so a click that navigates waits for this first.
+ */
+export async function settledTransform(page: Page): Promise<string> {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const now = await transform(page);
+      const same = now === last;
+      last = now;
+      return same;
+    }, { intervals: [250] })
+    .toBe(true);
+  return last;
+}
