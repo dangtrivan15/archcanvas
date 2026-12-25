@@ -293,6 +293,19 @@ describe('holdModal', () => {
     expect(embed.root.activeElement).toBeNull();
   });
 
+  it('embed: a press back in the box after one outside it gives the release back its focus in the box', () => {
+    const { embed, button, field } = focusedBox();
+    const release = embed.guest.holdModal();
+    act(() => field.focus());
+    // The press outside left the pop-up open (a pop-up that prevents its outside dismissal); the next press is in it.
+    hostButton.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+    field.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+    act(() => field.remove());
+    expect(embed.root.activeElement).toBeNull();
+    release();
+    expect(embed.root.activeElement).toBe(button);
+  });
+
   it('website guest (control): page-modal, and a hold makes nothing inert', () => {
     const guest = websiteGuest();
     expect(guest.modal).toBe('page');

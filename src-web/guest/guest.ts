@@ -71,7 +71,7 @@ export function websiteGuest(): Guest {
 
 export function createEmbedGuest(parts: EmbedParts): Guest {
   let holds = 0;
-  /** What had focus in the box as the first hold began, and whether a press outside the box has come since. */
+  /** What had focus in the box as the first hold began, and whether the last press since was outside the box. */
   let focusBefore: Element | null = null;
   let pressedOutside = false;
   let active = false;
@@ -85,8 +85,12 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
   // A focus container, out of the tab order: a press on a part of the box that takes no focus of its own (any button
   // in WebKit, the status bar) focuses the box instead of the page, so the box's keys still reach it.
   parts.box.tabIndex = -1;
-  // Never stopped or prevented: the click that activates the box also does what it would have done.
-  const onBoxDown = () => setActive(true);
+  // Never stopped or prevented: the click that activates the box also does what it would have done. The document's
+  // listener runs first and passes a press inside, so a press back in the box undoes one outside it.
+  const onBoxDown = () => {
+    pressedOutside = false;
+    setActive(true);
+  };
   const onDocDown = (e: Event) => {
     if (e.composedPath().includes(parts.box)) return;
     pressedOutside = true;
