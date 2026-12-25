@@ -37,6 +37,7 @@ describe('the Radix FocusScope patch', () => {
     ['@radix-ui/react-menu', '2.1.16'],
     ['@radix-ui/react-popover', '1.1.15'],
     ['@radix-ui/react-roving-focus', '1.1.11'],
+    ['@radix-ui/react-dismissable-layer', '1.1.11'],
   ])('the lockfile pins %s at the patched version %s, for every dependent', (name, version) => {
     expect(entries(name).map(([, v]) => v.version)).toEqual([version]);
     const asked = Object.values(lock.packages).flatMap((p) => {
@@ -59,6 +60,7 @@ describe('the Radix FocusScope patch', () => {
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-menu+2.1.16.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-popover+1.1.15.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-roving-focus+1.1.11.patch'))).toBe(true);
+    expect(existsSync(resolve(root, 'patches/@radix-ui+react-dismissable-layer+1.1.11.patch'))).toBe(true);
   });
 
   it('the installed module carries the patch', () => {
@@ -90,6 +92,17 @@ describe('the Radix FocusScope patch', () => {
     expect(dist).toContain('ArchCanvas patch: focus through open shadow roots');
     // The one read left is the helper's own first step.
     expect(dist.match(/document\.activeElement/g)).toHaveLength(1);
+  });
+
+  // A box's layer hears Escape at the box's shadow root, where the box types it again. Its outside listeners stay on
+  // the document.
+  it('the installed dismissable layer hears Escape at its own shadow root', () => {
+    for (const file of ['index.mjs', 'index.js']) {
+      const dist = read(`node_modules/@radix-ui/react-dismissable-layer/dist/${file}`);
+      expect(dist, file).toContain('escapeRoot(');
+      expect(dist, file).toContain('}, escapeRoot(node, ownerDocument));');
+      expect(dist.match(/\}, ownerDocument\);/g), file).toHaveLength(2);
+    }
   });
 
   it('postinstall applies patches', () => {
