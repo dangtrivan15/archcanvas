@@ -35,11 +35,15 @@ const VIEWPORT = new RegExp(`${NUMBER}(${Object.keys(VIEWPORT_UNITS).join('|')})
  * Two rules. The box's defaults sit on `:host`, so a host's own rules for the element (its `className` or `style`)
  * win over them. The wall starts the workbench from initial values, so nothing the host page sets is inherited, then
  * sets what `index.css` sets on `body` and Tailwind's preflight on `html`.
+ *
+ * A size container is no containing block for `position: fixed`; layout containment makes `.ac-root` one, so a
+ * dialog's `fixed inset-0` dim covers the box rather than the window. Radix's positioning reads `contain` the same way.
  */
 export const WALL_CSS =
   ':host { display: block; position: relative; width: 100%; height: 100%; }\n' +
   '.ac-root { all: initial; box-sizing: border-box; display: block; position: relative; width: 100%; height: 100%; ' +
-  'overflow: hidden; container-type: size; background-color: var(--color-background); color: var(--color-foreground); ' +
+  'overflow: hidden; container-type: size; contain: layout; background-color: var(--color-background); ' +
+  'color: var(--color-foreground); ' +
   `font-family: '${FONT_FAMILY.sans}', system-ui, -apple-system, sans-serif; font-size: ${ROOT_FONT_PX}px; ` +
   'line-height: 1.5; -webkit-text-size-adjust: 100%; tab-size: 4; }\n';
 

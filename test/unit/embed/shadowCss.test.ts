@@ -187,6 +187,11 @@ describe('toShadowCss', () => {
     expect(source).toContain('FONT_FAMILY.sans');
     expect(source).not.toContain(FONT_FAMILY.sans);
   });
+
+  it('(i) WALL_CSS makes .ac-root the containing block of its fixed pop-ups, which a size container is not', () => {
+    // A dialog's `fixed inset-0` dim then covers the box, not the window; floating-ui reads `contain` the same way.
+    expect(WALL_CSS).toMatch(/\.ac-root\s*\{[^}]*contain: layout;/);
+  });
 });
 
 describe('customPropertyReads', () => {
