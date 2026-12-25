@@ -62,6 +62,8 @@ const demo = {
   log: [] as ArchCanvasEvent[],
   /** Every key a `keydown` listener on `window` heard. */
   hostKeys: [] as string[],
+  /** What the host's own React `onClick` and `onKeyDown` on the box's element (`#box`) heard. */
+  hostReact: { clicks: 0, keys: [] as string[] },
   setFiles: (name: string) => demo.handle?.setFiles(fixture(name)),
   setTheme: (theme: Theme) => update({ theme }),
   reveal: (address: string): boolean => demo.handle?.reveal(address) ?? false,
@@ -143,7 +145,12 @@ function HostPage() {
           {second ? 'Remove the second box' : 'Mount a second box'}
         </button>
       </div>
-      <div id="box" style={{ height: 640 }}>
+      <div
+        id="box"
+        style={{ height: 640 }}
+        onClick={() => demo.hostReact.clicks++}
+        onKeyDown={(e) => demo.hostReact.keys.push(e.key)}
+      >
         {withBox && (
           <ArchCanvas
             ref={keepHandle}
