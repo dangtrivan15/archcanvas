@@ -507,10 +507,8 @@ export function createFileStore(session: Session): StoreApi<FileStoreState> {
 
       // Recompute a git diff overlay against the same ref: the saved data may differ from it.
       // A disk compare belongs to a conflict, and ends with it, so it is never recomputed here.
-      const { enabled, baselineOwn, baseRef } = session.diff.getState();
-      if (enabled && baseRef !== 'disk' && baselineOwn.size > 0) {
-        session.diff.getState().computeFromCanvases(baselineOwn, baseRef);
-      }
+      const { enabled, baseRef } = session.diff.getState();
+      if (enabled && baseRef !== 'disk') session.diff.getState().recompute();
     },
 
     isDirty: () => {

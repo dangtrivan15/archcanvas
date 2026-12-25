@@ -201,6 +201,19 @@ describe('the before side uses the baseline vendored base', () => {
     expect(statuses(session)).toEqual({});
   });
 
+  it('keeps the baseline base across a save', async () => {
+    await open('Same');
+    await setHandedBaseline(session, await baselineOf('Older'));
+    await toggleDiffOverlay(session);
+    session.graph.getState().addNode(ROOT_CANVAS_KEY, { id: 'z', add: true, type: 'data/cache' } as never);
+    await session.file.getState().save();
+    expect(diffOf(session).baseRef).toBe('baseline');
+    expect(diffOf(session).beforeBase).toBeDefined();
+    expect(statuses(session)).toEqual({ db: 'modified', z: 'added' });
+    await session.file.getState().save();
+    expect(statuses(session)).toEqual({ db: 'modified', z: 'added' });
+  });
+
   it('keeps the baseline base when the open base reloads', async () => {
     await open('Same');
     await setHandedBaseline(session, await baselineOf('Older'));
