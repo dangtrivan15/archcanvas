@@ -1,4 +1,4 @@
-import type { ThemePalette } from './types';
+import type { ThemePalette, ThemeTokens } from './types';
 
 type Mode = 'light' | 'dark' | 'system';
 
@@ -33,17 +33,22 @@ export function resolveMode(mode: Mode): 'light' | 'dark' {
 }
 
 /**
- * Apply palette tokens and UI scale on `el`.
+ * Put `tokens` on `el` as its `--color-*` variables, with `mode` as its `data-mode` and `color-scheme`.
  */
-export function applyTheme(el: HTMLElement, palette: ThemePalette, resolvedMode: 'light' | 'dark', uiScale: number): void {
-  const tokens = resolvedMode === 'dark' ? palette.dark : palette.light;
-  el.dataset.mode = resolvedMode;
-  el.style.colorScheme = resolvedMode;
+export function applyTokens(el: HTMLElement, tokens: ThemeTokens, mode: 'light' | 'dark'): void {
+  el.dataset.mode = mode;
+  el.style.colorScheme = mode;
 
   for (const [key, value] of Object.entries(tokens)) {
     el.style.setProperty(`--color-${camelToKebab(key)}`, value);
   }
+}
 
+/**
+ * Apply palette tokens and UI scale on `el`.
+ */
+export function applyTheme(el: HTMLElement, palette: ThemePalette, resolvedMode: 'light' | 'dark', uiScale: number): void {
+  applyTokens(el, resolvedMode === 'dark' ? palette.dark : palette.light, resolvedMode);
   el.style.fontSize = uiScaleToFontSize(uiScale);
 }
 

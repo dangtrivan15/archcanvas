@@ -13,6 +13,14 @@ const CSS_IMPORT = /\bimport\s*(?:[^'"`;]*?\bfrom\s*)?\(?\s*['"`][^'"`]*\.css(?:
 const cssImports = (text: string) =>
   [...text.matchAll(CSS_IMPORT)].map((m) => ({ line: text.slice(0, m.index).split('\n').length, text: m[0].replace(/\s+/g, ' ') }));
 
+// Each `.css` import allowed, as `file: import`. The website's entry puts the sheet on its page; the component shell
+// takes the same sheet as a string for its shadow root, which puts nothing on the host's page.
+const ALLOWED_CSS = [
+  /^src-web\/main\.tsx:\d+: import "\.\/index\.css"$/,
+  /^src-web\/embed\/ArchCanvas\.tsx:\d+: import sheetText from '@\/index\.css\?shadow'$/,
+];
+const misplacedCss = (found: string[]) => found.filter((f) => !ALLOWED_CSS.some((allowed) => allowed.test(f)));
+
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? sources(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : [],
@@ -38,12 +46,27 @@ describe('CSS imports', () => {
     expect(cssImports("x\n\nimport {\n a\n} from './a.css'")[0].line).toBe(3);
   });
 
-  it('only main.tsx imports a .css module, and only ./index.css', () => {
+  it('only main.tsx imports a .css module, and only ./index.css; besides it, ArchCanvas.tsx takes index.css?shadow', () => {
     const found = sources(SRC).flatMap((f) =>
       cssImports(readFileSync(f, 'utf8')).map((m) => `${rel(f)}:${m.line}: ${m.text}`),
     );
-    expect(found).toHaveLength(1);
-    expect(found[0]).toMatch(/^src-web\/main\.tsx:\d+: import "\.\/index\.css"$/);
+    expect(found).toHaveLength(2);
+    expect(found.filter((f) => f.startsWith('src-web/main.tsx:'))).toHaveLength(1);
+    expect(found.filter((f) => f.startsWith('src-web/embed/ArchCanvas.tsx:'))).toHaveLength(1);
+    expect(misplacedCss(found)).toEqual([]);
+  });
+
+  it('a .css import anywhere else, or another one in either allowed file, is caught', () => {
+    for (const f of [
+      "src-web/components/nodes/NodeRenderer.tsx:3: import './nodeShapes.css'",
+      "src-web/embed/controller.ts:4: import sheetText from '@/index.css?shadow'",
+      "src-web/website/features.tsx:2: import sheet from '@/index.css?shadow'",
+      "src-web/embed/ArchCanvas.tsx:5: import other from './other.css?shadow'",
+      "src-web/embed/ArchCanvas.tsx:5: import '@/index.css'",
+      "src-web/main.tsx:2: import \"./other.css\"",
+    ]) {
+      expect(misplacedCss([f]), f).toEqual([f]);
+    }
   });
 
   it('index.css starts with the four component stylesheets, in order', () => {
