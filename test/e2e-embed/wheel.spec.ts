@@ -104,3 +104,15 @@ test('(d) Tab out of the box to the host\'s next field hands the wheel back to t
   expect(await transform(page)).toBe(panned);
   await pageScrolledFrom(page, before);
 });
+
+test('(e) a click on the status bar, a spot that takes no focus, activates the box: the wheel pans the canvas', async ({ page }) => {
+  await openDemo(page);
+  const fitted = await settledTransform(page);
+  await page.locator('#box').getByTestId('status-bar').getByText(/^ArchCanvas v/).click();
+
+  const before = await scrollY(page);
+  await wheelOverCanvas(page, 200);
+  await settleWheel(page);
+  expect(await scrollY(page)).toBe(before);
+  await expect.poll(() => transform(page)).not.toBe(fitted);
+});

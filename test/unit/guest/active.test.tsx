@@ -102,6 +102,15 @@ describe('active: whether the canvas takes the wheel', () => {
     hostInput.remove();
   });
 
+  it('embed: the box is a focus container out of the tab order; the website\'s root is left as it is', () => {
+    const embed = mountEmbedGuest();
+    expect(embed.box.getAttribute('tabindex')).toBe('-1');
+    act(() => embed.box.focus());
+    expect(embed.root.activeElement).toBe(embed.box);
+    websiteGuest();
+    expect(document.documentElement.hasAttribute('tabindex')).toBe(false);
+  });
+
   it('embed: after dispose, nothing changes and the document listener is gone', () => {
     const embed = mountEmbedGuest();
     pointerdown(embed.app);

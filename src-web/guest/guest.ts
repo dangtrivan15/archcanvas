@@ -75,6 +75,9 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
     for (const l of [...listeners]) l();
   };
   const doc = parts.box.ownerDocument;
+  // A focus container, out of the tab order: a press on a part of the box that takes no focus of its own (any button
+  // in WebKit, the status bar) focuses the box instead of the page, so the box's keys still reach it.
+  parts.box.tabIndex = -1;
   // Never stopped or prevented: the click that activates the box also does what it would have done.
   const onBoxDown = () => setActive(true);
   const onDocDown = (e: Event) => {

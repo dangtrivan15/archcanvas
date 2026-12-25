@@ -8,8 +8,11 @@ import { clickEmptyCanvas, events, openDemo, settledTransform } from './helpers'
  */
 
 const box = (page: Page) => page.locator('#box');
-/** The toolbar's pressed tool, as its button's label. */
-const pressedTool = (page: Page) => box(page).locator('button.toolbar-button[data-active="true"]').getAttribute('aria-label');
+/** The toolbar's pressed tool, as its button's label. Other toolbar buttons show as pressed too (the open Key). */
+const pressedTool = (page: Page) =>
+  box(page)
+    .locator('button.toolbar-button[data-active="true"]:is([aria-label="Select (V)"], [aria-label="Pan (H)"])')
+    .getAttribute('aria-label');
 /** The keys a `keydown` listener on the host's `window` heard since the last call. */
 const hostKeys = (page: Page) => page.evaluate(() => window.__demo!.hostKeys.splice(0));
 
@@ -45,12 +48,11 @@ test('(c) Escape with the canvas Key open inside orders closes only the Key', as
   await openDemo(page);
   await box(page).locator('.react-flow__node[data-id="orders"]').dblclick();
   await expect(box(page).getByTestId('breadcrumb')).toContainText('Orders');
+  // The canvas ignores a climb while the dive tweens, which would hide one Escape shouldn't make.
+  await settledTransform(page);
   await box(page).getByRole('button', { name: 'Key' }).click();
   const key = box(page).getByTestId('canvas-key');
   await expect(key).toBeVisible();
-  // WebKit focuses no clicked button, so the click on the Key's button left focus outside the box; a click on the
-  // canvas puts it back in.
-  await clickEmptyCanvas(page);
   const breadcrumb = await box(page).getByTestId('breadcrumb').textContent();
   const navigations = (await events(page)).filter((event) => event.type === 'navigate').length;
   await hostKeys(page);
@@ -86,4 +88,31 @@ test('(e) with focus on the box\'s canvas, a key the box doesn\'t use reaches th
   // Neither keyboard hook nor any Escape layer handles Q (useCanvasKeyboard.ts, useAppKeyboard.ts).
   await page.keyboard.press('q');
   await expect.poll(() => hostKeys(page)).toEqual(['q']);
+});
+
+test('(f) after a click on a toolbar button, H still picks Pan, and the host hears nothing', async ({ page }) => {
+  await openDemo(page);
+  // WebKit focuses no clicked button: the box takes the focus instead.
+  await box(page).getByRole('button', { name: 'Key' }).click();
+  await expect(box(page).getByTestId('canvas-key')).toBeVisible();
+  await hostKeys(page);
+
+  await page.keyboard.press('h');
+  await expect.poll(() => pressedTool(page)).toBe('Pan (H)');
+  expect(await hostKeys(page)).toEqual([]);
+});
+
+test('(g) after a click on the status bar, which takes no focus, the box has it, drawn without an outline, and H acts', async ({ page }) => {
+  await openDemo(page);
+  await box(page).getByTestId('status-bar').getByText(/^ArchCanvas v/).click();
+  const focused = await page.evaluate(() => {
+    const el = document.querySelector('#box > div')!.shadowRoot!.activeElement;
+    return el && { box: el.classList.contains('ac-root'), outline: getComputedStyle(el).outlineStyle };
+  });
+  expect(focused).toEqual({ box: true, outline: 'none' });
+  await hostKeys(page);
+
+  await page.keyboard.press('h');
+  await expect.poll(() => pressedTool(page)).toBe('Pan (H)');
+  expect(await hostKeys(page)).toEqual([]);
 });
