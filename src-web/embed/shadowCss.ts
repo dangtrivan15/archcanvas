@@ -322,12 +322,15 @@ function isSizeQuery(query: string): boolean {
 }
 
 const VAR_READ = /var\(\s*(--[^\s,()]+)/g;
+/** A name a container style query reads: `@container style(--open: 1)`, `… and (not style(--x))`. */
+const STYLE_READ = /(?<![\w-])style\(\s*(--[^\s:,()]+)/gi;
 const ROOT_SELECTOR = /^(?:\*|:host(?:\(.*\))?)$/;
 
 /**
- * Every custom property read through `var(` but declared in no rule whose selector list holds `:host` or `*`, under
- * any condition. A declaration belongs to its nearest enclosing rule, so one inside `@media … { :host { … } }` counts
- * as declared on `:host`, and one in a rule nested in `:host` does not.
+ * Every custom property read, through `var(` in a declaration or `style(` in an at-rule's condition, but declared in
+ * no rule whose selector list holds `:host` or `*`, under any condition. A declaration belongs to its nearest
+ * enclosing rule, so one inside `@media … { :host { … } }` counts as declared on `:host`, and one in a rule nested in
+ * `:host` does not.
  */
 function resetNames(nodes: Item[]): string[] {
   const read = new Set<string>();
@@ -335,6 +338,7 @@ function resetNames(nodes: Item[]): string[] {
   const visit = (list: Item[], selector: string | null) => {
     for (const n of list) {
       if (n.kind === 'block') {
+        if (isAtRule(n.prelude)) for (const m of n.prelude.matchAll(STYLE_READ)) read.add(m[1]);
         visit(n.children, isAtRule(n.prelude) ? selector : n.prelude);
         continue;
       }

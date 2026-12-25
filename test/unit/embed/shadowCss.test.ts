@@ -160,6 +160,16 @@ describe('toShadowCss', () => {
     }
   });
 
+  it('(g) resets a name read only in a container style query, unless :host declares it', () => {
+    const out = shadow(
+      '@container style(--x: 1){.a{color:red}}@container style(--y:1) and (not style(--z)){.b{color:red}}' +
+        '.n{@container style(--w: 2){color:red}}:root{--h:1}@container style(--h: 1){.c{color:red}}',
+    );
+    const names = resets(out);
+    expect(names).toEqual(expect.arrayContaining(['--x', '--y', '--z', '--w']));
+    expect(names).not.toContain('--h');
+  });
+
   it('(g) counts the rule it adds on * as a declaration', () => {
     const out = toShadowCss(
       "@property --_name-fade{syntax:'<length>';inherits:false;initial-value:0px}.n{mask-size:var(--_name-fade)}" + fallback(),

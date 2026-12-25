@@ -69,6 +69,8 @@ describe('index.css?shadow, built', () => {
     const reset = /\.ac-root\s*\{([^{}]*)\}\s*$/.exec(sheet)?.[1] ?? '';
     const names = [...reset.matchAll(/(--[\w-]+)\s*:\s*initial/g)].map((m) => m[1]);
     expect(names).toEqual(expect.arrayContaining(['--node-instance-bg', '--xy-edge-stroke']));
+    // Read only in `@container style(--_open: 1)` (nodeShapes.css), not through var().
+    expect(names).toContain('--_open');
     expect(names).not.toContain('--color-background');
     expect(names).not.toContain('--tw-border-style');
   });
