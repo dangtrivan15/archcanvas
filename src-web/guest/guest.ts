@@ -122,9 +122,9 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
    * An Escape from inside the box is the box's alone. A host's Radix dialog hears Escape on `document` in the capture
    * phase, before anything in the box can stop it, and would close around the box. The window's capture listener runs
    * before it: it stops the key there, even for a host's window listener added after this one, and types it again
-   * where it began, without leaving the shadow root. The box's layers and its React root hear that copy, once. If they
-   * prevent it, the original is prevented too; if not, the browser's own default (a search field clearing) still runs.
-   * Other keys go by.
+   * where it began, without leaving the shadow root. The box's layers and its React root hear that copy, once. The
+   * original is always prevented, used or not: its default action closes a host's native `<dialog>` or popover around
+   * the box, and nothing in the box needs it. Other keys go by.
    */
   const onWindowKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !e.composedPath().includes(parts.box)) return;
@@ -144,7 +144,7 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
       composed: false,
     });
     e.composedPath()[0].dispatchEvent(clone);
-    if (clone.defaultPrevented) e.preventDefault();
+    e.preventDefault();
   };
   const win = doc.defaultView!;
   win.addEventListener('keydown', onWindowKeyDown, true);

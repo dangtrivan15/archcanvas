@@ -105,7 +105,7 @@ describe('an Escape from inside the box', () => {
     expect(heard).toEqual([]);
   });
 
-  it("(d) hands the box's handling back to the original, and carries a held key and a composition into the box", () => {
+  it('(d) prevents the original one the box took, and carries a held key and a composition into the box', () => {
     const { embed, button } = mountBox();
     const seen: KeyboardEvent[] = [];
     onTestFinished(
@@ -132,10 +132,10 @@ describe('an Escape from inside the box', () => {
     expect(heard).toEqual([]);
   });
 
-  it('(d) control: one the box leaves alone keeps its default action', () => {
+  it("(d) control: one the box leaves alone is prevented too, so a host's native dialog or popover around the box stays open", () => {
     const { button } = mountBox();
     const original = escapeAt(button);
-    expect(original.defaultPrevented).toBe(false);
+    expect(original.defaultPrevented).toBe(true);
     expect(heard).toEqual([]);
   });
 
