@@ -935,6 +935,19 @@ describe('reveal', () => {
     expect(controller.reveal('main:web')).toBe(true);
   });
 
+  it('a canvas a ref node names but whose file is missing gives false, and stays where it is', async () => {
+    const { [M]: _root, ...rest } = shop();
+    await controller.open(props(handed({ ...rest, [M]: main([svc('web'), svc('db'), { id: 'orders', ref: 'orders.yaml' }, { id: 'x', ref: 'missing.yaml' }]) })));
+    await settle();
+    expect(file().status).toBe('loaded');
+    events = [];
+    expect(controller.reveal('missing')).toBe(false);
+    expect(controller.reveal('missing:anything')).toBe(false);
+    expect(nav().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+    expect(events).toEqual([]);
+    expect(controller.reveal('orders')).toBe(true);
+  });
+
   it('gives false before ready, even once the project is loaded', async () => {
     const held = holdNextLoad();
     let release!: () => void;

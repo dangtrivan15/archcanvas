@@ -52,18 +52,38 @@ export function navigateEvent(session: Session): NavigateEvent {
 }
 
 /**
+ * An edge's end as core's index addresses it (`resolveEndpoint`, core/overlay/projectIndex.ts): `@ref/node` is the
+ * child canvas's `name:node` when `ref` is a ref node on this canvas whose canvas is shown and has the node. Any
+ * other end, and a cross-scope one that doesn't resolve, stays `canvas:<end>`, as findings key it.
+ */
+function endAddress(session: Session, names: Map<string, string>, canvasId: string, shown: Canvas, end: string): string {
+  const slash = end.indexOf('/');
+  if (end.startsWith('@') && slash !== -1) {
+    const refId = end.slice(1, slash);
+    const node = end.slice(slash + 1);
+    const ref = shown.nodes?.find((n) => n.id === refId);
+    const child = ref && 'ref' in ref && ref.ref ? viewOf(session, refId) : undefined;
+    if (child?.nodes?.some((n) => n.id === node)) return formatAddress({ canvas: names.get(refId) ?? refId, node });
+  }
+  return formatAddress({ canvas: names.get(canvasId) ?? canvasId, node: end });
+}
+
+/**
  * The selection as addresses on the canvas shown: each node as `canvas:node`, each edge keyed by its ends' addresses
  * and ports as findings key it. A selected edge the canvas no longer shows is left out.
  */
 export function selectionEvent(session: Session): SelectionEvent {
   const canvasId = session.navigation.getState().currentCanvasId;
-  const canvas = canvasNameOfId(session, canvasId);
-  const at = (node: string) => formatAddress({ canvas, node });
-  const shown = new Map((viewOf(session, canvasId)?.edges ?? []).map((e) => [edgeRefKey(e), e]));
+  const names = namesById(session);
+  const canvas = names.get(canvasId) ?? canvasId;
+  const shown = viewOf(session, canvasId);
+  const byKey = new Map((shown?.edges ?? []).map((e) => [edgeRefKey(e), e]));
   const { selectedNodeIds, selectedEdgeKeys } = session.canvas.getState();
   const edges = [...selectedEdgeKeys].flatMap((key) => {
-    const e = shown.get(key);
-    return e ? [edgeKeyOf(at(e.from.node), e.from.port, at(e.to.node), e.to.port)] : [];
+    const e = byKey.get(key);
+    if (!e || !shown) return [];
+    const at = (end: string) => endAddress(session, names, canvasId, shown, end);
+    return [edgeKeyOf(at(e.from.node), e.from.port, at(e.to.node), e.to.port)];
   });
-  return { type: 'selection', nodes: [...selectedNodeIds].map(at), edges };
+  return { type: 'selection', nodes: [...selectedNodeIds].map((node) => formatAddress({ canvas, node })), edges };
 }

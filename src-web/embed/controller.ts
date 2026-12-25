@@ -330,10 +330,12 @@ export function createContractController(
       if (!readySent || disposed) return false;
       const parsed = parseAddress(address);
       const canvasId = parsed ? canvasIdOfName(session, parsed.canvas) : undefined;
-      if (!parsed || canvasId === undefined) return false;
+      // A ref node names its canvas even when the file is missing; nothing is shown there.
+      const shown = canvasId === undefined ? undefined : viewOf(session, canvasId);
+      if (!parsed || canvasId === undefined || !shown) return false;
       const { node } = parsed;
       if (node !== undefined) {
-        if (!viewOf(session, canvasId)?.nodes?.some((n) => n.id === node)) return false;
+        if (!shown.nodes?.some((n) => n.id === node)) return false;
         revealNode(session, canvasId, node);
         return true;
       }

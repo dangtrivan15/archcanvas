@@ -5,6 +5,11 @@ import { join, relative } from 'node:path';
 import { run } from '../../../src-cli/run';
 import { createContractController } from '@/embed/controller';
 import { CONTRACT_VERSION, type ArchCanvasEvent, type ProjectFile } from '@/embed/contract';
+import { buildProjectIndex } from '@/core/overlay/projectIndex';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { loadResolvedProject } from '@/storage/extendsResolver';
+import { createPinOpener } from '@/storage/pins/opener';
+import { edgeKeyOf } from '@/types/edgeKey';
 import { cliIo, copyFixtureGroup, fixtureGitHub } from '../../helpers/fixturePins';
 import { createTestSession } from '../../helpers/session';
 
@@ -40,8 +45,9 @@ describe('the controller and the CLI', () => {
     const events: ArchCanvasEvent[] = [];
     const controller = createContractController(session, { onEvent: (e) => events.push(e) });
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const files = filesOf(root);
     try {
-      await controller.open({ contractVersion: CONTRACT_VERSION, files: filesOf(root), mode: 'view' });
+      await controller.open({ contractVersion: CONTRACT_VERSION, files, mode: 'view' });
       expect(events.filter((e) => e.type === 'error')).toEqual([]);
       expect(session.base.getState().status).toBe('ready');
       await vi.waitFor(() => expect(events.some((e) => e.type === 'issues')).toBe(true), { timeout: 5000 });
@@ -51,6 +57,18 @@ describe('the controller and the CLI', () => {
       const { error, critical, warning, info } = issues.summary;
       expect({ error, critical, warning, info }).toEqual(result.summary);
       expect(issues.summary.total).toBe(result.findings.length);
+
+      // The base's cross-scope edge, api → @svc/worker: no finding keys it here, so each end is checked against the
+      // address core's index gives it, over the same files opened as the CLI opens them.
+      const fs = new InMemoryFileSystem('copy');
+      fs.replaceAll(Object.fromEntries(files.map((f) => [f.path, f.content])));
+      const open = createPinOpener(fs, { fetch: () => Promise.reject(new Error('offline')), tokenFor: async () => undefined, mayDownload: false });
+      const index = buildProjectIndex((await loadResolvedProject(fs, open)).project);
+      const cross = index.edges.find((e) => e.canvas === 'main' && e.edge.to.node === '@svc/worker')!;
+      expect([cross.from, cross.to]).toEqual(['main:api', 'svc:worker']);
+      session.canvas.getState().selectEdge(cross.edge);
+      const selection = events.filter((e): e is Extract<ArchCanvasEvent, { type: 'selection' }> => e.type === 'selection').at(-1)!;
+      expect(selection.edges).toEqual([edgeKeyOf(cross.from!, cross.edge.from.port, cross.to!, cross.edge.to.port)]);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       controller.dispose();

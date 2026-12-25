@@ -5,6 +5,9 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { viewOf } from '@/store/combinedCanvas';
 import { edgeKeyOf } from '@/types/edgeKey';
+import { formatAddress } from '@/core/overlay/address';
+import { buildProjectIndex } from '@/core/overlay/projectIndex';
+import { loadResolvedProject } from '@/storage/extendsResolver';
 import { createTestSession, openInSession } from '../../helpers/session';
 
 const y = (d: unknown) => stringify(d);
@@ -12,10 +15,22 @@ const M = 'archcanvas/main.yaml';
 const svc = (id: string) => ({ id, type: 'compute/service' });
 const withPort = { from: { node: 'web', port: 'out' }, to: { node: 'gw' } };
 const plain = { from: { node: 'gw' }, to: { node: 'web' } };
+/** Into a node of orders, through the ref node that opens it. */
+const across = { from: { node: 'web', port: 'out' }, to: { node: '@orders/api' } };
+/**
+ * Cross-scope forms core doesn't resolve: a node orders lacks, a node that isn't a ref, one that isn't a ref though
+ * a canvas has its id (payments, under orders), and no slash.
+ */
+const unresolved = [
+  { from: { node: 'gw' }, to: { node: '@orders/ghost' } },
+  { from: { node: 'gw' }, to: { node: '@web/api' } },
+  { from: { node: 'gw' }, to: { node: '@payments/stripe' } },
+  { from: { node: '@orders' }, to: { node: 'gw' } },
+];
 
 /** Three levels. `orders` lives in a file named for another word, so its name and its id differ. */
 const shop = {
-  [M]: y({ apiVersion: 'archcanvas/v1', nodes: [svc('web'), svc('gw'), { id: 'orders', ref: 'svc-orders.yaml' }], edges: [withPort, plain] }),
+  [M]: y({ apiVersion: 'archcanvas/v1', nodes: [svc('web'), svc('gw'), svc('payments'), { id: 'orders', ref: 'svc-orders.yaml' }], edges: [withPort, plain, across, ...unresolved] }),
   'archcanvas/svc-orders.yaml': y({ id: 'orders', type: 'compute/service', nodes: [svc('api'), { id: 'payments', ref: 'payments.yaml' }] }),
   'archcanvas/payments.yaml': y({ id: 'payments', type: 'compute/service', nodes: [svc('stripe')] }),
 };
@@ -107,6 +122,32 @@ describe('selectionEvent', () => {
     session.navigation.getState().diveIn('orders');
     canvas().selectNodes(['api']);
     expect(selectionEvent(session)).toEqual({ type: 'selection', nodes: ['svc-orders:api'], edges: [] });
+  });
+
+  it('gives a cross-scope end as core\'s index addresses it, and keeps an end core can\'t resolve on the canvas', async () => {
+    const session = await openShop();
+    session.canvas.getState().selectEdge(across);
+    expect(selectionEvent(session).edges).toEqual(['main:web#out→svc-orders:api']);
+
+    // Core's index over the same files: an end it resolves is that address, any other stays `canvas:<end>`.
+    const fs = new InMemoryFileSystem('shop');
+    fs.replaceAll(shop);
+    const index = buildProjectIndex((await loadResolvedProject(fs, async () => fs)).project);
+    const keyOf = (e: (typeof index.edges)[number]) =>
+      edgeKeyOf(e.from ?? formatAddress({ canvas: e.canvas, node: e.edge.from.node }), e.edge.from.port, e.to ?? formatAddress({ canvas: e.canvas, node: e.edge.to.node }), e.edge.to.port);
+    const onMain = index.edges.filter((e) => e.canvas === 'main');
+    expect(onMain).toHaveLength(2 + 1 + unresolved.length);
+    for (const e of onMain) {
+      session.canvas.getState().selectEdge(e.edge);
+      expect(selectionEvent(session).edges).toEqual([keyOf(e)]);
+    }
+    expect(onMain.slice(2).map(keyOf)).toEqual([
+      'main:web#out→svc-orders:api',
+      'main:gw→main:@orders/ghost',
+      'main:gw→main:@web/api',
+      'main:gw→main:@payments/stripe',
+      'main:@orders→main:gw',
+    ]);
   });
 
   it('drops a selected edge key the shown canvas has no edge for', async () => {
