@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { Activity, Component, StrictMode, Suspense, createRef, useCallback, useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Activity, Component, StrictMode, Suspense, createRef, useCallback, useEffect, useRef, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { stringify } from 'yaml';
 
 // All five call through. The sessions, guests and box roots the component makes are read to see a load settle and
@@ -917,27 +917,42 @@ describe('the box\'s own React root', () => {
     expect(canvasIn(next.host)).not.toBeNull();
   });
 
-  it('(f) a render error inside the box shows the stopped card, sends one fatal crashed, and leaves the host tree mounted', async () => {
+  it('(f) a render error inside the box shows the stopped card, sends one fatal crashed, leaves the host tree mounted, and leaves the box inert', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    let thrown = false;
-    function Broken(): never {
-      thrown = true;
-      throw new Error('the canvas broke');
+    // Draws nothing until told to break, then throws as it draws again: the box breaks once it is shown.
+    let broken = false;
+    const redraws = new Set<() => void>();
+    function Broken() {
+      const breaking = useSyncExternalStore(
+        (redraw) => {
+          redraws.add(redraw);
+          return () => void redraws.delete(redraw);
+        },
+        () => broken,
+      );
+      if (breaking) throw new Error('the canvas broke');
+      return null;
     }
     besideWorkbench(<Broken />);
     const caught: unknown[] = [];
     const events: ArchCanvasEvent[] = [];
+    const ref = createRef<ArchCanvasHandle>();
     const { container } = render(
       <Boundary onCatch={(error) => void caught.push(error)}>
         <div data-testid="react-host">
-          <ArchCanvas contractVersion={1} mode="view" files={V1} onEvent={(e) => void events.push(e)} />
+          <ArchCanvas ref={ref} contractVersion={1} mode="view" files={V1} onEvent={(e) => void events.push(e)} />
         </div>
       </Boundary>,
     );
     const hostTree = () => container.querySelector('[data-testid="react-host"]');
     const host = hostTree()!.firstElementChild as HTMLElement;
     const card = () => shadowOf(host).querySelector('[role="alert"]');
-    await waitFor(() => expect(thrown).toBe(true), WAIT);
+    await shown(events);
+    await settle();
+    act(() => {
+      broken = true;
+      for (const redraw of redraws) redraw();
+    });
     await settle();
 
     const stopped = 'ArchCanvas stopped: the canvas broke';
@@ -945,10 +960,19 @@ describe('the box\'s own React root', () => {
     expect(hostTree()?.firstElementChild).toBe(host);
     expect(card()?.textContent).toBe(stopped);
     expect(canvasIn(host)).toBeNull();
-    expect(ofType(events, 'error').filter((e) => e.code === 'crashed')).toEqual([
-      { type: 'error', code: 'crashed', message: stopped, fatal: true },
-    ]);
+    expect(ofType(events, 'error')).toEqual([{ type: 'error', code: 'crashed', message: stopped, fatal: true }]);
     expect(logged.mock.calls.some((call) => call[0] === stopped)).toBe(true);
+
+    // Inert after it, as after any other fatal error: the handle acts on nothing, and the box sends nothing more.
+    const heard = events.length;
+    let revealed: boolean | undefined;
+    act(() => {
+      revealed = ref.current!.reveal('orders');
+    });
+    expect(revealed).toBe(false);
+    act(() => ref.current!.setFiles(V2));
+    await settle();
+    expect(events).toHaveLength(heard);
   });
 });
 

@@ -96,7 +96,7 @@ function runAll(steps: readonly (() => void)[]): void {
 
 /**
  * What the box's own root draws: only the message, or the session's workbench. `send` is how the box tells the host
- * it stopped.
+ * it stopped, and `stop` leaves it inert.
  */
 type View =
   | { kind: 'card'; root: Root; message: string }
@@ -106,6 +106,7 @@ type View =
       session: Session;
       guest: Guest;
       send: (event: ArchCanvasEvent) => void;
+      stop: () => void;
       release: () => void;
       failure: string | null;
     };
@@ -209,7 +210,12 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       currentRoot.current = root;
       live.current = controller;
       look.current = { box: parts.box, theme: JSON.stringify(theme ?? null), send: gate.send };
-      setView({ kind: 'live', root, session, guest, send: gate.send, release: gate.release, failure: null });
+      // The controller's dispose is idempotent: the unmount's second one does nothing.
+      const stop = () => {
+        if (live.current === controller) live.current = null;
+        controller.dispose();
+      };
+      setView({ kind: 'live', root, session, guest, send: gate.send, stop, release: gate.release, failure: null });
       const { contractVersion, files, mode, baseline } = latest.current;
       void controller.open({ contractVersion, files, mode, baseline });
     } catch (error) {
@@ -271,7 +277,7 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
     if (view.kind === 'card') view.root.render(<Card message={view.message} />);
     else {
       view.root.render(
-        <Stopped send={view.send}>
+        <Stopped send={view.send} onStop={view.stop}>
           <SessionProvider session={view.session}>
             <GuestProvider guest={view.guest}>
               <Body release={view.release} failure={view.failure} />
@@ -329,10 +335,14 @@ function stoppedMessage(error: unknown): string {
 }
 
 /**
- * The box's tree, until it throws while rendering: then the stopped card in its place, the error logged, and one fatal
- * `crashed` sent. The box's root is its own, so no error in its tree reaches a host's error boundary.
+ * The box's tree, until it throws while rendering: then the stopped card in its place, the error logged, the box inert
+ * (`onStop`), and one fatal `crashed` sent. The box's root is its own, so no error in its tree reaches a host's error
+ * boundary.
  */
-class Stopped extends Component<{ send: (event: ArchCanvasEvent) => void; children: ReactNode }, { message: string | null }> {
+class Stopped extends Component<
+  { send: (event: ArchCanvasEvent) => void; onStop: () => void; children: ReactNode },
+  { message: string | null }
+> {
   state: { message: string | null } = { message: null };
 
   static getDerivedStateFromError(error: unknown) {
@@ -342,6 +352,8 @@ class Stopped extends Component<{ send: (event: ArchCanvasEvent) => void; childr
   componentDidCatch(error: unknown) {
     const message = stoppedMessage(error);
     console.error(message, error);
+    // Inert first, as after any other fatal error, so a host that acts on `crashed` finds the handle doing nothing.
+    this.props.onStop();
     this.props.send({ type: 'error', code: 'crashed', message, fatal: true });
   }
 
