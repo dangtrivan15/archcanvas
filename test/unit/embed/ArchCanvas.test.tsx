@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { Component, StrictMode, createRef, useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Component, StrictMode, createRef, useCallback, useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { stringify } from 'yaml';
 
 // All three call through. The sessions and guests the component makes are read to see a load settle and what was
@@ -267,9 +267,22 @@ describe('(c) an early setFiles', () => {
     );
   }
 
+  /** Calls `setFiles(V2)` the moment the handle reaches its callback ref. */
+  function CallbackRefHost({ onEvent }: { onEvent: (e: ArchCanvasEvent) => void }) {
+    const handed = useRef(false);
+    const keep = useCallback((handle: ArchCanvasHandle | null) => {
+      if (handle && !handed.current) {
+        handed.current = true;
+        handle.setFiles(V2);
+      }
+    }, []);
+    return <ArchCanvas ref={keep} contractVersion={1} mode="view" files={V1} onEvent={onEvent} />;
+  }
+
   it.each([
     ['in its own effect', OwnEffectHost],
     ['in an earlier sibling\'s effect', SiblingEffectHost],
+    ['in its callback ref, at once', CallbackRefHost],
   ])('a host handing v2 %s gets v2 shown', async (_, Host) => {
     const events: ArchCanvasEvent[] = [];
     render(<Host onEvent={(e) => void events.push(e)} />);

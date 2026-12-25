@@ -110,16 +110,6 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
     latest.current = props;
   });
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      setFiles: (next) => live.current?.controller.setFiles(next),
-      reveal: (address) => live.current?.controller.reveal(address) ?? false,
-      fitView: () => live.current?.controller.fitView(),
-    }),
-    [],
-  );
-
   // A layout effect: a host's `setFiles` from its own mount effect comes after `open`, never before.
   useLayoutEffect(() => {
     const host = hostRef.current!;
@@ -174,6 +164,17 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
     }
     return undo;
   }, []);
+
+  // After the mount, so a callback ref, called as the handle is attached, finds the controller made.
+  useImperativeHandle(
+    ref,
+    () => ({
+      setFiles: (next) => live.current?.controller.setFiles(next),
+      reveal: (address) => live.current?.controller.reveal(address) ?? false,
+      fitView: () => live.current?.controller.fitView(),
+    }),
+    [],
+  );
 
   // The controller compares each prop with the last one itself.
   useEffect(() => {
