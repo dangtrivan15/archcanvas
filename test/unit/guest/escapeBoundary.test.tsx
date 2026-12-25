@@ -38,6 +38,29 @@ function escapeAt(el: Element, init: KeyboardEventInit = {}): KeyboardEvent {
   return e;
 }
 
+/** Lets Escape up at `el`, as a browser does. */
+function escapeUpAt(el: Element): KeyboardEvent {
+  const e = new KeyboardEvent('keyup', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true });
+  act(() => void el.dispatchEvent(e));
+  return e;
+}
+
+/** The close request a browser fires at a modal `<dialog>` as Escape's work: `cancel`, which keeps it open if prevented. */
+function cancelAt(el: Element): Event {
+  const e = new Event('cancel', { cancelable: true });
+  act(() => void el.dispatchEvent(e));
+  return e;
+}
+
+/** A `<dialog>` of the host page's own, outside the box, and every `cancel` its own listener heard. */
+function hostDialog() {
+  const dialog = document.body.appendChild(document.createElement('dialog'));
+  onTestFinished(() => dialog.remove());
+  const cancels: Event[] = [];
+  dialog.addEventListener('cancel', (e) => cancels.push(e));
+  return { dialog, cancels };
+}
+
 /** An embed guest, disposed when the test ends, with a button in its app. */
 function mountBox() {
   const embed = mountEmbedGuest();
@@ -188,6 +211,67 @@ describe('an Escape from inside the box', () => {
 
     escapeAt(button);
     expect(late).not.toHaveBeenCalled();
+  });
+});
+
+describe("an Escape's keyup from inside the box", () => {
+  /** Every keyup a host listener on `document`, in the capture phase, heard. */
+  function hostKeyUps(): KeyboardEvent[] {
+    const ups: KeyboardEvent[] = [];
+    const onUp = (e: KeyboardEvent) => void ups.push(e);
+    document.addEventListener('keyup', onUp, true);
+    onTestFinished(() => document.removeEventListener('keyup', onUp, true));
+    return ups;
+  }
+
+  it('(j) never reaches a host listener, is prevented, and nothing in the box hears it', () => {
+    const { embed, button } = mountBox();
+    const ups = hostKeyUps();
+    const inBox: Event[] = [];
+    embed.box.addEventListener('keyup', (e) => void inBox.push(e));
+
+    const original = escapeUpAt(button);
+    expect(ups).toEqual([]);
+    expect(original.defaultPrevented).toBe(true);
+    expect(inBox).toEqual([]);
+  });
+
+  it("(j) control: one let up in the host's document reaches the host's listener", () => {
+    mountBox();
+    const ups = hostKeyUps();
+    const original = escapeUpAt(hostButton());
+    expect(ups).toEqual([original]);
+    expect(original.defaultPrevented).toBe(false);
+  });
+});
+
+describe("a host dialog's cancel, the close request an Escape sets off", () => {
+  it('(k) is prevented, and no host listener hears it, from the box\'s Escape keydown until a task after its keyup', async () => {
+    const { button } = mountBox();
+    const { dialog, cancels } = hostDialog();
+    const before = cancelAt(dialog);
+    expect(before.defaultPrevented).toBe(false);
+
+    escapeAt(button);
+    expect(cancelAt(dialog).defaultPrevented).toBe(true);
+    escapeUpAt(button);
+    expect(cancelAt(dialog).defaultPrevented).toBe(true);
+    expect(cancels).toEqual([before]);
+
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    const after = cancelAt(dialog);
+    expect(after.defaultPrevented).toBe(false);
+    expect(cancels).toEqual([before, after]);
+  });
+
+  it('(k) control: one an Escape typed on the host page sets off is left alone, even right after one from the box', () => {
+    const { button } = mountBox();
+    const { dialog, cancels } = hostDialog();
+    escapeAt(button);
+    escapeAt(hostButton());
+    const cancel = cancelAt(dialog);
+    expect(cancel.defaultPrevented).toBe(false);
+    expect(cancels).toEqual([cancel]);
   });
 });
 
