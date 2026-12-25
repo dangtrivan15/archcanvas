@@ -157,6 +157,8 @@ function HostPage() {
         )}
       </div>
       <section className="host-below translate-x-1">
+        {/* The first thing Tab reaches after the box: a text field, which WebKit's Tab stops at as well as Chromium's. */}
+        <input id="host-after-box" placeholder="Host field after the box" />
         <h2>Event log</h2>
         <ol id="event-log" style={{ overflowWrap: 'anywhere' }}>
           {log.map((event, i) => (

@@ -52,3 +52,37 @@ export async function openAppearance(page: Page) {
   await expect(dialog).toBeVisible();
   return dialog;
 }
+
+/** The box's `.ac-root`, the area the workbench draws in. */
+export const boxRoot = (page: Page) => page.locator('#box .ac-root');
+
+/** The focused element inside the box's shadow root, as its tag, role and text; null when focus is not in the box. */
+export const focusInBox = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.querySelector('#box > div')!.shadowRoot!.activeElement;
+    return el && { tag: el.tagName, role: el.getAttribute('role'), text: (el.textContent ?? '').trim() };
+  });
+
+/**
+ * Clicks a point of the canvas with nothing on it, inside the window: it activates the box and focuses the canvas.
+ * Waits for the viewport to settle first, so the point stays empty.
+ */
+export async function clickEmptyCanvas(page: Page): Promise<void> {
+  await settledTransform(page);
+  const pane = (await canvas(page).locator('.react-flow__pane').boundingBox())!;
+  const bottom = Math.min(pane.y + pane.height, page.viewportSize()!.height) - 20;
+  const point = await page.evaluate(
+    ({ left, right, top, bottom }) => {
+      const root = document.querySelector('#box > div')!.shadowRoot!;
+      for (let y = top; y < bottom; y += 20) {
+        for (let x = left; x < right; x += 40) {
+          if (root.elementFromPoint(x, y)?.classList.contains('react-flow__pane')) return { x, y };
+        }
+      }
+      return null;
+    },
+    { left: pane.x + 20, right: pane.x + pane.width - 20, top: pane.y + 60, bottom },
+  );
+  if (!point) throw new Error('clickEmptyCanvas: no empty point on the canvas');
+  await page.mouse.click(point.x, point.y);
+}
