@@ -75,6 +75,39 @@ describe('index.css?shadow, built', () => {
     expect(names).not.toContain('--tw-border-style');
   });
 
+  it('declares each custom property it declares on :host (the :root rules) on .ac-root too', () => {
+    /** A selector list's selectors, split at its top-level commas. */
+    const selectors = (list: string) => {
+      const out: string[] = [];
+      let depth = 0;
+      let from = 0;
+      for (let i = 0; i < list.length; i++) {
+        if ('(['.includes(list[i])) depth++;
+        else if (')]'.includes(list[i])) depth--;
+        else if (list[i] === ',' && depth === 0) {
+          out.push(list.slice(from, i).trim());
+          from = i + 1;
+        }
+      }
+      return [...out, list.slice(from).trim()];
+    };
+    // The minified sheet's innermost rules, each as its selector list and the custom properties it declares.
+    const declaredOn = (selector: string) => {
+      const names = new Set<string>();
+      for (const [, prelude, body] of sheet.matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
+        if (!selectors(prelude).includes(selector)) continue;
+        for (const d of body.split(';')) if (d.trim().startsWith('--')) names.add(d.slice(0, d.indexOf(':')).trim());
+      }
+      return names;
+    };
+    const onHost = declaredOn(':host');
+    // Tailwind's theme (--spacing, --radius-*, --text-*, --font-sans) and index.css's own.
+    expect(onHost.size).toBeGreaterThan(90);
+    expect([...onHost]).toEqual(expect.arrayContaining(['--spacing', '--radius-md', '--text-sm', '--font-sans', '--color-background']));
+    const onBox = declaredOn('.ac-root');
+    expect([...onHost].filter((name) => !onBox.has(name))).toEqual([]);
+  });
+
   it('declares --_name-fade: 0px on *', () => {
     expect(sheet).toMatch(/(?:^|[{};])\s*\*\s*(?:,[^{}]*)?\{[^{}]*--_name-fade:\s*0px/);
   });

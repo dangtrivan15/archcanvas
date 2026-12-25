@@ -12,6 +12,7 @@ h1, h2, h3 { font-size: 40px; color: magenta; }
 :root { --color-background: black; --background: black; }
 div { letter-spacing: 0.08em; }
 svg { fill: lime; stroke: orange; }
+/* main.tsx adds one more: every custom property the box's sheet reads, as magenta, on :root, * and div. */
 
 /* A 10 px root: every rem on the page follows it. */
 html { font-size: 10px; }

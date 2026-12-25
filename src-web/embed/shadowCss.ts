@@ -20,6 +20,9 @@ const EVERY_ELEMENT = '*, ::before, ::after, ::backdrop';
 
 const ROOT_FONT_PX = 16;
 
+const ROOT = /:root(?![\w-])/i;
+const ROOTS = new RegExp(ROOT.source, 'gi');
+
 const VIEWPORT_UNITS: Record<string, string> = {
   vh: 'cqh', dvh: 'cqh', svh: 'cqh', lvh: 'cqh',
   vw: 'cqw', dvw: 'cqw', svw: 'cqw', lvw: 'cqw',
@@ -51,13 +54,14 @@ export const WALL_CSS =
  * The compiled workbench stylesheet, rewritten for a shadow root:
  * 1. `@property` and `@font-face` are dropped. A registered initial value Tailwind's fallback doesn't set is set on
  *    every element, in the fallback block.
- * 2. `:root` is read as `:host`.
+ * 2. `:root` is read as `:host` and as `.ac-root`. A host page's rule for the box's own element (`*`, `div`, its
+ *    `className`) wins over `:host`, and `.ac-root` would inherit what it sets.
  * 3. Tailwind's fallback block applies unconditionally. Throws unless its gate is found exactly once.
  * 4. `rem` becomes px at 16px.
  * 5. Viewport units become container units.
  * 6. A media query on width and height only becomes a container query.
  * 7. WALL_CSS is appended, then a rule that resets on `.ac-root` every custom property the sheet reads but declares
- *    on no `:host` or `*` rule, so a host page's value for it doesn't reach in.
+ *    on no `.ac-root` or `*` rule, so a host page's value for it doesn't reach in.
  *
  * Units change in declarations and at-rule conditions, never in selectors (a class name is the class's own text),
  * strings or `url()`.
@@ -67,8 +71,11 @@ export function toShadowCss(css: string): string {
   const tree = dropDocumentOnly(parse(css), registered);
 
   for (const block of blocks(tree)) {
-    if (!isAtRule(block.prelude) && /:root(?![\w-])/i.test(block.prelude)) {
-      block.prelude = [...new Set(selectorList(block.prelude.replace(/:root(?![\w-])/gi, ':host')))].join(',');
+    if (!isAtRule(block.prelude) && ROOT.test(block.prelude)) {
+      const selectors = selectorList(block.prelude).flatMap((s) =>
+        ROOT.test(s) ? [s.replace(ROOTS, ':host'), s.replace(ROOTS, '.ac-root')] : [s],
+      );
+      block.prelude = [...new Set(selectors)].join(',');
     }
   }
 
@@ -328,7 +335,8 @@ function isSizeQuery(query: string): boolean {
 const VAR_READ = /var\(\s*(--[^\s,()]+)/g;
 /** A name a container style query reads: `@container style(--open: 1)`, `… and (not style(--x))`. */
 const STYLE_READ = /(?<![\w-])style\(\s*(--[^\s:,()]+)/gi;
-const ROOT_SELECTOR = /^(?:\*|:host(?:\(.*\))?)$/;
+/** A selector that matches `.ac-root` itself, whatever the host page sets on the box's element. */
+const BOX_SELECTOR = /^(?:\*|\.ac-root)$/;
 
 /** Every custom property `css` reads, through `var(` in a declaration or `style(` in an at-rule's condition, sorted. */
 export function customPropertyReads(css: string): string[] {
@@ -348,9 +356,10 @@ export function customPropertyReads(css: string): string[] {
 }
 
 /**
- * Every custom property `css` reads (customPropertyReads) but declares in no rule whose selector list holds `:host`
+ * Every custom property `css` reads (customPropertyReads) but declares in no rule whose selector list holds `.ac-root`
  * or `*`, under any condition. A declaration belongs to its nearest enclosing rule, so one inside
- * `@media … { :host { … } }` counts as declared on `:host`, and one in a rule nested in `:host` does not.
+ * `@media … { .ac-root { … } }` counts as declared on `.ac-root`, and one in a rule nested in `.ac-root` does not.
+ * One declared only on `:host` is reset too: a host page's rule for the box's element wins over `:host`.
  */
 function resetNames(css: string): string[] {
   const rooted = new Set<string>();
@@ -361,7 +370,7 @@ function resetNames(css: string): string[] {
         continue;
       }
       const name = declName(n.text);
-      if (name.startsWith('--') && selector !== null && selectorList(selector).some((s) => ROOT_SELECTOR.test(s))) rooted.add(name);
+      if (name.startsWith('--') && selector !== null && selectorList(selector).some((s) => BOX_SELECTOR.test(s))) rooted.add(name);
     }
   };
   visit(parse(css), null);

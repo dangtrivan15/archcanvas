@@ -119,3 +119,13 @@ test("(d) a bare div in the box computes neither the host's serif nor its letter
   expect(hostile.letterSpacing).toBe('normal');
   expect(hostile).toEqual(await bare(await context.newPage(), 'neutral=1'));
 });
+
+test("(e) a custom property the host's * and div rules set on the box's own element stops there", async ({ page }) => {
+  await openDemo(page);
+  // --spacing is Tailwind's, declared by the sheet's :root rules; the hostile page floods it on :root, * and div.
+  const read = await page.locator('#box > div').evaluate((host) => ({
+    host: getComputedStyle(host).getPropertyValue('--spacing').trim(),
+    box: getComputedStyle(host.shadowRoot!.querySelector('.ac-root')!).getPropertyValue('--spacing').trim(),
+  }));
+  expect(read).toEqual({ host: '#f0f', box: '4px' });
+});

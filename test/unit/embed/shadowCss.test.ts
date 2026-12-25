@@ -46,14 +46,16 @@ describe('toShadowCss', () => {
     expect(resets(out)).toContain('--tw-gradient-position');
   });
 
-  it('(b) reads :root as :host', () => {
+  it('(b) reads :root as :host and as .ac-root, each selector of a list on its own', () => {
     const out = shadow(
       ':root,:host{--color-background:#fff}:root{--y:2}:root, :host {\n  --z: 3;\n}' +
-        '@media (prefers-reduced-motion:reduce){:root{--animate-accordion-up:none}}',
+        '@media (prefers-reduced-motion:reduce){:root{--animate-accordion-up:none}}' +
+        ':root .a, .b{color:red}:root[data-x]{--w:1}',
     );
     expect(out).not.toContain(':root');
-    expect(squash(out)).toContain(':host{--color-background:#fff}:host{--y:2}:host{--z:3}');
-    expect(squash(out)).toContain('@media(prefers-reduced-motion:reduce){:host{--animate-accordion-up:none}}');
+    expect(squash(out)).toContain(':host,.ac-root{--color-background:#fff}:host,.ac-root{--y:2}:host,.ac-root{--z:3}');
+    expect(squash(out)).toContain('@media(prefers-reduced-motion:reduce){:host,.ac-root{--animate-accordion-up:none}}');
+    expect(out).toContain(':host .a,.ac-root .a,.b{color:red;}:host[data-x],.ac-root[data-x]{--w:1;}');
   });
 
   describe('(c) un-gates Tailwind’s fallback', () => {
@@ -130,7 +132,7 @@ describe('toShadowCss', () => {
     expect(s).toContain('@media(min-width:640px)and(hover:hover){.l{color:red}}');
   });
 
-  it('(g) resets what the sheet reads but never sets on :host or *, after WALL_CSS', () => {
+  it('(g) resets what the sheet reads but never sets on .ac-root or *, after WALL_CSS', () => {
     const out = shadow(
       '.react-flow{--xy-edge-stroke-default:#b1b1b7}.react-flow .selected{--xy-edge-stroke:red}' +
         '.react-flow__edge-path{stroke:var(--xy-edge-stroke,var(--xy-edge-stroke-default))}' +
@@ -147,7 +149,7 @@ describe('toShadowCss', () => {
     expect(names).toEqual(
       expect.arrayContaining(['--xy-edge-stroke', '--xy-edge-stroke-default', '--node-instance-bg', '--_node-bg', '--hovered']),
     );
-    // On :host, on :host under a condition (outside or nested inside it), and on * (the fallback): never reset.
+    // On :root (read as .ac-root), on :root under a condition (outside or nested inside it), and on * (the fallback): never reset.
     for (const kept of [
       '--color-background',
       '--color-node-bg',
@@ -160,7 +162,7 @@ describe('toShadowCss', () => {
     }
   });
 
-  it('(g) resets a name read only in a container style query, unless :host declares it', () => {
+  it('(g) resets a name read only in a container style query, unless :root declares it', () => {
     const out = shadow(
       '@container style(--x: 1){.a{color:red}}@container style(--y:1) and (not style(--z)){.b{color:red}}' +
         '.n{@container style(--w: 2){color:red}}:root{--h:1}@container style(--h: 1){.c{color:red}}',
@@ -168,6 +170,14 @@ describe('toShadowCss', () => {
     const names = resets(out);
     expect(names).toEqual(expect.arrayContaining(['--x', '--y', '--z', '--w']));
     expect(names).not.toContain('--h');
+  });
+
+  it('(g) resets a name declared only on :host, which a host page\'s rule for the box\'s element would win over', () => {
+    const out = shadow(':host{--h:1}:host,.ac-root{--b:1}.ac-root{--r:1}.ac-root:hover{--v:1}.x{color:var(--h) var(--b) var(--r) var(--v)}');
+    const names = resets(out);
+    expect(names).toEqual(expect.arrayContaining(['--h', '--v']));
+    expect(names).not.toContain('--b');
+    expect(names).not.toContain('--r');
   });
 
   it('(g) counts the rule it adds on * as a declaration', () => {

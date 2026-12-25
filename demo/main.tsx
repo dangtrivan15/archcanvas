@@ -82,10 +82,13 @@ const keepHandle = (handle: ArchCanvasHandle | null) => {
   demo.handle = handle;
 };
 
-/** Sets every custom property the box's sheet reads, as the sheet's own reader lists them, to magenta on the root. */
-function floodRoot(): void {
+/**
+ * Sets every custom property the box's sheet reads, as the sheet's own reader lists them, to magenta: on the root, and
+ * on every element and every div, which match the box's own element and win over the box's `:host` rules.
+ */
+function floodCustomProperties(): void {
   const style = document.createElement('style');
-  style.textContent = `:root { ${customPropertyReads(sheet).map((name) => `${name}: #f0f;`).join(' ')} }`;
+  style.textContent = `:root, *, div { ${customPropertyReads(sheet).map((name) => `${name}: #f0f;`).join(' ')} }`;
   document.head.append(style);
 }
 
@@ -177,7 +180,7 @@ function HostPage() {
 async function start(): Promise<void> {
   if (!neutral) {
     await Promise.all([import('./host.css'), import('@xyflow/react/dist/style.css')]);
-    floodRoot();
+    floodCustomProperties();
   }
   window.addEventListener('keydown', (e) => demo.hostKeys.push(e.key));
   Object.assign(window, { __demo: demo });
