@@ -2,8 +2,8 @@
 // field, mounting one <ArchCanvas> through the package's entry. Demo code, never shipped. `window.__demo` is the
 // demo's, for the embed E2E suite; the package sets no globals.
 //
-// Query flags: ?neutral=1 (none of the host's CSS), ?mode=edit, ?theme=dark, ?files=v1|v2|v3 (default v1),
-// ?baseline=v1|v2|v3, ?box=0 (no box at all: the control for what the box adds to the page).
+// Query flags: ?neutral=1 (none of the host's CSS), ?mode=edit, ?theme=dark, ?files=v1|v2|v3|ext-a|ext-b|ext-a-broken (default v1),
+// ?baseline=<one of the same>, ?box=0 (no box at all: the control for what the box adds to the page).
 import { StrictMode, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlow, type Edge, type Node } from '@xyflow/react';
@@ -12,12 +12,15 @@ import sheet from '@/index.css?shadow';
 import { derivePalette } from '@/core/theme/derive';
 import { contrast, parseColour } from '@/core/theme/colour';
 import { customPropertyReads } from '@/embed/shadowCss';
-import { DARK, LIGHT, V1, V2, V3 } from './fixtures';
+import { DARK, EXT_A, EXT_A_BROKEN, EXT_B, LIGHT, V1, V2, V3 } from './fixtures';
 
 const FIXTURES = new Map<string, readonly ProjectFile[]>([
   ['v1', V1],
   ['v2', V2],
   ['v3', V3],
+  ['ext-a', EXT_A],
+  ['ext-b', EXT_B],
+  ['ext-a-broken', EXT_A_BROKEN],
 ]);
 
 /** A fresh copy of the named fixture, as a host hands over its own. An unknown name throws, so a typo fails loudly. */
