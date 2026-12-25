@@ -608,6 +608,18 @@ describe('an extending project', () => {
     expect(diff().handed!.base).toBeUndefined();
   });
 
+  it("a failure of the baseline's own base says so, so a host can tell it from its own files failing", async () => {
+    const baseline = await app(REV_B);
+    const vendored = baseline.find((f) => f.path.endsWith(`${REV_B}/archcanvas/main.yaml`))!;
+    vendored.content = main([svc('api'), svc('tampered')], [], 'Core');
+    await controller.open(props(await app(REV_A), { baseline }));
+    await settle();
+    const [failure] = errors();
+    expect(failure).toMatchObject({ code: 'load-failed', fatal: false });
+    expect((failure as { message: string }).message.startsWith("The baseline's base: ")).toBe(true);
+    expect((failure as { message: string }).message).toContain("'core'");
+  });
+
   it('a canvas only the base has is named by its file, as the CLI addresses it, and reveal takes that name', async () => {
     const files = await app(REV_D);
     await controller.open(props(files));
