@@ -127,6 +127,9 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
    * the box, and nothing in the box needs it. Other keys go by.
    */
   const onWindowKeyDown = (e: KeyboardEvent) => {
+    // A key that isn't composed reaches the window only from light DOM, as the copy below would from a box that isn't
+    // behind a shadow root: typed again, it would come back here without end.
+    if (!e.composed) return;
     if (e.key !== 'Escape' || !e.composedPath().includes(parts.box)) return;
     e.stopImmediatePropagation();
     const clone = new KeyboardEvent('keydown', {

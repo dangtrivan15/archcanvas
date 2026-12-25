@@ -4,7 +4,7 @@ import * as RadixDialog from '@radix-ui/react-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { Session } from '@/session';
-import { websiteGuest } from '@/guest';
+import { createEmbedGuest, websiteGuest } from '@/guest';
 import { createTestSession } from '../../helpers/session';
 import { mountEmbedGuest, renderInGuest } from '../../helpers/guest';
 
@@ -188,6 +188,23 @@ describe('an Escape from inside the box', () => {
 
     escapeAt(button);
     expect(late).not.toHaveBeenCalled();
+  });
+});
+
+describe('an Escape that is not composed', () => {
+  it('(i) is left alone where it reaches window: a box in light DOM would hear its own copy there, again and again', () => {
+    // The box in the page's light DOM, not behind a shadow root: an Escape that isn't composed climbs to window from it.
+    const box = document.body.appendChild(document.createElement('div'));
+    onTestFinished(() => box.remove());
+    const app = box.appendChild(document.createElement('div'));
+    const popups = box.appendChild(document.createElement('div'));
+    const guest = createEmbedGuest({ box, app, popups, openExternal: () => {} });
+    onTestFinished(() => guest.dispose());
+    const button = app.appendChild(document.createElement('button'));
+
+    const original = escapeAt(button, { composed: false });
+    expect(heard).toEqual([original]);
+    expect(original.defaultPrevented).toBe(false);
   });
 });
 
