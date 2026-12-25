@@ -4,8 +4,9 @@
 //
 // Query flags: ?neutral=1 (none of the host's CSS), ?mode=edit, ?theme=dark, ?files=v1|v2|v3|ext-a|ext-b|ext-a-broken (default v1),
 // ?baseline=<one of the same>, ?box=0 (no box at all: the control for what the box adds to the page), ?in-modal=1 (the
-// box inside a host modal that closes on Escape).
-import { StrictMode, useState, useSyncExternalStore, type ReactNode } from 'react';
+// box inside a host modal that closes on Escape), ?in-modal=native (the box inside a host <dialog> opened with
+// showModal(), which the browser closes on Escape).
+import { StrictMode, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlow, type Edge, type Node } from '@xyflow/react';
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ProjectFile, type Theme } from '@archcanvas/react';
@@ -39,6 +40,7 @@ const baselineName = query.get('baseline');
 const baseline = baselineName === null ? undefined : fixture(baselineName);
 const withBox = query.get('box') !== '0';
 const inModal = query.get('in-modal') === '1';
+const inNativeDialog = query.get('in-modal') === 'native';
 
 /** What the page renders from: changed by its controls and by `__demo`, before or after the first render. */
 interface HostState {
@@ -74,6 +76,8 @@ const demo = {
   fitView: () => demo.handle?.fitView(),
   toggleSecond: () => update({ second: !state.second }),
   hostModalOpen: (): boolean => state.modalOpen,
+  /** Whether the host's `<dialog>` around the box (`?in-modal=native`) is open: false once the browser has closed it. */
+  hostNativeDialogOpen: (): boolean => document.querySelector<HTMLDialogElement>('#host-native-dialog')?.open ?? false,
   derive: derivePalette,
   contrast,
   parseColour,
@@ -105,8 +109,12 @@ const HOST_NODES: Node[] = [
 ];
 const HOST_EDGES: Edge[] = [{ id: 'a-b', source: 'a', target: 'b' }];
 
-/** With `?in-modal=1`, the box sits in a host modal, beside a field of the host's own; otherwise it sits in the page. */
+/**
+ * With `?in-modal=1`, the box sits in a host modal, beside a field of the host's own; with `?in-modal=native`, in a host
+ * `<dialog>`; otherwise it sits in the page.
+ */
 function HostModal({ open, children }: { open: boolean; children: ReactNode }) {
+  if (inNativeDialog) return <HostNativeDialog>{children}</HostNativeDialog>;
   if (!inModal) return children;
   return (
     open && (
@@ -115,6 +123,29 @@ function HostModal({ open, children }: { open: boolean; children: ReactNode }) {
         {children}
       </div>
     )
+  );
+}
+
+/**
+ * A host `<dialog>` around the box, beside a field of the host's own, opened with `showModal()`: the browser closes it
+ * on an Escape whose default action runs. Opened in a layout effect, so the box draws into an open dialog.
+ */
+function HostNativeDialog({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    // StrictMode runs this twice, and showModal() on a dialog already open may throw.
+    if (!ref.current!.open) ref.current!.showModal();
+  }, []);
+  return (
+    <dialog
+      id="host-native-dialog"
+      ref={ref}
+      aria-label="Host native dialog"
+      style={{ width: '90vw', maxWidth: 'none', maxHeight: 'none', margin: 'auto', padding: 8, border: '2px solid' }}
+    >
+      <input id="host-native-dialog-field" placeholder="Host dialog field" />
+      {children}
+    </dialog>
   );
 }
 
