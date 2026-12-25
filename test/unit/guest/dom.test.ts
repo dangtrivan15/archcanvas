@@ -55,6 +55,14 @@ describe('isFocusLost', () => {
     expect(isFocusLost(embed.host, embed.box)).toBe(false);
   });
 
+  it('embed: on an element no longer in the page, which WebKit can still report as the shadow root\'s focus', () => {
+    const embed = mountEmbedGuest();
+    const field = document.createElement('input');
+    embed.app.appendChild(field);
+    field.remove();
+    expect(isFocusLost(field, embed.box)).toBe(true);
+  });
+
   it('embed: focus on the host page stays where it is, a host page\'s own shadow host among it', () => {
     const embed = mountEmbedGuest();
     const button = inPage(document.createElement('button'));

@@ -1043,6 +1043,31 @@ describe('focus as the box moves to another canvas', () => {
     await settle();
     expect(shadowOf(host).activeElement).toBe(canvasIn(host));
   });
+
+  it('lands on the canvas when the shadow root still reports the node that left as focused, as WebKit can', async () => {
+    const ref = createRef<ArchCanvasHandle>();
+    const { events, host } = mount({ ref });
+    await shown(events);
+    await settle();
+    const shadow = shadowOf(host);
+    const node = shadow.querySelector<HTMLElement>('.react-flow__node[data-id="web"]')!;
+    act(() => node.focus());
+    // WebKit's shadow root can go on naming a removed element as its focus: here, the node, until something else has it.
+    let get: (() => Element | null) | undefined;
+    for (let at: object | null = shadow; !get && at; at = Object.getPrototypeOf(at)) {
+      get = Object.getOwnPropertyDescriptor(at, 'activeElement')?.get;
+    }
+    Object.defineProperty(shadow, 'activeElement', {
+      configurable: true,
+      get: () => get!.call(shadow) ?? (node.isConnected ? null : node),
+    });
+    onTestFinished(() => void Reflect.deleteProperty(shadow, 'activeElement'));
+
+    act(() => void ref.current!.reveal('orders:api'));
+    await waitFor(() => expect(node.isConnected).toBe(false), WAIT);
+    await settle();
+    expect(get!.call(shadow)).toBe(canvasIn(host));
+  });
 });
 
 describe('a host that hides the box and shows it again', () => {
