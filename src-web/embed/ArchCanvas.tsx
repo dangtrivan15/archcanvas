@@ -354,7 +354,12 @@ class Stopped extends Component<
     console.error(message, error);
     // Inert first, as after any other fatal error, so a host that acts on `crashed` finds the handle doing nothing.
     this.props.onStop();
-    this.props.send({ type: 'error', code: 'crashed', message, fatal: true });
+    // A host's handler that throws here would go uncaught in the box's root, and React gives up a root's tree on that.
+    try {
+      this.props.send({ type: 'error', code: 'crashed', message, fatal: true });
+    } catch (hostError) {
+      console.error("ArchCanvas: the host's onEvent threw on crashed", hostError);
+    }
   }
 
   render() {

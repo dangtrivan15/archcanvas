@@ -974,6 +974,49 @@ describe('the box\'s own React root', () => {
     await settle();
     expect(events).toHaveLength(heard);
   });
+
+  it('(f) a host whose onEvent throws on crashed still gets the stopped card, and the box logs the host\'s error', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // What would go uncaught in the box's own root: there, React gives the tree up.
+    const uncaught: unknown[] = [];
+    const made = vi.mocked(createRoot).getMockImplementation()!;
+    vi.mocked(createRoot).mockImplementation((container, options) =>
+      made(
+        container,
+        container.getRootNode() instanceof ShadowRoot ? { ...options, onUncaughtError: (error) => void uncaught.push(error) } : options,
+      ),
+    );
+    let thrown = false;
+    function Broken(): never {
+      thrown = true;
+      throw new Error('the canvas broke');
+    }
+    besideWorkbench(<Broken />);
+    const hostError = new Error('the host broke on crashed');
+    const caught: unknown[] = [];
+    const { container } = render(
+      <Boundary onCatch={(error) => void caught.push(error)}>
+        <div data-testid="react-host">
+          <ArchCanvas
+            contractVersion={1}
+            mode="view"
+            files={V1}
+            onEvent={(e) => {
+              if (e.type === 'error' && e.code === 'crashed') throw hostError;
+            }}
+          />
+        </div>
+      </Boundary>,
+    );
+    const host = container.querySelector('[data-testid="react-host"]')!.firstElementChild as HTMLElement;
+    await waitFor(() => expect(thrown).toBe(true), WAIT);
+    await settle();
+
+    expect(uncaught).toEqual([]);
+    expect(caught).toEqual([]);
+    expect(shadowOf(host).querySelector('[role="alert"]')?.textContent).toBe('ArchCanvas stopped: the canvas broke');
+    expect(logged).toHaveBeenCalledWith("ArchCanvas: the host's onEvent threw on crashed", hostError);
+  });
 });
 
 describe('a host that hides the box and shows it again', () => {
