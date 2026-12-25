@@ -1,7 +1,7 @@
 // The embed's theme: every ThemeTokens colour, derived from the palette a host hands in.
 // Pure: it never warns or touches the DOM; the component reports `bad` and `lowContrast`.
 import type { Namespace, Palette, Theme } from '@/embed/contract';
-import { contrast, formatColour, mix, parseColour, toOklab, type Rgba } from './colour';
+import { contrast, formatColour, mix, mixSrgb, parseColour, toOklab, type Rgba } from './colour';
 import { archcanvas } from './palettes/archcanvas';
 import type { ThemePalette, ThemeTokens } from './types';
 
@@ -65,7 +65,13 @@ const GIVEN_PAIRS: [UiField, UiField, number][] = [
   ['primaryForeground', 'ring', NON_TEXT],
 ];
 
-/** Each contrast step mixes this much more of the foreground (or the background) in. */
+/** A given text drawn on a computed fill: its target, and the surface it sits on, from the fill. */
+interface TextOn { text: Rgba; min: number; on: (fill: Rgba) => Rgba }
+
+/** `fg` painted at `alpha` over `bg`, as an opacity utility (`bg-foreground/10`) paints it. */
+const over = (fg: Rgba, alpha: number, bg: Rgba) => mixSrgb({ ...bg, a: 1 }, { ...fg, a: 1 }, alpha);
+
+/** Each contrast step mixes this much more of the colour it steps toward in. */
 const STEP = 0.02;
 
 /** A colour as the browser stores it: 8 bits a channel. */
@@ -75,25 +81,30 @@ function quantize(c: Rgba): Rgba {
 }
 
 /**
- * `c`, mixed in STEP increments toward the foreground or the background, whichever reaches `min`
- * on every surface first. Unchanged when it already does; the best it got when neither can.
+ * `c`, mixed in STEP increments toward each colour in `toward`, until `fit` reaches 1; the first
+ * to get there wins. Unchanged when it already does; the best it got when none can.
  */
-function stepTo(c: Rgba, min: number, surfaces: Rgba[], toward: readonly Rgba[]): Rgba {
-  const worst = (x: Rgba) => Math.min(...surfaces.map((s) => contrast(x, s)));
+function stepTo(c: Rgba, toward: readonly Rgba[], fit: (x: Rgba) => number): Rgba {
   let best = quantize(c);
-  let bestRatio = worst(best);
-  if (bestRatio >= min) return best;
+  let bestFit = fit(best);
+  if (bestFit >= 1) return best;
   const steps = Math.round(1 / STEP);
   for (let k = 1; k <= steps; k++) {
     for (const end of toward) {
       const x = quantize(mix(c, end, k / steps));
-      const r = worst(x);
-      if (r >= min) return x;
-      if (r > bestRatio) [best, bestRatio] = [x, r];
+      const f = fit(x);
+      if (f >= 1) return x;
+      if (f > bestFit) [best, bestFit] = [x, f];
     }
   }
   return best;
 }
+
+/** A text colour's fit: its worst contrast over its surfaces, as a share of `min`. */
+const onAll = (min: number, surfaces: Rgba[]) => (x: Rgba) => Math.min(...surfaces.map((s) => contrast(x, s))) / min;
+
+/** A fill's fit: the worst share of its target any of its texts reaches on it. */
+const carries = (texts: TextOn[]) => (x: Rgba) => Math.min(...texts.map((p) => contrast(p.text, p.on(x)) / p.min));
 
 // ── The formulas ─────────────────────────────────────────────────────────
 
@@ -107,7 +118,8 @@ const withAlpha = (c: Rgba, a: number): Rgba => ({ ...c, a });
  */
 const AMOUNT = {
   light: {
-    tintLightness: 0.962,  // the OKLab lightness of every tint
+    tintLightness: 0.955,  // a tint's OKLab lightness: at most this,
+    tintGap: 0.015,        // and at least this much darker than the background
     edgeSync: 0.4,         // of mutedForeground, into foreground
     edgeDefaultLift: 0.13, // of background, into input
     frameStrong: 0.4,      // of input, into mutedForeground
@@ -116,7 +128,8 @@ const AMOUNT = {
     shadow: 0x14 / 255,    // the shadow's alpha
   },
   dark: {
-    tintLightness: 0.28,
+    tintLightness: 0.28,   // at least this,
+    tintGap: 0.04,         // and at least this much lighter than the background
     edgeSync: 0.22,
     edgeDefaultLift: 0,
     frameStrong: 0.7,
@@ -131,26 +144,74 @@ const REF_BORDER_MIX = 0.52; // of foreground, into background
 const ASYNC_LIFT = 0.14;     // of white, into ring
 const RING_ALPHA = 0x40 / 255;
 
+/**
+ * Where a tint starts: the hue mixed into the background until the mix reaches the mode's tint
+ * lightness, kept at least the gap away from the background's own lightness. So pale and deep
+ * hues give tints of the same depth, as the hand-tuned tints are.
+ */
+function tintStart(mode: Mode, bg: Rgba, hue: Rgba): Rgba {
+  const { tintLightness: L, tintGap: gap } = AMOUNT[mode];
+  const [Lb, Lh] = [toOklab(bg)[0], toOklab(hue)[0]];
+  const target = mode === 'light' ? Math.min(L, Lb - gap) : Math.max(L, Lb + gap);
+  return mix(bg, hue, Math.min(1, Math.max(0, (target - Lb) / (Lh - Lb))));
+}
+
 function computeTokens(mode: Mode, ui: Record<UiField, Rgba>, hue: Record<Status, Rgba>, nsHue: Record<Namespace, Rgba>) {
   const k = AMOUNT[mode];
   const { background: bg, foreground: fg, mutedForeground: mutedFg } = ui;
-  const step = (c: Rgba, min: number, surfaces: Rgba[]) => stepTo(c, min, surfaces, [fg, bg]);
   const at = (a: Rgba, b: Rgba, t: number) => quantize(mix(a, b, t));
-  // A tint is the hue mixed into white (light) or black (dark) until it reaches one lightness, so
-  // pale and deep hues give tints of the same depth, as the hand-tuned palettes' tints are.
-  const paper = mode === 'light' ? WHITE : BLACK;
-  const tint = (h: Rgba) => {
-    const [Lp, Lh] = [toOklab(paper)[0], toOklab(h)[0]];
-    return at(paper, h, Math.min(1, Math.max(0, (k.tintLightness - Lp) / (Lh - Lp))));
+  const step = (c: Rgba, min: number, surfaces: Rgba[]) => stepTo(c, [fg, bg], onAll(min, surfaces));
+
+  // The given texts each kind of tint carries, as test/theme/contrast.test.ts checks them.
+  const asIs = (x: Rgba) => x;
+  const nodeFill = (paint: (x: Rgba) => Rgba): TextOn[] => {
+    const badge = (x: Rgba) => quantize(over(mutedFg, 0.15, paint(x))); // .arch-node-badge
+    return [
+      { text: fg, min: TEXT, on: paint }, { text: mutedFg, min: TEXT, on: paint },
+      { text: fg, min: TEXT, on: badge }, { text: mutedFg, min: NON_TEXT, on: badge },
+    ];
   };
+  const banner: TextOn[] = [
+    { text: fg, min: TEXT, on: asIs }, { text: fg, min: TEXT, on: (x) => over(fg, 0.1, x) }, // and its hovered button
+  ];
+  const faded = (x: Rgba) => quantize(over(x, 0.65, bg)); // a removed node's fill
+  // A tint mixed from the background, stepped back toward it until every text it carries reaches
+  // its target. A text that misses 4.5:1 on the background itself, or a pair that misses even with
+  // the background as the fill, is a given colour's problem: reported in lowContrast, not chased.
+  const reachable = (p: TextOn) => contrast(p.text, bg) >= TEXT && contrast(p.text, p.on(bg)) >= p.min;
+  const tint = (h: Rgba, texts: TextOn[]) => stepTo(tintStart(mode, bg, h), [bg], carries(texts.filter(reachable)));
 
   const input = step(ui.input, NON_TEXT, [bg]);
   const t: Partial<Record<Token, Rgba>> = { ...ui, input };
 
+  t.success = tint(hue.success, banner);
+  t.warning = tint(hue.warning, [...banner, ...nodeFill(asIs)]); // also the unknown-type node fill
+  t.info = tint(hue.info, banner);
+
+  // destructive is a text colour (4.5:1); the removed border is a line, lifted toward the background in light mode.
+  const diff = { Added: hue.success, Removed: at(ui.destructive, bg, k.removedLift), Modified: hue.warning };
+  t.diffAddedBg = tint(diff.Added, nodeFill(asIs));
+  t.diffModifiedBg = tint(diff.Modified, nodeFill(asIs));
+  t.diffRemovedBg = tint(diff.Removed, [...nodeFill(faded), { text: ui.destructive, min: TEXT, on: asIs }]);
+  for (const kind of ['Added', 'Removed', 'Modified'] as const) {
+    t[`diff${kind}Border`] = diff[kind];
+    t[`diff${kind}Ring`] = withAlpha(diff[kind], RING_ALPHA);
+  }
+
+  for (const n of NAMESPACES) {
+    t[`ns${NS[n]}Bg`] = tint(nsHue[n], nodeFill(asIs));
+    t[`ns${NS[n]}Border`] = nsHue[n];
+  }
+
+  // Status text, on every surface it sits on: its chip, the page, cards and pop-ups, its diff badge.
+  const statusSurfaces: Record<Status, Rgba[]> = {
+    success: [t.success, bg, ui.card, ui.popover, t.diffAddedBg],
+    warning: [t.warning, bg, ui.card, ui.popover, t.diffModifiedBg, over(ui.accent, 0.3, bg)], // and a hovered row
+    info: [t.info, bg, ui.card, ui.popover],
+  };
   for (const s of STATUS) {
-    t[s] = tint(hue[s]);
     t[`${s}Border`] = hue[s];
-    t[`${s}Foreground`] = step(mix(hue[s], mode === 'light' ? BLACK : WHITE, STATUS_INK), TEXT, [t[s]]);
+    t[`${s}Foreground`] = step(mix(hue[s], mode === 'light' ? BLACK : WHITE, STATUS_INK), TEXT, statusSurfaces[s]);
   }
 
   t.nodeBg = ui.card;
@@ -169,19 +230,6 @@ function computeTokens(mode: Mode, ui: Record<UiField, Rgba>, hue: Record<Status
   t.frameStrong = step(mix(mutedFg, input, k.frameStrong), NON_TEXT, [bg]);
   t.frameFaint = at(ui.border, input, k.frameFaint);
   t.frameLabel = step(mutedFg, TEXT, [bg]);
-
-  // destructive is a text colour (4.5:1); the removed border is a line, lifted toward the background in light mode.
-  const diff = { Added: hue.success, Removed: at(ui.destructive, bg, k.removedLift), Modified: hue.warning };
-  for (const kind of ['Added', 'Removed', 'Modified'] as const) {
-    t[`diff${kind}Bg`] = tint(diff[kind]);
-    t[`diff${kind}Border`] = diff[kind];
-    t[`diff${kind}Ring`] = withAlpha(diff[kind], RING_ALPHA);
-  }
-
-  for (const n of NAMESPACES) {
-    t[`ns${NS[n]}Bg`] = tint(nsHue[n]);
-    t[`ns${NS[n]}Border`] = nsHue[n];
-  }
   return t as Record<Token, Rgba>;
 }
 
