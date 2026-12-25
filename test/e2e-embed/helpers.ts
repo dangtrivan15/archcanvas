@@ -42,3 +42,13 @@ export async function settledTransform(page: Page): Promise<string> {
     .toBe(true);
   return last;
 }
+
+/** Opens View ▸ Appearance… in the first box, and returns its dialog once it shows. */
+export async function openAppearance(page: Page) {
+  const box = page.locator('#box');
+  await box.getByRole('menubar').getByText('View', { exact: true }).click();
+  await box.getByRole('menuitem', { name: 'Appearance…' }).click();
+  const dialog = box.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
