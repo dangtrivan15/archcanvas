@@ -83,7 +83,7 @@ export function toShadowCss(css: string): string {
   toBoxUnits(tree);
 
   const body = `${print(tree)}\n${WALL_CSS}`;
-  const reset = resetNames(parse(body));
+  const reset = resetNames(body);
   return reset.length > 0 ? `${body}.ac-root { ${reset.map((name) => `${name}: initial;`).join(' ')} }\n` : body;
 }
 
@@ -326,27 +326,40 @@ const VAR_READ = /var\(\s*(--[^\s,()]+)/g;
 const STYLE_READ = /(?<![\w-])style\(\s*(--[^\s:,()]+)/gi;
 const ROOT_SELECTOR = /^(?:\*|:host(?:\(.*\))?)$/;
 
-/**
- * Every custom property read, through `var(` in a declaration or `style(` in an at-rule's condition, but declared in
- * no rule whose selector list holds `:host` or `*`, under any condition. A declaration belongs to its nearest
- * enclosing rule, so one inside `@media … { :host { … } }` counts as declared on `:host`, and one in a rule nested in
- * `:host` does not.
- */
-function resetNames(nodes: Item[]): string[] {
+/** Every custom property `css` reads, through `var(` in a declaration or `style(` in an at-rule's condition, sorted. */
+export function customPropertyReads(css: string): string[] {
   const read = new Set<string>();
+  const visit = (list: Item[]) => {
+    for (const n of list) {
+      if (n.kind === 'block') {
+        if (isAtRule(n.prelude)) for (const m of n.prelude.matchAll(STYLE_READ)) read.add(m[1]);
+        visit(n.children);
+      } else {
+        for (const m of n.text.matchAll(VAR_READ)) read.add(m[1]);
+      }
+    }
+  };
+  visit(parse(css));
+  return [...read].sort();
+}
+
+/**
+ * Every custom property `css` reads (customPropertyReads) but declares in no rule whose selector list holds `:host`
+ * or `*`, under any condition. A declaration belongs to its nearest enclosing rule, so one inside
+ * `@media … { :host { … } }` counts as declared on `:host`, and one in a rule nested in `:host` does not.
+ */
+function resetNames(css: string): string[] {
   const rooted = new Set<string>();
   const visit = (list: Item[], selector: string | null) => {
     for (const n of list) {
       if (n.kind === 'block') {
-        if (isAtRule(n.prelude)) for (const m of n.prelude.matchAll(STYLE_READ)) read.add(m[1]);
         visit(n.children, isAtRule(n.prelude) ? selector : n.prelude);
         continue;
       }
-      for (const m of n.text.matchAll(VAR_READ)) read.add(m[1]);
       const name = declName(n.text);
       if (name.startsWith('--') && selector !== null && selectorList(selector).some((s) => ROOT_SELECTOR.test(s))) rooted.add(name);
     }
   };
-  visit(nodes, null);
-  return [...read].filter((name) => !rooted.has(name)).sort();
+  visit(parse(css), null);
+  return customPropertyReads(css).filter((name) => !rooted.has(name));
 }

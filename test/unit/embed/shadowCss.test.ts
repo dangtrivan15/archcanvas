@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { toShadowCss, WALL_CSS } from '@/embed/shadowCss';
+import { customPropertyReads, toShadowCss, WALL_CSS } from '@/embed/shadowCss';
 import { FONT_FAMILY } from '@/lib/fonts';
 import sheet from '@/index.css?shadow';
 
@@ -186,6 +186,16 @@ describe('toShadowCss', () => {
     const source = readFileSync(join(__dirname, '../../../src-web/embed/shadowCss.ts'), 'utf8');
     expect(source).toContain('FONT_FAMILY.sans');
     expect(source).not.toContain(FONT_FAMILY.sans);
+  });
+});
+
+describe('customPropertyReads', () => {
+  it('lists each name read through var() in a declaration or style() in a condition, once, sorted', () => {
+    const css =
+      '.n{@container style(--_open: 1){.badges{opacity:1}}}@container style(--y:1) and (not style(--z)){.b{color:red}}' +
+      ':root{--declared:1;--a:var(--b, var(--c))}.d{color:var( --b )}' +
+      '.s{content:"style(--in-text)"}';
+    expect(customPropertyReads(css)).toEqual(['--_open', '--b', '--c', '--y', '--z']);
   });
 });
 

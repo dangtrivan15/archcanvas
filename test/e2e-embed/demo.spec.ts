@@ -53,3 +53,13 @@ test('(c) the default page throws nothing and logs no console error', async ({ p
   });
   expect(problems).toEqual([]);
 });
+
+test('(d) the default page sets magenta on its root for names the sheet reads through style() as well as var()', async ({ page }) => {
+  await openDemo(page);
+  const root = await page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    // `--_open` is read only in `@container style(--_open: 1)`; `--node-instance-bg` only through var().
+    return { open: style.getPropertyValue('--_open').trim(), nodeBg: style.getPropertyValue('--node-instance-bg').trim() };
+  });
+  expect(root).toEqual({ open: '#f0f', nodeBg: '#f0f' });
+});

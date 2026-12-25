@@ -11,6 +11,7 @@ import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ProjectFi
 import sheet from '@/index.css?shadow';
 import { derivePalette } from '@/core/theme/derive';
 import { contrast, parseColour } from '@/core/theme/colour';
+import { customPropertyReads } from '@/embed/shadowCss';
 import { DARK, LIGHT, V1, V2, V3 } from './fixtures';
 
 const FIXTURES = new Map<string, readonly ProjectFile[]>([
@@ -78,11 +79,10 @@ const keepHandle = (handle: ArchCanvasHandle | null) => {
   demo.handle = handle;
 };
 
-/** Sets on the page's root every custom property the box's sheet reads, to magenta. */
+/** Sets every custom property the box's sheet reads, as the sheet's own reader lists them, to magenta on the root. */
 function floodRoot(): void {
-  const names = new Set(Array.from(sheet.matchAll(/var\(\s*(--[\w-]+)/g), (match) => match[1]));
   const style = document.createElement('style');
-  style.textContent = `:root { ${[...names].map((name) => `${name}: #f0f;`).join(' ')} }`;
+  style.textContent = `:root { ${customPropertyReads(sheet).map((name) => `${name}: #f0f;`).join(' ')} }`;
   document.head.append(style);
 }
 
