@@ -45,6 +45,7 @@ import { applyLayout } from "./applyLayout";
 import { useSessionView } from './hooks/useSessionView';
 import { useSession, registerCanvasCommands } from '@/session';
 import { deepActiveElement, elementAt, eventOrigin } from '@/guest/dom';
+import { useGuestActive } from '@/guest';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
 import { viewportDuration } from '@/lib/motion';
@@ -109,6 +110,7 @@ export function Canvas() {
   const { diveIn, goUp } = useCanvasNavigation();
   const toolMode = useToolStore((s) => s.mode);
   const writable = useProjectWritable();
+  const active = useGuestActive();
 
   // ---------------------------------------------------------------------------
   // Local node state for smooth dragging.
@@ -942,9 +944,11 @@ export function Canvas() {
         selectionKeyCode={null}
         // A view-only project can't move, connect or box-select anything, so every drag pans (one finger or the mouse).
         panOnDrag={!writable || toolMode === 'pan' ? true : [1, 2]}
-        panOnScroll
+        // In an embed the host page keeps the wheel and the pinch until a click inside the box.
+        panOnScroll={active}
         zoomOnScroll={false}
-        zoomOnPinch
+        zoomOnPinch={active}
+        preventScrolling={active}
         zoomOnDoubleClick={false}
         onDoubleClick={onPaneDoubleClick}
         nodesDraggable={writable && toolMode === 'select'}

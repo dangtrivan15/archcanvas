@@ -5,8 +5,6 @@ import { createGuestKeys, type GuestKeys } from './keys';
  * can be handed one.
  */
 export interface Guest {
-  /** Where the workbench hears keys: the window on the website, the box in an embed. */
-  readonly keyTarget: Window | HTMLElement;
   readonly keys: GuestKeys;
   /** The element that holds all the workbench draws, its app and its pop-ups: `<html>` on the website, the box in an embed. */
   readonly themeElement: HTMLElement;
@@ -24,6 +22,12 @@ export interface Guest {
   watchSize(onChange: () => void): () => void;
   /** Opens a link outside the workbench: a new tab on the website, the host page's choice in an embed. */
   openExternal(url: string): void;
+  /** Whether the canvas takes the wheel: always on the website; in an embed, from a click inside the box until one outside. */
+  active(): boolean;
+  /** Calls `onChange` whenever `active()` changes. Returns the function that stops it. */
+  subscribeActive(onChange: () => void): () => void;
+  /** Stops what the guest listens to. A no-op on the website. */
+  dispose(): void;
 }
 
 /** What a host page's box is made of: `.ac-root`, holding the app and its pop-ups. */
@@ -39,7 +43,6 @@ let website: Guest | undefined;
 /** The website's guest, one per page. Built on the first call, so importing this module touches no page globals. */
 export function websiteGuest(): Guest {
   website ??= {
-    keyTarget: window,
     keys: createGuestKeys(() => window, () => document.documentElement),
     themeElement: document.documentElement,
     // Not `document.body`: given any container, Radix's Portal draws its content one render sooner than by default.
@@ -55,14 +58,37 @@ export function websiteGuest(): Guest {
     openExternal: (url) => {
       window.open(url, '_blank', 'noopener');
     },
+    active: () => true,
+    subscribeActive: () => () => {},
+    dispose: () => {},
   };
   return website;
 }
 
 export function createEmbedGuest(parts: EmbedParts): Guest {
   let holds = 0;
+  let active = false;
+  const listeners = new Set<() => void>();
+  const setActive = (next: boolean) => {
+    if (active === next) return;
+    active = next;
+    for (const l of [...listeners]) l();
+  };
+  const doc = parts.box.ownerDocument;
+  // Never stopped or prevented: the click that activates the box also does what it would have done.
+  const onBoxDown = () => setActive(true);
+  const onDocDown = (e: Event) => {
+    if (!e.composedPath().includes(parts.box)) setActive(false);
+  };
+  const onFocusOut = (e: FocusEvent) => {
+    // A null relatedTarget is a click on a non-focusable part of the box, right after the press that activated it.
+    const to = e.relatedTarget;
+    if (to instanceof Node && !within(parts.box, to)) setActive(false);
+  };
+  parts.box.addEventListener('pointerdown', onBoxDown, true);
+  doc.addEventListener('pointerdown', onDocDown, true);
+  parts.box.addEventListener('focusout', onFocusOut);
   return {
-    keyTarget: parts.box,
     keys: createGuestKeys(() => parts.box, () => parts.box),
     themeElement: parts.box,
     popupContainer: parts.popups,
@@ -84,7 +110,24 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
       return () => observer.disconnect();
     },
     openExternal: parts.openExternal,
+    active: () => active,
+    subscribeActive(onChange) {
+      listeners.add(onChange);
+      return () => void listeners.delete(onChange);
+    },
+    dispose() {
+      parts.box.removeEventListener('pointerdown', onBoxDown, true);
+      doc.removeEventListener('pointerdown', onDocDown, true);
+      parts.box.removeEventListener('focusout', onFocusOut);
+      listeners.clear();
+    },
   };
+}
+
+/** Whether `node` is `box` or below it, looking out of shadow roots: `box.contains` can't see a host-page node's way in. */
+function within(box: HTMLElement, node: Node): boolean {
+  for (let n: Node | null = node; n; n = n instanceof ShadowRoot ? n.host : n.parentNode) if (n === box) return true;
+  return false;
 }
 
 /** The element a pop-up drawn by hand goes in, as Radix's would. */

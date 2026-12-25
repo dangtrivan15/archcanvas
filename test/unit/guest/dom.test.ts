@@ -1,6 +1,6 @@
 import { describe, it, expect, onTestFinished } from 'vitest';
 import { deepActiveElement, eventOrigin } from '@/guest';
-import { mountEmbedGuest } from '../../helpers/guest';
+import { fromInside, mountEmbedGuest } from '../../helpers/guest';
 
 function inPage<T extends HTMLElement>(el: T): T {
   document.body.appendChild(el);
@@ -44,13 +44,8 @@ describe('eventOrigin', () => {
     const embed = mountEmbedGuest();
     const field = document.createElement('input');
     embed.app.appendChild(field);
-    // happy-dom doesn't retarget: the event is dispatched at the host, as a browser shows it to a page listener,
-    // and carries the path a browser gives it, which starts at the field.
-    const e = new KeyboardEvent('keydown', { key: 'q', bubbles: true, composed: true });
-    const path = [field, embed.app, embed.box, embed.root, embed.host, document.body, document.documentElement, document, window];
-    Object.defineProperty(e, 'composedPath', { value: () => path });
     const seen = atDocument('keydown', (ev) => ({ origin: eventOrigin(ev), target: ev.target }));
-    embed.host.dispatchEvent(e);
+    fromInside(field, new KeyboardEvent('keydown', { key: 'q', bubbles: true, composed: true }));
     expect(seen.value?.origin).toBe(field);
     expect(seen.value?.target).toBe(embed.host);
   });

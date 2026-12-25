@@ -25,38 +25,13 @@ import { ContextMenu } from '@/components/shared/ContextMenu';
 import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { elementAt } from '@/guest/dom';
 import { createTestSession, renderInSession } from '../../helpers/session';
-import { mountEmbedGuest, renderInGuest } from '../../helpers/guest';
+import { fromInside, mountEmbedGuest, renderInGuest } from '../../helpers/guest';
 import type { Session } from '@/session';
 
 let session: Session;
 beforeEach(() => {
   session = createTestSession();
 });
-
-/**
- * An event as a listener on `document` receives one that began inside a shadow root. A browser retargets `target` to the
- * shadow host and keeps the real path in `composedPath()`; happy-dom does neither (design section 8). So: dispatch at the
- * host, and give the event the path a browser would: the element, its ancestors up through the shadow root, the host,
- * then the page up to the window. Reads of `target` see the host, as they do in a browser.
- */
-function fromInside(inner: Element, type: string, init: EventInit = {}): Event {
-  const path: EventTarget[] = [];
-  let node: Node | null = inner;
-  let host: Element | null = null;
-  while (node) {
-    path.push(node);
-    if (node instanceof ShadowRoot) {
-      host ??= node.host;
-      node = node.host;
-    } else node = node.parentNode;
-  }
-  path.push(window);
-  const event = new Event(type, { bubbles: true, cancelable: true, composed: true, ...init });
-  Object.defineProperty(event, 'composedPath', { value: () => path });
-  expect(host).not.toBeNull();
-  host!.dispatchEvent(event);
-  return event;
-}
 
 const edge: Edge = { from: { node: 'a' }, to: { node: 'b' }, protocol: 'HTTP', label: 'call', entities: [] };
 
