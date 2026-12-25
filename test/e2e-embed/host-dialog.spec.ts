@@ -2,13 +2,14 @@ import { expect, test, type Page } from '@playwright/test';
 import { canvas, clickEmptyCanvas, focusInBox, openDemo } from './helpers';
 
 /**
- * A host modal around the box (spec :34), on `?in-modal=1`. The modal closes on Escape through a listener on
- * `document` in the capture phase, as a host's own Radix dialog does, so it hears a key before anything in the box can
- * stop it. An Escape typed in the box is the box's alone and leaves the modal open; one typed in the host's own field
- * still closes it.
+ * Every Escape typed in the box stays in it, so no host dialog around the box closes on it; one typed in the host's own
+ * field still closes it.
+ *
+ * On `?in-modal=1` the box sits in a host modal. The modal closes on Escape through a listener on `document` in the
+ * capture phase, as a host's own Radix dialog does, so it hears a key before anything in the box can stop it.
  *
  * On `?in-modal=native` the box sits in a host `<dialog>` opened with `showModal()`. No listener closes that one: the
- * browser does, as Escape's default action, unless the key is prevented. An Escape typed in the box leaves it open too.
+ * browser does, as Escape's default action, unless the key is prevented.
  */
 
 const box = (page: Page) => page.locator('#box');

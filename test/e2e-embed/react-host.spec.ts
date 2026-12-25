@@ -2,8 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { clickEmptyCanvas, openDemo } from './helpers';
 
 /**
- * A React host around the box (spec :34): the host's own React handlers on the box's element hear each of the box's
- * events once, as they would any element's, and never a key the box handled.
+ * A React host around the box. A key the box uses stays in the box, and every other event leaves it as it would leave
+ * any element: so the host's own React handlers on the box's element hear each of the box's events once, and never a
+ * key the box handled.
  */
 
 const box = (page: Page) => page.locator('#box');
