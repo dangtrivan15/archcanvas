@@ -40,6 +40,7 @@ coverage/
 *.tsbuildinfo
 src-web/**/*.d.ts
 !src-web/vite-env.d.ts
+!src-web/embed/shadow.d.ts
 vite.config.d.ts
 vitest.config.d.ts
 .claude/worktrees
