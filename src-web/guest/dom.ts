@@ -6,6 +6,17 @@ export function deepActiveElement(): Element | null {
 }
 
 /**
+ * Whether focus has fallen out of where `inside` is: onto nothing, onto `<body>`, or, with `inside` behind a shadow
+ * root, onto that root's host with nothing in the root focused, where WebKit leaves it when the focused element inside
+ * is removed. Focus anywhere else was put there, on a host page's own shadow host too.
+ */
+export function isFocusLost(el: Element | null, inside: Node): boolean {
+  if (el === null || el === el.ownerDocument.body) return true;
+  const root = inside.getRootNode();
+  return root instanceof ShadowRoot && el === root.host && root.activeElement === null;
+}
+
+/**
  * Where an event started. A listener outside a shadow root sees `target` retargeted to the shadow host; the path
  * still starts at the element inside. Once dispatch ends the path is empty, and `target` is all there is.
  */

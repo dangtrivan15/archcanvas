@@ -44,7 +44,7 @@ import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
 import { useSessionView } from './hooks/useSessionView';
 import { useSession, registerCanvasCommands } from '@/session';
-import { deepActiveElement, elementAt, eventOrigin } from '@/guest/dom';
+import { deepActiveElement, elementAt, eventOrigin, isFocusLost } from '@/guest/dom';
 import { useGuestActive } from '@/guest';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
@@ -586,14 +586,15 @@ export function Canvas() {
   // and focus would fall to the page, so Tab would start again from the top. It lands on the
   // canvas instead, where Tab reaches the breadcrumb and the new nodes. Two frames: the old
   // nodes leave in a render after the canvas id changes. Not on the first canvas shown.
+  // In an embed, focus can fall to the box's shadow host instead of <body>: lost all the same.
   const shownCanvasRef = useRef(canvasId);
   useEffect(() => {
     if (shownCanvasRef.current === canvasId) return;
     shownCanvasRef.current = canvasId;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
-        const el = deepActiveElement();
-        if (!el || el === document.body) canvasRootRef.current?.focus({ preventScroll: true });
+        const root = canvasRootRef.current;
+        if (root && isFocusLost(deepActiveElement(), root)) root.focus({ preventScroll: true });
       });
     });
     return () => cancelAnimationFrame(frame);

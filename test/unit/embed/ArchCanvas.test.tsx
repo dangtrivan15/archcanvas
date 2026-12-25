@@ -1019,6 +1019,32 @@ describe('the box\'s own React root', () => {
   });
 });
 
+describe('focus as the box moves to another canvas', () => {
+  it('lands on the canvas when what had it left with the old canvas and focus stayed on the box\'s shadow host', async () => {
+    const ref = createRef<ArchCanvasHandle>();
+    const { events, host } = mount({ ref });
+    await shown(events);
+    await settle();
+    const node = shadowOf(host).querySelector<HTMLElement>('.react-flow__node[data-id="web"]')!;
+    act(() => node.focus());
+    expect(shadowOf(host).activeElement).toBe(node);
+    // Where focus is as the node leaves, before the canvas looks two frames later.
+    let left: { page: Element | null; box: Element | null } | undefined;
+    const watch = new MutationObserver(() => {
+      if (!left && !node.isConnected) left = { page: document.activeElement, box: shadowOf(host).activeElement };
+    });
+    watch.observe(shadowOf(host), { childList: true, subtree: true });
+    onTestFinished(() => watch.disconnect());
+
+    act(() => void ref.current!.reveal('orders:api'));
+    await waitFor(() => expect(left).toBeDefined(), WAIT);
+    // Where WebKit leaves focus too: on the shadow host, with nothing in its shadow root focused.
+    expect(left).toEqual({ page: host, box: null });
+    await settle();
+    expect(shadowOf(host).activeElement).toBe(canvasIn(host));
+  });
+});
+
 describe('a host that hides the box and shows it again', () => {
   const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

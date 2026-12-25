@@ -1,4 +1,4 @@
-import { deepActiveElement } from './dom';
+import { deepActiveElement, isFocusLost } from './dom';
 import { createGuestKeys, type GuestKeys } from './keys';
 
 /**
@@ -107,11 +107,8 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
    */
   const keepFocusInBox = () => {
     if (pressedOutside) return;
-    // Focus left on something stays there (in the box, or on the host page by Tab). <body> is nothing, and so is the
-    // box's own shadow host with nothing in it focused.
-    const now = deepActiveElement();
-    const host = (parts.box.getRootNode() as ShadowRoot).host;
-    if (now && now !== doc.body && now !== host) return;
+    // Focus left on something stays there (in the box, or on the host page by Tab).
+    if (!isFocusLost(deepActiveElement(), parts.box)) return;
     (focusBefore?.isConnected ? (focusBefore as HTMLElement) : parts.box).focus({ preventScroll: true });
   };
   // Over an inactive box a pinch (ctrl + wheel) never reaches the canvas, which would swallow it: the browser zooms the host page.
