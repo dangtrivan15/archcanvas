@@ -143,8 +143,8 @@ test('(d) the palette opened by ⌘K with no menu open puts its own focus guards
   expect(await guards(page)).toEqual({ page: 0, box: 0 });
 });
 
-// WebKit focuses no clicked button, so its palette opens with nothing focused: the guards must find the box from the
-// palette itself. Chromium focuses the button, inside the box.
+// The pointer route to the palette, beside (d)'s key route. As the guards go in, focus is inside the box: on the clicked
+// button in Chromium, and on the box itself in WebKit, which focuses no clicked button.
 test('(e) the palette opened from the toolbar on a fresh page puts its focus guards in the shadow root', async ({ page }) => {
   await openDemo(page);
   const before = await bodyChildren(page);
