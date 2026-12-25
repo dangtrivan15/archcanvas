@@ -2,11 +2,21 @@
 // component and a later message shell share it, and tests drive it with real sessions.
 import { version } from '../../package.json';
 import type { Session } from '@/session';
+import { sendToCanvas } from '@/session/canvasCommands';
+import { toggleDiffOverlay } from '@/session/gitDiff';
+import { setHandedBaseline } from '@/session/handedBaseline';
 import { startSessionWatchers } from '@/session/watchers';
 import { edgeRefKey } from '@/core/graph/engine';
+import { parseAddress } from '@/core/overlay/address';
+import { projectIssues } from '@/core/overlay/projectIssues';
 import { MAIN_PATH, projectPath } from '@/core/projectFolder';
+import { revealNode } from '@/lib/revealNode';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { memorySettings, type SettingsPort } from '@/settings/port';
+import { createPinOpener } from '@/storage/pins/opener';
 import { viewOf } from '@/store/combinedCanvas';
-import { CONTRACT_VERSION, type ArchCanvasEvent, type ArchCanvasProps, type ErrorCode, type Mode, type ProjectFile } from './contract';
+import { CONTRACT_VERSION, type ArchCanvasEvent, type ArchCanvasProps, type ErrorCode, type Mode, type ProjectFile, type Settings } from './contract';
+import { canvasIdOfName, navigateEvent, selectionEvent } from './events';
 import { createFilesSource, keptFiles, limitRefusal, sameFiles, type HeldFiles } from './filesSource';
 
 export type ControllerProps = Pick<ArchCanvasProps, 'contractVersion' | 'files' | 'mode' | 'baseline'>;
@@ -17,10 +27,21 @@ export interface ContractController {
    * copy, and any copy handed while it loaded, has loaded. Once only; calls before it do nothing.
    */
   open(props: ControllerProps): Promise<void>;
-  /** A host re-render. A `files` prop that differs from the last one is a new copy; a change to edit is refused again. */
+  /**
+   * A host re-render. A `files` or `baseline` prop that differs from the last one is new; a change to edit is
+   * refused again.
+   */
   update(props: ControllerProps): void;
   /** A new copy of the host's files. */
   setFiles(files: readonly ProjectFile[]): void;
+  /** Shows the address's canvas, and selects and frames its node. False before `ready`, or when it doesn't resolve. */
+  reveal(address: string): boolean;
+  /** Fits the canvas shown into view. Nothing before `ready`. */
+  fitView(): void;
+  /** Hands a link the workbench opens to the host. */
+  openExternal(url: string): void;
+  /** A settings port holding `seed`, which sends the host every setting as each write leaves them. */
+  settingsPort(seed?: Settings): SettingsPort;
   /** Idempotent. Nothing still running applies, and no event is sent after it. The session stays the caller's. */
   dispose(): void;
 }
@@ -28,6 +49,9 @@ export interface ContractController {
 const TYPES_FOLDER = projectPath('nodedefs/');
 const NO_MAIN_TEXT = `The files have no ${MAIN_PATH}, so there is no project to show.`;
 const LOAD_FAILED_TEXT = 'The project could not be opened.';
+const NO_NETWORK: typeof fetch = () => Promise.reject(new Error('no network'));
+
+type StateEvent = Extract<ArchCanvasEvent, { type: 'navigate' | 'selection' | 'issues' }>;
 
 /** Whether any of the project's own type files was added, removed or changed between two copies. */
 function typesChanged(before: HeldFiles | null, after: HeldFiles): boolean {
@@ -59,9 +83,29 @@ export function createContractController(
   let draining: Promise<void> | null = null;
   /** Ends each wait still running, so a dispose never leaves one waiting on a base that will not settle. */
   const pendingWaits = new Set<() => void>();
+  /** The last `baseline` prop and the files it keeps (null for none), judged as `lastProp` is. */
+  let lastBaseline: { files: readonly ProjectFile[] | undefined; kept: HeldFiles | null } | null = null;
+  /** The baseline handed to the session's diff; null for none. */
+  let baseline: HeldFiles | null = null;
+  /** The overlay is to come on once a project is shown: a baseline came where there was none, or an open turned it off. */
+  let overlayWanted = false;
+  /** The newest baseline's hand-over to the session, and how many there have been. */
+  let handing: Promise<void> = Promise.resolve();
+  let handOvers = 0;
+  /** Bumped by each issues run: only the newest run's result is sent. */
+  let issuesRun = 0;
+  /** The JSON of the last state event of each type sent: each is sent once per change. */
+  const lastSent = new Map<StateEvent['type'], string>();
+  const stops: (() => void)[] = [];
 
   const send = (event: ArchCanvasEvent) => {
     if (!disposed) opts.onEvent?.(event);
+  };
+  const sendChanged = (event: StateEvent) => {
+    const json = JSON.stringify(event);
+    if (lastSent.get(event.type) === json) return;
+    lastSent.set(event.type, json);
+    send(event);
   };
   const fail = (code: ErrorCode, message: string, fatal = false) => send({ type: 'error', code, message, fatal });
   const accepting = () => started !== null && !disposed;
@@ -117,6 +161,8 @@ export function createContractController(
       session.history.getState().clear();
       if (typesChanged(before, files)) await session.types.getState().reloadProjectLocal(fs);
     } else {
+      // An open turns the overlay off: one that was on comes back with the copy.
+      if (session.diff.getState().enabled) overlayWanted = true;
       await file.openProject(source);
     }
     if (disposed) return;
@@ -126,10 +172,74 @@ export function createContractController(
     const after = session.file.getState();
     if (after.status !== 'loaded') return fail('load-failed', after.error ?? LOAD_FAILED_TEXT);
     repairView();
+    // With a baseline, `ready` finds the overlay on and comparing with the newest one.
+    await baselineSettled();
+    if (disposed) return;
+    await turnOverlayOn();
+    if (disposed) return;
     if (!readySent) {
       readySent = true;
       send({ type: 'ready', contractVersion: CONTRACT_VERSION, version });
     }
+    sendView();
+    void sendIssues(files);
+  }
+
+  /** The level and the selection, each when it changed since it was last sent. Nothing before `ready`. */
+  function sendView(): void {
+    if (!readySent) return;
+    sendChanged(navigateEvent(session));
+    sendChanged(selectionEvent(session));
+  }
+
+  /** The findings `archcanvas validate --json` prints for `files`, the copy just loaded, sent when they changed. */
+  async function sendIssues(files: HeldFiles): Promise<void> {
+    const run = ++issuesRun;
+    // A folder of the run's own: a copy handed while it runs replaces `mem`, never these files.
+    const fresh = new InMemoryFileSystem('project');
+    fresh.replaceAll(files);
+    const opener = createPinOpener(fresh, { fetch: NO_NETWORK, tokenFor: async () => undefined, mayDownload: false });
+    try {
+      const { findings, summary } = await projectIssues(fresh, opener);
+      // Dropped once a newer copy's run has started: these findings are no longer what is shown.
+      if (run === issuesRun) sendChanged({ type: 'issues', findings, summary });
+    } catch (err) {
+      console.error('[embed] Checking the project failed:', err);
+    }
+  }
+
+  /** A `baseline` prop. New only when it differs from the last one (D4); then compared with the one handed. */
+  function takeBaseline(files: readonly ProjectFile[] | undefined): void {
+    if (lastBaseline && files === lastBaseline.files) return;
+    const kept = files === undefined ? null : keptFiles(files);
+    const previous = lastBaseline;
+    lastBaseline = { files, kept };
+    if ((previous && sameFiles(previous.kept, kept)) || sameFiles(baseline, kept)) return;
+    const refusal = kept && limitRefusal(kept);
+    if (refusal) return fail('files-refused', refusal);
+    overlayWanted = kept !== null && (overlayWanted || baseline === null);
+    baseline = kept;
+    const mine = ++handOvers;
+    handing = setHandedBaseline(session, kept).then(({ baseFailed }) => {
+      if (disposed || mine !== handOvers) return;
+      if (baseFailed !== undefined) fail('load-failed', baseFailed);
+      return turnOverlayOn();
+    });
+  }
+
+  /** Resolves once the newest baseline handed has reached the session's diff. */
+  async function baselineSettled(): Promise<void> {
+    for (let seen = handing; ; seen = handing) {
+      await seen;
+      if (seen === handing || disposed) return;
+    }
+  }
+
+  /** Turns the overlay on when a baseline asked for it and a project is shown. */
+  async function turnOverlayOn(): Promise<void> {
+    if (!overlayWanted || session.file.getState().status !== 'loaded') return;
+    overlayWanted = false;
+    if (!session.diff.getState().enabled) await toggleDiffOverlay(session);
   }
 
   function baseSettled(): Promise<void> {
@@ -187,7 +297,9 @@ export function createContractController(
         return fail('contract-version', `ArchCanvas speaks contract version ${CONTRACT_VERSION}; it was given ${given}.`, true);
       }
       checkMode(props.mode);
+      stops.push(session.navigation.subscribe(sendView), session.canvas.subscribe(sendView));
       started = startSession();
+      takeBaseline(props.baseline);
       const kept = keptFiles(props.files);
       lastProp = { files: props.files, kept };
       take(kept);
@@ -199,6 +311,7 @@ export function createContractController(
     update(props) {
       if (!accepting() || !lastProp) return;
       checkMode(props.mode);
+      takeBaseline(props.baseline);
       if (props.files === lastProp.files) return;
       const kept = keptFiles(props.files);
       const previous = lastProp.kept;
@@ -213,10 +326,48 @@ export function createContractController(
       if (!sameFiles(turnedAway, kept)) take(kept);
     },
 
+    reveal(address) {
+      if (!readySent || disposed) return false;
+      const parsed = parseAddress(address);
+      const canvasId = parsed ? canvasIdOfName(session, parsed.canvas) : undefined;
+      if (!parsed || canvasId === undefined) return false;
+      const { node } = parsed;
+      if (node !== undefined) {
+        if (!viewOf(session, canvasId)?.nodes?.some((n) => n.id === node)) return false;
+        revealNode(session, canvasId, node);
+        return true;
+      }
+      const fit = () => {
+        if (!disposed) sendToCanvas(session, { type: 'fit-view' });
+      };
+      const nav = session.navigation.getState();
+      if (canvasId === nav.currentCanvasId) {
+        fit();
+      } else {
+        nav.navigateTo(canvasId);
+        // As `revealNode` does: the canvas draws the new level before it is fitted.
+        setTimeout(fit, 0);
+      }
+      return true;
+    },
+
+    fitView() {
+      if (readySent && !disposed) sendToCanvas(session, { type: 'fit-view' });
+    },
+
+    openExternal(url) {
+      send({ type: 'openExternal', url });
+    },
+
+    settingsPort(seed) {
+      return memorySettings(seed, (next) => send({ type: 'settings', settings: next }));
+    },
+
     dispose() {
       if (disposed) return;
       disposed = true;
       waiting = null;
+      for (const stop of stops.splice(0)) stop();
       for (const done of [...pendingWaits]) done();
     },
   };

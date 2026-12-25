@@ -6,11 +6,12 @@ import ts from 'typescript';
 // The workbench is one component, mounted by the website's App today and by a host page's box later. A host page has
 // neither `src-web/shell/` (the website's page: its start screen, its recents, its registry polling) nor
 // `src-web/website/` (what the website adds to the workbench through its features). So nothing the workbench
-// reaches may import from either, and there are no exceptions.
+// reaches may import from either, and there are no exceptions. The contract controller drives the workbench's
+// session for a host page, so the same holds for it.
 const ROOT = join(__dirname, '..', '..');
 const SRC = join(ROOT, 'src-web');
 
-const ROOTS = ['src-web/workbench/Workbench.tsx', 'src-web/components/hooks/useAppKeyboard.ts'];
+const ROOTS = ['src-web/workbench/Workbench.tsx', 'src-web/components/hooks/useAppKeyboard.ts', 'src-web/embed/controller.ts'];
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
