@@ -86,4 +86,20 @@ describe('Radix focus guards go where the focused element lives', () => {
     await waitFor(() => expect(guardsIn(embed.root)).toHaveLength(0));
     expect(guardsIn(document)).toHaveLength(0);
   });
+
+  it('embed: guards removed by the host page are placed again when another dialog opens', () => {
+    const embed = mountEmbedGuest();
+    const view = renderInGuest(dialogs(false), { session: createTestSession(), guest: embed });
+    act(() => embed.app.querySelector<HTMLElement>('[data-testid="opener"]')!.focus());
+    view.rerender(dialogs(true));
+    expect(guardsIn(embed.root)).toHaveLength(2);
+
+    // What a host page's own Radix does when its last dialog closes.
+    guardsIn(embed.root).forEach((g) => g.remove());
+    expect(guardsIn(embed.root)).toHaveLength(0);
+
+    expect(() => view.rerender(dialogs(true, true))).not.toThrow();
+    expect(guardsIn(embed.root)).toHaveLength(2);
+    expect(embed.root.firstElementChild?.matches(GUARD)).toBe(true);
+  });
 });

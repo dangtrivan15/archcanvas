@@ -85,6 +85,11 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
     const to = e.relatedTarget;
     if (to instanceof Node && !within(parts.box, to)) setActive(false);
   };
+  // Over an inactive box a pinch (ctrl + wheel) never reaches the canvas, which would swallow it: the browser zooms the host page.
+  const onWheel = (e: WheelEvent) => {
+    if (!active && e.ctrlKey) e.stopPropagation();
+  };
+  parts.box.addEventListener('wheel', onWheel, { capture: true, passive: true });
   parts.box.addEventListener('pointerdown', onBoxDown, true);
   doc.addEventListener('pointerdown', onDocDown, true);
   parts.box.addEventListener('focusout', onFocusOut);
@@ -116,6 +121,7 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
       return () => void listeners.delete(onChange);
     },
     dispose() {
+      parts.box.removeEventListener('wheel', onWheel, true);
       parts.box.removeEventListener('pointerdown', onBoxDown, true);
       doc.removeEventListener('pointerdown', onDocDown, true);
       parts.box.removeEventListener('focusout', onFocusOut);

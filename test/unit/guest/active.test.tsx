@@ -55,6 +55,7 @@ describe('active: whether the canvas takes the wheel', () => {
     expect(cb).toHaveBeenCalledTimes(1);
 
     pointerdown(embed.app);
+    expect(embed.guest.active()).toBe(true);
     expect(cb).toHaveBeenCalledTimes(1);
 
     const outside = document.createElement('div');
@@ -119,6 +120,55 @@ describe('active: whether the canvas takes the wheel', () => {
     pointerdown(second.app);
     expect(second.guest.active()).toBe(false);
     expect(cb).not.toHaveBeenCalled();
+  });
+});
+
+describe('a pinch over an inactive box', () => {
+  const wheel = (el: Element, ctrlKey: boolean) => {
+    const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, composed: true, ctrlKey });
+    // happy-dom's WheelEvent drops the modifier flags from its init.
+    Object.defineProperty(e, 'ctrlKey', { value: ctrlKey });
+    el.dispatchEvent(e);
+    return e;
+  };
+
+  it('never reaches the canvas, and is not prevented, so the host page zooms', () => {
+    const embed = mountEmbedGuest();
+    const inner = vi.fn();
+    embed.app.addEventListener('wheel', inner);
+    const e = wheel(embed.app, true);
+    expect(inner).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it('a plain wheel still reaches the canvas and the host page', () => {
+    const embed = mountEmbedGuest();
+    const inner = vi.fn();
+    const page = vi.fn();
+    embed.app.addEventListener('wheel', inner);
+    document.addEventListener('wheel', page);
+    wheel(embed.app, false);
+    document.removeEventListener('wheel', page);
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(page).toHaveBeenCalledTimes(1);
+  });
+
+  it('active: a pinch reaches the canvas', () => {
+    const embed = mountEmbedGuest();
+    const inner = vi.fn();
+    embed.app.addEventListener('wheel', inner);
+    pointerdown(embed.app);
+    wheel(embed.app, true);
+    expect(inner).toHaveBeenCalledTimes(1);
+  });
+
+  it('after dispose, a pinch reaches the canvas', () => {
+    const embed = mountEmbedGuest();
+    const inner = vi.fn();
+    embed.app.addEventListener('wheel', inner);
+    embed.guest.dispose();
+    wheel(embed.app, true);
+    expect(inner).toHaveBeenCalledTimes(1);
   });
 });
 
