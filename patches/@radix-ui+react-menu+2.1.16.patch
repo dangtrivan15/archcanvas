@@ -1,7 +1,16 @@
 diff --git a/node_modules/@radix-ui/react-menu/dist/index.mjs b/node_modules/@radix-ui/react-menu/dist/index.mjs
-index 10eefb0..ce58b3d 100644
+index 10eefb0..30e85c7 100644
 --- a/node_modules/@radix-ui/react-menu/dist/index.mjs
 +++ b/node_modules/@radix-ui/react-menu/dist/index.mjs
+@@ -199,7 +199,7 @@ var MenuContentImpl = React.forwardRef(
+     const handleTypeaheadSearch = (key) => {
+       const search = searchRef.current + key;
+       const items = getItems().filter((item) => !item.disabled);
+-      const currentItem = document.activeElement;
++      const currentItem = deepActiveElement();
+       const currentMatch = items.find((item) => item.ref.current === currentItem)?.textValue;
+       const values = items.map((item) => item.textValue);
+       const nextMatch = getNextMatch(values, search, currentMatch);
 @@ -216,7 +216,8 @@ var MenuContentImpl = React.forwardRef(
      React.useEffect(() => {
        return () => window.clearTimeout(timerRef.current);
@@ -12,3 +21,24 @@ index 10eefb0..ce58b3d 100644
      const isPointerMovingToSubmenu = React.useCallback((event) => {
        const isMovingTowards = pointerDirRef.current === pointerGraceIntentRef.current?.side;
        return isMovingTowards && isPointerInGraceArea(event, pointerGraceIntentRef.current?.area);
+@@ -772,12 +773,18 @@ function isIndeterminate(checked) {
+ function getCheckedState(checked) {
+   return isIndeterminate(checked) ? "indeterminate" : checked ? "checked" : "unchecked";
+ }
++// ArchCanvas patch: focus through open shadow roots
++function deepActiveElement() {
++  let a = document.activeElement;
++  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
++  return a;
++}
+ function focusFirst(candidates) {
+-  const PREVIOUSLY_FOCUSED_ELEMENT = document.activeElement;
++  const PREVIOUSLY_FOCUSED_ELEMENT = deepActiveElement();
+   for (const candidate of candidates) {
+     if (candidate === PREVIOUSLY_FOCUSED_ELEMENT) return;
+     candidate.focus();
+-    if (document.activeElement !== PREVIOUSLY_FOCUSED_ELEMENT) return;
++    if (deepActiveElement() !== PREVIOUSLY_FOCUSED_ELEMENT) return;
+   }
+ }
+ function wrapArray(array, startIndex) {

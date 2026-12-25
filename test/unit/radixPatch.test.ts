@@ -36,6 +36,7 @@ describe('the Radix FocusScope patch', () => {
     ['@radix-ui/react-dialog', '1.1.15'],
     ['@radix-ui/react-menu', '2.1.16'],
     ['@radix-ui/react-popover', '1.1.15'],
+    ['@radix-ui/react-roving-focus', '1.1.11'],
   ])('the lockfile pins %s at the patched version %s, for every dependent', (name, version) => {
     expect(entries(name).map(([, v]) => v.version)).toEqual([version]);
     const asked = Object.values(lock.packages).flatMap((p) => {
@@ -57,6 +58,7 @@ describe('the Radix FocusScope patch', () => {
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-focus-guards+1.1.3.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-menu+2.1.16.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-popover+1.1.15.patch'))).toBe(true);
+    expect(existsSync(resolve(root, 'patches/@radix-ui+react-roving-focus+1.1.11.patch'))).toBe(true);
   });
 
   it('the installed module carries the patch', () => {
@@ -80,6 +82,14 @@ describe('the Radix FocusScope patch', () => {
     expect(dist).toContain('ArchCanvas patch: the guards go in the content\'s own tree');
     expect(dist).toContain('useFocusGuards(contentRef);');
     expect(dist).not.toContain('useFocusGuards();');
+  });
+
+  // Moving focus between items and typeahead ask where focus is; through a shadow root, the page's answer is the host.
+  it.each(['react-menu', 'react-roving-focus'])('the installed %s reads focus through open shadow roots', (name) => {
+    const dist = read(`node_modules/@radix-ui/${name}/dist/index.mjs`);
+    expect(dist).toContain('ArchCanvas patch: focus through open shadow roots');
+    // The one read left is the helper's own first step.
+    expect(dist.match(/document\.activeElement/g)).toHaveLength(1);
   });
 
   it('postinstall applies patches', () => {
