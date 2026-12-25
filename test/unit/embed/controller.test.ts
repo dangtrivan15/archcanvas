@@ -363,6 +363,46 @@ describe('failures', () => {
     expect(file().status).toBe('loaded');
     expect(file().project!.root.data.project?.name).toBe('Shop');
   });
+
+  const tooMany = (name: string) =>
+    handed({ ...shop(name), ...Object.fromEntries(Array.from({ length: MAX_FILES }, (_, i) => [`archcanvas/extra-${i}.yaml`, 'x'])) });
+
+  it('a refused prop, then a re-render with an equal new array, gives exactly one error', async () => {
+    await controller.open(props(tooMany('Too big')));
+    expect(errors()).toEqual([{ type: 'error', code: 'files-refused', message: expect.any(String), fatal: false }]);
+    controller.update(props(tooMany('Too big')));
+    controller.update(props(tooMany('Too big')));
+    expect(errors()).toHaveLength(1);
+    // A prop that does change is judged again.
+    controller.update(props(tooMany('Still too big')));
+    expect(errors()).toHaveLength(2);
+    expect(errors()[1]).toMatchObject({ code: 'files-refused' });
+  });
+
+  it('a copy turned away, handed again with the same content, gives no second error', async () => {
+    await controller.open(props(handed(shop())));
+    controller.setFiles(tooMany('Too big'));
+    controller.setFiles(tooMany('Too big'));
+    expect(errors()).toHaveLength(1);
+    // Once another copy is handed, the same refused content is refused again.
+    controller.setFiles(handed(shop()));
+    controller.setFiles(tooMany('Too big'));
+    expect(errors()).toHaveLength(2);
+
+    const noMain = () => handed({ [O]: canvasFile('orders', []) });
+    controller.setFiles(noMain());
+    controller.setFiles(noMain());
+    expect(errors().slice(2)).toEqual([{ type: 'error', code: 'no-project', message: expect.any(String), fatal: false }]);
+    await settle();
+    expect(loadSpy()).toHaveBeenCalledTimes(1);
+  });
+
+  it('a host re-render with an equal new array measures nothing', async () => {
+    await controller.open(props(handed(shop())));
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+    controller.update(props(handed(shop())));
+    expect(encode).not.toHaveBeenCalled();
+  });
 });
 
 describe('the load queue', () => {

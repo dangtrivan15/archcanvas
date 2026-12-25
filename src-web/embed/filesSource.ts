@@ -14,10 +14,9 @@ const INSIDE = `${PROJECT_FOLDER}/`;
 
 /**
  * The files the project is made of. A path is kept only when it stays inside the root and lies under
- * `archcanvas/`; any other is ignored. Of two entries for one path, the last wins. A copy over the limits
- * pins and copies use is refused whole.
+ * `archcanvas/`; any other is ignored. Of two entries for one path, the last wins.
  */
-export function acceptFiles(files: readonly ProjectFile[]): { ok: true; files: HeldFiles } | { ok: false; message: string } {
+export function keptFiles(files: readonly ProjectFile[]): HeldFiles {
   const kept: Record<string, string> = {};
   for (const { path, content } of files) {
     let normalised: string;
@@ -28,18 +27,35 @@ export function acceptFiles(files: readonly ProjectFile[]): { ok: true; files: H
     }
     if (normalised.startsWith(INSIDE)) kept[normalised] = content;
   }
-  const paths = Object.keys(kept);
+  return kept;
+}
+
+/** Why `files` are over the limits pins and copies use, in one line; null when they are within them. */
+export function limitRefusal(files: HeldFiles): string | null {
+  const paths = Object.keys(files);
   if (paths.length > MAX_FILES) {
-    return { ok: false, message: `The files are over the limit of ${MAX_FILES} files under ${INSIDE} (${paths.length} were handed).` };
+    return `The files are over the limit of ${MAX_FILES} files under ${INSIDE} (${paths.length} were handed).`;
   }
   const encoder = new TextEncoder();
   let bytes = 0;
-  for (const path of paths) bytes += encoder.encode(kept[path]).byteLength;
+  for (const path of paths) bytes += encoder.encode(files[path]).byteLength;
   if (bytes > MAX_BYTES) {
     const mb = (n: number) => `${Math.round((n / (1024 * 1024)) * 10) / 10} MB`;
-    return { ok: false, message: `The files are over the limit of ${mb(MAX_BYTES)} under ${INSIDE} (${mb(bytes)} were handed).` };
+    return `The files are over the limit of ${mb(MAX_BYTES)} under ${INSIDE} (${mb(bytes)} were handed).`;
   }
-  return { ok: true, files: kept };
+  return null;
+}
+
+/**
+ * The kept files, refused whole when they are over the limits. A refused copy carries its files too, so a
+ * copy handed again can be compared with it.
+ */
+export function acceptFiles(
+  files: readonly ProjectFile[],
+): { ok: true; files: HeldFiles } | { ok: false; files: HeldFiles; message: string } {
+  const kept = keptFiles(files);
+  const message = limitRefusal(kept);
+  return message === null ? { ok: true, files: kept } : { ok: false, files: kept, message };
 }
 
 /** Whether two copies hold the same files: one object, or the same paths with the same contents. */

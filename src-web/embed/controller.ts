@@ -7,7 +7,7 @@ import { edgeRefKey } from '@/core/graph/engine';
 import { MAIN_PATH, projectPath } from '@/core/projectFolder';
 import { viewOf } from '@/store/combinedCanvas';
 import { CONTRACT_VERSION, type ArchCanvasEvent, type ArchCanvasProps, type ErrorCode, type Mode, type ProjectFile } from './contract';
-import { acceptFiles, createFilesSource, sameFiles, type HeldFiles } from './filesSource';
+import { createFilesSource, keptFiles, limitRefusal, sameFiles, type HeldFiles } from './filesSource';
 
 export type ControllerProps = Pick<ArchCanvasProps, 'contractVersion' | 'files' | 'mode' | 'baseline'>;
 
@@ -29,8 +29,6 @@ const TYPES_FOLDER = projectPath('nodedefs/');
 const NO_MAIN_TEXT = `The files have no ${MAIN_PATH}, so there is no project to show.`;
 const LOAD_FAILED_TEXT = 'The project could not be opened.';
 
-type Accepted = ReturnType<typeof acceptFiles>;
-
 /** Whether any of the project's own type files was added, removed or changed between two copies. */
 function typesChanged(before: HeldFiles | null, after: HeldFiles): boolean {
   const paths = new Set([...Object.keys(before ?? {}), ...Object.keys(after)].filter((p) => p.startsWith(TYPES_FOLDER)));
@@ -48,12 +46,14 @@ export function createContractController(
   let opened = false;
   let readySent = false;
   let mode: Mode | undefined;
-  /** The last `files` prop, and what it was accepted as (null when refused): a new prop is judged against it. */
-  let lastProp: { files: readonly ProjectFile[]; accepted: HeldFiles | null } | null = null;
+  /** The last `files` prop and the files it keeps: a new prop is a new copy only when those differ, whatever the limits said. */
+  let lastProp: { files: readonly ProjectFile[]; kept: HeldFiles } | null = null;
   /** The newest copy accepted, which a new copy is compared with: on screen once the queue has run, unless its load failed. */
   let held: HeldFiles | null = null;
   /** The copy the session last loaded from. */
   let loaded: HeldFiles | null = null;
+  /** The last copy handed, when it was turned away with an error: handed again, it sends nothing. */
+  let turnedAway: HeldFiles | null = null;
   /** The newest copy waiting for the load that is running; only it runs next. */
   let waiting: HeldFiles | null = null;
   let draining: Promise<void> | null = null;
@@ -74,13 +74,20 @@ export function createContractController(
     }
   }
 
-  /** A new copy from the host: refused, the same as the one held, without a project, or queued to load. */
-  function take(accepted: Accepted): void {
-    if (!accepted.ok) return fail('files-refused', accepted.message);
-    if (sameFiles(held, accepted.files)) return;
-    if (!Object.hasOwn(accepted.files, MAIN_PATH)) return fail('no-project', NO_MAIN_TEXT);
-    held = waiting = accepted.files;
+  /** A new copy from the host: the same as the one held, over the limits, without a project, or queued to load. */
+  function take(files: HeldFiles): void {
+    turnedAway = null;
+    if (sameFiles(held, files)) return;
+    const overLimits = limitRefusal(files);
+    if (overLimits !== null) return turnAway(files, 'files-refused', overLimits);
+    if (!Object.hasOwn(files, MAIN_PATH)) return turnAway(files, 'no-project', NO_MAIN_TEXT);
+    held = waiting = files;
     draining ??= drain();
+  }
+
+  function turnAway(files: HeldFiles, code: 'files-refused' | 'no-project', message: string): void {
+    turnedAway = files;
+    fail(code, message);
   }
 
   async function drain(): Promise<void> {
@@ -181,9 +188,9 @@ export function createContractController(
       }
       checkMode(props.mode);
       started = startSession();
-      const accepted = acceptFiles(props.files);
-      lastProp = { files: props.files, accepted: accepted.ok ? accepted.files : null };
-      take(accepted);
+      const kept = keptFiles(props.files);
+      lastProp = { files: props.files, kept };
+      take(kept);
       const first = draining;
       await started;
       await first;
@@ -193,15 +200,17 @@ export function createContractController(
       if (!accepting() || !lastProp) return;
       checkMode(props.mode);
       if (props.files === lastProp.files) return;
-      const accepted = acceptFiles(props.files);
-      const previous = lastProp.accepted;
-      lastProp = { files: props.files, accepted: accepted.ok ? accepted.files : null };
-      if (accepted.ok && previous && sameFiles(previous, accepted.files)) return;
-      take(accepted);
+      const kept = keptFiles(props.files);
+      const previous = lastProp.kept;
+      lastProp = { files: props.files, kept };
+      if (!sameFiles(previous, kept)) take(kept);
     },
 
     setFiles(files) {
-      if (accepting()) take(acceptFiles(files));
+      if (!accepting()) return;
+      const kept = keptFiles(files);
+      // Turned away when last handed: the host has had its error for these files.
+      if (!sameFiles(turnedAway, kept)) take(kept);
     },
 
     dispose() {

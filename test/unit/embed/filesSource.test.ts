@@ -43,8 +43,10 @@ describe('acceptFiles', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => file(`archcanvas/c${i}.yaml`));
     expect(Object.keys(accepted([...many(MAX_FILES), file('outside.yaml')]))).toHaveLength(MAX_FILES);
     const over = acceptFiles(many(MAX_FILES + 1));
-    expect(over).toEqual({ ok: false, message: expect.stringContaining(`${MAX_FILES} files`) });
+    expect(over).toMatchObject({ ok: false, message: expect.stringContaining(`${MAX_FILES} files`) });
     expect((over as { message: string }).message).not.toContain('\n');
+    // A refused copy carries the files it kept, so a copy handed again can be compared with it.
+    expect(Object.keys(over.files)).toHaveLength(MAX_FILES + 1);
   });
 
   it('counts UTF-8 bytes against the byte limit, a multi-byte character at the boundary', () => {
@@ -54,7 +56,7 @@ describe('acceptFiles', () => {
     expect(over.length).toBe(MAX_BYTES);
     expect(acceptFiles([file(M, exactly)]).ok).toBe(true);
     const refused = acceptFiles([file(M, over)]);
-    expect(refused).toEqual({ ok: false, message: expect.stringContaining('20 MB') });
+    expect(refused).toEqual({ ok: false, files: { [M]: over }, message: expect.stringContaining('20 MB') });
     expect((refused as { message: string }).message).not.toContain('\n');
     // The limit is over every kept file together.
     expect(acceptFiles([file(M, 'a'.repeat(MAX_BYTES / 2)), file('archcanvas/b.yaml', 'b'.repeat(MAX_BYTES / 2 + 1))]).ok).toBe(false);
