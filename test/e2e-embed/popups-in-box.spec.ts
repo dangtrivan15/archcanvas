@@ -173,8 +173,10 @@ test.describe('(g) a click on the host page dismisses the pop-up and counts on t
       const el = document.activeElement;
       return el === document.body ? 'body' : el?.id ? `#${el.id}` : el?.tagName;
     });
-  // Chromium focuses a clicked button; WebKit focuses none, so focus falls to <body>. Neither leaves it in the box.
-  const focusAfterHostClick = (browserName: string) => (browserName === 'webkit' ? 'body' : '#host-button');
+  // A clicked button takes focus in Chromium and in Linux WebKit; macOS WebKit (Safari's convention) focuses none,
+  // so focus falls to <body> there. Neither leaves it in the box.
+  const focusAfterHostClick = (browserName: string) =>
+    browserName === 'webkit' && process.platform === 'darwin' ? 'body' : '#host-button';
   /** Where focus is once a pop-up's own focus restore would have run: Radix restores it on a timer after unmount. */
   const settledFocus = async (page: Page) => {
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
