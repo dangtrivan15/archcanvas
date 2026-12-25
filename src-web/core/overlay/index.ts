@@ -8,3 +8,5 @@ export * from './links';
 export * from './integrity';
 export * from './validateProject';
 export * from './unreferenced';
+export * from './projectRegistry';
+export * from './projectIssues';

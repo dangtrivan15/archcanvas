@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { PanelImperativeHandle } from 'react-resizable-panels';
-import { DEFAULT_SETTINGS, type Settings } from '@/settings/port';
+import type { Settings } from '@/embed/contract';
+import { DEFAULT_SETTINGS } from '@/settings/port';
 import { recordingPort } from '../../helpers/settingsPort';
 
 /** Wrap a mock PanelImperativeHandle in a RefObject. */

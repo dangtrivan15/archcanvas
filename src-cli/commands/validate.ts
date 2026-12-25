@@ -2,7 +2,8 @@ import { validateProject } from '@/core/overlay';
 import { SEVERITY_ORDER } from '@/core/validation/engine';
 import type { Severity } from '@/core/validation/types';
 import { openProject } from '../project';
-import { renderFindingsText, toCliFinding } from '../findings';
+import { toCliFinding } from '@/core/validation/cliFinding';
+import { renderFindingsText } from '../findings';
 import type { CommandSpec } from '../run';
 
 const THRESHOLDS = ['error', 'critical', 'warning'] as const;

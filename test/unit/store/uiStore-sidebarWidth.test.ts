@@ -23,7 +23,7 @@ function mockPanelRef(collapsed = false): { current: PanelImperativeHandle } {
 type Mods = { useUiStore: typeof import('@/store/uiStore').useUiStore; SIDEBAR_WIDTH_PRESETS: typeof import('@/store/uiStore').SIDEBAR_WIDTH_PRESETS; _resetPanelRefs: () => void };
 
 /** A fresh store, installed from a recording port holding `seed`. */
-async function setup(seed: import('@/settings/port').Settings = {}): Promise<Mods & { writes: ReturnType<typeof recordingPort>['writes'] }> {
+async function setup(seed: import('@/embed/contract').Settings = {}): Promise<Mods & { writes: ReturnType<typeof recordingPort>['writes'] }> {
   vi.resetModules();
   const ui = await import('@/store/uiStore');
   const { installSettings } = await import('@/settings/install');

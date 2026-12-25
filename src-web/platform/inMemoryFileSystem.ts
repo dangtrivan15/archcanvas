@@ -142,6 +142,18 @@ export class InMemoryFileSystem implements FileSystem {
     this.files.delete(key);
   }
 
+  /**
+   * Makes `files` the whole contents in one step: files not named are gone, and a failing write path
+   * whose file is gone stops failing. Each path is normalised as `writeFile` does; a path that would
+   * leave the root throws before anything changes. Production API, unlike `seed`.
+   */
+  replaceAll(files: Readonly<Record<string, string>>): void {
+    const next = new Map<string, string>();
+    for (const [path, content] of Object.entries(files)) next.set(this.normalize(path), content);
+    this.files = next;
+    for (const path of this._failPaths) if (!next.has(path)) this._failPaths.delete(path);
+  }
+
   /** Populate multiple files at once (test helper) */
   seed(files: Record<string, string>): void {
     for (const [path, content] of Object.entries(files)) {

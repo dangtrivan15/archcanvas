@@ -11,6 +11,11 @@ const cleanupOwned = new WeakSet<Session>();
 
 /** Recompute whether the diff feature is available (a .git is exposed). */
 export async function refreshDiffAvailability(session: Session): Promise<void> {
+  // A handed baseline needs no git.
+  if (session.diff.getState().handed) {
+    session.diff.getState().setAvailable(true);
+    return;
+  }
   const { fs } = session.file.getState();
   if (!fs) {
     session.diff.getState().setAvailable(false);
@@ -22,8 +27,8 @@ export async function refreshDiffAvailability(session: Session): Promise<void> {
   } catch {
     available = false;
   }
-  // The project may have closed while git was being asked.
-  if (session.disposed) return;
+  // The project may have closed, or a baseline been handed, while git was being asked.
+  if (session.disposed || session.diff.getState().handed) return;
   session.diff.getState().setAvailable(available);
 }
 
@@ -89,11 +94,13 @@ function scheduleErrorClear(session: Session): void {
 }
 
 export async function toggleDiffOverlay(session: Session): Promise<void> {
-  const { available, enabled } = session.diff.getState();
+  const { available, enabled, handed } = session.diff.getState();
   if (!available) return; // UI hides the control; this is a defensive no-op
 
   if (enabled) {
     session.diff.getState().disable();
+  } else if (handed) {
+    session.diff.getState().computeFromCanvases(handed.canvases, 'baseline', handed.base);
   } else {
     const success = await runGitDiff(session, 'HEAD');
     if (!success && !session.disposed) scheduleErrorClear(session);

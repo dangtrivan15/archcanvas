@@ -1,5 +1,6 @@
 import type { NodeDef } from '@/types/nodeDefSchema';
-import { openProject, type RegistrySource } from '../project';
+import type { RegistrySource } from '@/core/overlay';
+import { openProject } from '../project';
 import type { CommandSpec } from '../run';
 
 interface CatalogEntry {

@@ -153,24 +153,39 @@ function revisionShape(
   return { patchFiles, refFiles };
 }
 
+/** The base a revision is combined with when it is not the session's own: the baseline's vendored copy. */
+export interface BeforeBase {
+  name: string;
+  canvases: Map<string, Canvas>;
+}
+
 /**
  * Every canvas of `own` (one revision's file data by canvas id: the open project's,
  * HEAD's, or the disk's) combined with its base, for views that compare whole
  * projects. Whether a canvas is a patch, and whether a ref names it, is read from
  * `own` itself; the open project only supplies file names it has and `own` lacks.
- * A canvas without a base canvas stays as it is.
+ * A canvas without a base canvas stays as it is. With `before` given, `own` is combined with that
+ * base instead of the session's, whether or not the open project extends.
  */
-export function toCombined(session: Session, own: Map<string, Canvas>): Map<string, Canvas> {
+export function toCombined(session: Session, own: Map<string, Canvas>, before?: BeforeBase): Map<string, Canvas> {
   const project = session.file.getState().project;
-  const base = session.base.getState();
-  if (!project?.extends || base.status !== 'ready') return new Map(own);
-
-  const baseName = base.baseName ?? project.extends;
+  if (!project) return new Map(own);
+  let baseName: string;
+  let baseCanvases: Map<string, Canvas>;
+  if (before) {
+    baseName = before.name;
+    baseCanvases = before.canvases;
+  } else {
+    const live = session.base.getState();
+    if (!project.extends || live.status !== 'ready') return new Map(own);
+    baseName = live.baseName ?? project.extends;
+    baseCanvases = live.canvases;
+  }
   const fileOf = (id: string) =>
     project.canvases.get(id)?.filePath ?? (id === ROOT_CANVAS_KEY ? MAIN_CANVAS_FILE : projectPath(`${id}.yaml`));
   const shape = revisionShape(own, fileOf);
   const out = new Map<string, Canvas>();
-  for (const id of new Set([...own.keys(), ...base.canvases.keys()])) {
+  for (const id of new Set([...own.keys(), ...baseCanvases.keys()])) {
     const data = own.get(id);
     const filePath = fileOf(id);
     const isPatch = shape ? shape.patchFiles.has(filePath) : isPatchCanvas(project, id);
@@ -178,7 +193,7 @@ export function toCombined(session: Session, own: Map<string, Canvas>): Map<stri
     const combined = composeCanvas({
       canvasId: id,
       baseName,
-      base: base.canvases.get(id),
+      base: baseCanvases.get(id),
       own: data ? { data, filePath, isPatch, referenced } : undefined,
     });
     const canvas = combined?.canvas ?? data;

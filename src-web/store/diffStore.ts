@@ -5,7 +5,7 @@ import type { Canvas } from '@/types';
 import type { CanvasDiff, DiffOptions, DiffStatus, ProjectDiff } from '@/core/diff/types';
 import { diffProject } from '@/core/diff/engine';
 import { parseCanvas } from '@/storage/yamlCodec';
-import { toCombined } from './combinedCanvas';
+import { toCombined, type BeforeBase } from './combinedCanvas';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -15,6 +15,12 @@ export interface DiffFilter {
   showAdded: boolean;
   showRemoved: boolean;
   showModified: boolean;
+}
+
+/** A "before" copy of the project handed in as files, with the base it was vendored with, when it has one. */
+export interface HandedBaseline {
+  canvases: Map<string, Canvas>;
+  base?: BeforeBase;
 }
 
 export interface DiffStoreState {
@@ -39,6 +45,10 @@ export interface DiffStoreState {
    * Every recompute starts from it; `baseCanvases` holds what it shows.
    */
   baselineOwn: Map<string, Canvas>;
+  /** The base the compared revision is combined with, when it is not the session's own (a handed baseline's). */
+  beforeBase: BeforeBase | undefined;
+  /** The baseline a host handed in. Compared with instead of git HEAD; survives `clear()`. */
+  handed: HandedBaseline | null;
   /** Whether a git repo is available for diffing (i.e. .git is exposed) */
   available: boolean;
 
@@ -47,11 +57,12 @@ export interface DiffStoreState {
   enable: () => void;
   disable: () => void;
   setAvailable: (v: boolean) => void;
+  setHanded: (b: HandedBaseline | null) => void;
   setFilter: (filter: Partial<DiffFilter>) => void;
   /** Compute diff from raw YAML strings keyed by canvas ID */
   computeFromYaml: (baseYamls: Map<string, string>, ref?: string) => void;
   /** Compute diff from parsed Canvas objects */
-  computeFromCanvases: (baseCanvases: Map<string, Canvas>, ref?: string) => void;
+  computeFromCanvases: (baseCanvases: Map<string, Canvas>, ref?: string, beforeBase?: BeforeBase) => void;
   /** Recompute the shown diff from the own baseline (the base or the project changed). */
   recompute: () => void;
   /** Clear all diff data */
@@ -92,6 +103,8 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
     error: null,
     baseCanvases: new Map(),
     baselineOwn: new Map(),
+    beforeBase: undefined,
+    handed: null,
     available: false,
 
     toggle: () => {
@@ -115,10 +128,13 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
         error: null,
         baseCanvases: new Map(),
         baselineOwn: new Map(),
+        beforeBase: undefined,
       });
     },
 
     setAvailable: (v) => set({ available: v }),
+
+    setHanded: (b) => set({ handed: b }),
 
     setFilter: (partial) => {
       set({ filter: { ...get().filter, ...partial } });
@@ -147,7 +163,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
       }
     },
 
-    computeFromCanvases: (ownBaseline, ref = 'HEAD') => {
+    computeFromCanvases: (ownBaseline, ref = 'HEAD', beforeBase) => {
       set({ loading: true, error: null });
 
       try {
@@ -165,7 +181,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
         // An extending project is compared as what it shows: both revisions combined with
         // the base, so a base node is never marked for a patch entry that came or went.
         const currentCanvases = toCombined(session, currentOwn);
-        const baseCanvases = toCombined(session, ownBaseline);
+        const baseCanvases = toCombined(session, ownBaseline, beforeBase);
 
         // Compute project-level diff
         const projectDiff = diffProject(baseCanvases, currentCanvases, DEFAULT_OPTIONS);
@@ -177,6 +193,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
           projectDiff,
           baseCanvases,
           baselineOwn: ownBaseline,
+          beforeBase,
           loading: false,
           error: null,
         });
@@ -189,9 +206,11 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
     },
 
     recompute: () => {
-      const { enabled, baselineOwn, baseRef } = get();
-      if (!enabled || baselineOwn.size === 0 || !session.file.getState().project) return;
-      get().computeFromCanvases(baselineOwn, baseRef);
+      const { enabled, baselineOwn, baseRef, beforeBase } = get();
+      // A handed baseline with no canvases is a real "before": everything shown is new.
+      const nothingToCompare = baselineOwn.size === 0 && baseRef !== 'baseline';
+      if (!enabled || nothingToCompare || !session.file.getState().project) return;
+      get().computeFromCanvases(baselineOwn, baseRef, beforeBase);
     },
 
     clear: () => {
@@ -202,6 +221,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
         error: null,
         baseCanvases: new Map(),
         baselineOwn: new Map(),
+        beforeBase: undefined,
         baseRef: 'HEAD',
       });
     },

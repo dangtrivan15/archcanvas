@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { websiteSettings } from '@/shell/websiteSettings';
-import { DEFAULT_SETTINGS, type Settings } from '@/settings/port';
+import type { Settings } from '@/embed/contract';
+import { DEFAULT_SETTINGS } from '@/settings/port';
 
 const SIDEBAR = 'archcanvas:sidebar-width';
 const PANELS = 'archcanvas:panel-layout';

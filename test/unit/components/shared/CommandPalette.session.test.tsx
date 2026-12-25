@@ -84,4 +84,16 @@ describe('CommandPalette acts on the session in context', () => {
     expect(call[1]).toBe('__root__');
     expect(call[1]).not.toBe(a.navigation.getState().currentCanvasId);
   });
+
+  it('the diff toggle names the git revision, or the baseline once one is handed', async () => {
+    b.diff.getState().setAvailable(true);
+    renderInSession(<CommandPalette open onClose={vi.fn()} />, b);
+    const input = screen.getByTestId('cmdk-input');
+    await act(async () => { fireEvent.change(input, { target: { value: 'Toggle Diff' } }); });
+    expect(find('Toggle Diff Overlay').textContent).toContain('Compare with git HEAD');
+
+    await act(async () => { b.diff.getState().setHanded({ canvases: new Map() }); });
+    expect(find('Toggle Diff Overlay').textContent).toContain('Compare with the baseline');
+    expect(find('Toggle Diff Overlay').textContent).not.toContain('git HEAD');
+  });
 });
