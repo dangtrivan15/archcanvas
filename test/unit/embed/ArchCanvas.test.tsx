@@ -1,10 +1,14 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { Component, StrictMode, createRef, useCallback, useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { stringify } from 'yaml';
 
-// All four call through. The sessions and guests the component makes are read to see a load settle and what was
-// disposed; applyTokens and the workbench's renders are counted.
+// All five call through. The sessions, guests and box roots the component makes are read to see a load settle and
+// what was disposed; applyTokens and the workbench's renders are counted.
+vi.mock('react-dom/client', async (importOriginal) => {
+  const real = await importOriginal<typeof import('react-dom/client')>();
+  return { ...real, createRoot: vi.fn(real.createRoot) };
+});
 vi.mock('@/session', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/session')>();
   return { ...real, createSession: vi.fn(real.createSession) };
@@ -22,9 +26,10 @@ vi.mock('@/workbench/Workbench', async (importOriginal) => {
   return { ...real, Workbench: vi.fn(real.Workbench) };
 });
 
+import { createRoot, type Container } from 'react-dom/client';
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ArchCanvasProps, type ProjectFile } from '@/embed';
-import { createSession, type Session } from '@/session';
-import { createEmbedGuest, type Guest } from '@/guest';
+import { createSession, useSession, type Session } from '@/session';
+import { createEmbedGuest, useGuest, type Guest } from '@/guest';
 import { derivePalette } from '@/core/theme/derive';
 import { applyTokens } from '@/core/theme/applyTheme';
 import { Workbench } from '@/workbench/Workbench';
@@ -82,6 +87,11 @@ const canvasIn = (host: HTMLElement) => shadowOf(host).querySelector('[data-test
 const sessions = () => vi.mocked(createSession).mock.results.map((r) => r.value as Session);
 /** Each guest the component made, in order, and whether it was disposed. */
 let guests: { guest: Guest; disposed: boolean }[];
+/** Each React root made on a container in a shadow root (the box's own), in order: its renders, and whether it unmounted. */
+let boxRoots: { container: Container; renders: number; unmounted: boolean }[];
+const liveRoots = () => boxRoots.filter((r) => !r.unmounted);
+/** Runs what the box left for a microtask after its unmount (its root's unmount and what goes with it), inside act. */
+const afterUnmount = () => act(async () => {});
 /** Lets every load, base and issues run still going finish. */
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 50)));
 
@@ -117,11 +127,30 @@ beforeEach(async () => {
     guests.push(seen);
     return guest;
   });
+  const { createRoot: realCreateRoot } = await vi.importActual<typeof import('react-dom/client')>('react-dom/client');
+  boxRoots = [];
+  vi.mocked(createRoot).mockImplementation((container, options) => {
+    const root = realCreateRoot(container, options);
+    if (!(container.getRootNode() instanceof ShadowRoot)) return root;
+    const seen = { container, renders: 0, unmounted: false };
+    boxRoots.push(seen);
+    return {
+      render: (children) => {
+        seen.renders++;
+        root.render(children);
+      },
+      unmount: () => {
+        seen.unmounted = true;
+        root.unmount();
+      },
+    };
+  });
   useUiStore.setState(initialUi, true);
   useThemeStore.setState(initialTheme, true);
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await afterUnmount();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, 'fonts');
@@ -338,16 +367,19 @@ describe('prop updates', () => {
 });
 
 describe('a host re-render', () => {
-  it('with the same props, or an equal new theme, does not re-render the workbench', async () => {
+  it('with the same props, or an equal new theme, does not re-render the workbench, nor render the box\'s root again', async () => {
     const { events, rerender } = mount({ theme: { mode: 'dark' } });
     await shown(events);
     await settle();
     const renders = vi.mocked(Workbench).mock.calls.length;
     expect(renders).toBeGreaterThan(0);
+    expect(boxRoots).toHaveLength(1);
+    const rootRenders = boxRoots[0].renders;
     rerender({ theme: { mode: 'dark' } });
     rerender({ theme: { mode: 'dark' } });
     await settle();
     expect(vi.mocked(Workbench).mock.calls.length).toBe(renders);
+    expect(boxRoots[0].renders).toBe(rootRenders);
   });
 });
 
@@ -416,6 +448,7 @@ describe('(e) StrictMode', () => {
     expect(guests.map((g) => g.disposed)).toEqual([true, false]);
 
     unmount();
+    await afterUnmount();
     expect(sessions().every((s) => s.disposed)).toBe(true);
     expect(guests.every((g) => g.disposed)).toBe(true);
     const next = mount();
@@ -560,19 +593,21 @@ describe('(h) settings', () => {
   });
 });
 
-describe('a mount that throws after the claim', () => {
-  /** Draws nothing once something below it has thrown. */
-  class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-    state = { failed: false };
-    static getDerivedStateFromError() {
-      return { failed: true };
-    }
-    componentDidCatch() {}
-    render() {
-      return this.state.failed ? null : this.props.children;
-    }
+/** A host's error boundary: draws nothing once something below it has thrown, and hands what it caught to `onCatch`. */
+class Boundary extends Component<{ children: ReactNode; onCatch?: (error: unknown) => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
+  componentDidCatch(error: unknown) {
+    this.props.onCatch?.(error);
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
+describe('a mount that throws after the claim', () => {
   it('gives back the claim, the session, the guest and its listeners, and the shadow root, then rethrows; the next box mounts', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const removed = vi.spyOn(document, 'removeEventListener');
@@ -593,6 +628,8 @@ describe('a mount that throws after the claim', () => {
     expect(sessions()[0].disposed).toBe(true);
     expect(guests.map((g) => g.disposed)).toEqual([true]);
     expect(removed).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
+    // It made no root, so nothing of it is left to unmount later.
+    expect(boxRoots).toEqual([]);
     // The box left its shadow root, which adopts no sheet any more.
     const { box } = vi.mocked(createEmbedGuest).mock.calls[0][0];
     expect(box.parentNode).toBeNull();
@@ -689,5 +726,228 @@ describe('a remount starts clean', () => {
     await shown(next.events);
     expect(useUiStore.getState().showExportDialog).toBe(false);
     expect(shadowOf(next.host).querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe('the box\'s own React root', () => {
+  /**
+   * What a browser does and happy-dom doesn't: past the shadow root, a click or a key goes on with the shadow host as
+   * its target. Here it stops at the shadow root, and a copy goes on from the host.
+   */
+  function retargetPastShadowRoot(host: HTMLElement) {
+    const goOn = (e: Event) => {
+      e.stopPropagation();
+      const init = { bubbles: true, cancelable: true };
+      host.dispatchEvent(e instanceof KeyboardEvent ? new KeyboardEvent(e.type, { ...init, key: e.key }) : new MouseEvent(e.type, init));
+    };
+    for (const type of ['click', 'keydown']) shadowOf(host).addEventListener(type, goOn);
+  }
+
+  /** One box inside a React host whose element around it has its own `onClick` and `onKeyDown`. */
+  function mountInReactHost(props: Props = {}) {
+    const heard = { clicks: 0, keys: [] as string[] };
+    const events: ArchCanvasEvent[] = [];
+    const result = render(
+      <div data-testid="react-host" onClick={() => heard.clicks++} onKeyDown={(e) => void heard.keys.push(e.key)}>
+        <ArchCanvas contractVersion={1} mode="view" files={V1} onEvent={(e) => void events.push(e)} {...props} />
+      </div>,
+    );
+    const host = result.getByTestId('react-host').firstElementChild as HTMLElement;
+    retargetPastShadowRoot(host);
+    return { ...result, heard, events, host };
+  }
+
+  /** The workbench, with `extra` drawn beside it, for this test only. */
+  function besideWorkbench(extra: ReactElement) {
+    // The workbench the mock calls through to: the one the box's session context reaches.
+    const Real = vi.mocked(Workbench).getMockImplementation()!;
+    vi.mocked(Workbench).mockImplementation(() => (
+      <>
+        <Real />
+        {extra}
+      </>
+    ));
+    onTestFinished(() => void vi.mocked(Workbench).mockImplementation(Real));
+  }
+
+  it('(a) one click inside the box reaches the host\'s React onClick exactly once', async () => {
+    const { heard, events, host } = mountInReactHost();
+    await shown(events);
+    act(() => {
+      canvasIn(host)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+    });
+    expect(heard.clicks).toBe(1);
+  });
+
+  it('(b) a key the box handles reaches no host onKeyDown, and a key it doesn\'t use reaches it exactly once', async () => {
+    const { heard, events, host } = mountInReactHost();
+    await shown(events);
+    const canvas = canvasIn(host)!;
+    press(canvas, 'h');
+    expect(sessions().at(-1)!.tool.getState().mode).toBe('pan');
+    expect(heard.keys).toEqual([]);
+    // Neither keyboard hook nor any Escape layer handles Q.
+    press(canvas, 'q');
+    expect(heard.keys).toEqual(['q']);
+  });
+
+  it('(c) under StrictMode one root is live once the first mount\'s has gone, nothing is logged, and the box works', async () => {
+    const logged = vi.spyOn(console, 'error');
+    const { events, host } = mount({}, { strict: true });
+    await afterUnmount();
+    // The first mount's root unmounted on its own container, which the second mount's shadow root no longer holds.
+    expect(boxRoots.map((r) => r.unmounted)).toEqual([true, false]);
+    expect(boxRoots[0].container.isConnected).toBe(false);
+    expect(liveRoots()[0].container).toBe(boxOf(host).firstElementChild);
+    await shown(events);
+    expect(canvasIn(host)).not.toBeNull();
+    press(canvasIn(host)!, 'h');
+    expect(sessions().at(-1)!.tool.getState().mode).toBe('pan');
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it('(c) the one-per-page card is drawn by a root of its own too, under StrictMode, and nothing is logged as it goes', async () => {
+    const first = mount();
+    await shown(first.events);
+    const logged = vi.spyOn(console, 'error');
+    const card = mount({}, { strict: true });
+    await afterUnmount();
+    expect(shadowOf(card.host).querySelector('[role="alert"]')?.textContent).toBe(ONE_PER_PAGE);
+    expect(liveRoots().map((r) => r.container)).toEqual([boxOf(first.host).firstElementChild, boxOf(card.host).firstElementChild]);
+
+    card.unmount();
+    await afterUnmount();
+    expect(liveRoots().map((r) => r.container)).toEqual([boxOf(first.host).firstElementChild]);
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it('at unmount the box\'s tree goes first: its cleanups still find their session, and nothing they send reaches the host', async () => {
+    const atCleanup: boolean[] = [];
+    function Leaving() {
+      const session = useSession();
+      const guest = useGuest();
+      useEffect(
+        () => () => {
+          atCleanup.push(session.disposed);
+          guest.openExternal('https://example.com/at-unmount');
+        },
+        [session, guest],
+      );
+      return null;
+    }
+    besideWorkbench(<Leaving />);
+    const { events, unmount } = mount();
+    await shown(events);
+    await settle();
+    const heard = events.length;
+
+    unmount();
+    await afterUnmount();
+    expect(atCleanup).toEqual([false]);
+    expect(sessions().map((s) => s.disposed)).toEqual([true]);
+    expect(guests.map((g) => g.disposed)).toEqual([true]);
+    expect(liveRoots()).toEqual([]);
+    expect(events).toHaveLength(heard);
+  });
+
+  it('(d) a host that swaps a box still loading for a new one in one render gets the new one live, not the one-per-page card', async () => {
+    // The first session's open waits until released, so the swap comes while it runs.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const real = vi.mocked(createSession).getMockImplementation()!;
+    vi.mocked(createSession).mockImplementationOnce(() => {
+      const session = real();
+      const open = session.file.getState().openProject;
+      vi.spyOn(session.file.getState(), 'openProject').mockImplementation(async (source) => {
+        await held;
+        return open(source);
+      });
+      return session;
+    });
+    const events: ArchCanvasEvent[] = [];
+    const ui = (key: string) => (
+      <ArchCanvas key={key} contractVersion={1} mode="view" files={V1} onEvent={(e) => void events.push(e)} />
+    );
+    const { container, rerender } = render(ui('first'));
+    const first = sessions()[0];
+    await waitFor(() => expect(first.file.getState().openProject).toHaveBeenCalled(), WAIT);
+
+    rerender(ui('second'));
+    const host = container.firstElementChild as HTMLElement;
+    expect(ofType(events, 'error')).toEqual([]);
+    await shown(events);
+    expect(canvasIn(host)).not.toBeNull();
+    expect(shadowOf(host).querySelector('[role="alert"]')).toBeNull();
+    release();
+    await settle();
+    expect(sessions().map((s) => s.disposed)).toEqual([true, false]);
+    expect(types(events)).toEqual(['ready', 'navigate', 'selection', 'issues']);
+    expect(canvasIn(host)).not.toBeNull();
+  });
+
+  it('(e) an undo step that throws: the claim is still freed, and the error the host gets is the mount\'s own', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { createEmbedGuest: real } = await vi.importActual<typeof import('@/guest')>('@/guest');
+    vi.mocked(createEmbedGuest).mockImplementationOnce((parts) => {
+      const made = real(parts);
+      return {
+        ...made,
+        dispose: () => {
+          made.dispose();
+          throw new Error('the undo broke');
+        },
+      };
+    });
+    const caught: unknown[] = [];
+    // The host's handler throws at the first event it hears: the bad colour, sent after the guest is made.
+    const onEvent = () => {
+      throw new Error('the host broke');
+    };
+    render(
+      <Boundary onCatch={(error) => void caught.push(error)}>
+        <ArchCanvas contractVersion={1} mode="view" files={V1} theme={{ mode: 'light', palette: { border: 'nope' } }} onEvent={onEvent} />
+      </Boundary>,
+    );
+    expect(caught).toEqual([expect.objectContaining({ message: 'the host broke' })]);
+    expect(sessions().map((s) => s.disposed)).toEqual([true]);
+
+    const next = mount();
+    expect(ofType(next.events, 'error')).toEqual([]);
+    await shown(next.events);
+    expect(canvasIn(next.host)).not.toBeNull();
+  });
+
+  it('(f) a render error inside the box shows the stopped card, sends one fatal crashed, and leaves the host tree mounted', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let thrown = false;
+    function Broken(): never {
+      thrown = true;
+      throw new Error('the canvas broke');
+    }
+    besideWorkbench(<Broken />);
+    const caught: unknown[] = [];
+    const events: ArchCanvasEvent[] = [];
+    const { container } = render(
+      <Boundary onCatch={(error) => void caught.push(error)}>
+        <div data-testid="react-host">
+          <ArchCanvas contractVersion={1} mode="view" files={V1} onEvent={(e) => void events.push(e)} />
+        </div>
+      </Boundary>,
+    );
+    const hostTree = () => container.querySelector('[data-testid="react-host"]');
+    const host = hostTree()!.firstElementChild as HTMLElement;
+    const card = () => shadowOf(host).querySelector('[role="alert"]');
+    await waitFor(() => expect(thrown).toBe(true), WAIT);
+    await settle();
+
+    const stopped = 'ArchCanvas stopped: the canvas broke';
+    expect(caught).toEqual([]);
+    expect(hostTree()?.firstElementChild).toBe(host);
+    expect(card()?.textContent).toBe(stopped);
+    expect(canvasIn(host)).toBeNull();
+    expect(ofType(events, 'error').filter((e) => e.code === 'crashed')).toEqual([
+      { type: 'error', code: 'crashed', message: stopped, fatal: true },
+    ]);
+    expect(logged.mock.calls.some((call) => call[0] === stopped)).toBe(true);
   });
 });

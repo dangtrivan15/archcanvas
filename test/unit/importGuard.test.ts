@@ -102,6 +102,7 @@ describe('main.tsx start order', () => {
 // Each entry names why, and the test fails if the entry no longer does anything.
 const WARM_UPS: { pkg: string; reason: string }[] = [
   { pkg: 'react-remove-scroll', reason: 'feature-detects passive listeners with a throwaway window listener' },
+  { pkg: 'react-dom/client', reason: 'feature-detects passive listeners with a throwaway window listener' },
   { pkg: 'zod', reason: 'puts its schema registry on the global object' },
 ];
 

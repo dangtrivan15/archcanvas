@@ -1,7 +1,7 @@
 // The component a React host renders: the workbench behind a shadow root, in the host's colours, over the contract
 // controller. Its own job is order and lifetime; the controller, the guest, the sheet and the palette do the rest.
-import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { createPortal } from 'react-dom';
+import { Component, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import sheetText from '@/index.css?shadow';
 import { createSession, SessionProvider, useSession, type Session } from '@/session';
 import { createEmbedGuest, GuestProvider, type Guest } from '@/guest';
@@ -81,10 +81,34 @@ function report(derived: AppliedTheme, send: (event: ArchCanvasEvent) => void): 
   for (const pair of derived.lowContrast) console.warn(`ArchCanvas: ${pair} is below its contrast target`);
 }
 
-/** What the box draws into its app: only the message, or the session's workbench. */
+/** Runs every step, even past one that throws, then throws the first error. */
+function runAll(steps: readonly (() => void)[]): void {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try {
+      step();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) throw errors[0];
+}
+
+/**
+ * What the box's own root draws: only the message, or the session's workbench. `send` is how the box tells the host
+ * it stopped.
+ */
 type View =
-  | { kind: 'card'; app: HTMLElement; message: string }
-  | { kind: 'live'; app: HTMLElement; session: Session; guest: Guest; release: () => void; failure: string | null };
+  | { kind: 'card'; root: Root; message: string }
+  | {
+      kind: 'live';
+      root: Root;
+      session: Session;
+      guest: Guest;
+      send: (event: ArchCanvasEvent) => void;
+      release: () => void;
+      failure: string | null;
+    };
 
 /** The element a theme goes on, the box's or the card's, and what the theme effect needs to put the next one there. */
 interface Look {
@@ -114,9 +138,22 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
   });
 
   // A layout effect: a host's `setFiles` from its own mount effect comes after `open`, never before.
+  //
+  // The box's tree renders through a root of its own on the app container, so its React events are its own and a
+  // React host hears each of them once, at the host element, as it would any element's. The unmount's order:
+  // - at once: the claim, the shadow root (children and sheet) and what watches the box go back, and the box falls
+  //   silent. A remount, StrictMode's or a host's, claims the page and prepares the shadow root straight after.
+  // - a microtask later, as a root unmounted while React commits races that commit: the root unmounts, on its own
+  //   container, which the shadow root no longer holds. The guest, the controller and the session follow, last
+  //   first, so the tree's own cleanups still find them. Nothing deferred touches the shadow root, and a remount's
+  //   root is on a container of its own.
+  // A mount that throws makes no root, and gives everything back at once.
   useLayoutEffect(() => {
     const host = hostRef.current!;
-    const emit = (event: ArchCanvasEvent) => latest.current.onEvent?.(event);
+    let silent = false;
+    const emit = (event: ArchCanvasEvent) => {
+      if (!silent) latest.current.onEvent?.(event);
+    };
 
     const release = claimPage();
     if (release === null) {
@@ -125,54 +162,70 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       applyEmbedTheme(parts.box, theme);
       look.current = { box: parts.box, theme: JSON.stringify(theme ?? null), send: null };
       emit({ type: 'error', code: 'one-per-page', message: ONE_PER_PAGE, fatal: true });
-      setView({ kind: 'card', app: parts.app, message: ONE_PER_PAGE });
+      const root = createRoot(parts.app);
+      setView({ kind: 'card', root, message: ONE_PER_PAGE });
       return () => {
         look.current = null;
         parts.shadow.replaceChildren();
+        queueMicrotask(() => root.unmount());
       };
     }
 
-    // What the mount has taken, each with its undo: the unmount undoes them all, last first, and so does a step that throws.
-    const taken: (() => void)[] = [release];
-    const undo = () => {
-      live.current = null;
-      look.current = null;
-      for (const step of taken.splice(0).reverse()) step();
-    };
+    // What the mount has taken, each with its undo, undone last first. `withTree` steps wait for the root's unmount.
+    const taken: { undo: () => void; withTree?: true }[] = [{ undo: release }];
     try {
       // The page's one uiStore: a box mounted after another starts clean.
       useUiStore.setState(useUiStore.getInitialState(), true);
       addFonts();
       const parts = prepareShadow(host);
-      taken.push(() => {
-        parts.shadow.replaceChildren();
-        parts.shadow.adoptedStyleSheets = [];
+      taken.push({
+        undo: () => {
+          parts.shadow.replaceChildren();
+          parts.shadow.adoptedStyleSheets = [];
+        },
       });
       const session = createSession();
-      taken.push(() => session.dispose());
+      taken.push({ undo: () => session.dispose(), withTree: true });
       const gate = createGate(emit, (message) =>
         setView((v) => (v?.kind === 'live' && v.session === session ? { ...v, failure: message } : v)),
       );
       const controller = createContractController(session, { onEvent: gate.send });
-      taken.push(() => controller.dispose());
+      taken.push({ undo: () => controller.dispose(), withTree: true });
       installSettings(controller.settingsPort(latest.current.settings ?? {}));
       const { box, app, popups } = parts;
       const guest = createEmbedGuest({ box, app, popups, openExternal: controller.openExternal });
-      taken.push(() => guest.dispose());
+      taken.push({ undo: () => guest.dispose(), withTree: true });
       const theme = latest.current.theme;
       report(applyEmbedTheme(parts.box, theme), gate.send);
-      taken.push(followLayoutSizing(parts.box));
-      taken.push(watchBoxWidth(guest));
+      taken.push({ undo: followLayoutSizing(parts.box) });
+      taken.push({ undo: watchBoxWidth(guest) });
+      // After the last step that can throw.
+      const root = createRoot(parts.app);
+      taken.push({ undo: () => root.unmount(), withTree: true });
       live.current = controller;
       look.current = { box: parts.box, theme: JSON.stringify(theme ?? null), send: gate.send };
-      setView({ kind: 'live', app: parts.app, session, guest, release: gate.release, failure: null });
+      setView({ kind: 'live', root, session, guest, send: gate.send, release: gate.release, failure: null });
       const { contractVersion, files, mode, baseline } = latest.current;
       void controller.open({ contractVersion, files, mode, baseline });
     } catch (error) {
-      undo();
+      live.current = null;
+      look.current = null;
+      try {
+        runAll(taken.splice(0).reverse().map((step) => step.undo));
+      } catch {
+        // The mount's own error is the one the host is handed.
+      }
       throw error;
     }
-    return undo;
+    return () => {
+      silent = true;
+      live.current = null;
+      look.current = null;
+      const steps = taken.splice(0).reverse();
+      const withTree = steps.filter((step) => step.withTree).map((step) => step.undo);
+      queueMicrotask(() => runAll(withTree));
+      runAll(steps.filter((step) => !step.withTree).map((step) => step.undo));
+    };
   }, []);
 
   // After the mount, so a callback ref, called as the handle is attached, finds the controller made.
@@ -201,29 +254,28 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
     if (current.send) report(applied, current.send);
   }, [theme]);
 
-  return (
-    <>
-      <div ref={hostRef} className={className} style={style} />
-      {view &&
-        createPortal(
-          view.kind === 'card' ? (
-            <Card message={view.message} />
-          ) : (
-            <SessionProvider session={view.session}>
-              <GuestProvider guest={view.guest}>
-                <Body release={view.release} failure={view.failure} />
-              </GuestProvider>
-            </SessionProvider>
-          ),
-          view.app,
-        )}
-    </>
-  );
+  // Only a new view draws the box's root again: a host's re-render with the same view draws nothing in the box.
+  useLayoutEffect(() => {
+    if (view?.kind === 'card') view.root.render(<Card message={view.message} />);
+    else if (view) {
+      view.root.render(
+        <Stopped send={view.send}>
+          <SessionProvider session={view.session}>
+            <GuestProvider guest={view.guest}>
+              <Body release={view.release} failure={view.failure} />
+            </GuestProvider>
+          </SessionProvider>
+        </Stopped>,
+      );
+    }
+  }, [view]);
+
+  return <div ref={hostRef} className={className} style={style} />;
 }
 
 /**
  * The session's workbench once its project is loaded; until then, the message of what went wrong, if anything did.
- * Memoized: its props change only with the view, so a host's re-render doesn't re-render the workbench.
+ * Memoized: the root drawn again with the same release and failure doesn't re-render the workbench.
  */
 const Body = memo(function Body({ release, failure }: { release: () => void; failure: string | null }) {
   const session = useSession();
@@ -257,4 +309,31 @@ function Card({ message }: { message: string }) {
       </p>
     </div>
   );
+}
+
+/** What the box shows, and tells the host, once something in its tree has thrown while rendering. */
+function stoppedMessage(error: unknown): string {
+  return `ArchCanvas stopped: ${error instanceof Error ? error.message : String(error)}`;
+}
+
+/**
+ * The box's tree, until it throws while rendering: then the stopped card in its place, the error logged, and one fatal
+ * `crashed` sent. The box's root is its own, so no error in its tree reaches a host's error boundary.
+ */
+class Stopped extends Component<{ send: (event: ArchCanvasEvent) => void; children: ReactNode }, { message: string | null }> {
+  state: { message: string | null } = { message: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { message: stoppedMessage(error) };
+  }
+
+  componentDidCatch(error: unknown) {
+    const message = stoppedMessage(error);
+    console.error(message, error);
+    this.props.send({ type: 'error', code: 'crashed', message, fatal: true });
+  }
+
+  render() {
+    return this.state.message === null ? this.props.children : <Card message={this.state.message} />;
+  }
 }
