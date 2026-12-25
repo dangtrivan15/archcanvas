@@ -1,6 +1,7 @@
 // The website's settings port: today's three localStorage keys, in today's formats. A save writes only the
 // keys that hold the fields it names, and the theme key keeps the fields it holds that are not layout.
-import { DEFAULT_SETTINGS, type Settings, type SettingsPort } from '@/settings/port';
+import type { Settings } from '@/embed/contract';
+import { DEFAULT_SETTINGS, type SettingsPort } from '@/settings/port';
 import { THEME_STORAGE_KEY } from './websiteTheme';
 
 const SIDEBAR_WIDTH_STORAGE_KEY = 'archcanvas:sidebar-width';

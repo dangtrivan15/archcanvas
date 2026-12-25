@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { Settings } from '@/settings/port';
+import { describe, it, expect, expectTypeOf, beforeEach, afterEach, vi } from 'vitest';
+import type { Settings } from '@/embed/contract';
+import type { SidebarWidthPreset, StatusBarDensity } from '@/core/theme/layoutProfiles';
 
 let port: typeof import('@/settings/port');
 let install: typeof import('@/settings/install');
@@ -15,6 +16,11 @@ describe('settings port', () => {
     theme = await import('@/store/themeStore');
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it("the contract's layout fields are the workbench's own presets", () => {
+    expectTypeOf<Required<Settings>['sidebarWidth']>().toEqualTypeOf<SidebarWidthPreset>();
+    expectTypeOf<Required<Settings>['statusBarDensity']>().toEqualTypeOf<StatusBarDensity>();
+  });
 
   describe('resolveSettings', () => {
     it('gives the defaults for nothing', () => {
