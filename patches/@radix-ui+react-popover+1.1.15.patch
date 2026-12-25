@@ -1,0 +1,25 @@
+diff --git a/node_modules/@radix-ui/react-popover/dist/index.mjs b/node_modules/@radix-ui/react-popover/dist/index.mjs
+index 289118f..002ea50 100644
+--- a/node_modules/@radix-ui/react-popover/dist/index.mjs
++++ b/node_modules/@radix-ui/react-popover/dist/index.mjs
+@@ -217,7 +217,10 @@ var PopoverContentImpl = React.forwardRef(
+     } = props;
+     const context = usePopoverContext(CONTENT_NAME, __scopePopover);
+     const popperScope = usePopperScope(__scopePopover);
+-    useFocusGuards();
++    // ArchCanvas patch: the guards go in the content's own tree
++    const contentRef = React.useRef(null);
++    const composedRefs = useComposedRefs(forwardedRef, contentRef);
++    useFocusGuards(contentRef);
+     return /* @__PURE__ */ jsx(
+       FocusScope,
+       {
+@@ -244,7 +247,7 @@ var PopoverContentImpl = React.forwardRef(
+                 id: context.contentId,
+                 ...popperScope,
+                 ...contentProps,
+-                ref: forwardedRef,
++                ref: composedRefs,
+                 style: {
+                   ...contentProps.style,
+                   // re-namespace exposed content custom properties

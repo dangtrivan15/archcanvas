@@ -32,17 +32,22 @@ describe('the Radix FocusScope patch', () => {
     }
   });
 
-  it.each(['@radix-ui/react-dialog'])('the lockfile pins %s at the patched version, for every dependent', (name) => {
-    expect(entries(name).map(([, v]) => v.version)).toEqual(['1.1.15']);
+  it.each([
+    ['@radix-ui/react-dialog', '1.1.15'],
+    ['@radix-ui/react-menu', '2.1.16'],
+    ['@radix-ui/react-popover', '1.1.15'],
+  ])('the lockfile pins %s at the patched version %s, for every dependent', (name, version) => {
+    expect(entries(name).map(([, v]) => v.version)).toEqual([version]);
     const asked = Object.values(lock.packages).flatMap((p) => {
       const range = (p as { dependencies?: Record<string, string> }).dependencies?.[name];
       return range === undefined ? [] : [range];
     });
     expect(asked.length).toBeGreaterThan(0);
-    // Each dependent's range admits 1.1.15, so npm never installs a second, unpatched copy beside it.
+    // Each dependent's range admits the patched version, so npm never installs a second, unpatched copy beside it.
+    const [major, minor, patch] = version.split('.');
     for (const range of asked) {
-      const m = /^\^?1\.1\.(\d+)$/.exec(range);
-      expect(m && Number(m[1]) <= 15, range).toBeTruthy();
+      const m = new RegExp(`^\\^?${major}\\.${minor}\\.(\\d+)$`).exec(range);
+      expect(m && Number(m[1]) <= Number(patch), range).toBeTruthy();
     }
   });
 
@@ -50,6 +55,8 @@ describe('the Radix FocusScope patch', () => {
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-focus-scope+1.1.7.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-dialog+1.1.15.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-focus-guards+1.1.3.patch'))).toBe(true);
+    expect(existsSync(resolve(root, 'patches/@radix-ui+react-menu+2.1.16.patch'))).toBe(true);
+    expect(existsSync(resolve(root, 'patches/@radix-ui+react-popover+1.1.15.patch'))).toBe(true);
   });
 
   it('the installed module carries the patch', () => {
@@ -66,6 +73,13 @@ describe('the Radix FocusScope patch', () => {
       expect(dist, file).not.toContain('document.body.insertAdjacentElement');
       expect(dist, file).toContain('ArchCanvas patch: the guards go at the edges');
     }
+  });
+
+  it.each(['react-dialog', 'react-menu', 'react-popover'])('the installed %s hands its content to the focus guards', (name) => {
+    const dist = read(`node_modules/@radix-ui/${name}/dist/index.mjs`);
+    expect(dist).toContain('ArchCanvas patch: the guards go in the content\'s own tree');
+    expect(dist).toContain('useFocusGuards(contentRef);');
+    expect(dist).not.toContain('useFocusGuards();');
   });
 
   it('postinstall applies patches', () => {
