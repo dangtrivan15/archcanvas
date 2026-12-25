@@ -118,6 +118,36 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
   const onWheel = (e: WheelEvent) => {
     if (!active && e.ctrlKey) e.stopPropagation();
   };
+  /**
+   * An Escape from inside the box is the box's alone. A host's Radix dialog hears Escape on `document` in the capture
+   * phase, before anything in the box can stop it, and would close around the box. The window's capture listener runs
+   * before it: it stops the key there, even for a host's window listener added after this one, and types it again
+   * where it began, without leaving the shadow root. The box's layers and its React root hear that copy, once. If they
+   * prevent it, the original is prevented too; if not, the browser's own default (a search field clearing) still runs.
+   * Other keys go by.
+   */
+  const onWindowKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !e.composedPath().includes(parts.box)) return;
+    e.stopImmediatePropagation();
+    const clone = new KeyboardEvent('keydown', {
+      key: e.key,
+      code: e.code,
+      location: e.location,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
+      repeat: e.repeat,
+      isComposing: e.isComposing,
+      bubbles: true,
+      cancelable: true,
+      composed: false,
+    });
+    e.composedPath()[0].dispatchEvent(clone);
+    if (clone.defaultPrevented) e.preventDefault();
+  };
+  const win = doc.defaultView!;
+  win.addEventListener('keydown', onWindowKeyDown, true);
   parts.box.addEventListener('wheel', onWheel, { capture: true, passive: true });
   parts.box.addEventListener('pointerdown', onBoxDown, true);
   doc.addEventListener('pointerdown', onDocDown, true);
@@ -158,6 +188,7 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
       return () => void listeners.delete(onChange);
     },
     dispose() {
+      win.removeEventListener('keydown', onWindowKeyDown, true);
       parts.box.removeEventListener('wheel', onWheel, true);
       parts.box.removeEventListener('pointerdown', onBoxDown, true);
       doc.removeEventListener('pointerdown', onDocDown, true);

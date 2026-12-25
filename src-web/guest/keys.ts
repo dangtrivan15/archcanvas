@@ -40,8 +40,9 @@ function typedInField(e: KeyboardEvent): boolean {
 /**
  * A `keydown` and a `keyup` listener on `target()` in the bubble phase, and a `keydown` listener on `root()` in the
  * capture phase, attached while anything is registered. `root()` holds everything the workbench draws, so its capture
- * listener runs after Radix's (on `document`, capture phase) and before any element inside. On the window, stopping
- * a key reaches nobody: the window ends its path.
+ * listener runs after Radix's (in the capture phase, on its layer's root node: the box's shadow root in an embed, the
+ * document on the website) and before any element inside. On the window, stopping a key reaches nobody: the window
+ * ends its path.
  */
 export function createGuestKeys(target: () => Window | HTMLElement, root: () => HTMLElement): GuestKeys {
   const handlers: { run: KeyHandler }[] = [];

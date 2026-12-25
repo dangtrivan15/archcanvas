@@ -251,13 +251,16 @@ describe('keys going out', () => {
 });
 
 describe("each guest's capture pass", () => {
-  it.each(['embed', 'website'])("%s: runs after Radix's document capture listener and before the focused element", (name) => {
+  // Radix hears Escape in the capture phase on its layer's root node: the box's shadow root, or the website's document.
+  it.each(['embed', 'website'])("%s: runs after Radix's capture listener and before the focused element", (name) => {
     const button = document.createElement('button');
     let guest: Guest;
+    let radixRoot: Document | ShadowRoot = document;
     if (name === 'embed') {
       const embed = mountEmbedGuest();
       embed.app.appendChild(button);
       guest = embed.guest;
+      radixRoot = embed.root;
     } else {
       document.body.appendChild(button);
       onTestFinished(() => button.remove());
@@ -265,8 +268,8 @@ describe("each guest's capture pass", () => {
     }
     const order: string[] = [];
     const radix = () => order.push('radix');
-    document.addEventListener('keydown', radix, true);
-    onTestFinished(() => document.removeEventListener('keydown', radix, true));
+    radixRoot.addEventListener('keydown', radix, true);
+    onTestFinished(() => radixRoot.removeEventListener('keydown', radix, true));
     button.addEventListener('keydown', () => order.push('focused'));
     onTestFinished(guest.keys.pushEscape('menu', () => {
       order.push('menu');
