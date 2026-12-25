@@ -26,11 +26,16 @@ export const canvas = (page: Page) => page.locator('#box [data-testid="main-canv
 export const transform = (page: Page): Promise<string> =>
   canvas(page).locator('.react-flow__viewport').evaluate((el) => (el as HTMLElement).style.transform);
 
+/** The untouched view the canvas has before its first fit, as Chromium and WebKit write it. */
+const isUntouched = (transform: string) => /^translate\(0px(?:, ?0px)?\) scale\(1\)$/.test(transform);
+
 /**
  * The viewport's transform once it has stopped moving. The canvas ignores navigation while a dive or climb tweens,
- * so a click that navigates waits for this first.
+ * so a click that navigates waits for this first. Never the untouched view: the box always opens on a fit of a
+ * non-empty project, and on a loaded machine the fit can land after two equal samples of the untouched view.
  */
 export async function settledTransform(page: Page): Promise<string> {
+  await expect.poll(async () => isUntouched(await transform(page))).toBe(false);
   let last = '';
   await expect
     .poll(async () => {
