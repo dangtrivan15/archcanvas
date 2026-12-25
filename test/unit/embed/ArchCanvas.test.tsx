@@ -383,6 +383,23 @@ describe('(d) one box per page', () => {
     expect(types(third.events)).toEqual(['ready', 'navigate', 'selection', 'issues']);
     expect(canvasIn(third.host)).not.toBeNull();
   });
+
+  it('the message is drawn in the theme the second box is given, and follows it, reporting nothing of it', async () => {
+    const first = mount();
+    await shown(first.events);
+    const second = mount({ theme: { mode: 'dark' } });
+    const card = boxOf(second.host);
+    const dark = derivePalette({ mode: 'dark' }).tokens;
+    expect(card.dataset.mode).toBe('dark');
+    expect(card.style.getPropertyValue('--color-background')).toBe(dark.background);
+    expect(card.style.getPropertyValue('--color-foreground')).toBe(dark.foreground);
+
+    second.rerender({ theme: { mode: 'light', palette: { background: '#fafafa', border: 'nope' } } });
+    expect(card.dataset.mode).toBe('light');
+    expect(card.style.getPropertyValue('--color-background')).toBe('#fafafa');
+    await settle();
+    expect(second.events).toEqual([{ type: 'error', code: 'one-per-page', message: ONE_PER_PAGE, fatal: true }]);
+  });
 });
 
 describe('(e) StrictMode', () => {

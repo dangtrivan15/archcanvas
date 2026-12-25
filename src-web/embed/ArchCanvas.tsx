@@ -86,24 +86,27 @@ type View =
   | { kind: 'card'; app: HTMLElement; message: string }
   | { kind: 'live'; app: HTMLElement; session: Session; guest: Guest; release: () => void; failure: string | null };
 
-/** What the handle and the prop updates act on while the box is mounted. */
-interface Live {
-  controller: ContractController;
+/** The element a theme goes on, the box's or the card's, and what the theme effect needs to put the next one there. */
+interface Look {
   box: HTMLElement;
-  send: (event: ArchCanvasEvent) => void;
   /** The theme last applied, as JSON. */
   theme: string;
+  /** Reports what a theme got wrong; null on the card, whose one event is `one-per-page`. */
+  send: ((event: ArchCanvasEvent) => void) | null;
 }
 
 /**
  * One box on a host page: the workbench showing the files handed, filling the element it renders. One per page: a
- * second box shows a message instead and sends a fatal `one-per-page`. `settings` is read once, at mount.
+ * second box shows a message instead, in its own theme, and sends a fatal `one-per-page`. `settings` is read once, at
+ * mount.
  */
 export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle> }) {
   const { ref, contractVersion, files, mode, baseline, className, style } = props;
   const hostRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
-  const live = useRef<Live | null>(null);
+  /** What the handle and the prop updates act on while the box is mounted. */
+  const live = useRef<ContractController | null>(null);
+  const look = useRef<Look | null>(null);
   const [view, setView] = useState<View | null>(null);
 
   useLayoutEffect(() => {
@@ -118,16 +121,22 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
     const release = claimPage();
     if (release === null) {
       const parts = prepareShadow(host);
-      applyEmbedTheme(parts.box, undefined);
+      const theme = latest.current.theme;
+      applyEmbedTheme(parts.box, theme);
+      look.current = { box: parts.box, theme: JSON.stringify(theme ?? null), send: null };
       emit({ type: 'error', code: 'one-per-page', message: ONE_PER_PAGE, fatal: true });
       setView({ kind: 'card', app: parts.app, message: ONE_PER_PAGE });
-      return () => parts.shadow.replaceChildren();
+      return () => {
+        look.current = null;
+        parts.shadow.replaceChildren();
+      };
     }
 
     // What the mount has taken, each with its undo: the unmount undoes them all, last first, and so does a step that throws.
     const taken: (() => void)[] = [release];
     const undo = () => {
       live.current = null;
+      look.current = null;
       for (const step of taken.splice(0).reverse()) step();
     };
     try {
@@ -154,7 +163,8 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       report(applyEmbedTheme(parts.box, theme), gate.send);
       taken.push(followLayoutSizing(parts.box));
       taken.push(watchBoxWidth(guest));
-      live.current = { controller, box: parts.box, send: gate.send, theme: JSON.stringify(theme ?? null) };
+      live.current = controller;
+      look.current = { box: parts.box, theme: JSON.stringify(theme ?? null), send: gate.send };
       setView({ kind: 'live', app: parts.app, session, guest, release: gate.release, failure: null });
       const { contractVersion, files, mode, baseline } = latest.current;
       void controller.open({ contractVersion, files, mode, baseline });
@@ -169,25 +179,26 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
   useImperativeHandle(
     ref,
     () => ({
-      setFiles: (next) => live.current?.controller.setFiles(next),
-      reveal: (address) => live.current?.controller.reveal(address) ?? false,
-      fitView: () => live.current?.controller.fitView(),
+      setFiles: (next) => live.current?.setFiles(next),
+      reveal: (address) => live.current?.reveal(address) ?? false,
+      fitView: () => live.current?.fitView(),
     }),
     [],
   );
 
   // The controller compares each prop with the last one itself.
   useEffect(() => {
-    live.current?.controller.update({ contractVersion, files, mode, baseline });
+    live.current?.update({ contractVersion, files, mode, baseline });
   }, [contractVersion, files, mode, baseline]);
 
   // Keyed on the theme's JSON, so a host handing a new but equal object each render applies nothing.
   const theme = JSON.stringify(props.theme ?? null);
   useLayoutEffect(() => {
-    const current = live.current;
+    const current = look.current;
     if (!current || current.theme === theme) return;
     current.theme = theme;
-    report(applyEmbedTheme(current.box, latest.current.theme), current.send);
+    const applied = applyEmbedTheme(current.box, latest.current.theme);
+    if (current.send) report(applied, current.send);
   }, [theme]);
 
   return (
