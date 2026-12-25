@@ -96,6 +96,37 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The demo host page mounts <ArchCanvas> from source; the specs prove its
+  # contract, isolation and no-network promise on Chromium and WebKit.
+  e2e-embed:
+    name: End-to-end tests (embed demo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run test:e2e:embed
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-embed-results
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
   visual:
     name: Visual regression tests
     runs-on: ubuntu-latest

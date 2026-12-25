@@ -17,6 +17,7 @@ import { useProjectWritable } from "@/store/editGate";
 import { ViewOnlyChip } from "./ViewOnlyChip";
 import { OfflineNote } from "./OfflineNote";
 import { useFeatures } from "@/workbench/features";
+import logoUrl from "@/assets/archcanvas-logo.svg";
 
 export function TopMenubar() {
   const session = useSession();
@@ -33,7 +34,7 @@ export function TopMenubar() {
     <Menubar className="rounded-none border-b border-border bg-background px-2 window-controls:pl-[68px]">
       {/* Logo */}
       <div className="flex items-center px-1">
-        <img src="/favicon.svg" alt="ArchCanvas" width={20} height={20} className="rounded" />
+        <img src={logoUrl} alt="ArchCanvas" width={20} height={20} className="rounded" />
       </div>
 
       {projectName && (
