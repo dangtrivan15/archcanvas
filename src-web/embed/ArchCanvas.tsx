@@ -6,7 +6,6 @@ import sheetText from '@/index.css?shadow';
 import { createSession, SessionProvider, useSession, type Session } from '@/session';
 import { createEmbedGuest, GuestProvider, type Guest } from '@/guest';
 import { useAppKeyboard } from '@/components/hooks/useAppKeyboard';
-import type { DerivedPalette } from '@/core/theme/derive';
 import { installSettings } from '@/settings/install';
 import { useFileStore } from '@/store/fileStore';
 import { useUiStore, watchBoxWidth } from '@/store/uiStore';
@@ -14,7 +13,7 @@ import { Workbench } from '@/workbench/Workbench';
 import { NO_FEATURES } from '@/workbench/features';
 import type { ArchCanvasEvent, ArchCanvasHandle, ArchCanvasProps } from './contract';
 import { createContractController, type ContractController } from './controller';
-import { applyEmbedTheme, followLayoutSizing } from './embedTheme';
+import { applyEmbedTheme, followLayoutSizing, type AppliedTheme } from './embedTheme';
 import { addFonts, claimPage } from './page';
 
 const ONE_PER_PAGE = 'Only one ArchCanvas per page in this version';
@@ -69,8 +68,12 @@ function createGate(deliver: (event: ArchCanvasEvent) => void, show: (message: s
   };
 }
 
-/** Reports what a host's theme got wrong: each colour that isn't one, as an error, and each pair below its target. */
-function report(derived: DerivedPalette, send: (event: ArchCanvasEvent) => void): void {
+/**
+ * Reports what a host's theme got wrong: a mode that isn't one and each colour that isn't one, as errors, and each pair
+ * below its target.
+ */
+function report(derived: AppliedTheme, send: (event: ArchCanvasEvent) => void): void {
+  if (derived.badMode) send({ type: 'error', code: 'bad-colour', message: derived.badMode, fatal: false });
   for (const field of derived.bad) {
     const message = `Palette colour "${field}" is not a colour ArchCanvas reads; using the built-in one.`;
     send({ type: 'error', code: 'bad-colour', message, fatal: false });
@@ -131,37 +134,45 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       return () => parts.shadow.replaceChildren();
     }
 
-    // The page's one uiStore: a box mounted after another starts clean.
-    useUiStore.setState(useUiStore.getInitialState(), true);
-    addFonts();
-    const parts = prepareShadow(host);
-    const session = createSession();
-    const gate = createGate(emit, (message) =>
-      setView((v) => (v?.kind === 'live' && v.session === session ? { ...v, failure: message } : v)),
-    );
-    const controller = createContractController(session, { onEvent: gate.send });
-    installSettings(controller.settingsPort(latest.current.settings));
-    const { box, app, popups } = parts;
-    const guest = createEmbedGuest({ box, app, popups, openExternal: controller.openExternal });
-    const theme = latest.current.theme;
-    report(applyEmbedTheme(parts.box, theme), gate.send);
-    const stopSizing = followLayoutSizing(parts.box);
-    const stopWidth = watchBoxWidth(guest);
-    live.current = { controller, box: parts.box, send: gate.send, theme: JSON.stringify(theme ?? null) };
-    setView({ kind: 'live', app: parts.app, session, guest, release: gate.release, failure: null });
-    const { contractVersion, files, mode, baseline } = latest.current;
-    void controller.open({ contractVersion, files, mode, baseline });
-
-    return () => {
+    // What the mount has taken, each with its undo: the unmount undoes them all, last first, and so does a step that throws.
+    const taken: (() => void)[] = [release];
+    const undo = () => {
       live.current = null;
-      controller.dispose();
-      session.dispose();
-      guest.dispose();
-      stopWidth();
-      stopSizing();
-      parts.shadow.replaceChildren();
-      release();
+      for (const step of taken.splice(0).reverse()) step();
     };
+    try {
+      // The page's one uiStore: a box mounted after another starts clean.
+      useUiStore.setState(useUiStore.getInitialState(), true);
+      addFonts();
+      const parts = prepareShadow(host);
+      taken.push(() => {
+        parts.shadow.replaceChildren();
+        parts.shadow.adoptedStyleSheets = [];
+      });
+      const session = createSession();
+      taken.push(() => session.dispose());
+      const gate = createGate(emit, (message) =>
+        setView((v) => (v?.kind === 'live' && v.session === session ? { ...v, failure: message } : v)),
+      );
+      const controller = createContractController(session, { onEvent: gate.send });
+      taken.push(() => controller.dispose());
+      installSettings(controller.settingsPort(latest.current.settings ?? {}));
+      const { box, app, popups } = parts;
+      const guest = createEmbedGuest({ box, app, popups, openExternal: controller.openExternal });
+      taken.push(() => guest.dispose());
+      const theme = latest.current.theme;
+      report(applyEmbedTheme(parts.box, theme), gate.send);
+      taken.push(followLayoutSizing(parts.box));
+      taken.push(watchBoxWidth(guest));
+      live.current = { controller, box: parts.box, send: gate.send, theme: JSON.stringify(theme ?? null) };
+      setView({ kind: 'live', app: parts.app, session, guest, release: gate.release, failure: null });
+      const { contractVersion, files, mode, baseline } = latest.current;
+      void controller.open({ contractVersion, files, mode, baseline });
+    } catch (error) {
+      undo();
+      throw error;
+    }
+    return undo;
   }, []);
 
   // The controller compares each prop with the last one itself.

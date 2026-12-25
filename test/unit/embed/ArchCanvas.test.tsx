@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { StrictMode, createRef, useEffect, useRef, type ReactElement, type RefObject } from 'react';
+import { Component, StrictMode, createRef, useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { stringify } from 'yaml';
 
 // All three call through. The sessions and guests the component makes are read to see a load settle and what was
@@ -439,6 +439,28 @@ describe('(g) theme', () => {
     expect(vi.mocked(applyTokens).mock.calls.length).toBe(applied + 2);
   });
 
+  it.each<[string, unknown]>([
+    ['"system"', 'system'],
+    ['"Dark"', 'Dark'],
+    ['missing', undefined],
+  ])('a theme.mode of %s draws light and sends one non-fatal error naming theme.mode', async (_, mode) => {
+    const theme = { mode, palette: { primary: '#0000ff' } } as never;
+    const { events, host, rerender } = mount({ theme });
+    const box = boxOf(host);
+    expect(box.dataset.mode).toBe('light');
+    expect(box.style.colorScheme).toBe('light');
+    const light = derivePalette({ mode: 'light', palette: { primary: '#0000ff' } }).tokens;
+    expect(box.style.getPropertyValue('--color-background')).toBe(light.background);
+    expect(box.style.getPropertyValue('--color-primary')).toBe('#0000ff');
+    await shown(events);
+    rerender({ theme: { mode, palette: { primary: '#0000ff' } } as never });
+    await settle();
+    const errors = ofType(events, 'error');
+    expect(errors).toEqual([{ type: 'error', code: 'bad-colour', message: expect.stringContaining('theme.mode'), fatal: false }]);
+    expect(errors[0].message).toContain('"light"');
+    expect(canvasIn(host)).not.toBeNull();
+  });
+
   it('a bad colour in the theme a box mounts with is reported once, before ready', async () => {
     const { events } = mount({ theme: { mode: 'light', palette: { namespaces: { data: 'nope' } } } });
     await shown(events);
@@ -478,6 +500,58 @@ describe('(h) settings', () => {
       { type: 'settings', settings: { ...DEFAULT_SETTINGS, leftPanelCollapsed: true, showStatusBar: true } },
     ]);
     for (const spy of storage) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('settings: null mounts with the defaults', async () => {
+    const { events, host } = mount({ settings: null as never });
+    await shown(events);
+    expect(ofType(events, 'error')).toEqual([]);
+    expect(canvasIn(host)).not.toBeNull();
+    expect(useUiStore.getState().showStatusBar).toBe(DEFAULT_SETTINGS.showStatusBar);
+  });
+});
+
+describe('a mount that throws after the claim', () => {
+  /** Draws nothing once something below it has thrown. */
+  class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+    state = { failed: false };
+    static getDerivedStateFromError() {
+      return { failed: true };
+    }
+    componentDidCatch() {}
+    render() {
+      return this.state.failed ? null : this.props.children;
+    }
+  }
+
+  it('gives back the claim, the session, the guest and its listeners, and the shadow root, then rethrows; the next box mounts', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const removed = vi.spyOn(document, 'removeEventListener');
+    const caught: unknown[] = [];
+    // The host's handler throws at the first event it hears: the bad colour, sent after the guest is made.
+    const onEvent = (e: ArchCanvasEvent) => {
+      caught.push(e);
+      throw new Error('the host broke');
+    };
+    const { container } = render(
+      <Boundary>
+        <ArchCanvas contractVersion={1} mode="view" files={V1} theme={{ mode: 'light', palette: { border: 'nope' } }} onEvent={onEvent} />
+      </Boundary>,
+    );
+    expect(caught).toHaveLength(1);
+    expect(container.childNodes).toHaveLength(0);
+    expect(sessions()).toHaveLength(1);
+    expect(sessions()[0].disposed).toBe(true);
+    expect(guests.map((g) => g.disposed)).toEqual([true]);
+    expect(removed).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
+    // The box left its shadow root, which adopts no sheet any more.
+    const { box } = vi.mocked(createEmbedGuest).mock.calls[0][0];
+    expect(box.parentNode).toBeNull();
+
+    const next = mount();
+    expect(next.events.filter((e) => e.type === 'error')).toEqual([]);
+    await shown(next.events);
+    expect(canvasIn(next.host)).not.toBeNull();
   });
 });
 
