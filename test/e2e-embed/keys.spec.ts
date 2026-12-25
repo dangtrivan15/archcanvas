@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clickEmptyCanvas, events, openDemo, settledTransform } from './helpers';
+import { clickEmptyCanvas, events, openAppearance, openDemo, scrollY, settledTransform, settleWheel, transform, wheelOverCanvas } from './helpers';
 
 /**
  * Keys through the wall (spike §7): a key typed in the host page is the host's alone; with focus in the box, the
@@ -110,6 +110,40 @@ test('(g) after a click on the status bar, which takes no focus, the box has it,
     return el && { box: el.classList.contains('ac-root'), outline: getComputedStyle(el).outlineStyle };
   });
   expect(focused).toEqual({ box: true, outline: 'none' });
+  await hostKeys(page);
+
+  await page.keyboard.press('h');
+  await expect.poll(() => pressedTool(page)).toBe('Pan (H)');
+  expect(await hostKeys(page)).toEqual([]);
+});
+
+test('(h) ⌘K, then Escape: focus is back in the box, H acts, and the wheel still pans the canvas', async ({ page }) => {
+  await openDemo(page);
+  await clickEmptyCanvas(page);
+  const fitted = await settledTransform(page);
+  await page.keyboard.press('ControlOrMeta+k');
+  const input = box(page).getByPlaceholder(/Type a command or search/);
+  await expect(input).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveCount(0);
+  await hostKeys(page);
+
+  await page.keyboard.press('h');
+  await expect.poll(() => pressedTool(page)).toBe('Pan (H)');
+  expect(await hostKeys(page)).toEqual([]);
+
+  const before = await scrollY(page);
+  await wheelOverCanvas(page, 200);
+  await settleWheel(page);
+  expect(await scrollY(page)).toBe(before);
+  await expect.poll(() => transform(page)).not.toBe(fitted);
+});
+
+test('(i) Appearance from the menu, then Escape: focus is in the box, and H acts', async ({ page }) => {
+  await openDemo(page);
+  const dialog = await openAppearance(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
   await hostKeys(page);
 
   await page.keyboard.press('h');

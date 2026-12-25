@@ -235,6 +235,64 @@ describe('holdModal', () => {
     expect(embed.app.inert).toBe(false);
   });
 
+  /** A box with a button in its app and a field in its pop-ups, the button focused, as a pop-up is about to open. */
+  function focusedBox() {
+    const embed = mountEmbedGuest();
+    const button = document.createElement('button');
+    embed.app.appendChild(button);
+    const field = document.createElement('input');
+    embed.popups.appendChild(field);
+    act(() => button.focus());
+    return { embed, button, field };
+  }
+
+  it('embed: the last release gives focus back to what had it in the box, when the pop-up took the focus with it', () => {
+    const { embed, button, field } = focusedBox();
+    const first = embed.guest.holdModal();
+    const second = embed.guest.holdModal();
+    act(() => field.focus());
+    act(() => field.remove());
+    expect(embed.root.activeElement).toBeNull();
+    first();
+    expect(embed.root.activeElement).toBeNull();
+    second();
+    expect(embed.root.activeElement).toBe(button);
+  });
+
+  it('embed: focus goes to the box itself when what had it is gone', () => {
+    const { embed, button, field } = focusedBox();
+    const release = embed.guest.holdModal();
+    act(() => field.focus());
+    button.remove();
+    act(() => field.remove());
+    release();
+    expect(embed.root.activeElement).toBe(embed.box);
+  });
+
+  it('embed: focus the closing left somewhere is left there', () => {
+    const { embed, field } = focusedBox();
+    const other = document.createElement('button');
+    embed.popups.appendChild(other);
+    const release = embed.guest.holdModal();
+    act(() => field.focus());
+    act(() => other.focus());
+    release();
+    expect(embed.root.activeElement).toBe(other);
+  });
+
+  it('embed: after a press outside the box, the release leaves focus where the press put it', () => {
+    const { embed, field } = focusedBox();
+    const release = embed.guest.holdModal();
+    act(() => field.focus());
+    // WebKit focuses no clicked button: the press leaves focus on <body>.
+    hostButton.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+    act(() => field.remove());
+    expect(document.activeElement).toBe(document.body);
+    release();
+    expect(document.activeElement).toBe(document.body);
+    expect(embed.root.activeElement).toBeNull();
+  });
+
   it('website guest (control): page-modal, and a hold makes nothing inert', () => {
     const guest = websiteGuest();
     expect(guest.modal).toBe('page');
@@ -242,6 +300,31 @@ describe('holdModal', () => {
     expect(document.querySelector('[inert]')).toBeNull();
     release();
     expect(document.querySelector('[inert]')).toBeNull();
+  });
+});
+
+// The box's own dialogs and its palette: closed by Escape, they leave focus where it was in the box as they opened, as
+// on the canvas when ⌘K opens the palette, so the box's keys still reach it.
+describe('closing a box pop-up by Escape leaves focus in the box', () => {
+  it.each(['Dialog', 'CommandPalette'])('%s: focus goes back to what had it as it opened', async (name) => {
+    const site = sites.find((s) => s.name === name)!;
+    const Holder = ({ open }: { open: boolean }) => (
+      <>
+        <button data-testid="before">canvas</button>
+        {open && site.ui()}
+      </>
+    );
+    const guest = mountEmbedGuest();
+    const view = renderInGuest(<Holder open={false} />, { session, guest });
+    const before = within(guest.app).getByTestId('before');
+    act(() => before.focus());
+
+    view.rerender(<Holder open />);
+    const content = await drawn(guest.popups, site.content);
+    await waitFor(() => expect(content.contains(guest.root.activeElement)).toBe(true));
+    fireEvent.keyDown(guest.root.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(guest.popups.querySelector(site.content)).toBeNull());
+    expect(guest.root.activeElement).toBe(before);
   });
 });
 

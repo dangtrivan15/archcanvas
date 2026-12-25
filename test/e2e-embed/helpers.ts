@@ -86,3 +86,18 @@ export async function clickEmptyCanvas(page: Page): Promise<void> {
   if (!point) throw new Error('clickEmptyCanvas: no empty point on the canvas');
   await page.mouse.click(point.x, point.y);
 }
+
+/** The host page's vertical scroll. */
+export const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+
+/** Puts the pointer over the canvas, in its visible part, and turns the wheel. */
+export async function wheelOverCanvas(page: Page, deltaY: number): Promise<void> {
+  const area = (await canvas(page).boundingBox())!;
+  const top = Math.max(area.y, 0);
+  const bottom = Math.min(area.y + area.height, page.viewportSize()!.height);
+  await page.mouse.move(area.x + area.width / 2, (top + bottom) / 2);
+  await page.mouse.wheel(0, deltaY);
+}
+
+/** Waits long enough for a turn of the wheel to have moved the canvas or the page: a few frames on the page's loop. */
+export const settleWheel = (page: Page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));

@@ -1,3 +1,4 @@
+import { deepActiveElement } from './dom';
 import { createGuestKeys, type GuestKeys } from './keys';
 
 /**
@@ -12,7 +13,10 @@ export interface Guest {
   readonly popupContainer: HTMLElement | undefined;
   /** What a modal pop-up blocks: the whole page on the website, only the box in an embed. */
   readonly modal: 'page' | 'box';
-  /** Blocks the box's app while a box-modal pop-up is open, until every hold is released. A no-op on the website. */
+  /**
+   * Blocks the box's app while a box-modal pop-up is open, until every hold is released. Closing the last one, unless
+   * a press outside the box closed it, leaves focus in the box. A no-op on the website.
+   */
   holdModal(): () => void;
   /** The area the workbench has to draw in, in client coordinates: the window on the website, the box in an embed. */
   rect(): { left: number; top: number; width: number; height: number };
@@ -67,6 +71,9 @@ export function websiteGuest(): Guest {
 
 export function createEmbedGuest(parts: EmbedParts): Guest {
   let holds = 0;
+  /** What had focus in the box as the first hold began, and whether a press outside the box has come since. */
+  let focusBefore: Element | null = null;
+  let pressedOutside = false;
   let active = false;
   const listeners = new Set<() => void>();
   const setActive = (next: boolean) => {
@@ -81,12 +88,27 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
   // Never stopped or prevented: the click that activates the box also does what it would have done.
   const onBoxDown = () => setActive(true);
   const onDocDown = (e: Event) => {
-    if (!e.composedPath().includes(parts.box)) setActive(false);
+    if (e.composedPath().includes(parts.box)) return;
+    pressedOutside = true;
+    setActive(false);
   };
   const onFocusOut = (e: FocusEvent) => {
     // A null relatedTarget is a click on a non-focusable part of the box, right after the press that activated it.
     const to = e.relatedTarget;
     if (to instanceof Node && !within(parts.box, to)) setActive(false);
+  };
+  /**
+   * The last box-modal pop-up has closed by Escape or its own control, and took the focused element with it: focus
+   * goes back to what had it in the box, or to the box itself. A press outside keeps the focus it gave.
+   */
+  const keepFocusInBox = () => {
+    if (pressedOutside) return;
+    // Focus left on something stays there (in the box, or on the host page by Tab). <body> is nothing, and so is the
+    // box's own shadow host with nothing in it focused.
+    const now = deepActiveElement();
+    const host = (parts.box.getRootNode() as ShadowRoot).host;
+    if (now && now !== doc.body && now !== host) return;
+    (focusBefore?.isConnected ? (focusBefore as HTMLElement) : parts.box).focus({ preventScroll: true });
   };
   // Over an inactive box a pinch (ctrl + wheel) never reaches the canvas, which would swallow it: the browser zooms the host page.
   const onWheel = (e: WheelEvent) => {
@@ -102,12 +124,20 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
     popupContainer: parts.popups,
     modal: 'box',
     holdModal() {
-      if (holds++ === 0) parts.app.inert = true;
+      if (holds++ === 0) {
+        const focused = deepActiveElement();
+        focusBefore = focused && within(parts.box, focused) ? focused : null;
+        pressedOutside = false;
+        parts.app.inert = true;
+      }
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        if (--holds === 0) parts.app.inert = false;
+        if (--holds > 0) return;
+        parts.app.inert = false;
+        keepFocusInBox();
+        focusBefore = null;
       };
     },
     rect: () => parts.box.getBoundingClientRect(),

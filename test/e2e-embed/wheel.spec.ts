@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { canvas, events, focusInBox, openDemo, settledTransform, transform } from './helpers';
+import { canvas, events, focusInBox, openDemo, scrollY, settledTransform, settleWheel, transform, wheelOverCanvas } from './helpers';
 
 /**
  * Click to interact, on a host page about three windows tall: until a click inside the box, the wheel scrolls the
@@ -7,22 +7,8 @@ import { canvas, events, focusInBox, openDemo, settledTransform, transform } fro
  * the wheel pans the canvas, until a click outside the box or Tab out of it hands the wheel back.
  */
 
-const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
-
-/** Puts the pointer over the canvas, in its visible part, and turns the wheel. */
-async function wheelOverCanvas(page: Page, deltaY: number): Promise<void> {
-  const area = (await canvas(page).boundingBox())!;
-  const top = Math.max(area.y, 0);
-  const bottom = Math.min(area.y + area.height, page.viewportSize()!.height);
-  await page.mouse.move(area.x + area.width / 2, (top + bottom) / 2);
-  await page.mouse.wheel(0, deltaY);
-}
-
 /** Waits until the page has scrolled past `from`. */
 const pageScrolledFrom = (page: Page, from: number) => expect.poll(() => scrollY(page)).toBeGreaterThan(from);
-
-/** Waits long enough for a turn of the wheel to have moved the canvas or the page: a few frames on the page's loop. */
-const settleWheel = (page: Page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
 
 test('(a) over the inactive box, the wheel scrolls the host page and the canvas stays put', async ({ page }) => {
   await openDemo(page);
