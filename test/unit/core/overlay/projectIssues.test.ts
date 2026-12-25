@@ -2,8 +2,9 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { run } from '../../../../src-cli/run';
-import { projectIssues } from '@/core/overlay';
+import { loadErrorCode, projectIssues } from '@/core/overlay';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { ProjectLoadError, type ProjectLoadReason } from '@/storage/fileResolver';
 import { createPinOpener } from '@/storage/pins/opener';
 import { cliIo, copyFixtureGroup, fixtureGitHub } from '../../../helpers/fixturePins';
 
@@ -86,5 +87,18 @@ describe('projectIssues', () => {
     expect(issues.findings[0]).toMatchObject({ id: cliCode, severity: 'error' });
     expect(issues.summary).toEqual({ error: 1, critical: 0, warning: 0, info: 0, total: 1 });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('(d) loadErrorCode keeps a base\'s own reason, and gives project-unloadable for the rest', () => {
+    const reasons: ProjectLoadReason[] = ['missing', 'unparseable', 'invalid', 'version-unsupported', 'base-unreachable', 'base-unloadable', 'extends-cycle'];
+    expect(Object.fromEntries(reasons.map((r) => [r, loadErrorCode(new ProjectLoadError(r, 'x'))]))).toEqual({
+      missing: 'project-unloadable',
+      unparseable: 'project-unloadable',
+      invalid: 'project-unloadable',
+      'version-unsupported': 'project-unloadable',
+      'base-unreachable': 'base-unreachable',
+      'base-unloadable': 'base-unloadable',
+      'extends-cycle': 'extends-cycle',
+    });
   });
 });

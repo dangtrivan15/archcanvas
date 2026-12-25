@@ -207,7 +207,9 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
 
     recompute: () => {
       const { enabled, baselineOwn, baseRef, beforeBase } = get();
-      if (!enabled || baselineOwn.size === 0 || !session.file.getState().project) return;
+      // A handed baseline with no canvases is a real "before": everything shown is new.
+      const nothingToCompare = baselineOwn.size === 0 && baseRef !== 'baseline';
+      if (!enabled || nothingToCompare || !session.file.getState().project) return;
       get().computeFromCanvases(baselineOwn, baseRef, beforeBase);
     },
 

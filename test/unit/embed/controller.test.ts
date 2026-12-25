@@ -372,6 +372,22 @@ describe('failures', () => {
     expect(lifecycle()).toHaveLength(2);
   });
 
+  it('a broken root on a reload sends that copy\'s issues: the one error core gives on its files', async () => {
+    await controller.open(props(handed(shop())));
+    await settle();
+    expect(ofType('issues')).toHaveLength(1);
+    controller.setFiles(handed(broken));
+    await settle();
+    expect(events.slice(-2).map((e) => e.type)).toEqual(['error', 'issues']);
+
+    const fs = new InMemoryFileSystem('copy');
+    fs.replaceAll(broken);
+    const open = createPinOpener(fs, { fetch: () => Promise.reject(new Error('offline')), tokenFor: async () => undefined, mayDownload: false });
+    const expected = await projectIssues(fs, open);
+    expect(expected.findings).toEqual([{ id: 'project-unloadable', severity: 'error', message: expect.any(String) }]);
+    expect(ofType('issues').at(-1)).toEqual({ type: 'issues', ...expected });
+  });
+
   it('files without archcanvas/main.yaml give no-project, and hold nothing new', async () => {
     await controller.open(props(handed({ [O]: canvasFile('orders', []), '.archcanvas/main.yaml': main([svc('old')]) })));
     expect(events).toEqual([{ type: 'error', code: 'no-project', message: expect.any(String), fatal: false }]);
@@ -553,17 +569,30 @@ describe('an extending project', () => {
     expect(session.base.getState().status).toBe('ready');
     nav().diveIn('orders');
     expect(nav().currentCanvasId).toBe('orders');
-    const next = await app(REV_B);
-    const requests = fake.requests.length;
-
-    controller.setFiles(next);
+    controller.setFiles(await app(REV_B));
     await settle();
     expect(session.base.getState().status).toBe('ready');
     expect(shown('orders')).toEqual(['Checkout v2']);
     expect(nav().currentCanvasId).toBe('orders');
     expect(nav().breadcrumb.map((b) => b.canvasId)).toEqual([ROOT_CANVAS_KEY, 'orders']);
-    // The base came from the handed files: nothing was downloaded.
-    expect(fake.requests.length).toBe(requests);
+  });
+
+  it('with its vendored base missing, calls no fetch: ready and issues come, and issues has the CLI\'s base-unreachable', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network in tests'));
+    // Only the root: the copy the CLI would vendor under archcanvas/vendor/ is not among the files, nor the baseline's.
+    const unvendored = handed({ [M]: y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: pin(REV_A) }, nodes: [svc('web')] }) });
+    await controller.open(props(unvendored, { baseline: handed({ [M]: y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: pin(REV_A) }, nodes: [] }) }) }));
+    await settle();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(session.base.getState().status).toBe('not-saved');
+    expect(lifecycle()).toEqual([{ type: 'ready', contractVersion: 1, version }]);
+    expect(ofType('issues')).toEqual([
+      {
+        type: 'issues',
+        findings: [{ id: 'base-unreachable', severity: 'error', message: expect.any(String) }],
+        summary: { error: 1, critical: 0, warning: 0, info: 0, total: 1 },
+      },
+    ]);
   });
 
   it('a baseline whose vendored base was edited after it was saved gives a non-fatal load-failed, and is still compared with', async () => {
@@ -755,14 +784,6 @@ describe('issues', () => {
     await settle();
     expect(ofType('issues')).toHaveLength(1);
   });
-
-  it('never downloads: the run\'s opener has a fetch that rejects and may not download', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    await controller.open(props(handed(shop())));
-    await settle();
-    expect(ofType('issues')).toHaveLength(1);
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
 });
 
 describe('the baseline', () => {
@@ -864,6 +885,40 @@ describe('the baseline', () => {
     await settle();
     expect(diff().enabled).toBe(false);
     expect(diff().handed).not.toBeNull();
+  });
+
+  it.each([
+    ['no files', {}],
+    ['no canvas file, only a type file', { [T]: widget('Widget') }],
+  ])('with %s counts every node as added, and each new copy recomputes the count', async (_, record) => {
+    await controller.open(props(handed({ [M]: main([svc('web')]) }), { baseline: handed(record) }));
+    expect(atReady).toMatchObject({ enabled: true, baseRef: 'baseline' });
+    expect(counts()).toEqual({ added: 1, removed: 0, modified: 0 });
+
+    controller.setFiles(handed({ [M]: main([svc('web'), svc('db'), svc('cache')]) }));
+    await settle();
+    expect(diff()).toMatchObject({ enabled: true, baseRef: 'baseline' });
+    expect(counts()).toEqual({ added: 3, removed: 0, modified: 0 });
+  });
+
+  it('a hand-over that rejects is logged, and blocks neither ready nor the next load', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    baselineSpy().mockRejectedValueOnce(new Error('the hand-over broke'));
+    const files = handed(shop());
+    await controller.open(props(files, { baseline: handed(before()) }));
+    expect(lifecycle()).toEqual([{ type: 'ready', contractVersion: 1, version }]);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('[embed]'), expect.objectContaining({ message: 'the hand-over broke' }));
+
+    controller.setFiles(handed(withMystery()));
+    await settle();
+    expect(nodeIds('orders')).toContain('mystery');
+    expect(ofType('issues').at(-1)!.findings.some((f) => f.address === 'orders:mystery')).toBe(true);
+
+    // The next baseline still reaches the session's diff.
+    controller.update(props(files, { baseline: handed(withMystery()) }));
+    await settle();
+    expect(baselineSpy()).toHaveBeenCalledTimes(2);
+    expect(diff().handed?.canvases.has(ROOT_CANVAS_KEY)).toBe(true);
   });
 
   it('a baseline over the limits gives files-refused, and the one held stays', async () => {

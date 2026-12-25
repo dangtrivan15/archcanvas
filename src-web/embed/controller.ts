@@ -42,7 +42,10 @@ export interface ContractController {
   openExternal(url: string): void;
   /** A settings port holding `seed`, which sends the host every setting as each write leaves them. */
   settingsPort(seed?: Settings): SettingsPort;
-  /** Idempotent. Nothing still running applies, and no event is sent after it. The session stays the caller's. */
+  /**
+   * Idempotent. The controller applies and sends nothing after it. Work already handed to the session (an open,
+   * a load, a baseline's hand-over) finishes on the session, which stays the caller's to dispose.
+   */
   dispose(): void;
 }
 
@@ -170,7 +173,12 @@ export function createContractController(
     await baseSettled();
     if (disposed) return;
     const after = session.file.getState();
-    if (after.status !== 'loaded') return fail('load-failed', after.error ?? LOAD_FAILED_TEXT);
+    if (after.status !== 'loaded') {
+      fail('load-failed', after.error ?? LOAD_FAILED_TEXT);
+      // `issues` is about the newest copy accepted, loaded or not: here, the one error that copy gives.
+      if (readySent) void sendIssues(files);
+      return;
+    }
     repairView();
     // With a baseline, `ready` finds the overlay on and comparing with the newest one.
     await baselineSettled();
@@ -192,7 +200,7 @@ export function createContractController(
     sendChanged(selectionEvent(session));
   }
 
-  /** The findings `archcanvas validate --json` prints for `files`, the copy just loaded, sent when they changed. */
+  /** The findings `archcanvas validate --json` prints for `files`, the copy the session just loaded or failed to, sent when they changed. */
   async function sendIssues(files: HeldFiles): Promise<void> {
     const run = ++issuesRun;
     // A folder of the run's own: a copy handed while it runs replaces `mem`, never these files.
@@ -220,11 +228,14 @@ export function createContractController(
     overlayWanted = kept !== null && (overlayWanted || baseline === null);
     baseline = kept;
     const mine = ++handOvers;
-    handing = setHandedBaseline(session, kept).then(({ baseFailed }) => {
-      if (disposed || mine !== handOvers) return;
-      if (baseFailed !== undefined) fail('load-failed', baseFailed);
-      return turnOverlayOn();
-    });
+    handing = setHandedBaseline(session, kept)
+      .then(({ baseFailed }) => {
+        if (disposed || mine !== handOvers) return;
+        if (baseFailed !== undefined) fail('load-failed', baseFailed);
+        return turnOverlayOn();
+      })
+      // Every load waits on `handing`: one that rejected would stop them all.
+      .catch((err: unknown) => console.error('[embed] Handing over the baseline failed:', err));
   }
 
   /** Resolves once the newest baseline handed has reached the session's diff. */

@@ -20,6 +20,12 @@ function failure(id: string, message: string): ProjectIssues {
 
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** The CLI's error code for a project that cannot load: a base's own reason, else `project-unloadable`. */
+export function loadErrorCode(e: ProjectLoadError): string {
+  const base = e.reason === 'base-unreachable' || e.reason === 'base-unloadable' || e.reason === 'extends-cycle';
+  return base ? e.reason : 'project-unloadable';
+}
+
 /**
  * The findings `archcanvas validate --json` prints for the project in `fs`, with `open` opening its
  * `projects:` pins. A project that cannot load gives one error finding whose id is the CLI's error code.
@@ -30,8 +36,7 @@ export async function projectIssues(fs: FileSystem, open: ProjectOpener): Promis
     view = await loadResolvedProject(fs, open);
   } catch (e) {
     if (!(e instanceof ProjectLoadError)) throw e;
-    const base = e.reason === 'base-unreachable' || e.reason === 'base-unloadable' || e.reason === 'extends-cycle';
-    return failure(base ? e.reason : 'project-unloadable', e.message);
+    return failure(loadErrorCode(e), e.message);
   }
   let own;
   try {

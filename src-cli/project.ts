@@ -10,6 +10,7 @@ import { createPinOpener } from '@/storage/pins/opener';
 import {
   buildProjectModel,
   buildProjectRegistry,
+  loadErrorCode,
   loadOwnTypes,
   type LinkCheckOptions,
   type ProjectModel,
@@ -179,10 +180,7 @@ export async function openProject(root: string, _global: GlobalOptions, io: CliI
   try {
     view = await loadResolvedProject(fs, open);
   } catch (e) {
-    if (e instanceof ProjectLoadError) {
-      const base = e.reason === 'base-unreachable' || e.reason === 'base-unloadable' || e.reason === 'extends-cycle';
-      throw new CliError(base ? e.reason : 'project-unloadable', e.message);
-    }
+    if (e instanceof ProjectLoadError) throw new CliError(loadErrorCode(e), e.message);
     throw e;
   }
 

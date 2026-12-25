@@ -226,6 +226,64 @@ describe('the before side uses the baseline vendored base', () => {
   });
 });
 
+describe('an empty baseline', () => {
+  const nodeCount = (n: number) =>
+    y({ apiVersion: 'archcanvas/v1', nodes: Array.from({ length: n }, (_, i) => ({ id: `n${i}`, type: 'compute/service' })) });
+  const added = () => diffOf(session).projectDiff!.summary.nodesAdded;
+
+  it('marks every node added, and recomputes when the project changes', async () => {
+    const fs = await openInSession(session, { [M]: nodeCount(1) });
+    await setHandedBaseline(session, {});
+    await toggleDiffOverlay(session);
+    expect(diffOf(session).baseRef).toBe('baseline');
+    expect(added()).toBe(1);
+    fs.replaceAll({ [M]: nodeCount(3) });
+    // Reloaded through the folder the session opened, as disk sync reloads it.
+    await session.file.getState().loadProject(session.file.getState().fs!);
+    diffOf(session).recompute();
+    expect(added()).toBe(3);
+  });
+
+  it('recomputes when the base becomes ready after the overlay came on', async () => {
+    const core = new InMemoryFileSystem('core');
+    core.seed({ [M]: coreYaml('Db') });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    session.base.getState().setOpenerOverride(async () => {
+      await gate;
+      return core;
+    });
+    try {
+      const app = new InMemoryFileSystem('app');
+      app.seed({ [M]: extendingRoot(REV_A, [{ id: 'x', add: true, type: 'data/cache' }]) });
+      await session.file.getState().openProject(memorySource(app));
+      expect(session.base.getState().status).toBe('loading');
+      await setHandedBaseline(session, {});
+      await toggleDiffOverlay(session);
+      expect(diffOf(session).baseCanvases.get(ROOT_CANVAS_KEY)).toBeUndefined();
+
+      release();
+      await vi.waitFor(() => expect(session.base.getState().status).toBe('ready'));
+      // The before side is combined with the base that came, as the shown side is.
+      await vi.waitFor(() => expect(diffOf(session).baseCanvases.get(ROOT_CANVAS_KEY)?.nodes?.map((n) => n.id)).toEqual(['api', 'db']));
+      expect(statuses(session)).toEqual({ x: 'added' });
+    } finally {
+      session.base.getState().setOpenerOverride(null);
+    }
+  });
+
+  it('compared with git, an empty revision is not recomputed, as before', async () => {
+    const fs = await openInSession(session, { [M]: nodeCount(1) });
+    diffOf(session).computeFromCanvases(new Map(), 'HEAD');
+    expect(added()).toBe(1);
+    fs.replaceAll({ [M]: nodeCount(3) });
+    // Reloaded through the folder the session opened, as disk sync reloads it.
+    await session.file.getState().loadProject(session.file.getState().fs!);
+    diffOf(session).recompute();
+    expect(added()).toBe(1);
+  });
+});
+
 describe('a stale result', () => {
   const ownNodes = [{ id: 'x', add: true, type: 'data/cache' }];
 
