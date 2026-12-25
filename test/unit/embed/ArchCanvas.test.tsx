@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { Component, StrictMode, createRef, useCallback, useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Activity, Component, StrictMode, Suspense, createRef, useCallback, useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { stringify } from 'yaml';
 
 // All five call through. The sessions, guests and box roots the component makes are read to see a load settle and
@@ -949,5 +949,99 @@ describe('the box\'s own React root', () => {
       { type: 'error', code: 'crashed', message: stopped, fatal: true },
     ]);
     expect(logged.mock.calls.some((call) => call[0] === stopped)).toBe(true);
+  });
+});
+
+describe('a host that hides the box and shows it again', () => {
+  const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+  /**
+   * React runs a hidden subtree's layout-effect cleanups and runs its effects again as it shows it, keeping its state:
+   * the box gives everything back at the hide and mounts anew at the show. Checks the box is live again after one hide:
+   * nothing reached the host's boundary or the console, a second copy loaded, the first is gone, and the handle acts.
+   */
+  async function expectLiveAgain(
+    { caught, events, logged, container, ref }: {
+      caught: string[];
+      events: ArchCanvasEvent[];
+      logged: { mock: { calls: unknown[] } };
+      container: HTMLElement;
+      ref: RefObject<ArchCanvasHandle | null>;
+    },
+  ) {
+    expect(caught).toEqual([]);
+    await waitFor(() => expect(ofType(events, 'ready')).toHaveLength(2), WAIT);
+    await settle();
+    expect(caught).toEqual([]);
+    expect(logged.mock.calls).toEqual([]);
+    expect(ofType(events, 'error')).toEqual([]);
+    const host = container.querySelector('div')!;
+    expect(canvasIn(host)).not.toBeNull();
+    expect(sessions().map((s) => s.disposed)).toEqual([true, false]);
+    expect(liveRoots().map((r) => r.container)).toEqual([boxOf(host).firstElementChild]);
+    let revealed = false;
+    act(() => {
+      revealed = ref.current!.reveal('orders');
+    });
+    expect(revealed).toBe(true);
+  }
+
+  it('(Activity) hidden and then shown: the host boundary catches nothing, and the box is live again', async () => {
+    const logged = vi.spyOn(console, 'error');
+    const caught: string[] = [];
+    const events: ArchCanvasEvent[] = [];
+    const ref = createRef<ArchCanvasHandle>();
+    const ui = (mode: 'visible' | 'hidden') => (
+      <Boundary onCatch={(error) => void caught.push(messageOf(error))}>
+        <Activity mode={mode}>
+          <ArchCanvas ref={ref} contractVersion={1} mode="view" files={V1} onEvent={(e) => void events.push(e)} />
+        </Activity>
+      </Boundary>
+    );
+    const { rerender, container } = render(ui('visible'));
+    await shown(events);
+
+    rerender(ui('hidden'));
+    await afterUnmount();
+    expect(liveRoots()).toEqual([]);
+    rerender(ui('visible'));
+    await expectLiveAgain({ caught, events, logged, container, ref });
+  });
+
+  it('(Suspense) a sibling that suspends, then resolves: the host boundary catches nothing, and the box is live again', async () => {
+    const logged = vi.spyOn(console, 'error');
+    const caught: string[] = [];
+    const events: ArchCanvasEvent[] = [];
+    const ref = createRef<ArchCanvasHandle>();
+    let pending: Promise<void> | null = null;
+    let resolve!: () => void;
+    function Sibling() {
+      if (pending) throw pending;
+      return null;
+    }
+    const ui = (n: number) => (
+      <Boundary onCatch={(error) => void caught.push(messageOf(error))}>
+        <Suspense fallback={<p data-testid="fallback">loading</p>}>
+          <Sibling key={n} />
+          <ArchCanvas ref={ref} contractVersion={1} mode="view" files={V1} onEvent={(e) => void events.push(e)} />
+        </Suspense>
+      </Boundary>
+    );
+    const { rerender, container } = render(ui(0));
+    await shown(events);
+
+    pending = new Promise<void>((r) => {
+      resolve = () => {
+        pending = null;
+        r();
+      };
+    });
+    rerender(ui(1));
+    await afterUnmount();
+    expect(container.querySelector('[data-testid="fallback"]')).not.toBeNull();
+    expect(liveRoots()).toEqual([]);
+    await act(async () => resolve());
+    await waitFor(() => expect(container.querySelector('[data-testid="fallback"]')).toBeNull(), WAIT);
+    await expectLiveAgain({ caught, events, logged, container, ref });
   });
 });

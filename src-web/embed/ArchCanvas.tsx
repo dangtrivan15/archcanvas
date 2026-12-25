@@ -131,6 +131,8 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
   /** What the handle and the prop updates act on while the box is mounted. */
   const live = useRef<ContractController | null>(null);
   const look = useRef<Look | null>(null);
+  /** The root of the mount that holds the box now; null once its cleanup has run. */
+  const currentRoot = useRef<Root | null>(null);
   const [view, setView] = useState<View | null>(null);
 
   useLayoutEffect(() => {
@@ -163,8 +165,10 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       look.current = { box: parts.box, theme: JSON.stringify(theme ?? null), send: null };
       emit({ type: 'error', code: 'one-per-page', message: ONE_PER_PAGE, fatal: true });
       const root = createRoot(parts.app);
+      currentRoot.current = root;
       setView({ kind: 'card', root, message: ONE_PER_PAGE });
       return () => {
+        currentRoot.current = null;
         look.current = null;
         parts.shadow.replaceChildren();
         queueMicrotask(() => root.unmount());
@@ -202,12 +206,14 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       // After the last step that can throw.
       const root = createRoot(parts.app);
       taken.push({ undo: () => root.unmount(), withTree: true });
+      currentRoot.current = root;
       live.current = controller;
       look.current = { box: parts.box, theme: JSON.stringify(theme ?? null), send: gate.send };
       setView({ kind: 'live', root, session, guest, send: gate.send, release: gate.release, failure: null });
       const { contractVersion, files, mode, baseline } = latest.current;
       void controller.open({ contractVersion, files, mode, baseline });
     } catch (error) {
+      currentRoot.current = null;
       live.current = null;
       look.current = null;
       try {
@@ -218,6 +224,7 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       throw error;
     }
     return () => {
+      currentRoot.current = null;
       silent = true;
       live.current = null;
       look.current = null;
@@ -255,9 +262,14 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
   }, [theme]);
 
   // Only a new view draws the box's root again: a host's re-render with the same view draws nothing in the box.
+  //
+  // Nor does a view whose mount has been given back. A host's Suspense fallback or `<Activity>` that hides the box
+  // runs the mount's cleanup, keeping the view; as it shows the box again, this runs with that view, whose root has
+  // unmounted, before the new mount's view arrives.
   useLayoutEffect(() => {
-    if (view?.kind === 'card') view.root.render(<Card message={view.message} />);
-    else if (view) {
+    if (!view || view.root !== currentRoot.current) return;
+    if (view.kind === 'card') view.root.render(<Card message={view.message} />);
+    else {
       view.root.render(
         <Stopped send={view.send}>
           <SessionProvider session={view.session}>
