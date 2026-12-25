@@ -23,3 +23,18 @@ export const FONT_FACES: readonly FontFaceSpec[] = [
   { family: FONT_FAMILY.mono, weight: '400', style: 'normal', url: '/fonts/monaspace-argon/MonaspaceArgon-Regular.woff2' },
   { family: FONT_FAMILY.mono, weight: '500', style: 'normal', url: '/fonts/monaspace-argon/MonaspaceArgon-Medium.woff2' },
 ];
+
+let recorded: readonly string[] | undefined;
+
+/**
+ * Each FONT_FACES entry's file, in order, as this page loads it: the public paths on the website, or the files a box
+ * bundled once it has added its faces. Export embeds these, so it fetches only what the page itself loads.
+ */
+export function fontFileUrls(): readonly string[] {
+  return recorded ?? FONT_FACES.map((face) => face.url);
+}
+
+/** Records the files a box loads the FONT_FACES entries from, one per entry, in order. */
+export function setFontFileUrls(urls: readonly string[]): void {
+  recorded = urls;
+}

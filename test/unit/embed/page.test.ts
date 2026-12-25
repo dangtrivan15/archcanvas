@@ -89,6 +89,26 @@ describe('addFonts', () => {
     expect(added).toHaveLength(FONT_FACES.length);
   });
 
+  it('records the files it loads the faces from, so export embeds those and never the public paths', async () => {
+    const sources: string[] = [];
+    vi.stubGlobal('FontFace', class {
+      constructor(_family: string, source: string) {
+        sources.push(/^url\((.+)\) format\('woff2'\)$/.exec(source)![1]);
+      }
+    });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { add: () => {} } });
+    const { addFonts } = await freshPage();
+    const { fontFileUrls } = await import('@/lib/fonts');
+    // Before a box adds its faces, the page's files are the website's.
+    expect(fontFileUrls()).toEqual(FONT_FACES.map((f) => f.url));
+
+    addFonts();
+
+    expect(sources).toHaveLength(FONT_FACES.length);
+    expect(fontFileUrls()).toEqual(sources);
+    expect(fontFileUrls()).not.toEqual(FONT_FACES.map((f) => f.url));
+  });
+
   it("names each face's file by a literal path Vite bundles, and the paths are FONT_FACES'", () => {
     const source = readFileSync(join(ROOT, 'src-web/embed/page.ts'), 'utf8');
     const literals = [...source.matchAll(/new URL\(\s*'\.\.\/\.\.\/public(\/fonts\/[^']+)',\s*import\.meta\.url\s*\)\.href/g)].map((m) => m[1]);

@@ -1,6 +1,6 @@
 // What a box holds on the host page as a whole: the claim that makes it the page's one box, and the fonts it adds.
 // Both are made at a box's first mount, never on import.
-import { FONT_FACES } from '@/lib/fonts';
+import { FONT_FACES, setFontFileUrls } from '@/lib/fonts';
 
 let claimed = false;
 let fontsAdded = false;
@@ -30,13 +30,17 @@ function fontUrls(): string[] {
 }
 
 /**
- * Adds the workbench's faces to the page's fonts, the first time a page has `document.fonts` and `FontFace`. They stay
- * after the last box unmounts: a face is the page's, and its family names are ArchCanvas's own.
+ * Adds the workbench's faces to the page's fonts, the first time a page has `document.fonts` and `FontFace`, and records
+ * their files as the page's font files. They stay after the last box unmounts: a face is the page's, and its family
+ * names are ArchCanvas's own.
  */
 export function addFonts(): void {
-  if (fontsAdded || typeof FontFace === 'undefined' || !document.fonts) return;
-  fontsAdded = true;
+  if (fontsAdded) return;
   const urls = fontUrls();
+  // Export embeds the same files, so it never asks the host page for its /fonts/.
+  setFontFileUrls(urls);
+  if (typeof FontFace === 'undefined' || !document.fonts) return;
+  fontsAdded = true;
   FONT_FACES.forEach((face, i) => {
     const source = `url(${urls[i]}) format('woff2')`;
     document.fonts.add(new FontFace(face.family, source, { display: 'swap', weight: face.weight, style: face.style }));

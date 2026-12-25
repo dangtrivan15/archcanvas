@@ -91,6 +91,20 @@ describe('embedFonts', () => {
     expect(fetchSpy).toHaveBeenCalledWith('/fonts/monaspace-argon/MonaspaceArgon-Medium.woff2');
   });
 
+  it("fetches the files a box recorded for its faces, not the website's public paths", async () => {
+    // Fresh modules: the recorded files are module state, kept for the page's life.
+    vi.resetModules();
+    const { setFontFileUrls } = await import('@/lib/fonts');
+    const fresh = await import('@/export/embedFonts');
+    const bundled = ['/assets/InterVariable-1.woff2', '/assets/MonaspaceArgon-Regular-2.woff2', '/assets/MonaspaceArgon-Medium-3.woff2'];
+    setFontFileUrls(bundled);
+    const fetchSpy = mockFetchOk(4);
+
+    await fresh.embedFonts(createElement());
+
+    expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual(bundled);
+  });
+
   it('includes correct font weights in rules', async () => {
     const container = createElement();
     mockFetchOk(4);

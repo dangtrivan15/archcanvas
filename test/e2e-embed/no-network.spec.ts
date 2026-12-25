@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { openDemo, settledTransform } from './helpers';
 
 /**
@@ -17,15 +17,34 @@ function emitted(dir: string, prefix = ''): string[] {
   );
 }
 
-test('browsing the box requests only the bundle\'s own files, and registers no service worker', async ({ page }) => {
-  const allowed = new Set(emitted(path.resolve('dist-demo')));
-  allowed.add('/');
-  const requests: { method: string; url: string }[] = [];
+interface Request {
+  method: string;
+  url: string;
+}
+
+/** Every request the page's context makes from now on, and every websocket the page opens. */
+function record(page: Page): { requests: Request[]; sockets: string[] } {
+  const requests: Request[] = [];
   // The context sees what the page's own request event misses, such as a service worker script fetched by `register`.
   page.context().on('request', (request) => requests.push({ method: request.method(), url: request.url() }));
-
   const sockets: string[] = [];
   page.on('websocket', (socket) => sockets.push(socket.url()));
+  return { requests, sockets };
+}
+
+/** The requests that are neither a `data:` or `blob:` URL nor a GET for a file the demo build emitted. */
+function strays(requests: Request[]): Request[] {
+  const allowed = new Set(emitted(path.resolve('dist-demo')));
+  allowed.add('/');
+  return requests.filter(({ method, url }) => {
+    if (url.startsWith('data:') || url.startsWith('blob:')) return false;
+    if (method !== 'GET' || !url.startsWith(`${ORIGIN}/`)) return true;
+    return !allowed.has(new URL(url).pathname);
+  });
+}
+
+test('browsing the box requests only the bundle\'s own files, and registers no service worker', async ({ page }) => {
+  const { requests, sockets } = record(page);
 
   await openDemo(page);
   const box = page.locator('#box');
@@ -48,14 +67,38 @@ test('browsing the box requests only the bundle\'s own files, and registers no s
   await box.locator('.react-flow__node').first().click();
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
 
-  const strays = requests.filter(({ method, url }) => {
-    if (url.startsWith('data:') || url.startsWith('blob:')) return false;
-    if (method !== 'GET' || !url.startsWith(`${ORIGIN}/`)) return true;
-    return !allowed.has(new URL(url).pathname);
-  });
   expect(requests.length).toBeGreaterThan(3);
-  expect(strays).toEqual([]);
+  expect(strays(requests)).toEqual([]);
   expect(sockets).toEqual([]);
 
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+});
+
+test('exporting an SVG from the box embeds the bundle\'s own font files, never the host page\'s /fonts/', async ({ page }) => {
+  const { requests, sockets } = record(page);
+  await openDemo(page);
+  // No native save dialog in a test: the saver falls back to a download.
+  await page.evaluate(() => {
+    Object.assign(window, {
+      showSaveFilePicker: async () => {
+        throw new Error('E2E test: no native file picker');
+      },
+    });
+  });
+
+  const box = page.locator('#box');
+  await box.getByRole('menubar').getByText('File', { exact: true }).click();
+  await box.getByRole('menuitem', { name: /Export…/ }).click();
+  const dialog = box.getByRole('dialog');
+  await expect(dialog).toContainText('Export Canvas');
+  await expect(dialog.getByRole('button', { name: 'SVG' })).toHaveAttribute('aria-pressed', 'true');
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('Demo_Shop.svg');
+  await expect(dialog).toHaveCount(0);
+
+  const paths = requests.filter(({ url }) => url.startsWith(`${ORIGIN}/`)).map(({ url }) => new URL(url).pathname);
+  expect(paths.filter((p) => p.includes('/fonts/') && !p.startsWith('/assets/'))).toEqual([]);
+  expect(strays(requests)).toEqual([]);
+  expect(sockets).toEqual([]);
 });
