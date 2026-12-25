@@ -230,11 +230,11 @@ function editActions(session: Session): ActionDef[] {
   ];
 }
 
-function viewActions(session: Session): ActionDef[] {
+function viewActions(session: Session, baselineHanded: boolean): ActionDef[] {
   return [
     { id: 'action:fit-view', title: 'Fit View', subtitle: 'Reset viewport to show all nodes', icon: Scan, category: 'View', execute: () => sendToCanvas(session, { type: 'fit-view' }) },
     { id: 'action:auto-layout', title: 'Auto Layout', subtitle: 'Arrange nodes automatically', shortcut: '⇧⌘L', icon: LayoutGrid, category: 'View', execute: () => sendToCanvas(session, { type: 'auto-layout' }) },
-    { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay(session) },
+    { id: 'action:toggle-diff', title: 'Toggle Diff Overlay', subtitle: baselineHanded ? 'Compare with the baseline' : 'Compare with git HEAD', shortcut: '⇧⌘D', icon: GitCompareArrows, category: 'View', execute: () => toggleDiffOverlay(session) },
     { id: 'action:clear-diff', title: 'Clear Diff Overlay', subtitle: 'Remove diff highlighting', icon: EyeOff, category: 'View', execute: () => session.diff.getState().disable() },
     { id: 'action:toggle-left-panel', title: 'Toggle Left Panel', shortcut: '⌘B', icon: PanelLeft, category: 'View', execute: () => useUiStore.getState().toggleLeftPanel() },
     { id: 'action:toggle-right-panel', title: 'Toggle Right Panel', shortcut: '⇧⌘B', icon: PanelRight, category: 'View', execute: () => useUiStore.getState().toggleRightPanel() },
@@ -407,9 +407,9 @@ interface Providers {
 /**
  * Every provider reads and writes `session` when it searches or is chosen, never when it is built,
  * so one set serves a session for as long as the session lives.
- * `features` decides which File commands exist. An export measures its image in `guest`'s pop-up parent.
+ * `baselineHanded` words the diff toggle. `features` decides which File commands exist. An export measures its image in `guest`'s pop-up parent.
  */
-function buildProviders(session: Session, guest: Guest, features: WorkbenchFeatures): Providers {
+function buildProviders(session: Session, guest: Guest, features: WorkbenchFeatures, baselineHanded: boolean): Providers {
   const nodeSearch = nodeSearchProvider(session);
   const nodeType = nodeTypeProvider(session);
   const entity = entityProvider(session);
@@ -422,7 +422,7 @@ function buildProviders(session: Session, guest: Guest, features: WorkbenchFeatu
     actions: [
       createActionProvider('File', fileActions(session, guest, features)),
       createActionProvider('Edit', editActions(session)),
-      createActionProvider('View', viewActions(session)),
+      createActionProvider('View', viewActions(session, baselineHanded)),
       createActionProvider('Tool', toolActions(session)),
     ],
     content: [nodeSearch, nodeType, entity, scope],
@@ -479,6 +479,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
   const features = useFeatures();
   const [inputValue, setInputValue] = useState('');
   const diffAvailable = useDiffStore((s) => s.available);
+  const diffHanded = useDiffStore((s) => s.handed !== null);
   const writable = useProjectWritable();
   const online = useConnectivityStore((s) => s.online);
 
@@ -503,7 +504,7 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
     [onClose],
   );
 
-  const all = useMemo(() => buildProviders(session, guest, features), [session, guest, features]);
+  const all = useMemo(() => buildProviders(session, guest, features, diffHanded), [session, guest, features, diffHanded]);
   const pinProvider = createActionProvider('Base project', pinActions(session, guest));
 
   const { providers: resolvedProviders, query } = resolveProviders(inputValue, all, pinProvider);
