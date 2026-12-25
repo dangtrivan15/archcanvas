@@ -1,0 +1,52 @@
+diff --git a/node_modules/framer-motion/dist/cjs/feature-bundle-BieBX2Jn.js b/node_modules/framer-motion/dist/cjs/feature-bundle-BieBX2Jn.js
+index 365b406..6995047 100644
+--- a/node_modules/framer-motion/dist/cjs/feature-bundle-BieBX2Jn.js
++++ b/node_modules/framer-motion/dist/cjs/feature-bundle-BieBX2Jn.js
+@@ -696,7 +696,7 @@ function useVisualElement(Component, visualState, props, createVisualElement, Pr
+         if (!visualElement)
+             return;
+         isMounted.current = true;
+-        window.MotionIsMounted = true;
++        // ArchCanvas patch: no MotionIsMounted on the page's window; a host's own Motion reads it
+         visualElement.updateFeatures();
+         visualElement.scheduleRenderMicrotask();
+         /**
+diff --git a/node_modules/framer-motion/dist/cjs/m.js b/node_modules/framer-motion/dist/cjs/m.js
+index 74a899e..11c6617 100644
+--- a/node_modules/framer-motion/dist/cjs/m.js
++++ b/node_modules/framer-motion/dist/cjs/m.js
+@@ -609,7 +609,7 @@ function useVisualElement(Component, visualState, props, createVisualElement, Pr
+         if (!visualElement)
+             return;
+         isMounted.current = true;
+-        window.MotionIsMounted = true;
++        // ArchCanvas patch: no MotionIsMounted on the page's window; a host's own Motion reads it
+         visualElement.updateFeatures();
+         visualElement.scheduleRenderMicrotask();
+         /**
+diff --git a/node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs b/node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs
+index 317f7cc..573b906 100644
+--- a/node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs
++++ b/node_modules/framer-motion/dist/es/motion/utils/use-visual-element.mjs
+@@ -91,7 +91,7 @@ function useVisualElement(Component, visualState, props, createVisualElement, Pr
+         if (!visualElement)
+             return;
+         isMounted.current = true;
+-        window.MotionIsMounted = true;
++        // ArchCanvas patch: no MotionIsMounted on the page's window; a host's own Motion reads it
+         visualElement.updateFeatures();
+         visualElement.scheduleRenderMicrotask();
+         /**
+diff --git a/node_modules/framer-motion/dist/framer-motion.dev.js b/node_modules/framer-motion/dist/framer-motion.dev.js
+index 3c30ec5..6049bd5 100644
+--- a/node_modules/framer-motion/dist/framer-motion.dev.js
++++ b/node_modules/framer-motion/dist/framer-motion.dev.js
+@@ -11338,7 +11338,7 @@
+             if (!visualElement)
+                 return;
+             isMounted.current = true;
+-            window.MotionIsMounted = true;
++            // ArchCanvas patch: no MotionIsMounted on the page's window; a host's own Motion reads it
+             visualElement.updateFeatures();
+             visualElement.scheduleRenderMicrotask();
+             /**

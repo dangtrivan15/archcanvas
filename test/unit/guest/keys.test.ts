@@ -222,7 +222,6 @@ describe('keys going out', () => {
 
   it('website: a window listener added after the bus still hears a handled key and a key typed in a field', () => {
     const guest = websiteGuest();
-    expect(guest.keyTarget).toBe(window);
     expect(websiteGuest()).toBe(guest);
     onTestFinished(guest.keys.listen((e) => {
       if (e.key === 'h') e.preventDefault();

@@ -6,10 +6,11 @@
  * This module fetches the font files, encodes them as base64, and injects
  * `@font-face` declarations directly into the cloned DOM.
  *
- * The faces and family names come from `lib/fonts.ts`.
+ * The faces and family names come from `lib/fonts.ts`, and so do the files: the ones
+ * the page loads its faces from, which in a box are the box's own bundled files.
  */
 
-import { FONT_FACES } from '../lib/fonts';
+import { FONT_FACES, fontFileUrls } from '../lib/fonts';
 
 /**
  * Fetch a font file and return it as a base64 data URL.
@@ -40,9 +41,10 @@ async function fetchFontAsBase64(url: string): Promise<string | null> {
  * will still work, just with fallback fonts.
  */
 export async function embedFonts(container: HTMLElement): Promise<void> {
+  const urls = fontFileUrls();
   const results = await Promise.all(
-    FONT_FACES.map(async (spec) => {
-      const dataUrl = await fetchFontAsBase64(spec.url);
+    FONT_FACES.map(async (spec, i) => {
+      const dataUrl = await fetchFontAsBase64(urls[i]);
       if (!dataUrl) return null;
       return `@font-face {
   font-family: '${spec.family}';

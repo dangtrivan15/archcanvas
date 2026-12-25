@@ -56,3 +56,29 @@ export function renderInGuest(
   );
   return render(ui, { container: guest.app, wrapper });
 }
+
+/**
+ * An event as a listener outside a shadow root receives one that began inside it. A browser retargets `target` to the
+ * shadow host and keeps the real path in `composedPath()`; happy-dom does neither (design section 8). So: dispatch at the
+ * host, and give the event the path a browser would: `inner`, its ancestors up through the shadow root, the host, then
+ * the page up to the window. Reads of `target` see the host, as they do in a browser. Pass an event type, or an event
+ * of your own when it must be a `KeyboardEvent`, a `MouseEvent`, and so on.
+ */
+export function fromInside(inner: Element, type: string | Event, init: EventInit = {}): Event {
+  const path: EventTarget[] = [];
+  let node: Node | null = inner;
+  let host: Element | null = null;
+  while (node) {
+    path.push(node);
+    if (node instanceof ShadowRoot) {
+      host ??= node.host;
+      node = node.host;
+    } else node = node.parentNode;
+  }
+  path.push(window);
+  const event = typeof type === 'string' ? new Event(type, { bubbles: true, cancelable: true, composed: true, ...init }) : type;
+  Object.defineProperty(event, 'composedPath', { value: () => path });
+  if (host === null) throw new Error('fromInside: the element is not inside a shadow root');
+  host.dispatchEvent(event);
+  return event;
+}

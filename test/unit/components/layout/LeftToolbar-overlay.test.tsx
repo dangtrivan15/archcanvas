@@ -8,7 +8,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySource } from '@/platform/projectSource';
 import type { Session } from '@/session';
 import { createTestSession, renderInSession } from '../../../helpers/session';
-import { mountEmbedGuest, renderInGuest, type MountedEmbed } from '../../../helpers/guest';
+import { fromInside, mountEmbedGuest, renderInGuest, type MountedEmbed } from '../../../helpers/guest';
 
 let session: Session;
 beforeEach(() => {
@@ -25,24 +25,13 @@ afterEach(() => {
 
 const OVERLAY = '[data-testid="node-type-overlay"]';
 
-/** Every node from `el` up to the window, through any shadow root: the path a browser gives an event that began at `el`. */
-function pathFrom(el: Element): EventTarget[] {
-  const path: EventTarget[] = [];
-  for (let node: Node | null = el; node; node = node instanceof ShadowRoot ? node.host : node.parentNode) path.push(node);
-  path.push(window);
-  return path;
-}
-
 /**
- * A click as `window` sees one that began at `origin`, in the box. A browser retargets `target` to the shadow host for
- * a listener outside the shadow root and keeps where the click began in `composedPath()`; happy-dom doesn't retarget
- * (design section 8). So: dispatch at the host, with the path a browser gives. The overlay is drawn in `document.body`
- * until pop-ups go to the guest's container, so a click on it is faked as `window` sees one once it is drawn in the box.
+ * A click as `window` sees one that began at `origin`, in the box. The overlay is drawn in `document.body` until pop-ups
+ * go to the guest's container, so a click on it is faked as `window` sees one once it is drawn in the box.
  */
 function clickFrom(embed: MountedEmbed, origin: Element): void {
   const e = new MouseEvent('click', { bubbles: true, cancelable: true, composed: true });
-  Object.defineProperty(e, 'composedPath', { value: () => pathFrom(origin) });
-  act(() => void embed.host.dispatchEvent(e));
+  act(() => void fromInside(origin, e));
   expect(e.target).toBe(embed.host);
 }
 

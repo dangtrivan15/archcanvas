@@ -1,0 +1,23 @@
+diff --git a/node_modules/elkjs/lib/elk.bundled.js b/node_modules/elkjs/lib/elk.bundled.js
+index 5519f1b..fe6832b 100644
+--- a/node_modules/elkjs/lib/elk.bundled.js
++++ b/node_modules/elkjs/lib/elk.bundled.js
+@@ -207,6 +207,8 @@ else if (typeof global !== 'undefined')
+     $wnd = global // nodejs
+ else if (typeof self !== 'undefined')
+     $wnd = self // web worker
++// ArchCanvas patch: a stand-in for the window holding only what ELK reads, so GWT's goog lands on it, not on the page's window
++$wnd = { Array: $wnd.Array, Date: $wnd.Date, Function: $wnd.Function, Math: $wnd.Math, setTimeout: $wnd.setTimeout.bind($wnd), clearTimeout: $wnd.clearTimeout.bind($wnd) };
+ 
+ var $moduleName,
+     $moduleBase;
+@@ -4674,7 +4676,8 @@ function Uxb(a,b,c){var d,e,f;e=null;f=a.b;while(f){d=a.a.Le(b,f.d);if(c&&d==0){
+ function Leb(a,b){var c=0;while(!b[c]||b[c]==''){c++}var d=b[c++];for(;c<b.length;c++){if(!b[c]||b[c]==''){continue}d+=a+b[c]}return d}
+ function b3c(a,b){b.Tg('Min Size Postprocessing',1);Rud(a,(A3c(),z3c),$wnd.Math.max(Reb(MD(Pud(a,z3c))),Reb(MD(Pud(a,x3c)))));b.Ug()}
+ function Yhe(a){if(a.b==null){while(a.a.Ob()){a.b=a.a.Pb();if(!JD(a.b,52).Gh()){return true}}a.b=null;return false}else{return true}}
+-function dA(){if(Error.stackTraceLimit>0){$wnd.Error.stackTraceLimit=Error.stackTraceLimit=64;return true}return 'stack' in new Error}
++// ArchCanvas patch: the page's Error.stackTraceLimit stays the page's
++function dA(){if(Error.stackTraceLimit>0){return true}return 'stack' in new Error}
+ function c7b(a){var b;b=a.a;do{b=JD(Xr(new Yr(Dr(BYb(b).a.Jc(),new Dl))),17).d.i;b.k==(UYb(),PYb)&&Ylb(a.e,b)}while(b.k==(UYb(),PYb))}
+ function ECc(a,b){var c,d,e;for(d=new Yr(Dr(BYb(a).a.Jc(),new Dl));Wr(d);){c=JD(Xr(d),17);e=c.d.i;if(e.c==b){return false}}return true}
+ function Rkc(a,b,c){var d,e,f,g;e=JD(bjb(a.b,c),171);d=0;for(g=new Hmb(b.j);g.a<g.c.c.length;){f=JD(Fmb(g),113);e[f.d.p]&&++d}return d}

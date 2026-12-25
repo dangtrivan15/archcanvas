@@ -128,6 +128,17 @@ describe.each(GUESTS)('a type drag: $name guest', ({ name, mount }) => {
     expect(w.theme.hasAttribute('data-type-drag')).toBe(false);
   });
 
+  it("draws the ghost at the pointer, from the guest's area: the box's origin in an embed, the window's on the website", () => {
+    // The ghost is fixed in the pop-up parent, whose containing block is the box in an embed.
+    const box = { x: 100, y: 40, left: 100, top: 40, width: 800, height: 600, right: 900, bottom: 640 };
+    vi.spyOn(w.theme, 'getBoundingClientRect').mockReturnValue({ ...box, toJSON: () => box } as DOMRect);
+    begin();
+    moveTo(300, 200);
+    const ghost = ghosts()[0] as HTMLElement;
+    const at = name === 'embed' ? ['200px', '160px'] : ['300px', '200px'];
+    expect([ghost.style.left, ghost.style.top]).toEqual(at);
+  });
+
   it("keeps text from being selected while it runs, through the workbench's stylesheet", () => {
     const style = document.createElement('style');
     style.textContent = dragRule();

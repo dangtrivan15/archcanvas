@@ -1,9 +1,11 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "path";
+import { shadowCss } from "./src-web/embed/shadowCssPlugin";
 
 export default defineConfig({
-  plugins: [react()],
+  // Vitest runs no Tailwind, so a `?shadow` sheet is empty here; test/unit/embed/shadowCssBuild.test.ts builds the real one.
+  plugins: [react(), shadowCss({ passThrough: true })],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src-web"),

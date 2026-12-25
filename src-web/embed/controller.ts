@@ -231,7 +231,7 @@ export function createContractController(
     handing = setHandedBaseline(session, kept)
       .then(({ baseFailed }) => {
         if (disposed || mine !== handOvers) return;
-        if (baseFailed !== undefined) fail('load-failed', baseFailed);
+        if (baseFailed !== undefined) fail('load-failed', `The baseline's base: ${baseFailed}`);
         return turnOverlayOn();
       })
       // Every load waits on `handing`: one that rejected would stop them all.

@@ -24,9 +24,11 @@ const CURRENT_IMPORT = /\b(?:from|import)\s*\(?\s*['"][^'"]*\bshell\/currentSess
 const MAY_IMPORT_CURRENT = (f: string) => f.startsWith('src-web/shell/') || f === 'src-web/main.tsx';
 // A test that imports the shell's provider renders under the website's session, as one that imports currentSession does.
 const PROVIDER_IMPORT = /\b(?:from|import)\s*\(?\s*['"][^'"]*\bshell\/CurrentSessionProvider(?:\.tsx)?['"]/;
-// The session modules define createSession(), and the shell makes the website's sessions with it; nothing else does.
+// The session modules define createSession(), the shell makes the website's sessions with it, and the component shell
+// makes each box's; nothing else does. Only the component itself, not the rest of `embed/`: the controller is handed one.
 const CREATES = /\bcreateSession\(/;
-const MAY_CREATE = (f: string) => f.startsWith('src-web/session/') || f.startsWith('src-web/shell/');
+const MAY_CREATE = (f: string) =>
+  f.startsWith('src-web/session/') || f.startsWith('src-web/shell/') || f === 'src-web/embed/ArchCanvas.tsx';
 // This file: its pattern controls are string literals that match, so the walks over the tests skip it, and only it.
 const GUARD = 'test/unit/sessionReachGuard.test.ts';
 
@@ -84,6 +86,10 @@ describe('session reach', () => {
     expect(CREATES.test(text('src-web/shell/currentSession.ts'))).toBe(true);
     expect(misplaced('src-web/shell/currentSession.ts', text('src-web/shell/currentSession.ts'))).toBe(false);
     expect(misplaced('src-web/components/layout/ProjectGate.tsx', 'const session = createSession();')).toBe(true);
+    // The component shell makes its box's session; the rest of embed/ is handed one.
+    expect(CREATES.test(text('src-web/embed/ArchCanvas.tsx'))).toBe(true);
+    expect(misplaced('src-web/embed/ArchCanvas.tsx', text('src-web/embed/ArchCanvas.tsx'))).toBe(false);
+    expect(misplaced('src-web/embed/controller.ts', 'createSession()')).toBe(true);
     expect(seen.filter((f) => misplaced(f, text(f)))).toEqual([]);
   });
 

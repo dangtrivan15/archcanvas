@@ -87,8 +87,10 @@ export function startDrag(
       active.moved = true;
       active.ghost.style.display = 'block';
     }
-    active.ghost.style.left = `${me.clientX}px`;
-    active.ghost.style.top = `${me.clientY}px`;
+    // Fixed in the pop-up parent, so placed from the guest's area: the window on the website, the box in an embed.
+    const area = active.guest.rect();
+    active.ghost.style.left = `${me.clientX - area.left}px`;
+    active.ghost.style.top = `${me.clientY - area.top}px`;
   };
 
   const onUp = (ue: PointerEvent) => {

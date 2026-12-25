@@ -1,0 +1,25 @@
+diff --git a/node_modules/@radix-ui/react-roving-focus/dist/index.mjs b/node_modules/@radix-ui/react-roving-focus/dist/index.mjs
+index 08aaabc..04e3a8a 100644
+--- a/node_modules/@radix-ui/react-roving-focus/dist/index.mjs
++++ b/node_modules/@radix-ui/react-roving-focus/dist/index.mjs
+@@ -208,12 +208,18 @@ function getFocusIntent(event, orientation, dir) {
+   if (orientation === "horizontal" && ["ArrowUp", "ArrowDown"].includes(key)) return void 0;
+   return MAP_KEY_TO_FOCUS_INTENT[key];
+ }
++// ArchCanvas patch: focus through open shadow roots
++function deepActiveElement() {
++  let a = document.activeElement;
++  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
++  return a;
++}
+ function focusFirst(candidates, preventScroll = false) {
+-  const PREVIOUSLY_FOCUSED_ELEMENT = document.activeElement;
++  const PREVIOUSLY_FOCUSED_ELEMENT = deepActiveElement();
+   for (const candidate of candidates) {
+     if (candidate === PREVIOUSLY_FOCUSED_ELEMENT) return;
+     candidate.focus({ preventScroll });
+-    if (document.activeElement !== PREVIOUSLY_FOCUSED_ELEMENT) return;
++    if (deepActiveElement() !== PREVIOUSLY_FOCUSED_ELEMENT) return;
+   }
+ }
+ function wrapArray(array, startIndex) {

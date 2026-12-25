@@ -1,0 +1,33 @@
+/* The host page's own global CSS, hostile on purpose: everything here would change the box if the wall leaked.
+   Loaded only when the page isn't ?neutral=1. */
+
+/* The host's own Tailwind 4 build: its preflight, and its @property --tw-* registrations for the utilities main.tsx
+   uses (border, shadow, ring, translate-x-1). */
+@import "tailwindcss" source(".");
+
+/* The shadow-root spike's hostile rules */
+button { border: 3px solid red; background: yellow; }
+h1, h2, h3 { font-size: 40px; color: magenta; }
+* { font-family: serif; }
+:root { --color-background: black; --background: black; }
+div { letter-spacing: 0.08em; }
+svg { fill: lime; stroke: orange; }
+/* main.tsx adds one more: every custom property the box's sheet reads, as magenta, on :root, * and div. */
+
+/* A 10 px root: every rem on the page follows it. */
+html { font-size: 10px; }
+
+/* A face of the host's own named Inter. */
+@font-face { font-family: 'Inter'; src: local('Courier New'), local('Courier'); }
+
+/* The page's layout */
+/* The neutral page's margin (the browser's), so the box is as wide on both pages. */
+body { margin: 8px; background: #e9e4d8; color: #222; }
+.host-header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 8px 16px; }
+.host-flow { margin: 12px 0; background: white; }
+.host-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.host-controls input, .host-header input { border: 1px solid #555; padding: 2px 6px; background: white; }
+.host-inter { font-family: 'Inter'; }
+/* Below the box: enough page to scroll, about three window heights in all. */
+.host-below { min-height: 140vh; padding: 16px 0; }
+#event-log { list-style: decimal inside; font-size: 12px; }

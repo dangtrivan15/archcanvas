@@ -4,6 +4,8 @@
 @import "./components/canvas/CanvasKey.css";
 @import "tailwindcss" source(".");
 @import "@xyflow/react/dist/style.css";
+/* shadowCss.ts writes CSS, not class names: Tailwind would read its at-rule names as utilities. */
+@source not "./embed/shadowCss.ts";
 
 @custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
 /* While iPadOS draws a windowed app's controls over the top-left corner (platform/windowControls.ts). */
