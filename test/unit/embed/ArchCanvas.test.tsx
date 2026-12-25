@@ -3,8 +3,8 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { Component, StrictMode, createRef, useCallback, useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { stringify } from 'yaml';
 
-// All three call through. The sessions and guests the component makes are read to see a load settle and what was
-// disposed; applyTokens is counted.
+// All four call through. The sessions and guests the component makes are read to see a load settle and what was
+// disposed; applyTokens and the workbench's renders are counted.
 vi.mock('@/session', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/session')>();
   return { ...real, createSession: vi.fn(real.createSession) };
@@ -17,12 +17,17 @@ vi.mock('@/core/theme/applyTheme', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/core/theme/applyTheme')>();
   return { ...real, applyTokens: vi.fn(real.applyTokens) };
 });
+vi.mock('@/workbench/Workbench', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/workbench/Workbench')>();
+  return { ...real, Workbench: vi.fn(real.Workbench) };
+});
 
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ArchCanvasProps, type ProjectFile } from '@/embed';
 import { createSession, type Session } from '@/session';
 import { createEmbedGuest, type Guest } from '@/guest';
 import { derivePalette } from '@/core/theme/derive';
 import { applyTokens } from '@/core/theme/applyTheme';
+import { Workbench } from '@/workbench/Workbench';
 import { DEFAULT_SETTINGS } from '@/settings/port';
 import { useUiStore } from '@/store/uiStore';
 import { useThemeStore } from '@/store/themeStore';
@@ -329,6 +334,20 @@ describe('prop updates', () => {
     await settle();
     expect(ofType(events, 'issues')).toHaveLength(2);
     expect(ofType(events, 'error')).toEqual([{ type: 'error', code: 'mode-unsupported', message: expect.any(String), fatal: false }]);
+  });
+});
+
+describe('a host re-render', () => {
+  it('with the same props, or an equal new theme, does not re-render the workbench', async () => {
+    const { events, rerender } = mount({ theme: { mode: 'dark' } });
+    await shown(events);
+    await settle();
+    const renders = vi.mocked(Workbench).mock.calls.length;
+    expect(renders).toBeGreaterThan(0);
+    rerender({ theme: { mode: 'dark' } });
+    rerender({ theme: { mode: 'dark' } });
+    await settle();
+    expect(vi.mocked(Workbench).mock.calls.length).toBe(renders);
   });
 });
 

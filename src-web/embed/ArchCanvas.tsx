@@ -1,6 +1,6 @@
 // The component a React host renders: the workbench behind a shadow root, in the host's colours, over the contract
 // controller. Its own job is order and lifetime; the controller, the guest, the sheet and the palette do the rest.
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import sheetText from '@/index.css?shadow';
 import { createSession, SessionProvider, useSession, type Session } from '@/session';
@@ -210,8 +210,11 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
   );
 }
 
-/** The session's workbench once its project is loaded; until then, the message of what went wrong, if anything did. */
-function Body({ release, failure }: { release: () => void; failure: string | null }) {
+/**
+ * The session's workbench once its project is loaded; until then, the message of what went wrong, if anything did.
+ * Memoized: its props change only with the view, so a host's re-render doesn't re-render the workbench.
+ */
+const Body = memo(function Body({ release, failure }: { release: () => void; failure: string | null }) {
   const session = useSession();
   useAppKeyboard(NO_FEATURES);
   const status = useFileStore((s) => s.status);
@@ -224,7 +227,7 @@ function Body({ release, failure }: { release: () => void; failure: string | nul
     );
   }
   return failure === null ? null : <Card message={failure} />;
-}
+});
 
 /** Calls `onMount` once the workbench beside it has mounted: its effects run after the whole workbench's. */
 function CanvasMounted({ onMount }: { onMount: () => void }) {
