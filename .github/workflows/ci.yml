@@ -31,8 +31,8 @@ jobs:
       - run: npm run test:vitest
       - run: npm run build
 
-  # The e2e, e2e-webkit and visual jobs run in the image the Linux screenshot
-  # baselines were generated in. Keep this tag equal to the exact
+  # The e2e, e2e-webkit, e2e-embed and visual jobs run in the image the Linux
+  # screenshot baselines were generated in. Keep this tag equal to the exact
   # @playwright/test version in package.json. `npm run test:visual-linux` runs
   # the visual suite in the same image locally; `npm run test:visual-linux-update`
   # re-renders the baselines that differ.

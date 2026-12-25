@@ -14,9 +14,7 @@ test('a second box shows the one-per-page message and sends one fatal error; the
 
   // The first box still acts: reveal answers, and the menubar opens a menu.
   expect(await page.evaluate(() => window.__demo!.reveal('main:db'))).toBe(true);
-  await page.locator('#box').getByRole('menuitem', { name: 'File' }).click().catch(async () => {
-    await page.locator('#box').getByRole('menubar').getByText('File', { exact: true }).click();
-  });
+  await page.locator('#box').getByRole('menuitem', { name: 'File' }).click();
   await expect(page.locator('#box').getByRole('menu')).toBeVisible();
   await page.keyboard.press('Escape');
 
