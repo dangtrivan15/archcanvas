@@ -1,4 +1,4 @@
-import { deepActiveElement } from './dom';
+import { deepActiveElement, isFocusLost } from './dom';
 import { createGuestKeys, type GuestKeys } from './keys';
 
 /**
@@ -107,17 +107,83 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
    */
   const keepFocusInBox = () => {
     if (pressedOutside) return;
-    // Focus left on something stays there (in the box, or on the host page by Tab). <body> is nothing, and so is the
-    // box's own shadow host with nothing in it focused.
-    const now = deepActiveElement();
-    const host = (parts.box.getRootNode() as ShadowRoot).host;
-    if (now && now !== doc.body && now !== host) return;
+    // Focus left on something stays there (in the box, or on the host page by Tab).
+    if (!isFocusLost(deepActiveElement(), parts.box)) return;
     (focusBefore?.isConnected ? (focusBefore as HTMLElement) : parts.box).focus({ preventScroll: true });
   };
   // Over an inactive box a pinch (ctrl + wheel) never reaches the canvas, which would swallow it: the browser zooms the host page.
   const onWheel = (e: WheelEvent) => {
     if (!active && e.ctrlKey) e.stopPropagation();
   };
+  /**
+   * Whether an Escape from inside the box is still at work: from its keydown until a task after its keyup, or until a
+   * key from elsewhere. WebKit closes a modal `<dialog>` on an Escape keydown even when the key is prevented (seen in
+   * CI); the `cancel` it fires first comes after the keydown, while this is set.
+   */
+  let escapeInBox = false;
+  let escapeEnds: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * An Escape from inside the box is the box's alone. A host's Radix dialog hears Escape on `document` in the capture
+   * phase, before anything in the box can stop it, and would close around the box. The window's capture listener runs
+   * before it: it stops the key there, even for a host's window listener added after this one, and types it again
+   * where it began, without leaving the shadow root. The box's layers and its React root hear that copy, once. The
+   * original is always prevented, used or not: its default action closes a host's native `<dialog>` or popover around
+   * the box, and nothing in the box needs it. Other keys go by.
+   */
+  const onWindowKeyDown = (e: KeyboardEvent) => {
+    // A key that isn't composed reaches the window only from light DOM, as the copy below would from a box that isn't
+    // behind a shadow root: typed again, it would come back here without end.
+    if (!e.composed) return;
+    if (e.key !== 'Escape' || !e.composedPath().includes(parts.box)) {
+      escapeInBox = false;
+      return;
+    }
+    clearTimeout(escapeEnds);
+    escapeInBox = true;
+    e.stopImmediatePropagation();
+    const clone = new KeyboardEvent('keydown', {
+      key: e.key,
+      code: e.code,
+      location: e.location,
+      ctrlKey: e.ctrlKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
+      repeat: e.repeat,
+      isComposing: e.isComposing,
+      bubbles: true,
+      cancelable: true,
+      composed: false,
+    });
+    e.composedPath()[0].dispatchEvent(clone);
+    e.preventDefault();
+  };
+  /** An Escape's keyup from inside the box goes nowhere: nothing in the box uses it, so it isn't typed again. */
+  const onWindowKeyUp = (e: KeyboardEvent) => {
+    if (!e.composed || e.key !== 'Escape') return;
+    if (escapeInBox) {
+      clearTimeout(escapeEnds);
+      escapeEnds = setTimeout(() => {
+        escapeInBox = false;
+      }, 0);
+    }
+    if (!e.composedPath().includes(parts.box)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  };
+  /**
+   * A host dialog's `cancel` set off by an Escape from inside the box is prevented, and no host listener hears it. A
+   * `cancel` isn't composed, so one aimed inside the box never leaves its shadow root for here.
+   */
+  const onWindowCancel = (e: Event) => {
+    if (!escapeInBox) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  };
+  const win = doc.defaultView!;
+  win.addEventListener('keydown', onWindowKeyDown, true);
+  win.addEventListener('keyup', onWindowKeyUp, true);
+  win.addEventListener('cancel', onWindowCancel, true);
   parts.box.addEventListener('wheel', onWheel, { capture: true, passive: true });
   parts.box.addEventListener('pointerdown', onBoxDown, true);
   doc.addEventListener('pointerdown', onDocDown, true);
@@ -158,6 +224,10 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
       return () => void listeners.delete(onChange);
     },
     dispose() {
+      win.removeEventListener('keydown', onWindowKeyDown, true);
+      win.removeEventListener('keyup', onWindowKeyUp, true);
+      win.removeEventListener('cancel', onWindowCancel, true);
+      clearTimeout(escapeEnds);
       parts.box.removeEventListener('wheel', onWheel, true);
       parts.box.removeEventListener('pointerdown', onBoxDown, true);
       doc.removeEventListener('pointerdown', onDocDown, true);

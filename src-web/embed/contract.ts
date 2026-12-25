@@ -36,7 +36,7 @@ export type Severity = 'error' | 'critical' | 'warning' | 'info';
 export interface Finding { id: string; severity: Severity; message: string; file?: string;
   address?: string; suggestion?: string; project?: string }      // `archcanvas validate --json`
 export type ErrorCode = 'contract-version' | 'one-per-page' | 'mode-unsupported'
-  | 'no-project' | 'load-failed' | 'files-refused' | 'bad-colour';
+  | 'no-project' | 'load-failed' | 'files-refused' | 'bad-colour' | 'crashed';
 export type ArchCanvasEvent =
   | { type: 'ready'; contractVersion: 1; version: string }
   | { type: 'error'; code: ErrorCode; message: string; fatal: boolean }

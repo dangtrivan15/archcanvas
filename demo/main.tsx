@@ -3,8 +3,10 @@
 // demo's, for the embed E2E suite; the package sets no globals.
 //
 // Query flags: ?neutral=1 (none of the host's CSS), ?mode=edit, ?theme=dark, ?files=v1|v2|v3|ext-a|ext-b|ext-a-broken (default v1),
-// ?baseline=<one of the same>, ?box=0 (no box at all: the control for what the box adds to the page).
-import { StrictMode, useState, useSyncExternalStore } from 'react';
+// ?baseline=<one of the same>, ?box=0 (no box at all: the control for what the box adds to the page), ?in-modal=1 (the
+// box inside a host modal that closes on Escape), ?in-modal=native (the box inside a host <dialog> opened with
+// showModal(), which the browser closes on Escape).
+import { StrictMode, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlow, type Edge, type Node } from '@xyflow/react';
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ProjectFile, type Theme } from '@archcanvas/react';
@@ -37,14 +39,18 @@ const files = fixture(query.get('files') ?? 'v1');
 const baselineName = query.get('baseline');
 const baseline = baselineName === null ? undefined : fixture(baselineName);
 const withBox = query.get('box') !== '0';
+const inModal = query.get('in-modal') === '1';
+const inNativeDialog = query.get('in-modal') === 'native';
 
 /** What the page renders from: changed by its controls and by `__demo`, before or after the first render. */
 interface HostState {
   theme: Theme;
   second: boolean;
   log: readonly ArchCanvasEvent[];
+  /** Whether the host's modal around the box is open: from the start with `?in-modal=1`, until an Escape closes it. */
+  modalOpen: boolean;
 }
-let state: HostState = { theme: query.get('theme') === 'dark' ? DARK : LIGHT, second: false, log: [] };
+let state: HostState = { theme: query.get('theme') === 'dark' ? DARK : LIGHT, second: false, log: [], modalOpen: inModal };
 const listeners = new Set<() => void>();
 function update(patch: Partial<HostState>): void {
   state = { ...state, ...patch };
@@ -62,11 +68,16 @@ const demo = {
   log: [] as ArchCanvasEvent[],
   /** Every key a `keydown` listener on `window` heard. */
   hostKeys: [] as string[],
+  /** What the host's own React `onClick` and `onKeyDown` on the box's element (`#box`) heard. */
+  hostReact: { clicks: 0, keys: [] as string[] },
   setFiles: (name: string) => demo.handle?.setFiles(fixture(name)),
   setTheme: (theme: Theme) => update({ theme }),
   reveal: (address: string): boolean => demo.handle?.reveal(address) ?? false,
   fitView: () => demo.handle?.fitView(),
   toggleSecond: () => update({ second: !state.second }),
+  hostModalOpen: (): boolean => state.modalOpen,
+  /** Whether the host's `<dialog>` around the box (`?in-modal=native`) is open: false once the browser has closed it. */
+  hostNativeDialogOpen: (): boolean => document.querySelector<HTMLDialogElement>('#host-native-dialog')?.open ?? false,
   derive: derivePalette,
   contrast,
   parseColour,
@@ -98,8 +109,48 @@ const HOST_NODES: Node[] = [
 ];
 const HOST_EDGES: Edge[] = [{ id: 'a-b', source: 'a', target: 'b' }];
 
+/**
+ * With `?in-modal=1`, the box sits in a host modal, beside a field of the host's own; with `?in-modal=native`, in a host
+ * `<dialog>`; otherwise it sits in the page.
+ */
+function HostModal({ open, children }: { open: boolean; children: ReactNode }) {
+  if (inNativeDialog) return <HostNativeDialog>{children}</HostNativeDialog>;
+  if (!inModal) return children;
+  return (
+    open && (
+      <div id="host-modal" role="dialog" aria-label="Host modal" style={{ border: '2px solid', padding: 8 }}>
+        <input id="host-modal-field" placeholder="Host modal field" />
+        {children}
+      </div>
+    )
+  );
+}
+
+/**
+ * A host `<dialog>` around the box, beside a field of the host's own, opened with `showModal()`: the browser closes it
+ * on an Escape whose default action runs. Opened in a layout effect, so the box draws into an open dialog.
+ */
+function HostNativeDialog({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    // StrictMode runs this twice, and showModal() on a dialog already open may throw.
+    if (!ref.current!.open) ref.current!.showModal();
+  }, []);
+  return (
+    <dialog
+      id="host-native-dialog"
+      ref={ref}
+      aria-label="Host native dialog"
+      style={{ width: '90vw', maxWidth: 'none', maxHeight: 'none', margin: 'auto', padding: 8, border: '2px solid' }}
+    >
+      <input id="host-native-dialog-field" placeholder="Host dialog field" />
+      {children}
+    </dialog>
+  );
+}
+
 function HostPage() {
-  const { theme, second, log } = useSyncExternalStore(subscribe, () => state);
+  const { theme, second, log, modalOpen } = useSyncExternalStore(subscribe, () => state);
   const [clicks, setClicks] = useState(0);
   const [address, setAddress] = useState('');
   const [revealed, setRevealed] = useState<boolean | null>(null);
@@ -143,20 +194,27 @@ function HostPage() {
           {second ? 'Remove the second box' : 'Mount a second box'}
         </button>
       </div>
-      <div id="box" style={{ height: 640 }}>
-        {withBox && (
-          <ArchCanvas
-            ref={keepHandle}
-            contractVersion={1}
-            mode={mode}
-            files={files}
-            baseline={baseline}
-            theme={theme}
-            settings={{}}
-            onEvent={record}
-          />
-        )}
-      </div>
+      <HostModal open={modalOpen}>
+        <div
+          id="box"
+          style={{ height: 640 }}
+          onClick={() => demo.hostReact.clicks++}
+          onKeyDown={(e) => demo.hostReact.keys.push(e.key)}
+        >
+          {withBox && (
+            <ArchCanvas
+              ref={keepHandle}
+              contractVersion={1}
+              mode={mode}
+              files={files}
+              baseline={baseline}
+              theme={theme}
+              settings={{}}
+              onEvent={record}
+            />
+          )}
+        </div>
+      </HostModal>
       <div id="box-2" style={{ height: 240 }}>
         {second && (
           <ArchCanvas contractVersion={1} mode={mode} files={files} theme={theme} settings={{}} onEvent={record} />
@@ -183,6 +241,17 @@ async function start(): Promise<void> {
     floodCustomProperties();
   }
   window.addEventListener('keydown', (e) => demo.hostKeys.push(e.key));
+  // The host modal listens as a host's own Radix dialog does: on `document`, in the capture phase, so it hears a key
+  // before anything inside the box can stop it.
+  if (inModal) {
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && state.modalOpen) update({ modalOpen: false });
+      },
+      true,
+    );
+  }
   Object.assign(window, { __demo: demo });
   createRoot(document.getElementById('host-app')!).render(
     <StrictMode>
