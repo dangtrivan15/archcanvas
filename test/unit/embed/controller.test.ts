@@ -10,6 +10,9 @@ import { ensurePin } from '@/storage/pins/ensurePin';
 import { parsePin } from '@/storage/pins/pin';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { buildProjectIndex } from '@/core/overlay/projectIndex';
+import { loadResolvedProject } from '@/storage/extendsResolver';
+import { createPinOpener } from '@/storage/pins/opener';
 import { edgeKeyOf } from '@/types/edgeKey';
 import { fakeGitHub } from '../../helpers/fakeGitHub';
 import { createTestSession } from '../../helpers/session';
@@ -510,6 +513,7 @@ describe('an extending project', () => {
   const REV_A = 'a'.repeat(40);
   const REV_B = 'b'.repeat(40);
   const REV_C = 'c'.repeat(40);
+  const REV_D = 'd'.repeat(40);
   const pin = (rev: string) => ({ git: 'https://github.com/acme/core', rev });
   const withOrders = (checkout: string) => ({
     [M]: main([svc('api'), { id: 'orders', ref: 'orders.yaml' }], [], 'Core'),
@@ -519,7 +523,16 @@ describe('an extending project', () => {
     {
       owner: 'acme',
       repo: 'core',
-      commits: { [REV_A]: withOrders('Checkout'), [REV_B]: withOrders('Checkout v2'), [REV_C]: { [M]: main([svc('api')], [], 'Core') } },
+      commits: {
+        [REV_A]: withOrders('Checkout'),
+        [REV_B]: withOrders('Checkout v2'),
+        [REV_C]: { [M]: main([svc('api')], [], 'Core') },
+        // The ref node's id is not its file's name.
+        [REV_D]: {
+          [M]: main([svc('api'), { id: 'orders', ref: 'orders-service.yaml' }], [], 'Core'),
+          'archcanvas/orders-service.yaml': canvasFile('orders', [svc('checkout')]),
+        },
+      },
     },
   ]);
 
@@ -564,6 +577,31 @@ describe('an extending project', () => {
     expect(lifecycle().filter((e) => e.type === 'ready')).toHaveLength(1);
     expect(diff()).toMatchObject({ enabled: true, baseRef: 'baseline' });
     expect(diff().handed!.base).toBeUndefined();
+  });
+
+  it('a canvas only the base has is named by its file, as the CLI addresses it, and reveal takes that name', async () => {
+    const files = await app(REV_D);
+    await controller.open(props(files));
+    await settle();
+    expect(session.base.getState().status).toBe('ready');
+    expect(file().project!.canvases.has('orders')).toBe(false);
+    events = [];
+
+    expect(controller.reveal('orders:checkout')).toBe(false);
+    expect(controller.reveal('orders-service:checkout')).toBe(true);
+    expect(nav().currentCanvasId).toBe('orders');
+    expect(events).toEqual([
+      { type: 'navigate', canvas: 'orders-service', path: ['main', 'orders-service'] },
+      { type: 'selection', nodes: ['orders-service:checkout'], edges: [] },
+    ]);
+
+    // The CLI's address index over the same files, opened as the CLI opens them, names the node the same way.
+    const fs = new InMemoryFileSystem('app');
+    fs.replaceAll(Object.fromEntries(files.map((f) => [f.path, f.content])));
+    const open = createPinOpener(fs, { fetch: () => Promise.reject(new Error('offline')), tokenFor: async () => undefined, mayDownload: false });
+    const index = buildProjectIndex((await loadResolvedProject(fs, open)).project);
+    expect(index.nodes.has('orders-service:checkout')).toBe(true);
+    expect(index.nodes.has('orders:checkout')).toBe(false);
   });
 
   it('climbs to the root when the new base no longer has it', async () => {

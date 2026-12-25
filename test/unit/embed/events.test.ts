@@ -40,12 +40,12 @@ describe('canvas names', () => {
     expect(canvasIdOfName(session, 'nope')).toBeUndefined();
   });
 
-  it('a canvas only the base has is named as the combined view names its file', async () => {
+  it('a canvas only the base has is named by the file its ref node opens, as the CLI names it', async () => {
     const opener = vi.fn(async () => {
       const core = new InMemoryFileSystem('core');
       core.seed({
-        [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes: [svc('api'), { id: 'jobs', ref: 'jobs.yaml' }] }),
-        'archcanvas/jobs.yaml': y({ id: 'jobs', type: 'compute/service', nodes: [svc('cron')] }),
+        [M]: y({ apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes: [svc('api'), { id: 'orders', ref: 'orders-service.yaml' }] }),
+        'archcanvas/orders-service.yaml': y({ id: 'orders', type: 'compute/service', nodes: [svc('checkout')] }),
       });
       return core;
     });
@@ -54,12 +54,20 @@ describe('canvas names', () => {
       [M]: y({ apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: { path: 'core' } }, nodes: [{ ...svc('own'), add: true }] }),
     });
     await vi.waitFor(() => expect(session.base.getState().status).toBe('ready'));
-    expect(session.file.getState().project!.canvases.has('jobs')).toBe(false);
-    expect(viewOf(session, 'jobs')?.nodes?.map((n) => n.id)).toEqual(['cron']);
+    expect(session.file.getState().project!.canvases.has('orders')).toBe(false);
+    expect(viewOf(session, 'orders')?.nodes?.map((n) => n.id)).toEqual(['checkout']);
 
-    expect(canvasNameOfId(session, 'jobs')).toBe('jobs');
-    expect(canvasIdOfName(session, 'jobs')).toBe('jobs');
+    expect(canvasNameOfId(session, 'orders')).toBe('orders-service');
+    expect(canvasIdOfName(session, 'orders-service')).toBe('orders');
+    expect(canvasIdOfName(session, 'orders')).toBeUndefined();
     expect(canvasIdOfName(session, 'main')).toBe(ROOT_CANVAS_KEY);
+
+    session.navigation.getState().diveIn('orders');
+    expect(navigateEvent(session)).toEqual({ type: 'navigate', canvas: 'orders-service', path: ['main', 'orders-service'] });
+    session.canvas.getState().selectNodes(['checkout']);
+    expect(selectionEvent(session).nodes).toEqual(['orders-service:checkout']);
+    // A canvas no ref node opens keeps its id.
+    expect(canvasNameOfId(session, 'ghost')).toBe('ghost');
   });
 
   it('nothing resolves before a project is open', () => {
