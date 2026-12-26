@@ -1,6 +1,6 @@
-// The demo host page (demo/): a host that mounts <ArchCanvas> through the package's entry, for the embed E2E suite.
-// Never part of the website build, and never deployed. Only the `@archcanvas/react` alias says where the package
-// comes from.
+// The demo host page (demo/): a host that mounts <ArchCanvas> from the built package (dist-lib/, from `build:lib`), for
+// the embed E2E suite. Never part of the website build, and never deployed. Only the `@archcanvas/react` alias says
+// where the package comes from; the demo's `@/` oracle imports stay on source.
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -15,7 +15,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), ...shadowCss()],
   resolve: {
     alias: {
-      "@archcanvas/react": path.resolve(__dirname, "src-web/embed/index.ts"),
+      "@archcanvas/react": path.resolve(__dirname, "dist-lib/index.js"),
       "@": path.resolve(__dirname, "src-web"),
     },
   },

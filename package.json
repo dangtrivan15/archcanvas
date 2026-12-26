@@ -7,7 +7,7 @@
     "postinstall": "patch-package --error-on-fail",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:demo": "vite build --config vite.config.demo.ts",
+    "build:demo": "npm run build:lib && vite build --config vite.config.demo.ts",
     "build:lib": "vite build --config vite.config.lib.ts",
     "test:package": "bash test/package/smoke.sh",
     "build:cli": "bun build --compile src-cli/index.ts --outfile dist-cli/archcanvas",

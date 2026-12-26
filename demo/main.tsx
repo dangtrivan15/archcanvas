@@ -5,9 +5,11 @@
 // Query flags: ?neutral=1 (none of the host's CSS), ?mode=edit, ?theme=dark, ?files=v1|v2|v3|ext-a|ext-b|ext-a-broken (default v1),
 // ?baseline=<one of the same>, ?box=0 (no box at all: the control for what the box adds to the page), ?in-modal=1 (the
 // box inside a host modal that closes on Escape), ?in-modal=native (the box inside a host <dialog> opened with
-// showModal(), which the browser closes on Escape).
+// showModal(), which the browser closes on Escape), ?in-modal=radix (the box inside a real Radix Dialog of the host's
+// own, from the host's `radix-ui`: a separate copy from the package's, which bundles its own).
 import { StrictMode, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Dialog } from 'radix-ui';
 import { ReactFlow, type Edge, type Node } from '@xyflow/react';
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ProjectFile, type Theme } from '@archcanvas/react';
 import sheet from '@/index.css?shadow';
@@ -41,6 +43,7 @@ const baseline = baselineName === null ? undefined : fixture(baselineName);
 const withBox = query.get('box') !== '0';
 const inModal = query.get('in-modal') === '1';
 const inNativeDialog = query.get('in-modal') === 'native';
+const inRadixDialog = query.get('in-modal') === 'radix';
 
 /** What the page renders from: changed by its controls and by `__demo`, before or after the first render. */
 interface HostState {
@@ -50,7 +53,7 @@ interface HostState {
   /** Whether the host's modal around the box is open: from the start with `?in-modal=1`, until an Escape closes it. */
   modalOpen: boolean;
 }
-let state: HostState = { theme: query.get('theme') === 'dark' ? DARK : LIGHT, second: false, log: [], modalOpen: inModal };
+let state: HostState = { theme: query.get('theme') === 'dark' ? DARK : LIGHT, second: false, log: [], modalOpen: inModal || inRadixDialog };
 const listeners = new Set<() => void>();
 function update(patch: Partial<HostState>): void {
   state = { ...state, ...patch };
@@ -77,6 +80,8 @@ const demo = {
   toggleSecond: () => update({ second: !state.second }),
   hostModalOpen: (): boolean => state.modalOpen,
   /** Whether the host's `<dialog>` around the box (`?in-modal=native`) is open: false once the browser has closed it. */
+  /** Whether the host's Radix Dialog around the box (`?in-modal=radix`) is in the document: false once it has closed. */
+  hostRadixDialogOpen: (): boolean => document.querySelector('#host-radix-dialog') !== null,
   hostNativeDialogOpen: (): boolean => document.querySelector<HTMLDialogElement>('#host-native-dialog')?.open ?? false,
   derive: derivePalette,
   contrast,
@@ -115,6 +120,7 @@ const HOST_EDGES: Edge[] = [{ id: 'a-b', source: 'a', target: 'b' }];
  */
 function HostModal({ open, children }: { open: boolean; children: ReactNode }) {
   if (inNativeDialog) return <HostNativeDialog>{children}</HostNativeDialog>;
+  if (inRadixDialog) return <HostRadixDialog>{children}</HostRadixDialog>;
   if (!inModal) return children;
   return (
     open && (
@@ -146,6 +152,30 @@ function HostNativeDialog({ children }: { children: ReactNode }) {
       <input id="host-native-dialog-field" placeholder="Host dialog field" />
       {children}
     </dialog>
+  );
+}
+
+/**
+ * A host Radix `Dialog` around the box, from the host's own `radix-ui`. It closes on Escape (a document capture
+ * listener of its own) and on a press outside its content, as any host's does.
+ */
+function HostRadixDialog({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay id="host-radix-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.4)' }} />
+        <Dialog.Content
+          id="host-radix-dialog"
+          aria-describedby={undefined}
+          style={{ position: 'fixed', inset: '5%', overflow: 'auto', background: 'white', padding: 8 }}
+        >
+          <Dialog.Title>Host Radix dialog</Dialog.Title>
+          <input id="host-radix-dialog-field" placeholder="Host Radix dialog field" />
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
