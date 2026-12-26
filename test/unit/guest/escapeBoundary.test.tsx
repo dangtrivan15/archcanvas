@@ -264,6 +264,18 @@ describe("a host dialog's cancel, the close request an Escape sets off", () => {
     expect(cancels).toEqual([before, after]);
   });
 
+  it("a window blur after a box Escape's keydown lets the next host cancel through", () => {
+    const { button } = mountBox();
+    const { dialog, cancels } = hostDialog();
+    escapeAt(button);
+    expect(cancelAt(dialog).defaultPrevented).toBe(true);
+
+    window.dispatchEvent(new Event('blur'));
+    const cancel = cancelAt(dialog);
+    expect(cancel.defaultPrevented).toBe(false);
+    expect(cancels).toContain(cancel);
+  });
+
   it('(k) control: one an Escape typed on the host page sets off is left alone, even right after one from the box', () => {
     const { button } = mountBox();
     const { dialog, cancels } = hostDialog();

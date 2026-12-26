@@ -180,7 +180,13 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
     e.stopImmediatePropagation();
     e.preventDefault();
   };
+  /** A window that loses focus mid-press never gets the keyup: the Escape is over. */
+  const onWindowBlur = () => {
+    clearTimeout(escapeEnds);
+    escapeInBox = false;
+  };
   const win = doc.defaultView!;
+  win.addEventListener('blur', onWindowBlur);
   win.addEventListener('keydown', onWindowKeyDown, true);
   win.addEventListener('keyup', onWindowKeyUp, true);
   win.addEventListener('cancel', onWindowCancel, true);
@@ -224,6 +230,7 @@ export function createEmbedGuest(parts: EmbedParts): Guest {
       return () => void listeners.delete(onChange);
     },
     dispose() {
+      win.removeEventListener('blur', onWindowBlur);
       win.removeEventListener('keydown', onWindowKeyDown, true);
       win.removeEventListener('keyup', onWindowKeyUp, true);
       win.removeEventListener('cancel', onWindowCancel, true);
