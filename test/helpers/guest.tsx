@@ -20,7 +20,7 @@ export interface MountedEmbed {
 }
 
 /**
- * An embed guest for one test, mounted in `document.body`. Call it in a test or a `beforeEach`: it is removed when the
+ * An embed guest for one test, mounted in `document.body`. Call it in a test or a `beforeEach`: it is disposed and removed when the
  * test finishes, after the file's `afterEach` hooks have unmounted what was rendered into it.
  */
 export function mountEmbedGuest(): MountedEmbed {
@@ -35,7 +35,18 @@ export function mountEmbedGuest(): MountedEmbed {
   root.appendChild(box);
   const opened: string[] = [];
   const guest = createEmbedGuest({ box, app, popups, openExternal: (url) => opened.push(url) });
-  onTestFinished(() => host.remove());
+  // A test that disposes the guest itself finds a second dispose does nothing.
+  const dispose = guest.dispose.bind(guest);
+  let disposed = false;
+  guest.dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    dispose();
+  };
+  onTestFinished(() => {
+    guest.dispose();
+    host.remove();
+  });
   return { guest, host, root, box, app, popups, opened };
 }
 
