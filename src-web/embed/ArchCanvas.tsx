@@ -48,31 +48,22 @@ function prepareShadow(host: HTMLElement) {
 
 /**
  * Holds every event but errors until the canvas has mounted, so `ready` means the project is on screen and the
- * handle acts. Errors go straight through, and those the box shows instead of a project are handed to `show`.
+ * handle acts. Errors go straight through, and those the box shows instead of a project are handed to `show`. `deliver` must not throw.
  */
 function createGate(deliver: (event: ArchCanvasEvent) => void, show: (message: string) => void) {
   let released = false;
   const held: ArchCanvasEvent[] = [];
-  /** A host's handler that throws is the host's error: reported as an uncaught one, and the box goes on. */
-  const toHost = (event: ArchCanvasEvent) => {
-    try {
-      deliver(event);
-    } catch (error) {
-      if (typeof window.reportError === 'function') window.reportError(error);
-      else console.error("ArchCanvas: the host's onEvent threw", error);
-    }
-  };
   return {
     send(event: ArchCanvasEvent) {
       const failed = event.type === 'error' && (event.fatal || event.code === 'no-project' || event.code === 'load-failed');
       if (failed) show(event.message);
-      if (released || event.type === 'error') toHost(event);
+      if (released || event.type === 'error') deliver(event);
       else held.push(event);
     },
     release() {
-      // What the host's handlers send while the held events go out joins the end, so it hears them in order. A
-      // delivery never throws, so the flip below can't be skipped.
-      while (held.length > 0) toHost(held.shift()!);
+      // What the host's handlers send while the held events go out joins the end, so it hears them in order. `deliver`
+      // never throws, so the flip below can't be skipped.
+      while (held.length > 0) deliver(held.shift()!);
       released = true;
     },
   };
@@ -165,7 +156,15 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
     const host = hostRef.current!;
     let silent = false;
     const emit = (event: ArchCanvasEvent) => {
-      if (!silent) latest.current.onEvent?.(event);
+      if (silent) return;
+      // Every event to the host goes through here. A handler that throws is the host's error: reported as an uncaught
+      // one, and the box goes on.
+      try {
+        latest.current.onEvent?.(event);
+      } catch (error) {
+        if (typeof window.reportError === 'function') window.reportError(error);
+        else console.error("ArchCanvas: the host's onEvent threw", error);
+      }
     };
 
     const release = claimPage();

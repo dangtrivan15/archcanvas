@@ -384,6 +384,35 @@ describe('a host re-render', () => {
 });
 
 describe('(d) one box per page', () => {
+  it('a second box whose host onEvent throws on one-per-page still shows the message, and the host tree survives', async () => {
+    const reported = vi.fn();
+    vi.stubGlobal('reportError', reported);
+    const first = mount();
+    await shown(first.events);
+    const hostError = new Error('the host broke on one-per-page');
+    const caught: unknown[] = [];
+    const { container } = render(
+      <Boundary onCatch={(error) => void caught.push(error)}>
+        <div data-testid="sibling" />
+        <ArchCanvas
+          contractVersion={1}
+          mode="view"
+          files={V1}
+          onEvent={() => {
+            throw hostError;
+          }}
+        />
+      </Boundary>,
+    );
+    const host = container.querySelector('[data-testid="sibling"]')!.nextElementSibling as HTMLElement;
+    await settle();
+    expect(caught).toEqual([]);
+    expect(container.querySelector('[data-testid="sibling"]')).not.toBeNull();
+    expect(shadowOf(host).querySelector('[role="alert"]')?.textContent).toBe(ONE_PER_PAGE);
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(reported).toHaveBeenCalledWith(hostError);
+  });
+
   it('a second box shows the message and sends one fatal one-per-page; the first is unaffected; a box after the first works', async () => {
     const first = mount();
     await shown(first.events);
