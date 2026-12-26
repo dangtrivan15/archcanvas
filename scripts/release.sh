@@ -159,9 +159,20 @@ fi
 echo ""
 echo "═══ Publishing $TAG ═══"
 
+[[ "$(artifact_sums)" == "$EXPECTED_SUMS" ]] || {
+  echo "Error: a release artifact changed before the publish; nothing was pushed"
+  exit 1
+}
+
 git push origin HEAD
 git tag "$TAG"
 git push origin "$TAG"
+
+# Re-verify the artifacts right before the upload: nothing may have changed since the post-smoke check.
+[[ "$(artifact_sums)" == "$EXPECTED_SUMS" ]] || {
+  echo "Error: a release artifact changed before the upload; nothing was published"
+  exit 1
+}
 
 gh release create "$TAG" \
   --title "ArchCanvas $VERSION" \
