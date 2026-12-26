@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { canvas, openAppearance, openDemo } from './helpers';
+import { canvas, openAppearance, openDemo, type DemoWindow } from './helpers';
 
 /**
  * The wall from the inside out: the host page with the box is the page without it (`?box=0`). A difference is
@@ -178,10 +178,14 @@ test("(e) the panel library's one cursor sheet holds no rule over the canvas, an
   await watch(page);
   await openDemo(page);
   const { adopted } = await watched(page);
-  /** The rules of the sheets adopted on the page since before its first script, each as its declarations. */
+  /**
+   * The rules of the sheets adopted on the page since before its first script, each as its declarations, leaving out
+   * the demo's own hostile sheet: the page adopted that one, not the box.
+   */
   const added = () =>
     page.evaluate((from) => {
-      return document.adoptedStyleSheets.slice(from).map((sheet) =>
+      const hostSheet = (window as DemoWindow).__demo?.hostSheet;
+      return document.adoptedStyleSheets.slice(from).filter((sheet) => sheet !== hostSheet).map((sheet) =>
         [...sheet.cssRules].map((rule) => {
           const { style } = rule as CSSStyleRule;
           return [...style].map((name) => `${name}: ${style.getPropertyValue(name)} ${style.getPropertyPriority(name)}`.trim());

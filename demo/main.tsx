@@ -69,6 +69,8 @@ const demo = {
   handle: null as ArchCanvasHandle | null,
   /** Every event either box sent, in order. */
   log: [] as ArchCanvasEvent[],
+  /** The hostile sheet the page adopts on `document` (null on the neutral page): not a sheet the box adopted. */
+  hostSheet: null as CSSStyleSheet | null,
   /** Every key a `keydown` listener on `window` heard. */
   hostKeys: [] as string[],
   /** What the host's own React `onClick` and `onKeyDown` on the box's element (`#box`) heard. */
@@ -108,6 +110,7 @@ function floodCustomProperties(): void {
   const flood = new CSSStyleSheet();
   flood.replaceSync(`:root, *, div { ${customPropertyReads(sheet).map((name) => `${name}: #f0f;`).join(' ')} }`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, flood];
+  demo.hostSheet = flood;
 }
 
 const HOST_NODES: Node[] = [
