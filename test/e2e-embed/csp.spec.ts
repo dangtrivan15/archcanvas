@@ -9,12 +9,15 @@ import { openDemo } from './helpers';
  */
 
 const POLICY =
-  "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'";
+  "default-src 'self'; script-src 'self' 'report-sample'; style-src 'self' 'report-sample'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'";
 
 interface Violation {
   violatedDirective: string;
   blockedURI: string;
   sourceFile: string;
+  lineNumber: number;
+  columnNumber: number;
+  sample: string;
 }
 
 type ViolationWindow = Window & { __violations?: Violation[] };
@@ -36,6 +39,9 @@ async function underPolicy(page: Page): Promise<void> {
         violatedDirective: event.violatedDirective,
         blockedURI: event.blockedURI,
         sourceFile: event.sourceFile,
+        lineNumber: event.lineNumber,
+        columnNumber: event.columnNumber,
+        sample: event.sample,
       });
     });
   });
