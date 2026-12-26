@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openDemo } from './helpers';
+import { openAppearance, openDemo, settledTransform } from './helpers';
 
 /**
  * What a host page must allow for the box: the demo document is served with a strict policy, and the box is browsed
- * and exported under it. A violation is something the box needs beyond the policy; `font-src data:` is the one
- * addition to `'self'` the package README names, because the box's fonts ship inside its script as `data:` URLs.
+ * and exported under it. A violation is something the box needs beyond the policy. The policy adds `font-src data:`
+ * (the box's fonts ship inside its script as `data:` URLs) and `img-src data:` (library mode inlines the logo as a
+ * `data:` image); the package README names both. `blob:` is left out on purpose: a violation would show it was needed.
  */
 
+// 'report-sample' only adds a sample of the blocked code to a violation report; it widens nothing.
 const POLICY =
-  "default-src 'self'; script-src 'self' 'report-sample'; style-src 'self' 'report-sample'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'";
+  "default-src 'self'; script-src 'self' 'report-sample'; style-src 'self' 'report-sample'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'";
 
 interface Violation {
   violatedDirective: string;
@@ -75,6 +77,26 @@ test('(a) the box reaches ready under the policy, its fonts load, it computes th
   });
   expect(faces.length).toBeGreaterThan(0);
   expect(faces.every((status) => status === 'loaded')).toBe(true);
+
+  // Browse the box under the policy: palette, a menu, a dialog, a dive and back.
+  const box = page.locator('#box');
+  await page.keyboard.press('Meta+k');
+  const palette = box.getByPlaceholder(/Type a command or search/);
+  await expect(palette).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+  await box.getByRole('menubar').getByText('File', { exact: true }).click();
+  await expect(box.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(box.getByRole('menu')).toHaveCount(0);
+  const dialog = await openAppearance(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await box.locator('.react-flow__node[data-id="orders"]').dblclick();
+  await expect(box.locator('.react-flow__node[data-id="events"]')).toBeVisible();
+  await settledTransform(page);
+  await box.getByTestId('breadcrumb').getByRole('button', { name: 'Root' }).click();
+  await expect(box.locator('.react-flow__node[data-id="web"]')).toBeVisible();
 
   const free = await context.newPage();
   await openDemo(free);
