@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # ─── ArchCanvas Release Script ─────────────────────────────────────────
-# Bumps the version, builds the CLI binaries, and publishes them to GitHub
-# Releases (plus the carried desktop updater manifest, see LAST_DESKTOP_RELEASE).
+# Bumps the version, builds the CLI binaries and the @archcanvas/react package
+# tarball, and publishes them to GitHub Releases (plus the carried desktop
+# updater manifest, see LAST_DESKTOP_RELEASE).
 # Usable both locally and from CI.
 #
 # Usage: ./scripts/release.sh [--dry-run] <patch|minor|major>
@@ -88,6 +89,19 @@ CLI_BINARIES=(archcanvas-darwin-arm64 archcanvas-darwin-x64 archcanvas-linux-x64
 for bin in "${CLI_BINARIES[@]}"; do
   cp "dist-cli/$bin" "$RELEASE_DIR/$bin"
 done
+
+# The @archcanvas/react package: packed here, smoke-tested as the exact file that
+# ships, all before the bump commit and the tag.
+echo "Building the @archcanvas/react package..."
+npm run build:lib
+npm pack ./dist-lib --pack-destination "$RELEASE_DIR"
+PACKAGE_TARBALL="archcanvas-react-$VERSION.tgz"
+[[ -f "$RELEASE_DIR/$PACKAGE_TARBALL" ]] || {
+  echo "Error: $RELEASE_DIR/$PACKAGE_TARBALL was not produced"
+  exit 1
+}
+bash test/package/smoke.sh "$RELEASE_DIR/$PACKAGE_TARBALL"
+
 (cd "$RELEASE_DIR" && shasum -a 256 archcanvas-* > SHA256SUMS)
 
 # ─── Commit version bump ─────────────────────────────────────────────
@@ -143,7 +157,18 @@ gh release create "$TAG" \
   "$RELEASE_DIR"/archcanvas-darwin-x64 \
   "$RELEASE_DIR"/archcanvas-linux-x64 \
   "$RELEASE_DIR"/archcanvas-linux-arm64 \
+  "$RELEASE_DIR/$PACKAGE_TARBALL" \
   "$RELEASE_DIR"/SHA256SUMS
+
+# ─── Check the package installs from its release URL ────────────────────
+# The release has already shipped, so a failure only warns.
+PACKAGE_URL="https://github.com/dangtrivan15/archcanvas/releases/download/$TAG/$PACKAGE_TARBALL"
+PACKAGE_CHECK_DIR="$(mktemp -d)"
+if ! (cd "$PACKAGE_CHECK_DIR" && npm init -y >/dev/null \
+    && npm install --no-audit --no-fund "$PACKAGE_URL"); then
+  echo "Warning: the package did not install from its release URL: $PACKAGE_URL"
+fi
+rm -rf "$PACKAGE_CHECK_DIR"
 
 # ─── Trigger the Homebrew tap ───────────────────────────────────────────
 # The tap's schedule is disabled after 60 idle days and its main only accepts

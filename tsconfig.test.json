@@ -1,4 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src-web", "test"]
+  "include": ["src-web", "test"],
+  "exclude": ["test/package"]
 }
