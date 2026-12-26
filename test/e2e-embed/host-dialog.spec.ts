@@ -11,8 +11,9 @@ import { canvas, clickEmptyCanvas, focusInBox, openDemo, settledTransform } from
  * On `?in-modal=native` the box sits in a host `<dialog>` opened with `showModal()`. No listener closes that one: the
  * browser does, as Escape's default action, unless the key is prevented.
  *
- * On `?in-modal=radix` the box sits in a real Radix `Dialog` of the host's own, from a copy of Radix that isn't the
- * box's: it closes on Escape and on a press outside its content.
+ * On `?in-modal=radix` the box sits in a real Radix `Dialog` of the host's own, from the repo's patched copy of Radix, a
+ * separate module instance from the box's. The dismissable-layer patch is a no-op outside a shadow root, so (g) and (h)
+ * stand for a stock Radix host. It closes on Escape and on a press outside its content.
  */
 
 const box = (page: Page) => page.locator('#box');
