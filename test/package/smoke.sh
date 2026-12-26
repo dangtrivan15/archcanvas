@@ -13,16 +13,13 @@ trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 step() { echo; echo "== $*"; }
 
-# ─── Pins for the scratch host (read with `npm view` on 2026-12-26) ──────
-# vite 6.3.7 is the newest 6.3.x; @vitejs/plugin-react 5.2.0 is the newest release whose peer range still includes
-# Vite 6 (6.x needs Vite 8); @types/react 19.2.18 and @types/react-dom 19.2.7 are the newest 19.2.x.
-REACT_VERSION=19.2.0
-XYFLOW_VERSION=12.10.0
-VITE_VERSION=6.3.7
-PLUGIN_REACT_VERSION=5.2.0
-TYPES_REACT_VERSION=19.2.18
-TYPES_REACT_DOM_VERSION=19.2.7
-TYPESCRIPT_VERSION="$(node -p "require('$REPO_ROOT/node_modules/typescript/package.json').version")"
+# The scratch host's registry dependencies are pinned in test/package/host/package.json and locked in its
+# package-lock.json, and are installed with `npm ci --ignore-scripts`: nothing new is resolved and no install script
+# runs. The tarball is then unpacked into node_modules/@archcanvas/react. When a pin moves, edit package.json and run
+#   npm install --package-lock-only --ignore-scripts --prefix test/package/host
+# (newest vite 6.3.x; the newest @vitejs/plugin-react whose peer range includes Vite 6; the newest @types 19.2.x).
+# release.sh runs this on the release machine, so the host never sees a forge token.
+unset GH_TOKEN GITHUB_TOKEN
 
 # ─── 1. Tarball ──────────────────────────────────────────────────────────
 if [[ $# -ge 1 ]]; then
@@ -70,31 +67,13 @@ step "Scratch host"
 HOST="$TMP/host"
 mkdir -p "$HOST"
 cp "$REPO_ROOT"/test/package/host/* "$HOST/"
-cat > "$HOST/package.json" <<JSON
-{
-  "name": "archcanvas-package-smoke-host",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "react": "$REACT_VERSION",
-    "react-dom": "$REACT_VERSION",
-    "@xyflow/react": "$XYFLOW_VERSION",
-    "@archcanvas/react": "file:$TARBALL"
-  },
-  "devDependencies": {
-    "vite": "$VITE_VERSION",
-    "@vitejs/plugin-react": "$PLUGIN_REACT_VERSION",
-    "typescript": "$TYPESCRIPT_VERSION",
-    "@types/react": "$TYPES_REACT_VERSION",
-    "@types/react-dom": "$TYPES_REACT_DOM_VERSION"
-  }
-}
-JSON
 
 # ─── 4. Checks in the host ───────────────────────────────────────────────
 cd "$HOST"
-step "npm install"
-npm install --no-audit --no-fund
+step "npm ci (locked, no install scripts), then unpack the tarball into node_modules"
+npm ci --ignore-scripts --no-audit --no-fund
+mkdir -p node_modules/@archcanvas/react
+tar -xzf "$TARBALL" --strip-components=1 -C node_modules/@archcanvas/react
 
 step "tsc, moduleResolution bundler (skipLibCheck false)"
 npx tsc -p tsconfig.json || fail "the host does not typecheck under moduleResolution bundler"

@@ -91,7 +91,7 @@ for bin in "${CLI_BINARIES[@]}"; do
 done
 
 # The @archcanvas/react package: packed here, smoke-tested as the exact file that
-# ships, all before the bump commit and the tag.
+# ships (checked by checksum), all before the bump commit and the tag.
 echo "Building the @archcanvas/react package..."
 npm run build:lib
 npm pack ./dist-lib --pack-destination "$RELEASE_DIR"
@@ -100,7 +100,14 @@ PACKAGE_TARBALL="archcanvas-react-$VERSION.tgz"
   echo "Error: $RELEASE_DIR/$PACKAGE_TARBALL was not produced"
   exit 1
 }
+# The smoke test installs third-party packages (locked, no install scripts). Whatever
+# happens there, the file it tested must be the file that ships: compare checksums.
+PACKAGE_SHA256="$(shasum -a 256 "$RELEASE_DIR/$PACKAGE_TARBALL" | cut -d' ' -f1)"
 bash test/package/smoke.sh "$RELEASE_DIR/$PACKAGE_TARBALL"
+[[ "$(shasum -a 256 "$RELEASE_DIR/$PACKAGE_TARBALL" | cut -d' ' -f1)" == "$PACKAGE_SHA256" ]] || {
+  echo "Error: $RELEASE_DIR/$PACKAGE_TARBALL changed while the smoke test ran"
+  exit 1
+}
 
 (cd "$RELEASE_DIR" && shasum -a 256 archcanvas-* > SHA256SUMS)
 
@@ -160,13 +167,16 @@ gh release create "$TAG" \
   "$RELEASE_DIR/$PACKAGE_TARBALL" \
   "$RELEASE_DIR"/SHA256SUMS
 
-# ─── Check the package installs from its release URL ────────────────────
-# The release has already shipped, so a failure only warns.
+# ─── Check the release URL serves the tarball ───────────────────────────
+# Downloads only (nothing is installed or run). The release has already shipped, so
+# a failure only warns.
 PACKAGE_URL="https://github.com/dangtrivan15/archcanvas/releases/download/$TAG/$PACKAGE_TARBALL"
 PACKAGE_CHECK_DIR="$(mktemp -d)"
-if ! (cd "$PACKAGE_CHECK_DIR" && npm init -y >/dev/null \
-    && npm install --no-audit --no-fund "$PACKAGE_URL"); then
-  echo "Warning: the package did not install from its release URL: $PACKAGE_URL"
+if curl -fsSL -o "$PACKAGE_CHECK_DIR/$PACKAGE_TARBALL" "$PACKAGE_URL" \
+    && [[ "$(shasum -a 256 "$PACKAGE_CHECK_DIR/$PACKAGE_TARBALL" | cut -d' ' -f1)" == "$PACKAGE_SHA256" ]]; then
+  echo "The release URL serves the tarball: $PACKAGE_URL"
+else
+  echo "Warning: the release URL did not serve the tarball that shipped: $PACKAGE_URL"
 fi
 rm -rf "$PACKAGE_CHECK_DIR"
 

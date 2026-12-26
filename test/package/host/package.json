@@ -1,0 +1,17 @@
+{
+  "name": "archcanvas-package-smoke-host",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "@xyflow/react": "12.10.0"
+  },
+  "devDependencies": {
+    "vite": "6.3.7",
+    "@vitejs/plugin-react": "5.2.0",
+    "typescript": "5.9.3",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7"
+  }
+}
