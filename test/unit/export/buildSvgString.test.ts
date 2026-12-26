@@ -28,6 +28,32 @@ describe('buildSvgString', () => {
     expect(svg).toContain('</svg>');
   });
 
+  it('carries the font CSS in an SVG-level <style>, before the foreignObject, with exactly its three @font-face rules', () => {
+    const face = (n: number) => `@font-face {\n  font-family: 'ArchCanvas F${n}';\n  src: url('data:font/woff2;base64,AAAA${n}') format('woff2');\n}`;
+    const fontCss = [1, 2, 3].map(face).join('\n');
+    const el = document.createElement('div');
+
+    for (const svg of [buildSvgString(el, { width: 10, height: 10, fontCss }), renderToSvgString(el, { width: 10, height: 10, fontCss })]) {
+      expect(svg.match(/@font-face/g)).toHaveLength(3);
+      expect(svg.match(/url\('data:font\/woff2;base64,/g)).toHaveLength(3);
+      expect(svg.indexOf('<style>')).toBeGreaterThan(-1);
+      expect(svg.indexOf('<style>')).toBeLessThan(svg.indexOf('<foreignObject'));
+      // Well-formed XML whose style element holds the CSS as written.
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      expect(doc.querySelector('parsererror')).toBeNull();
+      expect(doc.querySelector('style')!.textContent).toBe(fontCss);
+    }
+  });
+
+  it('writes CSS with markup in it safely, and writes no <style> without font CSS', () => {
+    const el = document.createElement('div');
+    const css = "a::after { content: '<&]]>'; }";
+    const doc = new DOMParser().parseFromString(buildSvgString(el, { width: 1, height: 1, fontCss: css }), 'image/svg+xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelector('style')!.textContent).toBe(css);
+    expect(buildSvgString(el, { width: 1, height: 1 })).not.toContain('<style');
+  });
+
   it('does NOT include externalResourcesRequired attribute', () => {
     const el = document.createElement('div');
 

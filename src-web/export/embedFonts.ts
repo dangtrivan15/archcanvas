@@ -1,10 +1,10 @@
 /**
- * Embed fonts as base64 `@font-face` rules for export.
+ * The `@font-face` rules an exported SVG carries.
  *
- * When `html-to-image` generates an SVG, external font references break
- * because the SVG is rendered in a detached context (data URL or foreignObject).
- * This module fetches the font files, encodes them as base64, and injects
- * `@font-face` declarations directly into the cloned DOM.
+ * An exported SVG is opened on its own, where the page's font files are out of reach. This module builds the rules
+ * as text, with each face's file as a base64 `data:` URL: a face the page already loads from a `data:` URL (a box)
+ * is used as it is, any other is fetched and encoded. The text goes into the SVG's own markup (`buildSvgString`),
+ * never onto the live page, so exporting attaches no `<style>` to it.
  *
  * The faces and family names come from `lib/fonts.ts`, and so do the files: the ones
  * the page loads its faces from, which in a box are the box's own bundled files.
@@ -34,17 +34,15 @@ async function fetchFontAsBase64(url: string): Promise<string | null> {
 }
 
 /**
- * Embed all project fonts as base64 `@font-face` rules inside a `<style>`
- * element and inject it into the given container.
+ * The `@font-face` rules for every project font, as CSS text; empty when none could be read.
  *
- * Font fetches run concurrently. Failures are silently skipped — the export
- * will still work, just with fallback fonts.
+ * Fetches run concurrently. A face that fails is left out, so the export still works, with fallback fonts for it.
  */
-export async function embedFonts(container: HTMLElement): Promise<void> {
+export async function fontFaceCss(): Promise<string> {
   const urls = fontFileUrls();
   const results = await Promise.all(
     FONT_FACES.map(async (spec, i) => {
-      const dataUrl = await fetchFontAsBase64(urls[i]);
+      const dataUrl = urls[i].startsWith('data:') ? urls[i] : await fetchFontAsBase64(urls[i]);
       if (!dataUrl) return null;
       return `@font-face {
   font-family: '${spec.family}';
@@ -55,11 +53,5 @@ export async function embedFonts(container: HTMLElement): Promise<void> {
 }`;
     }),
   );
-
-  const rules = results.filter(Boolean).join('\n');
-  if (!rules) return;
-
-  const style = document.createElement('style');
-  style.textContent = rules;
-  container.insertBefore(style, container.firstChild);
+  return results.filter(Boolean).join('\n');
 }

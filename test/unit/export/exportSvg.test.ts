@@ -6,6 +6,10 @@ vi.mock('@/export/buildSvgString', () => ({
   renderToSvgString: vi.fn(),
 }));
 
+vi.mock('@/export/embedFonts', () => ({
+  fontFaceCss: vi.fn().mockResolvedValue('@font-face { font-family: X; }'),
+}));
+
 // Mock prepareExportClone to avoid side effects in unit tests
 vi.mock('@/export/prepareExportClone', () => ({
   prepareExportClone: vi.fn(),
@@ -75,6 +79,7 @@ describe('exportSvg', () => {
     expect(renderToSvgString).toHaveBeenCalledTimes(1);
     expect(renderToSvgString).toHaveBeenCalledWith(mockCloneViewport, expect.objectContaining({
       backgroundColor: expect.any(String),
+      fontCss: '@font-face { font-family: X; }',
     }));
     expect(result).toBeInstanceOf(Blob);
     expect(result.type).toBe('image/svg+xml');

@@ -7,17 +7,16 @@
  * 2. Filter out ghost/temporary elements
  * 3. Inline all computed styles (resolves CSS vars, color-mix, @layer, etc.)
  * 4. Materialize pseudo-elements as real DOM nodes
- * 5. Embed fonts as base64
- * 6. Wrap in an offscreen container for measurement
+ * 5. Wrap in an offscreen container for measurement
  *
  * The result is a self-contained DOM subtree that the custom renderer can
- * serialize into a foreignObject SVG without needing access to stylesheets,
- * CSS variables, or fonts.
+ * serialize into a foreignObject SVG without needing access to stylesheets
+ * or CSS variables. (The fonts go into the SVG's own markup, see `fontFaceCss`;
+ * nothing is attached to the page for them.)
  */
 
 import { inlineStyles } from './inlineStyles';
 import { materializePseudos } from './materializePseudos';
-import { embedFonts } from './embedFonts';
 import { filterGhostElements } from './domUtils';
 
 export interface ExportClone {
@@ -33,7 +32,7 @@ export interface ExportClone {
  * Prepare a fully pre-processed clone of the ReactFlow viewport for export.
  *
  * The returned `viewport` element has all styles inlined, pseudo-elements
- * materialized, and fonts embedded. Pass it to `renderToSvgString()`.
+ * materialized. Pass it to `renderToSvgString()`.
  * It is measured in `container`: the guest's pop-up parent.
  *
  * **Important:** Always call `cleanup()` when done (use a `finally` block).
@@ -66,9 +65,6 @@ export async function prepareExportClone(
   wrapper.style.height = `${originalViewport.scrollHeight}px`;
   wrapper.style.overflow = 'hidden';
   wrapper.style.pointerEvents = 'none';
-
-  // 6. Embed fonts as base64 @font-face rules
-  await embedFonts(wrapper);
 
   wrapper.appendChild(clone);
   container.appendChild(wrapper);
