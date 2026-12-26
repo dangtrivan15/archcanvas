@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openAppearance, openDemo, settledTransform } from './helpers';
+import { clickEmptyCanvas, openAppearance, openDemo, settledTransform } from './helpers';
 
 /**
  * What a host page must allow for the box: the demo document is served with a strict policy, and the box is browsed
@@ -80,7 +80,9 @@ test('(a) the box reaches ready under the policy, its fonts load, it computes th
 
   // Browse the box under the policy: palette, a menu, a dialog, a dive and back.
   const box = page.locator('#box');
-  await page.keyboard.press('Meta+k');
+  // The box handles keys only with focus inside it: activate it first, as the other embed specs do.
+  await clickEmptyCanvas(page);
+  await page.keyboard.press('ControlOrMeta+k');
   const palette = box.getByPlaceholder(/Type a command or search/);
   await expect(palette).toBeVisible();
   await page.keyboard.press('Escape');
