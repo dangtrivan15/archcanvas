@@ -38,6 +38,7 @@ describe('the Radix FocusScope patch', () => {
     ['@radix-ui/react-popover', '1.1.15'],
     ['@radix-ui/react-roving-focus', '1.1.11'],
     ['@radix-ui/react-dismissable-layer', '1.1.11'],
+    ['@radix-ui/react-scroll-area', '1.2.10'],
   ])('the lockfile pins %s at the patched version %s, for every dependent', (name, version) => {
     expect(entries(name).map(([, v]) => v.version)).toEqual([version]);
     const asked = Object.values(lock.packages).flatMap((p) => {
@@ -61,6 +62,7 @@ describe('the Radix FocusScope patch', () => {
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-popover+1.1.15.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-roving-focus+1.1.11.patch'))).toBe(true);
     expect(existsSync(resolve(root, 'patches/@radix-ui+react-dismissable-layer+1.1.11.patch'))).toBe(true);
+    expect(existsSync(resolve(root, 'patches/@radix-ui+react-scroll-area+1.2.10.patch'))).toBe(true);
   });
 
   it('the installed module carries the patch', () => {
@@ -103,6 +105,18 @@ describe('the Radix FocusScope patch', () => {
       expect(dist, file).toContain('}, escapeRoot(node, ownerDocument));');
       expect(dist.match(/\}, ownerDocument\);/g), file).toHaveLength(2);
     }
+  });
+
+  // A viewport that rendered its own <style> would be blocked under a strict CSP; its two rules live in index.css.
+  it('the installed scroll area renders no inline style, and the app stylesheet carries its rules', () => {
+    for (const file of ['index.mjs', 'index.js']) {
+      const dist = read(`node_modules/@radix-ui/react-scroll-area/dist/${file}`);
+      expect(dist, file).toContain('ArchCanvas patch: no inline <style>');
+      expect(dist, file).not.toContain('dangerouslySetInnerHTML');
+    }
+    const css = read('src-web/index.css');
+    expect(css).toContain('[data-radix-scroll-area-viewport]');
+    expect(css).toContain('[data-radix-scroll-area-viewport]::-webkit-scrollbar');
   });
 
   it('postinstall applies patches', () => {
