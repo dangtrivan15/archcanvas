@@ -100,12 +100,14 @@ const keepHandle = (handle: ArchCanvasHandle | null) => {
 
 /**
  * Sets every custom property the box's sheet reads, as the sheet's own reader lists them, to magenta: on the root, and
- * on every element and every div, which match the box's own element and win over the box's `:host` rules.
+ * on every element and every div, which match the box's own element and win over the box's `:host` rules. It goes in
+ * as a constructed sheet the document adopts, which comes after every sheet in the page and which a policy without
+ * `'unsafe-inline'` allows, where a `<style>` element would be blocked.
  */
 function floodCustomProperties(): void {
-  const style = document.createElement('style');
-  style.textContent = `:root, *, div { ${customPropertyReads(sheet).map((name) => `${name}: #f0f;`).join(' ')} }`;
-  document.head.append(style);
+  const flood = new CSSStyleSheet();
+  flood.replaceSync(`:root, *, div { ${customPropertyReads(sheet).map((name) => `${name}: #f0f;`).join(' ')} }`);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, flood];
 }
 
 const HOST_NODES: Node[] = [
