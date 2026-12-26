@@ -59,6 +59,15 @@ test('browsing the box requests only the bundle\'s own files, and registers no s
   await box.getByTestId('breadcrumb').getByRole('button', { name: 'Root' }).click();
   await expect(box.getByTestId('breadcrumb')).not.toContainText('Orders');
   await expect(box.locator('.react-flow__node[data-id="web"]')).toBeVisible();
+  // The box refocuses itself two frames after the Root button turns to text; a slow runner can press before that.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const host = document.querySelector('#box > div');
+        return document.activeElement === host && !!host?.shadowRoot?.activeElement?.closest('.ac-root');
+      }),
+    )
+    .toBe(true);
   await page.keyboard.press('Meta+k');
   const palette = box.getByPlaceholder(/Type a command or search/);
   await expect(palette).toBeVisible();

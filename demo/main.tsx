@@ -6,7 +6,8 @@
 // ?baseline=<one of the same>, ?box=0 (no box at all: the control for what the box adds to the page), ?in-modal=1 (the
 // box inside a host modal that closes on Escape), ?in-modal=native (the box inside a host <dialog> opened with
 // showModal(), which the browser closes on Escape), ?in-modal=radix (the box inside a real Radix Dialog of the host's
-// own, from the host's `radix-ui`: a separate copy from the package's, which bundles its own).
+// own, from the host's `radix-ui`: a separate module instance from the package's, which bundles its own. It is the
+// repo's patched copy, and the dismissable-layer patch does nothing outside a shadow root, so it acts as stock Radix).
 import { StrictMode, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Dialog } from 'radix-ui';
@@ -81,9 +82,9 @@ const demo = {
   fitView: () => demo.handle?.fitView(),
   toggleSecond: () => update({ second: !state.second }),
   hostModalOpen: (): boolean => state.modalOpen,
-  /** Whether the host's `<dialog>` around the box (`?in-modal=native`) is open: false once the browser has closed it. */
   /** Whether the host's Radix Dialog around the box (`?in-modal=radix`) is in the document: false once it has closed. */
   hostRadixDialogOpen: (): boolean => document.querySelector('#host-radix-dialog') !== null,
+  /** Whether the host's `<dialog>` around the box (`?in-modal=native`) is open: false once the browser has closed it. */
   hostNativeDialogOpen: (): boolean => document.querySelector<HTMLDialogElement>('#host-native-dialog')?.open ?? false,
   derive: derivePalette,
   contrast,
@@ -161,7 +162,9 @@ function HostNativeDialog({ children }: { children: ReactNode }) {
 }
 
 /**
- * A host Radix `Dialog` around the box, from the host's own `radix-ui`. It closes on Escape (a document capture
+ * A host Radix `Dialog` around the box, from the host's own `radix-ui`: the repo's patched copy, a separate module
+ * instance from the bundle's. The dismissable-layer patch is a no-op outside a shadow root, so this host acts as stock
+ * Radix. It closes on Escape (a document capture
  * listener of its own) and on a press outside its content, as any host's does.
  */
 function HostRadixDialog({ children }: { children: ReactNode }) {
