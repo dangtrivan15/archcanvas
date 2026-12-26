@@ -14,6 +14,9 @@ const outDir = path.resolve(__dirname, "dist-lib");
 export default defineConfig({
   publicDir: false,
   plugins: [react(), tailwindcss(), ...shadowCss(), libPackage({ root: __dirname, outDir })],
+  // Bundled deps (immer, framer-motion) read `process.env.NODE_ENV` at module top level, and a host's bundler or a
+  // browser module graph may not define it: without this the import would throw. React itself stays the host's (a peer).
+  define: { "process.env.NODE_ENV": '"production"' },
   // A public bundle carries no environment value (P6b-R9): no variable matches this prefix.
   envPrefix: "ARCHCANVAS_LIB_EXPOSES_NO_ENV_",
   resolve: {

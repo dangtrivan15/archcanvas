@@ -54,6 +54,9 @@ export function declarationClosure(read: (name: string) => string | undefined): 
     if (out.has(name)) continue;
     const text = read(name);
     if (text === undefined) throw new Error(`declaration closure: ${name} is missing`);
+    if (/^\s*\/\/\/\s*<reference/m.test(text)) {
+      throw new Error(`declaration closure: ${name} has a triple-slash reference, which the package can't resolve`);
+    }
     out.set(
       name,
       text.replace(SPECIFIER, (whole, lead: string, quote: string, spec: string) => {

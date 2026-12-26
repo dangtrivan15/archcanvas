@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Package smoke test: installs the packed @archcanvas/react tarball into a scratch host and checks what a host would
 # meet. With no argument it builds and packs the package first; with one it tests that tarball (release.sh passes the
-# one it is about to ship). Needs network: the scratch host runs `npm install`.
+# one it is about to ship). Needs the npm cache (and network on a cold cache): the scratch host runs `npm ci`, then npm installs the tarball offline.
 #
 # Usage: bash test/package/smoke.sh [tarball]
 set -euo pipefail
@@ -15,7 +15,7 @@ step() { echo; echo "== $*"; }
 
 # The scratch host's registry dependencies are pinned in test/package/host/package.json and locked in its
 # package-lock.json, and are installed with `npm ci --ignore-scripts`: nothing new is resolved and no install script
-# runs. The tarball is then unpacked into node_modules/@archcanvas/react. When a pin moves, edit package.json and run
+# runs. npm then installs the tarball from disk (--offline, --no-save, --ignore-scripts). When a pin moves, edit package.json and run
 #   npm install --package-lock-only --ignore-scripts --prefix test/package/host
 # (newest vite 6.3.x; the newest @vitejs/plugin-react whose peer range includes Vite 6; the newest @types 19.2.x).
 # release.sh runs this on the release machine, so the host never sees a forge token.
@@ -60,7 +60,10 @@ for needle in "$REPO_ROOT" "$HOME"; do
     fail "the tarball carries a path from this machine: $needle"
   fi
 done
-echo "ok: exactly the expected files, no machine path"
+if grep -rlF 'process.env.NODE_ENV' "$TMP/unpacked" --include='*.js' >&2; then
+  fail "process.env.NODE_ENV remains in the bundle (see the files above); a host without that define would throw on import"
+fi
+echo "ok: exactly the expected files, no machine path, no process.env.NODE_ENV"
 
 # ─── 3. Host ─────────────────────────────────────────────────────────────
 step "Scratch host"
@@ -70,10 +73,10 @@ cp "$REPO_ROOT"/test/package/host/* "$HOST/"
 
 # ─── 4. Checks in the host ───────────────────────────────────────────────
 cd "$HOST"
-step "npm ci (locked, no install scripts), then unpack the tarball into node_modules"
+step "npm ci (locked, no install scripts), then npm installs the tarball (offline, no save)"
 npm ci --ignore-scripts --no-audit --no-fund
-mkdir -p node_modules/@archcanvas/react
-tar -xzf "$TARBALL" --strip-components=1 -C node_modules/@archcanvas/react
+npm install --no-save --offline --ignore-scripts --no-audit --no-fund "$TARBALL"
+[[ -f node_modules/@archcanvas/react/package.json ]] || fail "npm did not install @archcanvas/react into the host"
 
 step "tsc, moduleResolution bundler (skipLibCheck false)"
 npx tsc -p tsconfig.json || fail "the host does not typecheck under moduleResolution bundler"

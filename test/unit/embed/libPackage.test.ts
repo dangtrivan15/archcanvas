@@ -61,6 +61,11 @@ describe('declarationClosure', () => {
       declarationClosure((n) => (n === 'contract.d.ts' ? "import type { Node } from 'zod';" : files[n])),
     ).toThrow(/contract\.d\.ts.*zod/);
   });
+  it('throws, naming the file, on a triple-slash reference', () => {
+    expect(() =>
+      declarationClosure((n) => (n === 'contract.d.ts' ? '/// <reference types="node" />\nexport {};' : files[n])),
+    ).toThrow(/contract\.d\.ts.*triple-slash/);
+  });
   it('throws on a relative import that leaves the closure', () => {
     expect(() =>
       declarationClosure((n) => (n === 'contract.d.ts' ? "import type { N } from '../core/model';" : files[n])),
