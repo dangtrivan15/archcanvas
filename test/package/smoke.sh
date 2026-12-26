@@ -15,7 +15,7 @@ step() { echo; echo "== $*"; }
 
 # The scratch host's registry dependencies are pinned in test/package/host/package.json and locked in its
 # package-lock.json, and are installed with `npm ci --ignore-scripts`: nothing new is resolved and no install script
-# runs. npm then installs the tarball from disk (--offline, --no-save, --ignore-scripts). When a pin moves, edit package.json and run
+# runs. npm then installs the tarball from disk (--offline, --no-save, --legacy-peer-deps, --ignore-scripts). When a pin moves, edit package.json and run
 #   npm install --package-lock-only --ignore-scripts --prefix test/package/host
 # (newest vite 6.3.x; the newest @vitejs/plugin-react whose peer range includes Vite 6; the newest @types 19.2.x).
 # release.sh runs this on the release machine, so the host never sees a forge token.
@@ -75,7 +75,9 @@ cp "$REPO_ROOT"/test/package/host/* "$HOST/"
 cd "$HOST"
 step "npm ci (locked, no install scripts), then npm installs the tarball (offline, no save)"
 npm ci --ignore-scripts --no-audit --no-fund
-npm install --no-save --offline --ignore-scripts --no-audit --no-fund "$TARBALL"
+# --legacy-peer-deps: --offline gives npm no registry metadata to check the peers against, and npm 10 then fails
+# the peer range with ERESOLVE on a cold cache (npm 11 doesn't). The peers are installed above and proven by tsc and vite.
+npm install --no-save --offline --legacy-peer-deps --ignore-scripts --no-audit --no-fund "$TARBALL"
 [[ -f node_modules/@archcanvas/react/package.json ]] || fail "npm did not install @archcanvas/react into the host"
 
 step "tsc, moduleResolution bundler (skipLibCheck false)"
