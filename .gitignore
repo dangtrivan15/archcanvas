@@ -6,6 +6,7 @@ dist/
 release/
 dist-cli/
 dist-demo/
+dist-lib/
 
 # Environment
 .env

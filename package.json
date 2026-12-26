@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:demo": "vite build --config vite.config.demo.ts",
+    "build:lib": "vite build --config vite.config.lib.ts",
     "build:cli": "bun build --compile src-cli/index.ts --outfile dist-cli/archcanvas",
     "build:cli:all": "bun build --compile --target=bun-darwin-arm64 src-cli/index.ts --outfile dist-cli/archcanvas-darwin-arm64 && bun build --compile --target=bun-darwin-x64 src-cli/index.ts --outfile dist-cli/archcanvas-darwin-x64 && bun build --compile --target=bun-linux-x64 src-cli/index.ts --outfile dist-cli/archcanvas-linux-x64 && bun build --compile --target=bun-linux-arm64 src-cli/index.ts --outfile dist-cli/archcanvas-linux-arm64",
     "export:official": "bun scripts/export-official-nodedefs.ts",
