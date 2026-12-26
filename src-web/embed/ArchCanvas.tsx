@@ -53,16 +53,26 @@ function prepareShadow(host: HTMLElement) {
 function createGate(deliver: (event: ArchCanvasEvent) => void, show: (message: string) => void) {
   let released = false;
   const held: ArchCanvasEvent[] = [];
+  /** A host's handler that throws is the host's error: reported as an uncaught one, and the box goes on. */
+  const toHost = (event: ArchCanvasEvent) => {
+    try {
+      deliver(event);
+    } catch (error) {
+      if (typeof window.reportError === 'function') window.reportError(error);
+      else console.error("ArchCanvas: the host's onEvent threw", error);
+    }
+  };
   return {
     send(event: ArchCanvasEvent) {
       const failed = event.type === 'error' && (event.fatal || event.code === 'no-project' || event.code === 'load-failed');
       if (failed) show(event.message);
-      if (released || event.type === 'error') deliver(event);
+      if (released || event.type === 'error') toHost(event);
       else held.push(event);
     },
     release() {
-      // What the host's handlers send while the held events go out joins the end, so it hears them in order.
-      while (held.length > 0) deliver(held.shift()!);
+      // What the host's handlers send while the held events go out joins the end, so it hears them in order. A
+      // delivery never throws, so the flip below can't be skipped.
+      while (held.length > 0) toHost(held.shift()!);
       released = true;
     },
   };
@@ -354,12 +364,8 @@ class Stopped extends Component<
     console.error(message, error);
     // Inert first, as after any other fatal error, so a host that acts on `crashed` finds the handle doing nothing.
     this.props.onStop();
-    // A host's handler that throws here would go uncaught in the box's root, and React gives up a root's tree on that.
-    try {
-      this.props.send({ type: 'error', code: 'crashed', message, fatal: true });
-    } catch (hostError) {
-      console.error("ArchCanvas: the host's onEvent threw on crashed", hostError);
-    }
+    // `send` is the gate's: a host's handler that throws is reported there, never here.
+    this.props.send({ type: 'error', code: 'crashed', message, fatal: true });
   }
 
   render() {
