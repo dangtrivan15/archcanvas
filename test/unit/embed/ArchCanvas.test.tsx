@@ -30,6 +30,7 @@ import { createRoot, type Container } from 'react-dom/client';
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ArchCanvasProps, type ProjectFile } from '@/embed';
 import { createSession, useSession, type Session } from '@/session';
 import { createEmbedGuest, useGuest, type Guest } from '@/guest';
+import { FONT_FACES } from '@/lib/fonts';
 import { derivePalette } from '@/core/theme/derive';
 import { applyTokens } from '@/core/theme/applyTheme';
 import { Workbench } from '@/workbench/Workbench';
@@ -330,15 +331,18 @@ describe('(c) an early setFiles', () => {
 });
 
 describe('the page', () => {
-  it('a box adds the fonts at its first mount, and no box after it adds them again', async () => {
-    const added: unknown[] = [];
-    vi.stubGlobal('FontFace', class {});
-    Object.defineProperty(document, 'fonts', { configurable: true, value: { add: (face: unknown) => void added.push(face) } });
+  it('a box adds the fonts at its first mount, no box after it adds them again, and they stay in document.fonts once it is gone', async () => {
+    const held = new Set<{ family: string }>();
+    vi.stubGlobal('FontFace', class { constructor(public family: string) {} });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { add: (face: { family: string }) => void held.add(face), delete: (face: { family: string }) => held.delete(face) } });
     const first = mount();
-    expect(added).toHaveLength(3);
+    expect(held.size).toBe(3);
     first.unmount();
+    // The box's own teardown runs in a microtask: it has run by now, and the faces are all still held.
+    await afterUnmount();
+    expect([...held].map((face) => face.family).sort()).toEqual(FONT_FACES.map((face) => face.family).sort());
     const next = mount();
-    expect(added).toHaveLength(3);
+    expect(held.size).toBe(3);
     await shown(next.events);
   });
 

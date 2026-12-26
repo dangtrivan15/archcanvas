@@ -129,3 +129,19 @@ test("(e) a custom property the host's * and div rules set on the box's own elem
   }));
   expect(read).toEqual({ host: '#f0f', box: '4px' });
 });
+
+test("(f) the box fills the element it renders in: the shadow host and .ac-root measure the same as #box, within 1 px", async ({ page }) => {
+  await openDemo(page);
+  const [container, host, root] = await Promise.all([
+    box(page).boundingBox(),
+    box(page).locator('xpath=./div').boundingBox(),
+    box(page).locator('.ac-root').boundingBox(),
+  ]);
+  for (const rect of [host, root]) {
+    for (const side of ['x', 'y', 'width', 'height'] as const) {
+      expect(Math.abs(rect![side] - container![side]), side).toBeLessThanOrEqual(1);
+    }
+  }
+  expect(container!.width).toBeGreaterThan(100);
+  expect(container!.height).toBeGreaterThan(100);
+});
