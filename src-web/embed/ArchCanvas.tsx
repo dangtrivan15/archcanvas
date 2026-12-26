@@ -215,7 +215,8 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       taken.push({ undo: followLayoutSizing(parts.box) });
       taken.push({ undo: watchBoxWidth(guest) });
       // After the last step that can throw.
-      const root = createRoot(parts.app);
+      // A crash in the box's tree is logged here, once: `Stopped` shows it and tells the host.
+      const root = createRoot(parts.app, { onCaughtError: (error) => console.error(stoppedMessage(error), error) });
       taken.push({ undo: () => root.unmount(), withTree: true });
       currentRoot.current = root;
       live.current = controller;
@@ -345,7 +346,7 @@ function stoppedMessage(error: unknown): string {
 }
 
 /**
- * The box's tree, until it throws while rendering: then the stopped card in its place, the error logged, the box inert
+ * The box's tree, until it throws while rendering: then the stopped card in its place, the box inert
  * (`onStop`), and one fatal `crashed` sent. The box's root is its own, so no error in its tree reaches a host's error
  * boundary.
  */
@@ -361,7 +362,6 @@ class Stopped extends Component<
 
   componentDidCatch(error: unknown) {
     const message = stoppedMessage(error);
-    console.error(message, error);
     // Inert first, as after any other fatal error, so a host that acts on `crashed` finds the handle doing nothing.
     this.props.onStop();
     // `send` is the gate's: a host's handler that throws is reported there, never here.

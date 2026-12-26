@@ -1025,6 +1025,29 @@ describe('the box\'s own React root', () => {
     expect(events).toHaveLength(heard);
   });
 
+  it('a render error inside the box is logged once', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function Broken(): never {
+      throw new Error('the canvas broke');
+    }
+    besideWorkbench(<Broken />);
+    const events: ArchCanvasEvent[] = [];
+    const ref = createRef<ArchCanvasHandle>();
+    const { host } = mount({ ref, onEvent: (e) => void events.push(e) });
+    await waitFor(() => expect(ofType(events, 'error')).toHaveLength(1), WAIT);
+    await settle();
+
+    const stopped = 'ArchCanvas stopped: the canvas broke';
+    expect(logged.mock.calls.map((call) => call[0])).toEqual([stopped]);
+    expect(ofType(events, 'error')).toEqual([{ type: 'error', code: 'crashed', message: stopped, fatal: true }]);
+    expect(shadowOf(host).querySelector('[role="alert"]')?.textContent).toBe(stopped);
+    let revealed: boolean | undefined;
+    act(() => {
+      revealed = ref.current!.reveal('orders');
+    });
+    expect(revealed).toBe(false);
+  });
+
   it('(f) a host whose onEvent throws on crashed still gets the stopped card, and the host\'s error is reported', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const reported = vi.fn();
