@@ -3,14 +3,16 @@ import { ExportError } from './types';
 import { getCanvasBackground } from './domUtils';
 import { prepareExportClone } from './prepareExportClone';
 import { renderToSvgString } from './buildSvgString';
+import { fontFaceCss } from './embedFonts';
 
 /**
  * Export the ReactFlow viewport as an SVG image.
  *
  * Pre-processes the DOM before capture: clones the viewport, inlines all
  * computed styles (resolving CSS variables, color-mix(), Tailwind @layer),
- * materializes pseudo-elements, and embeds fonts as base64. Then wraps
- * the self-contained clone in a foreignObject SVG document. The clone is
+ * and materializes pseudo-elements. Then wraps the self-contained clone in a
+ * foreignObject SVG document that carries the fonts as base64 `@font-face`
+ * rules in its own markup. The clone is
  * measured in `container`, the guest's pop-up parent.
  */
 export async function exportSvg(session: Session, container: HTMLElement): Promise<Blob> {
@@ -25,6 +27,7 @@ export async function exportSvg(session: Session, container: HTMLElement): Promi
     );
   }
 
+  const fontCss = await fontFaceCss();
   const exportClone = await prepareExportClone(originalViewport, container);
 
   try {
@@ -32,6 +35,7 @@ export async function exportSvg(session: Session, container: HTMLElement): Promi
       width: exportClone.wrapper.clientWidth || originalViewport.scrollWidth,
       height: exportClone.wrapper.clientHeight || originalViewport.scrollHeight,
       backgroundColor: getCanvasBackground(session.view.canvasElement),
+      fontCss,
     });
 
     return new Blob([svgText], { type: 'image/svg+xml' });

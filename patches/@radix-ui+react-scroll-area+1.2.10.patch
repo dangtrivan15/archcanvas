@@ -1,0 +1,42 @@
+diff --git a/node_modules/@radix-ui/react-scroll-area/dist/index.js b/node_modules/@radix-ui/react-scroll-area/dist/index.js
+index 6e0a40d..a3138ab 100644
+--- a/node_modules/@radix-ui/react-scroll-area/dist/index.js
++++ b/node_modules/@radix-ui/react-scroll-area/dist/index.js
+@@ -141,15 +141,7 @@ var ScrollAreaViewport = React2.forwardRef(
+     const ref = React2.useRef(null);
+     const composedRefs = (0, import_react_compose_refs.useComposedRefs)(forwardedRef, ref, context.onViewportChange);
+     return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+-        "style",
+-        {
+-          dangerouslySetInnerHTML: {
+-            __html: `[data-radix-scroll-area-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-scroll-area-viewport]::-webkit-scrollbar{display:none}`
+-          },
+-          nonce
+-        }
+-      ),
++      /* ArchCanvas patch: no inline <style>; its two rules are in the app stylesheet, so a strict CSP needs no style-src 'unsafe-inline' */ null,
+       /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+         import_react_primitive.Primitive.div,
+         {
+diff --git a/node_modules/@radix-ui/react-scroll-area/dist/index.mjs b/node_modules/@radix-ui/react-scroll-area/dist/index.mjs
+index fac521d..6a87ffc 100644
+--- a/node_modules/@radix-ui/react-scroll-area/dist/index.mjs
++++ b/node_modules/@radix-ui/react-scroll-area/dist/index.mjs
+@@ -96,15 +96,7 @@ var ScrollAreaViewport = React2.forwardRef(
+     const ref = React2.useRef(null);
+     const composedRefs = useComposedRefs(forwardedRef, ref, context.onViewportChange);
+     return /* @__PURE__ */ jsxs(Fragment, { children: [
+-      /* @__PURE__ */ jsx(
+-        "style",
+-        {
+-          dangerouslySetInnerHTML: {
+-            __html: `[data-radix-scroll-area-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-scroll-area-viewport]::-webkit-scrollbar{display:none}`
+-          },
+-          nonce
+-        }
+-      ),
++      /* ArchCanvas patch: no inline <style>; its two rules are in the app stylesheet, so a strict CSP needs no style-src 'unsafe-inline' */ null,
+       /* @__PURE__ */ jsx(
+         Primitive.div,
+         {

@@ -343,3 +343,14 @@ body {
 .react-flow__background pattern circle {
   fill: var(--color-canvas-dot);
 }
+
+/* Radix ScrollArea's viewport used to render these two rules in an inline <style> of its own; ArchCanvas patches that
+   out (patches/@radix-ui+react-scroll-area+1.2.10.patch), so a page with a strict CSP needs no 'unsafe-inline'. */
+[data-radix-scroll-area-viewport] {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+[data-radix-scroll-area-viewport]::-webkit-scrollbar {
+  display: none;
+}

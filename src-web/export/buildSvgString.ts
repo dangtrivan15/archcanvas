@@ -17,6 +17,8 @@ export interface RenderOptions {
   height: number;
   /** Background colour (CSS value) */
   backgroundColor?: string;
+  /** `@font-face` rules the SVG carries in its own `<style>`, so they apply when the file is opened on its own */
+  fontCss?: string;
 }
 
 /**
@@ -29,7 +31,7 @@ export function buildSvgString(
   element: HTMLElement,
   options: RenderOptions,
 ): string {
-  const { width, height, backgroundColor } = options;
+  const { width, height, backgroundColor, fontCss } = options;
 
   // Sanitize url() references that would be unresolvable in foreignObject
   sanitizeUrlReferences(element);
@@ -43,8 +45,12 @@ export function buildSvgString(
     ? `<rect width="100%" height="100%" fill="${escapeXmlAttr(backgroundColor)}"/>`
     : '';
 
+  // A document-wide rule of the SVG document: it reaches the foreignObject's HTML too. Escaped as XML text, it reads back as written.
+  const fonts = fontCss ? `<defs><style>${escapeXmlText(fontCss)}</style></defs>` : '';
+
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`,
+    fonts,
     bgRect,
     `<foreignObject width="100%" height="100%">`,
     xhtml,
@@ -64,6 +70,11 @@ export function renderToSvgString(
   options: RenderOptions,
 ): string {
   return buildSvgString(element, options);
+}
+
+/** `text` as XML character data. */
+function escapeXmlText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function escapeXmlAttr(value: string): string {

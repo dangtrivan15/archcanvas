@@ -22,5 +22,5 @@
       "@archcanvas/react": ["./src-web/embed/index.ts"]
     }
   },
-  "include": ["src-web", "src-cli", "demo", "vite.config.ts", "vite.config.demo.ts", "vitest.config.ts"]
+  "include": ["src-web", "src-cli", "demo", "vite.config.ts", "vite.config.demo.ts", "vite.config.lib.ts", "vitest.config.ts"]
 }

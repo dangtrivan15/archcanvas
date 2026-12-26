@@ -30,6 +30,7 @@ import { createRoot, type Container } from 'react-dom/client';
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ArchCanvasProps, type ProjectFile } from '@/embed';
 import { createSession, useSession, type Session } from '@/session';
 import { createEmbedGuest, useGuest, type Guest } from '@/guest';
+import { FONT_FACES } from '@/lib/fonts';
 import { derivePalette } from '@/core/theme/derive';
 import { applyTokens } from '@/core/theme/applyTheme';
 import { Workbench } from '@/workbench/Workbench';
@@ -330,15 +331,18 @@ describe('(c) an early setFiles', () => {
 });
 
 describe('the page', () => {
-  it('a box adds the fonts at its first mount, and no box after it adds them again', async () => {
-    const added: unknown[] = [];
-    vi.stubGlobal('FontFace', class {});
-    Object.defineProperty(document, 'fonts', { configurable: true, value: { add: (face: unknown) => void added.push(face) } });
+  it('a box adds the fonts at its first mount, no box after it adds them again, and they stay in document.fonts once it is gone', async () => {
+    const held = new Set<{ family: string }>();
+    vi.stubGlobal('FontFace', class { constructor(public family: string) {} });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { add: (face: { family: string }) => void held.add(face), delete: (face: { family: string }) => held.delete(face) } });
     const first = mount();
-    expect(added).toHaveLength(3);
+    expect(held.size).toBe(3);
     first.unmount();
+    // The box's own teardown runs in a microtask: it has run by now, and the faces are all still held.
+    await afterUnmount();
+    expect([...held].map((face) => face.family).sort()).toEqual(FONT_FACES.map((face) => face.family).sort());
     const next = mount();
-    expect(added).toHaveLength(3);
+    expect(held.size).toBe(3);
     await shown(next.events);
   });
 
@@ -384,6 +388,35 @@ describe('a host re-render', () => {
 });
 
 describe('(d) one box per page', () => {
+  it('a second box whose host onEvent throws on one-per-page still shows the message, and the host tree survives', async () => {
+    const reported = vi.fn();
+    vi.stubGlobal('reportError', reported);
+    const first = mount();
+    await shown(first.events);
+    const hostError = new Error('the host broke on one-per-page');
+    const caught: unknown[] = [];
+    const { container } = render(
+      <Boundary onCatch={(error) => void caught.push(error)}>
+        <div data-testid="sibling" />
+        <ArchCanvas
+          contractVersion={1}
+          mode="view"
+          files={V1}
+          onEvent={() => {
+            throw hostError;
+          }}
+        />
+      </Boundary>,
+    );
+    const host = container.querySelector('[data-testid="sibling"]')!.nextElementSibling as HTMLElement;
+    await settle();
+    expect(caught).toEqual([]);
+    expect(container.querySelector('[data-testid="sibling"]')).not.toBeNull();
+    expect(shadowOf(host).querySelector('[role="alert"]')?.textContent).toBe(ONE_PER_PAGE);
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(reported).toHaveBeenCalledWith(hostError);
+  });
+
   it('a second box shows the message and sends one fatal one-per-page; the first is unaffected; a box after the first works', async () => {
     const first = mount();
     await shown(first.events);
@@ -611,18 +644,17 @@ describe('a mount that throws after the claim', () => {
   it('gives back the claim, the session, the guest and its listeners, and the shadow root, then rethrows; the next box mounts', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const removed = vi.spyOn(document, 'removeEventListener');
+    // The box's root can't be made: the last step that can throw, after the guest is made.
+    vi.mocked(createRoot).mockImplementationOnce(() => {
+      throw new Error('the root broke');
+    });
     const caught: unknown[] = [];
-    // The host's handler throws at the first event it hears: the bad colour, sent after the guest is made.
-    const onEvent = (e: ArchCanvasEvent) => {
-      caught.push(e);
-      throw new Error('the host broke');
-    };
     const { container } = render(
-      <Boundary>
-        <ArchCanvas contractVersion={1} mode="view" files={V1} theme={{ mode: 'light', palette: { border: 'nope' } }} onEvent={onEvent} />
+      <Boundary onCatch={(error) => void caught.push(error)}>
+        <ArchCanvas contractVersion={1} mode="view" files={V1} />
       </Boundary>,
     );
-    expect(caught).toHaveLength(1);
+    expect(caught).toEqual([expect.objectContaining({ message: 'the root broke' })]);
     expect(container.childNodes).toHaveLength(0);
     expect(sessions()).toHaveLength(1);
     expect(sessions()[0].disposed).toBe(true);
@@ -726,6 +758,57 @@ describe('a remount starts clean', () => {
     await shown(next.events);
     expect(useUiStore.getState().showExportDialog).toBe(false);
     expect(shadowOf(next.host).querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe("a host's onEvent that throws", () => {
+  it('a host onEvent that throws on ready never stops the box', async () => {
+    const reported = vi.fn();
+    vi.stubGlobal('reportError', reported);
+    const hostError = new Error('the host broke on ready');
+    const heard: string[] = [];
+    const { host } = mount({
+      onEvent: (e) => {
+        heard.push(e.type);
+        if (e.type === 'ready') throw hostError;
+      },
+    });
+    await waitFor(() => expect(heard).toContain('ready'), WAIT);
+    await settle();
+    expect(canvasIn(host)).not.toBeNull();
+    expect(shadowOf(host).querySelector('[role="alert"]')).toBeNull();
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(reported).toHaveBeenCalledWith(hostError);
+
+    const before = heard.length;
+    press(boxOf(host), 'j', { metaKey: true });
+    expect(heard.length).toBeGreaterThan(before);
+    expect(heard.at(-1)).toBe('settings');
+  });
+
+  it('a host onEvent that throws on one held event still hears the rest, in order', async () => {
+    const reported = vi.fn();
+    vi.stubGlobal('reportError', reported);
+    const heard: string[] = [];
+    let first = true;
+    const { host } = mount({
+      onEvent: (e) => {
+        heard.push(e.type);
+        if (first) {
+          first = false;
+          throw new Error('the host broke on the first');
+        }
+      },
+    });
+    // Two saves while the copy loads are held, then sent after the canvas mounts.
+    press(boxOf(host), 'j', { metaKey: true });
+    press(boxOf(host), 'j', { metaKey: true });
+    expect(heard).toEqual([]);
+    await waitFor(() => expect(heard).toContain('issues'), WAIT);
+    await settle();
+    expect(heard).toEqual(['settings', 'settings', 'ready', 'navigate', 'selection', 'issues']);
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(shadowOf(host).querySelector('[role="alert"]')).toBeNull();
   });
 });
 
@@ -899,16 +982,16 @@ describe('the box\'s own React root', () => {
       };
     });
     const caught: unknown[] = [];
-    // The host's handler throws at the first event it hears: the bad colour, sent after the guest is made.
-    const onEvent = () => {
-      throw new Error('the host broke');
-    };
+    // The box's root can't be made: the last step that can throw, after the guest is made.
+    vi.mocked(createRoot).mockImplementationOnce(() => {
+      throw new Error('the root broke');
+    });
     render(
       <Boundary onCatch={(error) => void caught.push(error)}>
-        <ArchCanvas contractVersion={1} mode="view" files={V1} theme={{ mode: 'light', palette: { border: 'nope' } }} onEvent={onEvent} />
+        <ArchCanvas contractVersion={1} mode="view" files={V1} />
       </Boundary>,
     );
-    expect(caught).toEqual([expect.objectContaining({ message: 'the host broke' })]);
+    expect(caught).toEqual([expect.objectContaining({ message: 'the root broke' })]);
     expect(sessions().map((s) => s.disposed)).toEqual([true]);
 
     const next = mount();
@@ -975,8 +1058,33 @@ describe('the box\'s own React root', () => {
     expect(events).toHaveLength(heard);
   });
 
-  it('(f) a host whose onEvent throws on crashed still gets the stopped card, and the box logs the host\'s error', async () => {
+  it('a render error inside the box is logged once', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function Broken(): never {
+      throw new Error('the canvas broke');
+    }
+    besideWorkbench(<Broken />);
+    const events: ArchCanvasEvent[] = [];
+    const ref = createRef<ArchCanvasHandle>();
+    const { host } = mount({ ref, onEvent: (e) => void events.push(e) });
+    await waitFor(() => expect(ofType(events, 'error')).toHaveLength(1), WAIT);
+    await settle();
+
+    const stopped = 'ArchCanvas stopped: the canvas broke';
+    expect(logged.mock.calls.map((call) => call[0])).toEqual([stopped]);
+    expect(ofType(events, 'error')).toEqual([{ type: 'error', code: 'crashed', message: stopped, fatal: true }]);
+    expect(shadowOf(host).querySelector('[role="alert"]')?.textContent).toBe(stopped);
+    let revealed: boolean | undefined;
+    act(() => {
+      revealed = ref.current!.reveal('orders');
+    });
+    expect(revealed).toBe(false);
+  });
+
+  it('(f) a host whose onEvent throws on crashed still gets the stopped card, and the host\'s error is reported', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reported = vi.fn();
+    vi.stubGlobal('reportError', reported);
     // What would go uncaught in the box's own root: there, React gives the tree up.
     const uncaught: unknown[] = [];
     const made = vi.mocked(createRoot).getMockImplementation()!;
@@ -1015,7 +1123,7 @@ describe('the box\'s own React root', () => {
     expect(uncaught).toEqual([]);
     expect(caught).toEqual([]);
     expect(shadowOf(host).querySelector('[role="alert"]')?.textContent).toBe('ArchCanvas stopped: the canvas broke');
-    expect(logged).toHaveBeenCalledWith("ArchCanvas: the host's onEvent threw on crashed", hostError);
+    expect(reported).toHaveBeenCalledWith(hostError);
   });
 });
 

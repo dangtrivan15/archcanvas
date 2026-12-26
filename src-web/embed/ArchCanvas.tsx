@@ -1,5 +1,6 @@
 // The component a React host renders: the workbench behind a shadow root, in the host's colours, over the contract
 // controller. Its own job is order and lifetime; the controller, the guest, the sheet and the palette do the rest.
+import { ZOD_JITLESS } from './zodJitless'; // first: zod reads its setting as each schema is built, at import
 import { Component, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import sheetText from '@/index.css?shadow';
@@ -15,6 +16,9 @@ import type { ArchCanvasEvent, ArchCanvasHandle, ArchCanvasProps } from './contr
 import { createContractController, type ContractController } from './controller';
 import { applyEmbedTheme, followLayoutSizing, type AppliedTheme } from './embedTheme';
 import { addFonts, claimPage } from './page';
+
+// A reference, so the import stays a value import: its module sets zod's mode, and the declaration files don't name it.
+void ZOD_JITLESS;
 
 const ONE_PER_PAGE = 'Only one ArchCanvas per page in this version';
 
@@ -48,7 +52,7 @@ function prepareShadow(host: HTMLElement) {
 
 /**
  * Holds every event but errors until the canvas has mounted, so `ready` means the project is on screen and the
- * handle acts. Errors go straight through, and those the box shows instead of a project are handed to `show`.
+ * handle acts. Errors go straight through, and those the box shows instead of a project are handed to `show`. `deliver` must not throw.
  */
 function createGate(deliver: (event: ArchCanvasEvent) => void, show: (message: string) => void) {
   let released = false;
@@ -61,7 +65,8 @@ function createGate(deliver: (event: ArchCanvasEvent) => void, show: (message: s
       else held.push(event);
     },
     release() {
-      // What the host's handlers send while the held events go out joins the end, so it hears them in order.
+      // What the host's handlers send while the held events go out joins the end, so it hears them in order. `deliver`
+      // never throws, so the flip below can't be skipped.
       while (held.length > 0) deliver(held.shift()!);
       released = true;
     },
@@ -155,7 +160,15 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
     const host = hostRef.current!;
     let silent = false;
     const emit = (event: ArchCanvasEvent) => {
-      if (!silent) latest.current.onEvent?.(event);
+      if (silent) return;
+      // Every event to the host goes through here. A handler that throws is the host's error: reported as an uncaught
+      // one, and the box goes on.
+      try {
+        latest.current.onEvent?.(event);
+      } catch (error) {
+        if (typeof window.reportError === 'function') window.reportError(error);
+        else console.error("ArchCanvas: the host's onEvent threw", error);
+      }
     };
 
     const release = claimPage();
@@ -205,7 +218,8 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
       taken.push({ undo: followLayoutSizing(parts.box) });
       taken.push({ undo: watchBoxWidth(guest) });
       // After the last step that can throw.
-      const root = createRoot(parts.app);
+      // A crash in the box's tree is logged here, once: `Stopped` shows it and tells the host.
+      const root = createRoot(parts.app, { onCaughtError: (error) => console.error(stoppedMessage(error), error) });
       taken.push({ undo: () => root.unmount(), withTree: true });
       currentRoot.current = root;
       live.current = controller;
@@ -335,7 +349,7 @@ function stoppedMessage(error: unknown): string {
 }
 
 /**
- * The box's tree, until it throws while rendering: then the stopped card in its place, the error logged, the box inert
+ * The box's tree, until it throws while rendering: then the stopped card in its place, the box inert
  * (`onStop`), and one fatal `crashed` sent. The box's root is its own, so no error in its tree reaches a host's error
  * boundary.
  */
@@ -351,15 +365,10 @@ class Stopped extends Component<
 
   componentDidCatch(error: unknown) {
     const message = stoppedMessage(error);
-    console.error(message, error);
     // Inert first, as after any other fatal error, so a host that acts on `crashed` finds the handle doing nothing.
     this.props.onStop();
-    // A host's handler that throws here would go uncaught in the box's root, and React gives up a root's tree on that.
-    try {
-      this.props.send({ type: 'error', code: 'crashed', message, fatal: true });
-    } catch (hostError) {
-      console.error("ArchCanvas: the host's onEvent threw on crashed", hostError);
-    }
+    // `send` is the gate's: a host's handler that throws is reported there, never here.
+    this.props.send({ type: 'error', code: 'crashed', message, fatal: true });
   }
 
   render() {

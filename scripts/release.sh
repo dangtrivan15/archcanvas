@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # ─── ArchCanvas Release Script ─────────────────────────────────────────
-# Bumps the version, builds the CLI binaries, and publishes them to GitHub
-# Releases (plus the carried desktop updater manifest, see LAST_DESKTOP_RELEASE).
+# Bumps the version, builds the CLI binaries and the @archcanvas/react package
+# tarball, and publishes them to GitHub Releases (plus the carried desktop
+# updater manifest, see LAST_DESKTOP_RELEASE).
 # Usable both locally and from CI.
 #
 # Usage: ./scripts/release.sh [--dry-run] <patch|minor|major>
@@ -88,7 +89,34 @@ CLI_BINARIES=(archcanvas-darwin-arm64 archcanvas-darwin-x64 archcanvas-linux-x64
 for bin in "${CLI_BINARIES[@]}"; do
   cp "dist-cli/$bin" "$RELEASE_DIR/$bin"
 done
-(cd "$RELEASE_DIR" && shasum -a 256 archcanvas-* > SHA256SUMS)
+
+# The @archcanvas/react package: packed into the release directory beside the
+# binaries, before the bump commit and the tag.
+echo "Building the @archcanvas/react package..."
+npm run build:lib
+npm pack ./dist-lib --pack-destination "$RELEASE_DIR"
+PACKAGE_TARBALL="archcanvas-react-$VERSION.tgz"
+[[ -f "$RELEASE_DIR/$PACKAGE_TARBALL" ]] || {
+  echo "Error: $RELEASE_DIR/$PACKAGE_TARBALL was not produced"
+  exit 1
+}
+
+# Every artifact is checksummed before the smoke test runs, and the sums are kept in
+# this shell's memory (no SHA256SUMS file exists yet), so nothing the smoke test runs
+# can rewrite them. The smoke test installs third-party packages (locked, no install
+# scripts) and runs on a copy of the tarball. Afterwards the artifacts must still
+# match, and only then is the published SHA256SUMS written from the saved sums.
+artifact_sums() { (cd "$RELEASE_DIR" && shasum -a 256 archcanvas-*); }
+EXPECTED_SUMS="$(artifact_sums)"
+SMOKE_DIR="$(mktemp -d)"
+cp "$RELEASE_DIR/$PACKAGE_TARBALL" "$SMOKE_DIR/$PACKAGE_TARBALL"
+bash test/package/smoke.sh "$SMOKE_DIR/$PACKAGE_TARBALL"
+rm -rf "$SMOKE_DIR"
+[[ "$(artifact_sums)" == "$EXPECTED_SUMS" ]] || {
+  echo "Error: a release artifact changed while the package smoke test ran"
+  exit 1
+}
+printf '%s\n' "$EXPECTED_SUMS" > "$RELEASE_DIR/SHA256SUMS"
 
 # ─── Commit version bump ─────────────────────────────────────────────
 # Skipped in dry-run mode — file changes are reverted at the end instead.
@@ -131,9 +159,20 @@ fi
 echo ""
 echo "═══ Publishing $TAG ═══"
 
+[[ "$(artifact_sums)" == "$EXPECTED_SUMS" ]] || {
+  echo "Error: a release artifact changed before the publish; nothing was pushed"
+  exit 1
+}
+
 git push origin HEAD
 git tag "$TAG"
 git push origin "$TAG"
+
+# Re-verify the artifacts right before the upload: nothing may have changed since the post-smoke check.
+[[ "$(artifact_sums)" == "$EXPECTED_SUMS" ]] || {
+  echo "Error: a release artifact changed before the upload; nothing was published"
+  exit 1
+}
 
 gh release create "$TAG" \
   --title "ArchCanvas $VERSION" \
@@ -143,7 +182,22 @@ gh release create "$TAG" \
   "$RELEASE_DIR"/archcanvas-darwin-x64 \
   "$RELEASE_DIR"/archcanvas-linux-x64 \
   "$RELEASE_DIR"/archcanvas-linux-arm64 \
+  "$RELEASE_DIR/$PACKAGE_TARBALL" \
   "$RELEASE_DIR"/SHA256SUMS
+
+# ─── Check the release URL serves the tarball ───────────────────────────
+# Downloads only (nothing is installed or run). The release has already shipped, so
+# a failure only warns.
+PACKAGE_URL="https://github.com/dangtrivan15/archcanvas/releases/download/$TAG/$PACKAGE_TARBALL"
+PACKAGE_SHA256="$(awk -v f="$PACKAGE_TARBALL" '$2 == f {print $1}' <<< "$EXPECTED_SUMS")"
+PACKAGE_CHECK_DIR="$(mktemp -d)"
+if curl -fsSL -o "$PACKAGE_CHECK_DIR/$PACKAGE_TARBALL" "$PACKAGE_URL" \
+    && [[ "$(shasum -a 256 "$PACKAGE_CHECK_DIR/$PACKAGE_TARBALL" | cut -d' ' -f1)" == "$PACKAGE_SHA256" ]]; then
+  echo "The release URL serves the tarball: $PACKAGE_URL"
+else
+  echo "Warning: the release URL did not serve the tarball that shipped: $PACKAGE_URL"
+fi
+rm -rf "$PACKAGE_CHECK_DIR"
 
 # ─── Trigger the Homebrew tap ───────────────────────────────────────────
 # The tap's schedule is disabled after 60 idle days and its main only accepts

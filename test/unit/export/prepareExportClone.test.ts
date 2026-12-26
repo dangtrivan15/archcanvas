@@ -9,14 +9,9 @@ vi.mock('@/export/materializePseudos', () => ({
   materializePseudos: vi.fn(),
 }));
 
-vi.mock('@/export/embedFonts', () => ({
-  embedFonts: vi.fn().mockResolvedValue(undefined),
-}));
-
 import { prepareExportClone } from '@/export/prepareExportClone';
 import { inlineStyles } from '@/export/inlineStyles';
 import { materializePseudos } from '@/export/materializePseudos';
-import { embedFonts } from '@/export/embedFonts';
 import { mountEmbedGuest } from '../../helpers/guest';
 
 describe('prepareExportClone', () => {
@@ -95,11 +90,12 @@ describe('prepareExportClone', () => {
     result.cleanup();
   });
 
-  it('calls embedFonts with the wrapper', async () => {
+  it('attaches no <style> to the document, in the wrapper or anywhere else: the fonts go in the SVG, not the page', async () => {
+    const before = document.querySelectorAll('style').length;
     const result = await prepareExportClone(viewport, document.body);
 
-    expect(embedFonts).toHaveBeenCalledTimes(1);
-    expect(embedFonts).toHaveBeenCalledWith(result.wrapper);
+    expect(result.wrapper.querySelector('style')).toBeNull();
+    expect(document.querySelectorAll('style')).toHaveLength(before);
 
     result.cleanup();
   });

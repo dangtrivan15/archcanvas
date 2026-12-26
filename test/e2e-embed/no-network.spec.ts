@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { openDemo, settledTransform } from './helpers';
@@ -59,6 +59,15 @@ test('browsing the box requests only the bundle\'s own files, and registers no s
   await box.getByTestId('breadcrumb').getByRole('button', { name: 'Root' }).click();
   await expect(box.getByTestId('breadcrumb')).not.toContainText('Orders');
   await expect(box.locator('.react-flow__node[data-id="web"]')).toBeVisible();
+  // The box refocuses itself two frames after the Root button turns to text; a slow runner can press before that.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const host = document.querySelector('#box > div');
+        return document.activeElement === host && !!host?.shadowRoot?.activeElement?.closest('.ac-root');
+      }),
+    )
+    .toBe(true);
   await page.keyboard.press('Meta+k');
   const palette = box.getByPlaceholder(/Type a command or search/);
   await expect(palette).toBeVisible();
@@ -94,8 +103,16 @@ test('exporting an SVG from the box embeds the bundle\'s own font files, never t
   await expect(dialog.getByRole('button', { name: 'SVG' })).toHaveAttribute('aria-pressed', 'true');
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-  expect((await download).suggestedFilename()).toBe('Demo_Shop.svg');
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe('Demo_Shop.svg');
   await expect(dialog).toHaveCount(0);
+
+  // The exported file carries the box's three faces as data: sources, in the box's two families.
+  const svg = readFileSync((await saved.path())!, 'utf8');
+  expect(svg.match(/@font-face/g)).toHaveLength(3);
+  expect(svg).toContain('ArchCanvas Inter');
+  expect(svg).toContain('ArchCanvas Monaspace Argon');
+  expect(svg.match(/url\('data:font\/woff2;base64,/g)).toHaveLength(3);
 
   const paths = requests.filter(({ url }) => url.startsWith(`${ORIGIN}/`)).map(({ url }) => new URL(url).pathname);
   expect(paths.filter((p) => p.includes('/fonts/') && !p.startsWith('/assets/'))).toEqual([]);
