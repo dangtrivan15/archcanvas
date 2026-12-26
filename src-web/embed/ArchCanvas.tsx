@@ -1,5 +1,6 @@
 // The component a React host renders: the workbench behind a shadow root, in the host's colours, over the contract
 // controller. Its own job is order and lifetime; the controller, the guest, the sheet and the palette do the rest.
+import { ZOD_JITLESS } from './zodJitless'; // first: zod reads its setting as each schema is built, at import
 import { Component, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import sheetText from '@/index.css?shadow';
@@ -15,6 +16,9 @@ import type { ArchCanvasEvent, ArchCanvasHandle, ArchCanvasProps } from './contr
 import { createContractController, type ContractController } from './controller';
 import { applyEmbedTheme, followLayoutSizing, type AppliedTheme } from './embedTheme';
 import { addFonts, claimPage } from './page';
+
+// A reference, so the import stays a value import: its module sets zod's mode, and the declaration files don't name it.
+void ZOD_JITLESS;
 
 const ONE_PER_PAGE = 'Only one ArchCanvas per page in this version';
 
