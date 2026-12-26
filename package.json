@@ -1,7 +1,7 @@
 {
   "name": "archcanvas",
   "private": true,
-  "version": "0.34.4",
+  "version": "0.35.0",
   "type": "module",
   "scripts": {
     "postinstall": "patch-package --error-on-fail",
