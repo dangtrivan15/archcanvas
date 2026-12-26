@@ -90,8 +90,8 @@ for bin in "${CLI_BINARIES[@]}"; do
   cp "dist-cli/$bin" "$RELEASE_DIR/$bin"
 done
 
-# The @archcanvas/react package: packed here, smoke-tested as the exact file that
-# ships (checked by checksum), all before the bump commit and the tag.
+# The @archcanvas/react package: packed into the release directory beside the
+# binaries, before the bump commit and the tag.
 echo "Building the @archcanvas/react package..."
 npm run build:lib
 npm pack ./dist-lib --pack-destination "$RELEASE_DIR"
@@ -100,16 +100,20 @@ PACKAGE_TARBALL="archcanvas-react-$VERSION.tgz"
   echo "Error: $RELEASE_DIR/$PACKAGE_TARBALL was not produced"
   exit 1
 }
-# The smoke test installs third-party packages (locked, no install scripts). Whatever
-# happens there, the file it tested must be the file that ships: compare checksums.
-PACKAGE_SHA256="$(shasum -a 256 "$RELEASE_DIR/$PACKAGE_TARBALL" | cut -d' ' -f1)"
-bash test/package/smoke.sh "$RELEASE_DIR/$PACKAGE_TARBALL"
-[[ "$(shasum -a 256 "$RELEASE_DIR/$PACKAGE_TARBALL" | cut -d' ' -f1)" == "$PACKAGE_SHA256" ]] || {
-  echo "Error: $RELEASE_DIR/$PACKAGE_TARBALL changed while the smoke test ran"
+
+# Every artifact is checksummed before the smoke test runs. The smoke test installs
+# third-party packages (locked, no install scripts) and runs on a copy of the tarball,
+# so whatever happens there, these checksums must still hold afterwards. This
+# SHA256SUMS is the one published.
+(cd "$RELEASE_DIR" && shasum -a 256 archcanvas-* > SHA256SUMS)
+SMOKE_DIR="$(mktemp -d)"
+cp "$RELEASE_DIR/$PACKAGE_TARBALL" "$SMOKE_DIR/$PACKAGE_TARBALL"
+bash test/package/smoke.sh "$SMOKE_DIR/$PACKAGE_TARBALL"
+rm -rf "$SMOKE_DIR"
+(cd "$RELEASE_DIR" && shasum -a 256 -c SHA256SUMS) || {
+  echo "Error: a release artifact changed while the package smoke test ran"
   exit 1
 }
-
-(cd "$RELEASE_DIR" && shasum -a 256 archcanvas-* > SHA256SUMS)
 
 # ─── Commit version bump ─────────────────────────────────────────────
 # Skipped in dry-run mode — file changes are reverted at the end instead.
@@ -171,6 +175,7 @@ gh release create "$TAG" \
 # Downloads only (nothing is installed or run). The release has already shipped, so
 # a failure only warns.
 PACKAGE_URL="https://github.com/dangtrivan15/archcanvas/releases/download/$TAG/$PACKAGE_TARBALL"
+PACKAGE_SHA256="$(grep -F " $PACKAGE_TARBALL" "$RELEASE_DIR/SHA256SUMS" | cut -d' ' -f1)"
 PACKAGE_CHECK_DIR="$(mktemp -d)"
 if curl -fsSL -o "$PACKAGE_CHECK_DIR/$PACKAGE_TARBALL" "$PACKAGE_URL" \
     && [[ "$(shasum -a 256 "$PACKAGE_CHECK_DIR/$PACKAGE_TARBALL" | cut -d' ' -f1)" == "$PACKAGE_SHA256" ]]; then
