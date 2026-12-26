@@ -101,19 +101,22 @@ PACKAGE_TARBALL="archcanvas-react-$VERSION.tgz"
   exit 1
 }
 
-# Every artifact is checksummed before the smoke test runs. The smoke test installs
-# third-party packages (locked, no install scripts) and runs on a copy of the tarball,
-# so whatever happens there, these checksums must still hold afterwards. This
-# SHA256SUMS is the one published.
-(cd "$RELEASE_DIR" && shasum -a 256 archcanvas-* > SHA256SUMS)
+# Every artifact is checksummed before the smoke test runs, and the sums are kept in
+# this shell's memory (no SHA256SUMS file exists yet), so nothing the smoke test runs
+# can rewrite them. The smoke test installs third-party packages (locked, no install
+# scripts) and runs on a copy of the tarball. Afterwards the artifacts must still
+# match, and only then is the published SHA256SUMS written from the saved sums.
+artifact_sums() { (cd "$RELEASE_DIR" && shasum -a 256 archcanvas-*); }
+EXPECTED_SUMS="$(artifact_sums)"
 SMOKE_DIR="$(mktemp -d)"
 cp "$RELEASE_DIR/$PACKAGE_TARBALL" "$SMOKE_DIR/$PACKAGE_TARBALL"
 bash test/package/smoke.sh "$SMOKE_DIR/$PACKAGE_TARBALL"
 rm -rf "$SMOKE_DIR"
-(cd "$RELEASE_DIR" && shasum -a 256 -c SHA256SUMS) || {
+[[ "$(artifact_sums)" == "$EXPECTED_SUMS" ]] || {
   echo "Error: a release artifact changed while the package smoke test ran"
   exit 1
 }
+printf '%s\n' "$EXPECTED_SUMS" > "$RELEASE_DIR/SHA256SUMS"
 
 # ─── Commit version bump ─────────────────────────────────────────────
 # Skipped in dry-run mode — file changes are reverted at the end instead.
@@ -175,7 +178,7 @@ gh release create "$TAG" \
 # Downloads only (nothing is installed or run). The release has already shipped, so
 # a failure only warns.
 PACKAGE_URL="https://github.com/dangtrivan15/archcanvas/releases/download/$TAG/$PACKAGE_TARBALL"
-PACKAGE_SHA256="$(grep -F " $PACKAGE_TARBALL" "$RELEASE_DIR/SHA256SUMS" | cut -d' ' -f1)"
+PACKAGE_SHA256="$(awk -v f="$PACKAGE_TARBALL" '$2 == f {print $1}' <<< "$EXPECTED_SUMS")"
 PACKAGE_CHECK_DIR="$(mktemp -d)"
 if curl -fsSL -o "$PACKAGE_CHECK_DIR/$PACKAGE_TARBALL" "$PACKAGE_URL" \
     && [[ "$(shasum -a 256 "$PACKAGE_CHECK_DIR/$PACKAGE_TARBALL" | cut -d' ' -f1)" == "$PACKAGE_SHA256" ]]; then
