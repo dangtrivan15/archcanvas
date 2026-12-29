@@ -58,7 +58,8 @@ export function mergeTarget(
   return stackId ? { boxId, stackId } : undefined;
 }
 
-const labelOf = (nodes: readonly Node[], id: string): string => {
+/** What a job dialog calls node `id`: its display name, else its id. */
+export const labelOf = (nodes: readonly Node[], id: string): string => {
   const n = nodes.find((node) => node.id === id);
   return (n && 'displayName' in n && n.displayName) || id;
 };

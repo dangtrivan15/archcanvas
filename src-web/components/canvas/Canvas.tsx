@@ -44,7 +44,7 @@ import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
 import { useSessionView } from './hooks/useSessionView';
 import { useSession, registerCanvasCommands } from '@/session';
-import { deepActiveElement, elementAt, eventOrigin, isFocusLost } from '@/guest/dom';
+import { deepActiveElement, elementAt, elementsAt, eventOrigin, isFocusLost } from '@/guest/dom';
 import { useGuestActive } from '@/guest';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
@@ -60,7 +60,11 @@ import { hasNodeType } from '@/types/schema';
 import { getFrameModel } from '@/store/frameModel';
 import { commitDrop, describeChanges, dropOutcome, movedBy, noteWrite } from '@/store/frameWrites';
 import { mergeAsk, mergeTarget, stackAt, stackDropOf, type StackDrop } from '@/store/mergeDrop';
+import { jobDropAsk } from '@/store/jobDrop';
 import type { JobAsk } from '@/store/jobDialogStore';
+import type { JobDrag } from '@/store/canvasStore';
+import { jobDropTargetOf, useJobDrag } from './hooks/useJobDrag';
+import { JobDragGhost } from './JobDragGhost';
 import { frameMemberIds } from '@/core/frames/model';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
 import { ZoneMoveDialog } from './ZoneMoveDialog';
@@ -694,6 +698,18 @@ export function Canvas() {
     onDragStop();
   }, [onDragStop, session]);
 
+  // A job dragged off its group and let go at `at` (window coordinates): over another node it may
+  // move there, over the empty canvas it may become its own box, placed where it was let go.
+  const finishJobDrop = useCallback((drag: JobDrag, at: Point) => {
+    const root = canvasRootRef.current;
+    const target = root && jobDropTargetOf(elementsAt(root, at.x, at.y), root.querySelector('.react-flow'));
+    if (!target) return;
+    const canvasId = session.navigation.getState().currentCanvasId;
+    const ask = jobDropAsk(session, canvasId, drag, target, reactFlow.screenToFlowPosition(at));
+    if (ask) void finishJobEdit(canvasId, ask);
+  }, [finishJobEdit, reactFlow, session]);
+  useJobDrag(finishJobDrop);
+
   const onMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
     clearTimeout(moveSettleTimer.current);
     setCanvasBusy('viewportMoving', false);
@@ -1080,6 +1096,7 @@ export function Canvas() {
 
       <ZoneMoveDialog />
       <JobDialog />
+      <JobDragGhost />
     </div>
   );
 }

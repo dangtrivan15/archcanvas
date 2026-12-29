@@ -346,6 +346,27 @@ describe('canvasStore', () => {
       expect(session.canvas.getState().highlightedEdgeIds).toEqual([]);
     });
   });
+
+  // --- jobDrag ---
+
+  describe('jobDrag', () => {
+    it('follows the pointer from its start until it ends', () => {
+      const canvas = () => session.canvas.getState();
+      expect(canvas().jobDrag).toBeNull();
+      canvas().startJobDrag({ nodeId: 'node-a', job: 'cache', x: 10, y: 20 });
+      expect(canvas().jobDrag).toEqual({ nodeId: 'node-a', job: 'cache', x: 10, y: 20 });
+      canvas().moveJobDrag(30, 40);
+      expect(canvas().jobDrag).toEqual({ nodeId: 'node-a', job: 'cache', x: 30, y: 40 });
+      canvas().endJobDrag();
+      expect(canvas().jobDrag).toBeNull();
+    });
+
+    it('a move with no drag going starts none', () => {
+      session.canvas.getState().moveJobDrag(30, 40);
+      expect(session.canvas.getState().jobDrag).toBeNull();
+    });
+  });
+
   it('a throw inside a batched operation still closes the batch', () => {
     session.canvas.getState().selectNodes(['node-a']);
     const removeNode = vi.spyOn(session.graph.getState(), 'removeNode').mockImplementation(() => {

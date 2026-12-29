@@ -31,6 +31,11 @@ export function elementAt(el: Element, x: number, y: number): Element | null {
   return (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
 }
 
+/** Every element at a point, topmost first, asked of the root `el` lives in, as `elementAt` asks. */
+export function elementsAt(el: Element, x: number, y: number): Element[] {
+  return (el.getRootNode() as Document | ShadowRoot).elementsFromPoint(x, y);
+}
+
 /** Focus is where typing edits text: there, ⌘ shortcuts (⌘Z, ⌘C, ⌘V, ⌘A) act on the text too. */
 export function isTextEntry(el: Element | null): boolean {
   return (

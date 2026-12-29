@@ -76,6 +76,14 @@ async function createCopies(session: Session, canvasId: string, nodes: Node[], e
 
 export type ZoomTier = 'far' | 'medium' | 'close';
 
+/** A job being dragged off its group on node `nodeId`, and where the pointer is, in window coordinates. */
+export interface JobDrag {
+  nodeId: string;
+  job: string;
+  x: number;
+  y: number;
+}
+
 /** Convert a raw zoom level to one of the three display density tiers. */
 export function zoomToTier(zoom: number): ZoomTier {
   if (zoom < 0.4) return 'far';
@@ -95,6 +103,8 @@ export interface CanvasStoreState {
   writeError: string | null;
   /** The node a box being dragged would be merged into if dropped now; null when there is none. */
   jobDropTargetId: string | null;
+  /** The job being dragged off its group; null when none is. */
+  jobDrag: JobDrag | null;
 
   selectNodes(ids: string[]): void;
   selectEdge(edge: EdgeRef): void;
@@ -113,6 +123,10 @@ export interface CanvasStoreState {
   setLayoutError(error: string | null): void;
   setWriteError(error: string | null): void;
   setJobDropTarget(id: string | null): void;
+  startJobDrag(drag: JobDrag): void;
+  /** The pointer of the job drag going on is at `x`, `y`; with none going on, nothing happens. */
+  moveJobDrag(x: number, y: number): void;
+  endJobDrag(): void;
 }
 
 /** The selection, draft edge and highlights of one open project, and its canvas edit actions. */
@@ -145,6 +159,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
     layoutError: null,
     writeError: null,
     jobDropTargetId: null,
+    jobDrag: null,
 
     selectNodes(ids) {
       set({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() });
@@ -302,6 +317,19 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
 
     setJobDropTarget(id) {
       if (get().jobDropTargetId !== id) set({ jobDropTargetId: id });
+    },
+
+    startJobDrag(drag) {
+      set({ jobDrag: { ...drag } });
+    },
+
+    moveJobDrag(x, y) {
+      const drag = get().jobDrag;
+      if (drag && (drag.x !== x || drag.y !== y)) set({ jobDrag: { ...drag, x, y } });
+    },
+
+    endJobDrag() {
+      if (get().jobDrag !== null) set({ jobDrag: null });
     },
   }));
   return store;

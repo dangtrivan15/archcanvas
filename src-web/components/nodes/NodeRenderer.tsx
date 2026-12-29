@@ -212,7 +212,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
         </DiffTooltip>
       )}
 
-      {hasGroups && <JobGroups groups={jobGroups} />}
+      {hasGroups && <JobGroups nodeId={node.id} groups={jobGroups} />}
 
       <PortHandles type="source" ports={sideOutbound} defaultHandle={!hasGroups} />
     </div>

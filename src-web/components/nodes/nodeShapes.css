@@ -1005,3 +1005,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A label that drags its job off the node. */
+.arch-node-job-label[data-draggable="true"] {
+  cursor: grab;
+}
