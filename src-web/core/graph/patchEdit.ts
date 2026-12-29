@@ -304,15 +304,26 @@ export function patchCheckNewId(ctx: PatchCtx, id: string): EngineResult | null 
 
 // --- Jobs ---
 
-/** The nodes a job edit changes. */
-const jobEditNodes = (edit: JobEdit): string[] => [edit.boxId, edit.stackId];
+/** The existing nodes a job edit changes. */
+function jobEditNodes(edit: JobEdit): string[] {
+  switch (edit.kind) {
+    case 'merge':
+      return [edit.boxId, edit.stackId];
+    case 'move':
+      return [edit.fromId, edit.toId];
+    case 'split':
+    case 'rename':
+      return [edit.nodeId];
+  }
+}
 
 /**
  * A job edit on nodes this project added, made on their `add: true` entries.
  * Such a node has only edges the project added, since a base can't name it, so no
  * base entry changes. A base node's jobs and arrows live in the base, and the edit
- * is refused. With no registry loaded no type implements anything, so a merge is
- * refused as `JOB_NOT_IMPLEMENTED`.
+ * is refused. A split's new box is an addition, and its id is checked against the
+ * base's nodes too. With no registry loaded no type implements anything, so a
+ * merge or a move is refused as `JOB_NOT_IMPLEMENTED`.
  */
 export function patchJobEdit(ctx: PatchCtx, edit: JobEdit): EngineResult {
   for (const id of jobEditNodes(edit)) {
@@ -320,7 +331,8 @@ export function patchJobEdit(ctx: PatchCtx, edit: JobEdit): EngineResult {
     if (nodeOrigin(ctx.combined, id) !== 'added') return { ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: id } };
   }
   const registry = ctx.registry ?? createRegistry(new Map(), new Map()).registry;
-  return applyJobEdit(ctx.patch, edit, registry, { patchFile: true });
+  const result = applyJobEdit(ctx.patch, edit, registry, { patchFile: true });
+  return result.ok && edit.kind === 'split' ? (patchCheckNewId(ctx, edit.newId) ?? result) : result;
 }
 
 // --- Edges ---

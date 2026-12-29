@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { enablePatches, applyPatches } from 'immer';
-import type { Canvas, Edge, InlineNode, Node, NodeJob } from '@/types';
+import type { Canvas, Edge, InlineNode, Node, NodeJob, Position } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
 import {
   applyJobEdit,
   isUnusedJob,
   mergePreview,
   mergeRefusal,
+  movePreview,
   proposeJobName,
+  proposeNodeId,
   type JobEdit,
 } from '@/core/graph/jobEdits';
 import { stackRegistry } from '../../../helpers/stackTypes';
@@ -306,5 +308,323 @@ describe('proposeJobName', () => {
   ];
   it.each(cases)('proposeJobName(%j, %j) is %j', (id, taken, expected) => {
     expect(proposeJobName(id, taken)).toBe(expected);
+  });
+});
+
+// --- Move, split and rename ---
+
+/** A job with every content field set. */
+const DB_JOB: NodeJob = {
+  type: 'data/database',
+  name: 'database',
+  displayName: 'Orders DB',
+  description: 'Orders and payments',
+  args: { engine: 'PostgreSQL', replicas: 1 },
+  notes: [NOTE],
+  codeRefs: ['src/db'],
+};
+const PG_TWO: InlineNode = { id: 'pg', type: 'test-stack/server', jobs: [DB_JOB, VEC_JOB] };
+/** A second stack with an unused default job. */
+const PG2: InlineNode = { ...PG, id: 'pg2' };
+/** pg with one job, which its jobless arrows reach. */
+const PG_ONE: InlineNode = { ...PG_TWO, jobs: [DB_JOB] };
+
+const READS: Edge = {
+  from: { node: 'svc', port: 'http-out' },
+  to: { node: 'pg', job: 'database', port: 'query-in' },
+  protocol: 'SQL',
+  label: 'reads',
+};
+const REPLICATES: Edge = { from: { node: 'pg', job: 'database', port: 'replication-out' }, to: { node: 'search' } };
+const SEARCHES: Edge = { from: { node: 'search' }, to: { node: 'pg', job: 'embeddings' } };
+const BACKUP: Edge = { from: { node: 'pg', port: 'backup-out' }, to: { node: 'svc' } };
+
+/** svc and search; pg doing two jobs, inside zone vpc; pg2 with an unused default job. */
+function stacks(extra: { nodes?: Node[]; edges?: Edge[]; pg?: Node; pg2?: Node } = {}): Canvas {
+  return {
+    nodes: [
+      { id: 'svc', type: 'compute/service' },
+      { id: 'search', type: 'compute/service' },
+      extra.pg ?? PG_TWO,
+      extra.pg2 ?? PG2,
+      { id: 'vpc', type: 'zone/network', contains: ['pg'] },
+      ...(extra.nodes ?? []),
+    ],
+    edges: extra.edges ?? [],
+  };
+}
+
+const move = (name = 'database', toId = 'pg2', job = 'database', fromId = 'pg'): JobEdit => ({ kind: 'move', fromId, job, toId, name });
+const split = (newId = 'orders-db', position?: Position, job = 'database', nodeId = 'pg'): JobEdit => ({
+  kind: 'split',
+  nodeId,
+  job,
+  newId,
+  ...(position ? { position } : {}),
+});
+const rename = (name: string, job = 'database', nodeId = 'pg'): JobEdit => ({ kind: 'rename', nodeId, job, name });
+
+describe('applyJobEdit: move', () => {
+  it("move re-points the job's arrows; only node and, when renamed, job change; ports stay", () => {
+    const input = stacks({ edges: [READS, REPLICATES, SEARCHES, BACKUP] });
+    const out = data(applyJobEdit(input, move('orders'), reg));
+    expect(out.edges).toStrictEqual([
+      {
+        from: { node: 'svc', port: 'http-out' },
+        to: { node: 'pg2', job: 'orders', port: 'query-in' },
+        protocol: 'SQL',
+        label: 'reads',
+      },
+      { from: { node: 'pg2', job: 'orders', port: 'replication-out' }, to: { node: 'search' } },
+      SEARCHES,
+      BACKUP,
+    ]);
+    expect(jobsOn(out, 'pg')).toEqual([VEC_JOB]);
+    expect(jobsOn(out, 'pg2')).toEqual([{ ...DB_JOB, name: 'orders' }]);
+
+    const kept = data(applyJobEdit(input, move('database'), reg));
+    expect(kept.edges![0].to).toStrictEqual({ node: 'pg2', job: 'database', port: 'query-in' });
+  });
+
+  it('moving the only job of a node re-points its jobless arrows and names the job on them', () => {
+    const edges: Edge[] = [
+      { from: { node: 'svc' }, to: { node: 'pg' } },
+      { from: { node: 'search' }, to: { node: 'pg', port: 'query-in' } },
+      BACKUP,
+      { from: { node: 'search' }, to: { node: 'pg2' } },
+    ];
+    // pg2 does one other job, which its jobless arrow reaches: it gains a second job.
+    const out = data(applyJobEdit(stacks({ pg: PG_ONE, pg2: { ...PG2, jobs: [VEC_JOB] }, edges }), move(), reg));
+    expect(out.edges).toStrictEqual([
+      { from: { node: 'svc' }, to: { node: 'pg2', job: 'database' } },
+      { from: { node: 'search' }, to: { node: 'pg2', port: 'query-in', job: 'database' } },
+      BACKUP,
+      { from: { node: 'search' }, to: { node: 'pg2', job: 'embeddings' } },
+    ]);
+    expect(nodeOf(out, 'pg')).toStrictEqual({ id: 'pg', type: 'test-stack/server' });
+    expect(jobsOn(out, 'pg2')).toEqual([VEC_JOB, DB_JOB]);
+  });
+
+  it('move refuses a target that does not implement the job type', () => {
+    expect(applyJobEdit(stacks(), move('database', 'svc'), reg)).toEqual({
+      ok: false,
+      error: { code: 'JOB_NOT_IMPLEMENTED', nodeId: 'svc', type: 'data/database' },
+    });
+  });
+
+  const refusals: [string, Canvas, JobEdit, unknown][] = [
+    ['a missing node', stacks(), move('x', 'pg2', 'database', 'nope'), { code: 'NODE_NOT_FOUND', nodeId: 'nope' }],
+    ['a missing target', stacks(), move('x', 'nope'), { code: 'NODE_NOT_FOUND', nodeId: 'nope' }],
+    ['a job not there', stacks(), move('x', 'pg2', 'nope'), { code: 'JOB_NOT_FOUND', nodeId: 'pg', job: 'nope' }],
+    ['the same node', stacks(), move('x', 'pg'), { code: 'JOB_MERGE_REFUSED', nodeId: 'pg', reason: 'same-node' }],
+    ['a name invalid', stacks(), move('Orders DB'), { code: 'JOB_NAME_INVALID', job: 'Orders DB' }],
+    [
+      'a name taken by a default job in use',
+      stacks({ edges: [{ from: { node: 'svc' }, to: { node: 'pg2' } }] }),
+      move('database'),
+      { code: 'JOB_NAME_TAKEN', nodeId: 'pg2', job: 'database' },
+    ],
+  ];
+
+  it.each(refusals)('move refuses %s', (_name, input, edit, error) => {
+    expect(applyJobEdit(input, edit, reg)).toEqual({ ok: false, error });
+  });
+
+  it("move drops the arrows between the job and the target, and keeps the node's other arrows to it", () => {
+    const jobToPg2: Edge = { from: { node: 'pg', job: 'database' }, to: { node: 'pg2' } };
+    const vecToPg2: Edge = { from: { node: 'pg', job: 'embeddings' }, to: { node: 'pg2' } };
+    const out = data(applyJobEdit(stacks({ edges: [jobToPg2, vecToPg2] }), move('orders'), reg));
+    // vecToPg2 uses pg2's default job, so it stays, and pg2 now has two jobs.
+    expect(out.edges).toStrictEqual([{ from: { node: 'pg', job: 'embeddings' }, to: { node: 'pg2', job: 'database' } }]);
+    expect(jobsOn(out, 'pg2').map((j) => j.name)).toEqual(['database', 'orders']);
+  });
+
+  it("move pins no arrow when the target had two jobs, and the job takes the replaced default's place", () => {
+    const searchToPg2: Edge = { from: { node: 'search' }, to: { node: 'pg2' } };
+    const out = data(applyJobEdit(stacks({ pg2: { ...TWO_JOBS, id: 'pg2' }, edges: [searchToPg2] }), move('orders'), reg));
+    expect(out.edges).toStrictEqual([searchToPg2]);
+    expect(jobsOn(out, 'pg2')).toEqual([{ ...DB_JOB, name: 'orders' }, VEC_JOB]);
+  });
+});
+
+describe('movePreview', () => {
+  it("movePreview refuses a target that can't do the job, and reports a default job it would replace", () => {
+    expect(movePreview(stacks(), 'pg', 'database', 'svc', reg)).toEqual({
+      taken: [],
+      refusal: { code: 'JOB_NOT_IMPLEMENTED', nodeId: 'svc', type: 'data/database' },
+    });
+    expect(movePreview(stacks(), 'pg', 'database', 'pg2', reg)).toEqual({ taken: [], replaces: 'database' });
+  });
+
+  it('counts only the arrows the move keeps as a use of the default job', () => {
+    const jobToPg2: Edge = { from: { node: 'pg', job: 'database' }, to: { node: 'pg2' } };
+    const vecToPg2: Edge = { from: { node: 'pg', job: 'embeddings' }, to: { node: 'pg2' } };
+    expect(movePreview(stacks({ edges: [jobToPg2] }), 'pg', 'database', 'pg2', reg)).toEqual({ taken: [], replaces: 'database' });
+    expect(movePreview(stacks({ edges: [vecToPg2] }), 'pg', 'database', 'pg2', reg)).toEqual({ taken: ['database'] });
+  });
+
+  it("gives the target's job names with the other refusals that don't depend on the name", () => {
+    expect(movePreview(stacks(), 'pg', 'nope', 'pg2', reg)).toEqual({
+      taken: ['database'],
+      refusal: { code: 'JOB_NOT_FOUND', nodeId: 'pg', job: 'nope' },
+    });
+    expect(movePreview(stacks(), 'pg', 'database', 'pg', reg)).toEqual({
+      taken: ['database', 'embeddings'],
+      refusal: { code: 'JOB_MERGE_REFUSED', nodeId: 'pg', reason: 'same-node' },
+    });
+    expect(movePreview(stacks(), 'pg', 'database', 'nope', reg)).toEqual({
+      taken: [],
+      refusal: { code: 'NODE_NOT_FOUND', nodeId: 'nope' },
+    });
+  });
+});
+
+describe('applyJobEdit: split', () => {
+  it("split makes a box with the job's content at the position, and re-points its arrows without job", () => {
+    const out = data(applyJobEdit(stacks({ edges: [READS, REPLICATES, SEARCHES, BACKUP] }), split('orders-db', { x: 40, y: 80 }), reg));
+    expect(nodeOf(out, 'orders-db')).toStrictEqual({
+      id: 'orders-db',
+      type: 'data/database',
+      displayName: 'Orders DB',
+      description: 'Orders and payments',
+      args: { engine: 'PostgreSQL', replicas: 1 },
+      notes: [NOTE],
+      codeRefs: ['src/db'],
+      position: { x: 40, y: 80 },
+    });
+    expect(out.edges).toStrictEqual([
+      {
+        from: { node: 'svc', port: 'http-out' },
+        to: { node: 'orders-db', port: 'query-in' },
+        protocol: 'SQL',
+        label: 'reads',
+      },
+      { from: { node: 'orders-db', port: 'replication-out' }, to: { node: 'search' } },
+      SEARCHES,
+      BACKUP,
+    ]);
+    expect(jobsOn(out, 'pg')).toEqual([VEC_JOB]);
+  });
+
+  it("splitting a node's only job re-points its jobless arrows and leaves its own-port arrows", () => {
+    const edges: Edge[] = [{ from: { node: 'svc' }, to: { node: 'pg' } }, BACKUP];
+    const out = data(applyJobEdit(stacks({ pg: PG_ONE, edges }), split(), reg));
+    expect(out.edges).toStrictEqual([{ from: { node: 'svc' }, to: { node: 'orders-db' } }, BACKUP]);
+    expect(nodeOf(out, 'pg')).toStrictEqual({ id: 'pg', type: 'test-stack/server' });
+    expect(nodeOf(out, 'orders-db')).not.toHaveProperty('position');
+  });
+
+  it('split drops a re-pointed arrow that duplicates another', () => {
+    // On a one-job node, both arrows reach the job; on the box they are one arrow.
+    const named: Edge = { from: { node: 'svc' }, to: { node: 'pg', job: 'database' }, label: 'kept' };
+    const jobless: Edge = { from: { node: 'svc' }, to: { node: 'pg' } };
+    const out = data(applyJobEdit(stacks({ pg: PG_ONE, edges: [named, jobless] }), split(), reg));
+    expect(out.edges).toStrictEqual([{ from: { node: 'svc' }, to: { node: 'orders-db' }, label: 'kept' }]);
+  });
+
+  it('the split box joins the zones that hold its source node', () => {
+    const zones = [
+      { id: 'dmz', type: 'zone/network', contains: { append: ['svc', 'pg'] } },
+      { id: 'edge', type: 'zone/network', contains: ['svc'] },
+    ] as unknown as Node[];
+    const out = data(applyJobEdit(stacks({ nodes: zones }), split(), reg));
+    expect(nodeOf(out, 'vpc')?.contains).toEqual(['pg', 'orders-db']);
+    expect(nodeOf(out, 'dmz')?.contains).toEqual({ append: ['svc', 'pg', 'orders-db'] });
+    expect(nodeOf(out, 'edge')?.contains).toEqual(['svc']);
+  });
+
+  const refusals: [string, JobEdit, unknown][] = [
+    ['an id in use', split('svc'), { code: 'DUPLICATE_NODE_ID', nodeId: 'svc' }],
+    ["its own node's id", split('pg'), { code: 'DUPLICATE_NODE_ID', nodeId: 'pg' }],
+    ['a job not there', split('orders-db', undefined, 'nope'), { code: 'JOB_NOT_FOUND', nodeId: 'pg', job: 'nope' }],
+    ['a missing node', split('orders-db', undefined, 'database', 'nope'), { code: 'NODE_NOT_FOUND', nodeId: 'nope' }],
+  ];
+
+  it.each(refusals)('split refuses %s', (_name, edit, error) => {
+    expect(applyJobEdit(stacks(), edit, reg)).toEqual({ ok: false, error });
+  });
+});
+
+describe('applyJobEdit: rename', () => {
+  it('rename renames the job and every arrow end that names it', () => {
+    const out = data(applyJobEdit(stacks({ edges: [READS, REPLICATES, SEARCHES, BACKUP] }), rename('orders'), reg));
+    expect(jobsOn(out, 'pg')).toEqual([{ ...DB_JOB, name: 'orders' }, VEC_JOB]);
+    expect(out.edges).toStrictEqual([
+      { ...READS, to: { node: 'pg', job: 'orders', port: 'query-in' } },
+      { ...REPLICATES, from: { node: 'pg', job: 'orders', port: 'replication-out' } },
+      SEARCHES,
+      BACKUP,
+    ]);
+  });
+
+  it('rename leaves a jobless arrow jobless', () => {
+    const jobless: Edge = { from: { node: 'svc' }, to: { node: 'pg' } };
+    const out = data(applyJobEdit(stacks({ pg: PG_ONE, edges: [jobless] }), rename('orders'), reg));
+    expect(out.edges).toStrictEqual([jobless]);
+    expect(jobsOn(out, 'pg').map((j) => j.name)).toEqual(['orders']);
+  });
+
+  it('rename to its own name changes nothing', () => {
+    const input = stacks({ edges: [READS] });
+    expect(applyJobEdit(input, rename('database'), reg)).toEqual({ ok: true, data: input, patches: [], inversePatches: [], warnings: [] });
+  });
+
+  const refusals: [string, JobEdit, unknown][] = [
+    ['a missing node', rename('x', 'database', 'nope'), { code: 'NODE_NOT_FOUND', nodeId: 'nope' }],
+    ['a job not there', rename('x', 'nope'), { code: 'JOB_NOT_FOUND', nodeId: 'pg', job: 'nope' }],
+    ['a name invalid', rename('Orders DB'), { code: 'JOB_NAME_INVALID', job: 'Orders DB' }],
+    ['a name taken', rename('embeddings'), { code: 'JOB_NAME_TAKEN', nodeId: 'pg', job: 'embeddings' }],
+  ];
+
+  it.each(refusals)('rename refuses %s', (_name, edit, error) => {
+    expect(applyJobEdit(stacks(), edit, reg)).toEqual({ ok: false, error });
+  });
+});
+
+describe('job edits round trip and undo', () => {
+  it('merge then split gives back the original box and arrows (except position, color and zone membership)', () => {
+    const box: InlineNode = { ...ORDERS_DB, description: 'Orders and payments', position: { x: 1, y: 2 }, color: '#ff6b6b' };
+    const edges: Edge[] = [
+      { from: { node: 'svc', port: 'http-out' }, to: { node: 'orders-db', port: 'query-in' }, protocol: 'SQL', label: 'reads' },
+      { from: { node: 'orders-db', port: 'replication-out' }, to: { node: 'search' } },
+    ];
+    const merged = data(applyJobEdit({ ...canvas({ box }), edges }, merge(), reg));
+    const out = data(applyJobEdit(merged, split('orders-db', undefined, 'orders-db'), reg));
+    expect(nodeOf(out, 'orders-db')).toStrictEqual({
+      id: 'orders-db',
+      type: 'data/database',
+      displayName: 'Orders DB',
+      description: 'Orders and payments',
+      args: { engine: 'PostgreSQL', replicas: 1 },
+      notes: [NOTE],
+      codeRefs: ['src/db'],
+    });
+    expect(out.edges).toStrictEqual(edges);
+  });
+
+  const edits: [string, JobEdit][] = [
+    ['move', move('orders')],
+    ['split', split('orders-db', { x: 1, y: 2 })],
+    ['rename', rename('orders')],
+  ];
+
+  it.each(edits)('%s undoes in one step', (_name, edit) => {
+    const input = stacks({ edges: [READS, REPLICATES, SEARCHES, BACKUP] });
+    const r = applyJobEdit(input, edit, reg);
+    if (!r.ok) throw new Error(r.error.code);
+    expect(r.data).not.toEqual(input);
+    expect(applyPatches(r.data, r.inversePatches)).toEqual(input);
+    expect(applyPatches(input, r.patches)).toEqual(r.data);
+  });
+});
+
+describe('proposeNodeId', () => {
+  const cases: [string, string[], string][] = [
+    ['orders-db', ['orders-db'], 'orders-db-2'],
+    ['orders-db', ['svc'], 'orders-db'],
+    ['db', ['db', 'db-2'], 'db-3'],
+  ];
+  it.each(cases)('proposeNodeId(%j, %j) is %j', (name, taken, expected) => {
+    expect(proposeNodeId(name, taken)).toBe(expected);
   });
 });

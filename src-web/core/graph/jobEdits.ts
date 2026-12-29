@@ -1,6 +1,6 @@
 import { produceWithPatches } from 'immer';
-import type { Appendable, Canvas, Edge, EdgeEndpoint, InlineNode, Node, NodeJob } from '@/types';
-import { hasNodeType, isZoneNode, JOB_NAME_RE, listEntries, withEntries } from '@/types';
+import type { Appendable, Canvas, Edge, EdgeEndpoint, InlineNode, Node, NodeJob, Position } from '@/types';
+import { hasNodeType, isAppend, isZoneNode, JOB_NAME_RE, listEntries, withEntries } from '@/types';
 import { edgeKeyOf } from '@/types/edgeKey';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import { parseTypeRef } from '@/core/registry/version';
@@ -8,8 +8,18 @@ import { dropNodeEntry } from './engine';
 import { defaultJobOf, endReach, implementsOf, type Resolver } from './jobs';
 import type { EngineError, EngineResult } from './types';
 
-/** An edit to which node does a job. `merge`: box `boxId` becomes job `name` of stack `stackId`. */
-export type JobEdit = { kind: 'merge'; boxId: string; stackId: string; name: string };
+/**
+ * An edit to which node does a job, applied by `applyJobEdit` as one undo step.
+ * - `merge`: box `boxId` becomes job `name` of stack `stackId`.
+ * - `move`: job `job` of `fromId` becomes job `name` of `toId`.
+ * - `split`: job `job` of `nodeId` becomes box `newId`, at `position`.
+ * - `rename`: job `job` of `nodeId` is named `name`.
+ */
+export type JobEdit =
+  | { kind: 'merge'; boxId: string; stackId: string; name: string }
+  | { kind: 'move'; fromId: string; job: string; toId: string; name: string }
+  | { kind: 'split'; nodeId: string; job: string; newId: string; position?: Position }
+  | { kind: 'rename'; nodeId: string; job: string; name: string };
 
 const typeKeyOf = (type: string): string => parseTypeRef(type).typeKey;
 
@@ -18,12 +28,21 @@ const jobList = (node: Node): NodeJob[] =>
   'ref' in node ? [] : listEntries((node as { jobs?: Appendable<NodeJob> }).jobs);
 
 /** `node` with its jobs as a plain list, which `endReach` reads. */
-const withJobList = (node: InlineNode): InlineNode => ({ ...node, jobs: jobList(node) });
+const withJobList = (node: Node): Node => ('ref' in node ? node : { ...node, jobs: jobList(node) });
 
 const nodeIn = (canvas: Canvas, id: string): Node | undefined => (canvas.nodes ?? []).find((n) => n.id === id);
 
+const findJob = (node: Node, job: string): NodeJob | undefined => jobList(node).find((j) => j.name === job);
+
 const between = (a: string, b: string) => (e: Edge) =>
   (e.from.node === a && e.to.node === b) || (e.from.node === b && e.to.node === a);
+
+/** Whether `end` is on `node` and reaches its job `job`. */
+function reachesJob(node: Node, end: EdgeEndpoint, job: string, registry: Resolver): boolean {
+  if (end.node !== node.id) return false;
+  const reach = endReach(withJobList(node), end, registry);
+  return reach?.kind === 'job' && reach.job.name === job;
+}
 
 const hasContent = (job: NodeJob): boolean =>
   !!job.displayName ||
@@ -35,7 +54,7 @@ const hasContent = (job: NodeJob): boolean =>
 /**
  * A job with nothing on it: no edge end reaches it, and it has no displayName,
  * description, args, notes or codeRefs. An edge whose other end is on
- * `ignoreNodeId` doesn't count; an edit that drops those edges passes that node.
+ * `ignoreNodeId` doesn't count, for a caller about to drop those edges.
  */
 export function isUnusedJob(
   canvas: Canvas,
@@ -45,29 +64,120 @@ export function isUnusedJob(
   ignoreNodeId?: string,
 ): boolean {
   if (hasContent(job)) return false;
-  const view = withJobList(node);
-  const reaches = (end: EdgeEndpoint, other: EdgeEndpoint) => {
-    if (end.node !== node.id || (ignoreNodeId !== undefined && other.node === ignoreNodeId)) return false;
-    const reach = endReach(view, end, registry);
-    return reach?.kind === 'job' && reach.job.name === job.name;
-  };
+  const reaches = (end: EdgeEndpoint, other: EdgeEndpoint) =>
+    (ignoreNodeId === undefined || other.node !== ignoreNodeId) && reachesJob(node, end, job.name, registry);
   return !(canvas.edges ?? []).some((e) => reaches(e.from, e.to) || reaches(e.to, e.from));
 }
 
+const implementsType = (node: Node, type: string, registry: NodeDefRegistry): boolean =>
+  implementsOf(hasNodeType(node) ? registry.resolve(typeKeyOf(node.type)) : undefined).includes(type);
+
 /**
- * The stack's default job, when the box has its type and nothing uses it: the
- * merge replaces it instead of keeping an empty job beside the box's.
+ * The stack's default job, when the job landing on it has its type and nothing
+ * uses it: the edit replaces it instead of keeping an empty job beside the new
+ * one. An edge the edit drops (`dropped`) isn't a use.
  */
-function replacedJob(canvas: Canvas, box: Node, stack: Node, registry: NodeDefRegistry): NodeJob | undefined {
-  if (!hasNodeType(box) || !hasNodeType(stack)) return undefined;
+function replacedJob(
+  canvas: Canvas,
+  type: string,
+  stack: Node,
+  registry: NodeDefRegistry,
+  dropped: (e: Edge) => boolean,
+): NodeJob | undefined {
+  if (!hasNodeType(stack)) return undefined;
   const def = registry.resolve(typeKeyOf(stack.type));
   const dflt = def && defaultJobOf(def);
-  const key = typeKeyOf(box.type);
+  const key = typeKeyOf(type);
   if (!dflt || typeKeyOf(dflt.type) !== key) return undefined;
-  return jobList(stack).find(
-    (j) => typeKeyOf(j.type) === key && j.name === dflt.name && isUnusedJob(canvas, stack, j, registry, box.id),
-  );
+  const left: Canvas = { ...canvas, edges: (canvas.edges ?? []).filter((e) => !dropped(e)) };
+  return jobList(stack).find((j) => typeKeyOf(j.type) === key && j.name === dflt.name && isUnusedJob(left, stack, j, registry));
 }
+
+/** `name` as a job of `nodeId` whose other jobs are `others`: invalid, taken, or fine. */
+function nameRefusal(nodeId: string, name: string, others: readonly NodeJob[]): EngineError | undefined {
+  if (!JOB_NAME_RE.test(name)) return { code: 'JOB_NAME_INVALID', job: name };
+  if (others.some((j) => j.name === name)) return { code: 'JOB_NAME_TAKEN', nodeId, job: name };
+  return undefined;
+}
+
+/** The stack's jobs with `job` in the place of the default job it replaces, or last. */
+function placeJob(stack: Node, replaced: NodeJob | undefined, job: NodeJob): NodeJob[] {
+  const jobs = jobList(stack);
+  return replaced ? jobs.map((j) => (j === replaced ? job : j)) : [...jobs, job];
+}
+
+/**
+ * Rewrites the stack's ends as a job lands on it. When it goes from one job to two
+ * (it had one, and keeps it), each jobless end that reached that job names it.
+ * Own-port ends stay jobless. A stack that had two jobs and loses its default one
+ * pins nothing: an arrow that named no job didn't reach the job that's left.
+ */
+function pinOnLanding(stack: InlineNode, kept: NodeJob[], registry: Resolver): (end: EdgeEndpoint) => EdgeEndpoint {
+  const pin = jobList(stack).length === 1 && kept.length === 1 ? kept[0].name : undefined;
+  const view: InlineNode = { ...stack, jobs: kept };
+  return (end) => {
+    if (pin === undefined || end.node !== stack.id || end.job !== undefined) return end;
+    return endReach(view, end, registry)?.kind === 'own' ? end : { ...end, job: pin };
+  };
+}
+
+/**
+ * `edges` with each end rewritten, `null` for each edge `dropped` says goes. An
+ * edge whose new key another edge already has is dropped as a duplicate, so no
+ * two edges end up with one key.
+ */
+function rekeyedEdges(
+  edges: readonly Edge[],
+  rewrite: (end: EdgeEndpoint) => EdgeEndpoint,
+  dropped: (e: Edge) => boolean = () => false,
+): (Edge | null)[] {
+  const out = edges.map((e): Edge | null => {
+    if (dropped(e)) return null;
+    const from = rewrite(e.from);
+    const to = rewrite(e.to);
+    return from === e.from && to === e.to ? e : { ...e, from, to };
+  });
+
+  const keyOf = (e: Edge) => edgeKeyOf(e.from, e.to);
+  const held = new Set(out.flatMap((e, i) => (e !== null && e === edges[i] ? [keyOf(e)] : [])));
+  return out.map((e, i) => {
+    if (e === null || e === edges[i]) return e;
+    const key = keyOf(e);
+    if (held.has(key)) return null;
+    held.add(key);
+    return e;
+  });
+}
+
+/** Writes `rekeyed` (from `rekeyedEdges` over `canvas`) when an edge changed, so a file without `edges` gains none. */
+function writeEdges(draft: Canvas, canvas: Canvas, rekeyed: (Edge | null)[]): void {
+  if (rekeyed.some((e, i) => e !== canvas.edges![i])) draft.edges = rekeyed.filter((e): e is Edge => e !== null);
+}
+
+const draftNode = (draft: Canvas, id: string) => (draft.nodes ?? []).find((n) => n.id === id) as InlineNode;
+
+/** Writes `jobs` to `node` in the shape its list has; a plain list left empty goes. */
+function writeJobs(node: InlineNode, jobs: NodeJob[]): void {
+  const original = (node as { jobs?: Appendable<NodeJob> }).jobs;
+  if (jobs.length === 0 && !isAppend(original)) delete node.jobs;
+  else node.jobs = withEntries(original, jobs) as NodeJob[];
+}
+
+function edited(canvas: Canvas, recipe: (draft: Canvas) => void): EngineResult {
+  const [data, patches, inversePatches] = produceWithPatches(canvas, recipe);
+  return { ok: true, data, patches, inversePatches, warnings: [] };
+}
+
+const CONTENT_FIELDS = ['displayName', 'description', 'args', 'notes', 'codeRefs'] as const;
+
+/** The content fields `from` sets: what a box and a job both carry. */
+function contentOf(from: InlineNode | NodeJob): Pick<NodeJob, (typeof CONTENT_FIELDS)[number]> {
+  const out: Pick<NodeJob, (typeof CONTENT_FIELDS)[number]> = {};
+  for (const f of CONTENT_FIELDS) if (from[f] != null) Object.assign(out, { [f]: from[f] });
+  return out;
+}
+
+// --- Merge ---
 
 /** The refusals of merging `boxId` into `stackId` that don't depend on the job's name. */
 export function mergeRefusal(
@@ -89,8 +199,7 @@ export function mergeRefusal(
   if (box.link != null) return refuse('link');
   if (jobList(box).length > 0) return refuse('has-jobs');
   const type = typeKeyOf(box.type);
-  const stackDef = hasNodeType(stack) ? registry.resolve(typeKeyOf(stack.type)) : undefined;
-  if (!implementsOf(stackDef).includes(type)) return { code: 'JOB_NOT_IMPLEMENTED', nodeId: stackId, type };
+  if (!implementsType(stack, type, registry)) return { code: 'JOB_NOT_IMPLEMENTED', nodeId: stackId, type };
   return undefined;
 }
 
@@ -107,7 +216,8 @@ export function mergePreview(
 ): { taken: string[]; replaces?: string; dropped: number } {
   const box = nodeIn(canvas, boxId);
   const stack = nodeIn(canvas, stackId);
-  const replaced = box && stack ? replacedJob(canvas, box, stack, registry) : undefined;
+  const replaced =
+    box && stack && hasNodeType(box) ? replacedJob(canvas, box.type, stack, registry, between(boxId, stackId)) : undefined;
   return {
     taken: (stack ? jobList(stack) : []).filter((j) => j !== replaced).map((j) => j.name),
     ...(replaced ? { replaces: replaced.name } : {}),
@@ -115,56 +225,11 @@ export function mergePreview(
   };
 }
 
-const CONTENT_FIELDS = ['displayName', 'description', 'args', 'notes', 'codeRefs'] as const;
-
-/**
- * The edges after the merge, `null` for each edge it drops. When the stack goes
- * from one job to two (it had one, and keeps it), each of its jobless ends that
- * reached that job names it. A stack that had two jobs and loses its default one
- * pins nothing: an arrow that named no job didn't reach the job that's left.
- * The box's ends move to the stack's new job, and box↔stack edges go. An edge
- * whose new key another edge already has is dropped as a duplicate.
- */
-function mergedEdges(
-  edges: readonly Edge[],
-  box: InlineNode,
-  stack: InlineNode,
-  kept: NodeJob[],
-  name: string,
-  registry: Resolver,
-): (Edge | null)[] {
-  const view: InlineNode = { ...stack, jobs: kept };
-  const pin = jobList(stack).length === 1 && kept.length === 1 ? kept[0].name : undefined;
-  const rewrite = (end: EdgeEndpoint): EdgeEndpoint => {
-    if (end.node === box.id) return { ...end, node: stack.id, job: name };
-    if (pin === undefined || end.node !== stack.id || end.job !== undefined) return end;
-    return endReach(view, end, registry)?.kind === 'own' ? end : { ...end, job: pin };
-  };
-
-  const isDropped = between(box.id, stack.id);
-  const out = edges.map((e): Edge | null => {
-    if (isDropped(e)) return null;
-    const from = rewrite(e.from);
-    const to = rewrite(e.to);
-    return from === e.from && to === e.to ? e : { ...e, from, to };
-  });
-
-  const keyOf = (e: Edge) => edgeKeyOf(e.from, e.to);
-  const held = new Set(out.flatMap((e, i) => (e !== null && e === edges[i] ? [keyOf(e)] : [])));
-  return out.map((e, i) => {
-    if (e === null || e === edges[i]) return e;
-    const key = keyOf(e);
-    if (held.has(key)) return null;
-    held.add(key);
-    return e;
-  });
-}
-
 /**
  * Merges box `boxId` into stack `stackId` as job `name`, as one edit: the box
  * becomes the job, its arrows move to the stack with `job: name`, and the box
- * goes, with its id in every zone's lists. `patchFile` says `canvas` is a patch
- * file edited without its base, as for `removeNode`.
+ * goes, with its id in every zone's lists. Box↔stack arrows go too. `patchFile`
+ * says `canvas` is a patch file edited without its base, as for `removeNode`.
  */
 function applyMerge(
   canvas: Canvas,
@@ -178,37 +243,210 @@ function applyMerge(
   const box = nodeIn(canvas, boxId) as InlineNode;
   const stack = nodeIn(canvas, stackId) as InlineNode;
 
-  if (!JOB_NAME_RE.test(name)) return { ok: false, error: { code: 'JOB_NAME_INVALID', job: name } };
-  const replaced = replacedJob(canvas, box, stack, registry);
+  const dropped = between(boxId, stackId);
+  const replaced = replacedJob(canvas, box.type, stack, registry, dropped);
   const kept = jobList(stack).filter((j) => j !== replaced);
-  if (kept.some((j) => j.name === name)) {
-    return { ok: false, error: { code: 'JOB_NAME_TAKEN', nodeId: stackId, job: name } };
-  }
+  const badName = nameRefusal(stackId, name, kept);
+  if (badName) return { ok: false, error: badName };
 
-  const job: NodeJob = { type: box.type, name };
-  for (const f of CONTENT_FIELDS) if (box[f] != null) Object.assign(job, { [f]: box[f] });
-  const edges = mergedEdges(canvas.edges ?? [], box, stack, kept, name, registry);
+  const job: NodeJob = { type: box.type, name, ...contentOf(box) };
+  const pinned = pinOnLanding(stack, kept, registry);
+  const rewrite = (end: EdgeEndpoint) => (end.node === boxId ? { ...end, node: stackId, job: name } : pinned(end));
+  const edges = rekeyedEdges(canvas.edges ?? [], rewrite, dropped);
 
-  const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
-    const target = (draft.nodes ?? []).find((n) => n.id === stackId) as InlineNode;
-    // The new job takes the replaced default job's place in the list.
-    const jobs = replaced ? jobList(stack).map((j) => (j === replaced ? job : j)) : [...kept, job];
-    target.jobs = withEntries(stack.jobs, jobs) as NodeJob[];
-
+  return edited(canvas, (draft) => {
+    writeJobs(draftNode(draft, stackId), placeJob(stack, replaced, job));
     dropNodeEntry(draft, boxId, opts.patchFile);
-    if (edges.some((e, i) => e !== canvas.edges![i])) draft.edges = edges.filter((e): e is Edge => e !== null);
+    writeEdges(draft, canvas, edges);
   });
-
-  return { ok: true, data, patches, inversePatches, warnings: [] };
 }
 
+// --- Move ---
+
+/** The refusals of moving job `job` of `fromId` to `toId` that don't depend on its new name. */
+function moveRefusal(
+  canvas: Canvas,
+  fromId: string,
+  job: string,
+  toId: string,
+  registry: NodeDefRegistry,
+): EngineError | undefined {
+  const from = nodeIn(canvas, fromId);
+  if (!from) return { code: 'NODE_NOT_FOUND', nodeId: fromId };
+  const moved = findJob(from, job);
+  if (!moved) return { code: 'JOB_NOT_FOUND', nodeId: fromId, job };
+  const to = nodeIn(canvas, toId);
+  if (!to) return { code: 'NODE_NOT_FOUND', nodeId: toId };
+  if (fromId === toId) return { code: 'JOB_MERGE_REFUSED', nodeId: fromId, reason: 'same-node' };
+  const type = typeKeyOf(moved.type);
+  if (!implementsType(to, type, registry)) return { code: 'JOB_NOT_IMPLEMENTED', nodeId: toId, type };
+  return undefined;
+}
+
+/** The edges a move of job `job` of `from` to `toId` drops: those between the job and `toId`. */
+const betweenJobAnd = (from: Node, job: string, toId: string, registry: Resolver) => (e: Edge) =>
+  (reachesJob(from, e.from, job, registry) && e.to.node === toId) ||
+  (reachesJob(from, e.to, job, registry) && e.from.node === toId);
+
+/**
+ * What a move of job `job` of `fromId` to `toId` would do, for drop targets and
+ * the dialog that asks for the job's name: the refusal that doesn't depend on
+ * the name, if any; otherwise the target's job names once its unused default job
+ * is replaced (`taken`), and that job's name (`replaces`). A refused move gives
+ * the target's job names as they are.
+ */
+export function movePreview(
+  canvas: Canvas,
+  fromId: string,
+  job: string,
+  toId: string,
+  registry: NodeDefRegistry,
+): { taken: string[]; replaces?: string; refusal?: EngineError } {
+  const to = nodeIn(canvas, toId);
+  const names = (jobs: NodeJob[]) => jobs.map((j) => j.name);
+  const refusal = moveRefusal(canvas, fromId, job, toId, registry);
+  if (refusal) return { taken: to ? names(jobList(to)) : [], refusal };
+
+  const from = nodeIn(canvas, fromId)!;
+  const moved = findJob(from, job)!;
+  const replaced = replacedJob(canvas, moved.type, to!, registry, betweenJobAnd(from, job, toId, registry));
+  return {
+    taken: names(jobList(to!).filter((j) => j !== replaced)),
+    ...(replaced ? { replaces: replaced.name } : {}),
+  };
+}
+
+/**
+ * Moves job `job` of `fromId` to `toId` as job `name`. Each end that reached the
+ * job moves to `toId` and names `name`, keeping its port; arrows between the job
+ * and `toId` go. The target gains the job as a merge's stack does. `fromId` may
+ * be left with no jobs.
+ */
+function applyMove(canvas: Canvas, edit: Extract<JobEdit, { kind: 'move' }>, registry: NodeDefRegistry): EngineResult {
+  const { fromId, job, toId, name } = edit;
+  const refused = moveRefusal(canvas, fromId, job, toId, registry);
+  if (refused) return { ok: false, error: refused };
+  const from = nodeIn(canvas, fromId) as InlineNode;
+  const to = nodeIn(canvas, toId) as InlineNode;
+  const moved = findJob(from, job)!;
+
+  const dropped = betweenJobAnd(from, job, toId, registry);
+  const replaced = replacedJob(canvas, moved.type, to, registry, dropped);
+  const kept = jobList(to).filter((j) => j !== replaced);
+  const badName = nameRefusal(toId, name, kept);
+  if (badName) return { ok: false, error: badName };
+
+  const pinned = pinOnLanding(to, kept, registry);
+  const rewrite = (end: EdgeEndpoint) =>
+    reachesJob(from, end, job, registry) ? { ...end, node: toId, job: name } : pinned(end);
+  const edges = rekeyedEdges(canvas.edges ?? [], rewrite, dropped);
+
+  return edited(canvas, (draft) => {
+    writeJobs(draftNode(draft, fromId), jobList(from).filter((j) => j !== moved));
+    writeJobs(draftNode(draft, toId), placeJob(to, replaced, { ...moved, name }));
+    writeEdges(draft, canvas, edges);
+  });
+}
+
+// --- Split ---
+
+/**
+ * Splits job `job` of `nodeId` off into a new box `newId`: `{ id, type, …the
+ * job's content fields, position }`. Each end that reached the job moves to the
+ * box and drops `job`, keeping its port. The box joins every zone whose
+ * `contains` lists `nodeId`, since the job ran there. In a patch file it's `add: true`.
+ */
+function applySplit(
+  canvas: Canvas,
+  edit: Extract<JobEdit, { kind: 'split' }>,
+  registry: NodeDefRegistry,
+  opts: { patchFile?: boolean },
+): EngineResult {
+  const { nodeId, job, newId, position } = edit;
+  const node = nodeIn(canvas, nodeId);
+  if (!node) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
+  const split = findJob(node, job);
+  if (!split) return { ok: false, error: { code: 'JOB_NOT_FOUND', nodeId, job } };
+  if (nodeIn(canvas, newId)) return { ok: false, error: { code: 'DUPLICATE_NODE_ID', nodeId: newId } };
+
+  const box: InlineNode = {
+    id: newId,
+    type: split.type,
+    ...contentOf(split),
+    ...(position ? { position } : {}),
+    ...(opts.patchFile ? { add: true } : {}),
+  };
+  const rewrite = (end: EdgeEndpoint): EdgeEndpoint => {
+    if (!reachesJob(node, end, job, registry)) return end;
+    const { job: _job, ...rest } = end;
+    return { ...rest, node: newId };
+  };
+  const edges = rekeyedEdges(canvas.edges ?? [], rewrite);
+
+  return edited(canvas, (draft) => {
+    writeJobs(draftNode(draft, nodeId), jobList(node).filter((j) => j !== split));
+    for (const n of draft.nodes ?? []) {
+      const members = listEntries((n as { contains?: Appendable<string> }).contains);
+      if (members.includes(nodeId) && !members.includes(newId)) members.push(newId);
+    }
+    draft.nodes!.push(box);
+    writeEdges(draft, canvas, edges);
+  });
+}
+
+// --- Rename ---
+
+/** Renames job `job` of `nodeId` to `name`, and every edge end on the node that names it. */
+function applyRename(canvas: Canvas, edit: Extract<JobEdit, { kind: 'rename' }>): EngineResult {
+  const { nodeId, job, name } = edit;
+  const node = nodeIn(canvas, nodeId);
+  if (!node) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
+  const renamed = findJob(node, job);
+  if (!renamed) return { ok: false, error: { code: 'JOB_NOT_FOUND', nodeId, job } };
+  const badName = nameRefusal(nodeId, name, jobList(node).filter((j) => j !== renamed));
+  if (badName) return { ok: false, error: badName };
+  if (name === job) return edited(canvas, () => {});
+
+  const rewrite = (end: EdgeEndpoint) => (end.node === nodeId && end.job === job ? { ...end, job: name } : end);
+  const edges = rekeyedEdges(canvas.edges ?? [], rewrite);
+
+  return edited(canvas, (draft) => {
+    writeJobs(draftNode(draft, nodeId), jobList(node).map((j) => (j === renamed ? { ...j, name } : j)));
+    writeEdges(draft, canvas, edges);
+  });
+}
+
+/**
+ * Applies a job edit as one undo step. `patchFile` says `canvas` is a patch file
+ * edited without its base (see `removeNode`); `patchJobEdit` checks that every
+ * node the edit names is one the project added.
+ */
 export function applyJobEdit(
   canvas: Canvas,
   edit: JobEdit,
   registry: NodeDefRegistry,
   opts: { patchFile?: boolean } = {},
 ): EngineResult {
-  return applyMerge(canvas, edit, registry, opts);
+  switch (edit.kind) {
+    case 'merge':
+      return applyMerge(canvas, edit, registry, opts);
+    case 'move':
+      return applyMove(canvas, edit, registry);
+    case 'split':
+      return applySplit(canvas, edit, registry, opts);
+    case 'rename':
+      return applyRename(canvas, edit);
+  }
+}
+
+// --- Names ---
+
+/** `base`, else the first of `base-2`, `base-3`, … that isn't in `taken`. */
+function unused(base: string, taken: readonly string[]): string {
+  if (!taken.includes(base)) return base;
+  let n = 2;
+  while (taken.includes(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
 }
 
 /**
@@ -218,9 +456,10 @@ export function applyJobEdit(
  */
 export function proposeJobName(id: string, taken: readonly string[]): string {
   const slug = id.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-  const base = slug === '' ? 'job' : /^[a-z]/.test(slug) ? slug : `job-${slug}`;
-  if (!taken.includes(base)) return base;
-  let n = 2;
-  while (taken.includes(`${base}-${n}`)) n++;
-  return `${base}-${n}`;
+  return unused(slug === '' ? 'job' : /^[a-z]/.test(slug) ? slug : `job-${slug}`, taken);
+}
+
+/** A node id for a job split off into its own box: its name, then `-2`, `-3`, … until it's not in `takenIds`. */
+export function proposeNodeId(name: string, takenIds: readonly string[]): string {
+  return unused(name, takenIds);
 }
