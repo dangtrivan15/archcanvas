@@ -119,7 +119,9 @@ const CONTENT_FIELDS = ['displayName', 'description', 'args', 'notes', 'codeRefs
 
 /**
  * The edges after the merge, `null` for each edge it drops. When the stack goes
- * from one job to two, each of its jobless ends that reached that job names it.
+ * from one job to two (it had one, and keeps it), each of its jobless ends that
+ * reached that job names it. A stack that had two jobs and loses its default one
+ * pins nothing: an arrow that named no job didn't reach the job that's left.
  * The box's ends move to the stack's new job, and box↔stack edges go. An edge
  * whose new key another edge already has is dropped as a duplicate.
  */
@@ -132,7 +134,7 @@ function mergedEdges(
   registry: Resolver,
 ): (Edge | null)[] {
   const view: InlineNode = { ...stack, jobs: kept };
-  const pin = kept.length === 1 ? kept[0].name : undefined;
+  const pin = jobList(stack).length === 1 && kept.length === 1 ? kept[0].name : undefined;
   const rewrite = (end: EdgeEndpoint): EdgeEndpoint => {
     if (end.node === box.id) return { ...end, node: stack.id, job: name };
     if (pin === undefined || end.node !== stack.id || end.job !== undefined) return end;
@@ -189,7 +191,9 @@ function applyMerge(
 
   const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
     const target = (draft.nodes ?? []).find((n) => n.id === stackId) as InlineNode;
-    target.jobs = withEntries(stack.jobs, [...kept, job]) as NodeJob[];
+    // The new job takes the replaced default job's place in the list.
+    const jobs = replaced ? jobList(stack).map((j) => (j === replaced ? job : j)) : [...kept, job];
+    target.jobs = withEntries(stack.jobs, jobs) as NodeJob[];
 
     dropNodeEntry(draft, boxId, opts.patchFile);
     if (edges.some((e, i) => e !== canvas.edges![i])) draft.edges = edges.filter((e): e is Edge => e !== null);

@@ -28,15 +28,18 @@ const PG: InlineNode = { id: 'pg', type: 'test-stack/server', jobs: [{ type: 'da
 const SVC_TO_BOX: Edge = { from: { node: 'svc' }, to: { node: 'orders-db' } };
 const BOX_TO_PG: Edge = { from: { node: 'orders-db' }, to: { node: 'pg' } };
 const SEARCH_TO_PG: Edge = { from: { node: 'search' }, to: { node: 'pg' } };
+const VEC_JOB: NodeJob = { type: 'ai/vector-store', name: 'embeddings' };
+/** pg with its unused default job and a second job: a jobless arrow on it reaches neither. */
+const TWO_JOBS: InlineNode = { ...PG, jobs: [...PG.jobs!, VEC_JOB] };
 
 /** svc, search, the box orders-db, the stack pg with an unused default job, and zone vpc around both. */
-function canvas(extra: { nodes?: Node[]; edges?: Edge[]; box?: Node } = {}): Canvas {
+function canvas(extra: { nodes?: Node[]; edges?: Edge[]; box?: Node; stack?: Node } = {}): Canvas {
   return {
     nodes: [
       { id: 'svc', type: 'compute/service' },
       { id: 'search', type: 'compute/service' },
       extra.box ?? ORDERS_DB,
-      PG,
+      extra.stack ?? PG,
       { id: 'vpc', type: 'zone/network', contains: ['orders-db', 'pg'] },
       ...(extra.nodes ?? []),
     ],
@@ -140,6 +143,20 @@ describe('applyJobEdit: merge', () => {
     expect(nodeOf(out, 'vpc')?.contains).toEqual(['pg']);
     expect(nodeOf(out, 'dmz')?.contains).toEqual([]);
     expect(nodeOf(out, 'dmz')?.acceptsFrom).toEqual(['svc']);
+  });
+
+  it('merge pins no arrow when the stack had two jobs, even when it replaces one', () => {
+    const out = data(applyJobEdit(canvas({ stack: TWO_JOBS, edges: [SEARCH_TO_PG] }), merge(), reg));
+    expect(out.edges).toContainEqual(SEARCH_TO_PG);
+    expect(jobsOn(out, 'pg').map((j) => j.name).sort()).toEqual(['embeddings', 'orders-db']);
+  });
+
+  it('the merged job takes the place of the default job it replaces', () => {
+    const out = data(applyJobEdit(canvas({ stack: TWO_JOBS }), merge('orders'), reg));
+    expect(jobsOn(out, 'pg')).toEqual([
+      expect.objectContaining({ type: 'data/database', name: 'orders' }),
+      VEC_JOB,
+    ]);
   });
 
   it('merge may take the name of the default job it replaces', () => {
