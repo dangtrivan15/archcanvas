@@ -23,6 +23,7 @@ import {
   serviceNodeDef,
   registryWith,
 } from './helpers';
+import { stackRegistry } from '../../helpers/stackTypes';
 
 enablePatches();
 
@@ -1131,5 +1132,24 @@ describe('edges that differ only by job', () => {
     if (!r.ok) return;
     expect(r.data.edges).toHaveLength(1);
     expect(r.data.edges![0].to).toEqual({ node: 'pg', job: 'embeddings' });
+  });
+});
+
+describe('addEdge protocol check with jobs', () => {
+  it('the protocol check reads the port from the job', () => {
+    const canvas = makeCanvas({
+      nodes: [
+        makeNode({ id: 'svc', type: 'compute/service' }),
+        { id: 'pg', type: 'test-stack/server', jobs: [{ type: 'data/database', name: 'orders-db', args: { engine: 'PostgreSQL' } }] },
+      ],
+    });
+    const result = addEdge(
+      canvas,
+      makeEdge({ from: { node: 'svc', port: 'http-out' }, to: { node: 'pg', job: 'orders-db', port: 'query-in' } }),
+      stackRegistry(),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok || result.error.code !== 'PROTOCOL_MISMATCH') throw new Error('expected PROTOCOL_MISMATCH');
+    expect(result.error.message).toContain("'query-in' [SQL, NoSQL]");
   });
 });

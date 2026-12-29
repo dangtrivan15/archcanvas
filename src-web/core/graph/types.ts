@@ -41,14 +41,25 @@ export type EngineError =
 
 export type EngineWarning =
   | { code: 'UNKNOWN_NODE_TYPE'; type: string }
-  | { code: 'INVALID_ARG'; nodeId: string; arg: string; reason: string }
-  | { code: 'UNKNOWN_PORT'; nodeId: string; port: string }
+  | { code: 'INVALID_ARG'; nodeId: string; job?: string; arg: string; reason: string }
+  | { code: 'UNKNOWN_PORT'; nodeId: string; job?: string; port: string }
   | {
       code: 'INVALID_PORT_DIRECTION';
       nodeId: string;
+      job?: string;
       port: string;
       expected: 'inbound' | 'outbound';
     }
+  | { code: 'UNKNOWN_JOB_TYPE'; nodeId: string; job: string; type: string }
+  | {
+      code: 'JOB_TYPE_NOT_ALLOWED';
+      nodeId: string;
+      job: string;
+      type: string;
+      reason: 'not-implemented' | 'stack-type';
+    }
+  | { code: 'EDGE_JOB_MISSING'; nodeId: string; from: string; to: string }
+  | { code: 'EDGE_JOB_UNKNOWN'; nodeId: string; job: string; from: string; to: string }
   | { code: 'ENTITY_UNREFERENCED'; name: string }
   | { code: 'VERSION_MISMATCH'; nodeId: string; type: string; constraint: string; actual: string };
 

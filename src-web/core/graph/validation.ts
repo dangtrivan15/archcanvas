@@ -1,17 +1,66 @@
-import { hasNodeType, listEntries, type Node, type Edge, type Canvas } from '@/types';
+import { hasNodeType, listEntries, type Node, type Edge, type Canvas, type PropertyMap } from '@/types';
+import type { NodeDef } from '@/types/nodeDefSchema';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EngineWarning } from './types';
+import { endReach, implementsOf, isStackType, jobsOf, reachedDef } from './jobs';
 import { parseTypeRef, parseSemVer, versionSatisfies, formatConstraint } from '@/core/registry/version';
 
 function warningKey(w: EngineWarning): string {
   switch (w.code) {
     case 'UNKNOWN_NODE_TYPE': return `${w.code}|${w.type}`;
-    case 'INVALID_ARG': return `${w.code}|${w.nodeId}|${w.arg}`;
-    case 'UNKNOWN_PORT': return `${w.code}|${w.nodeId}|${w.port}`;
-    case 'INVALID_PORT_DIRECTION': return `${w.code}|${w.nodeId}|${w.port}`;
+    case 'INVALID_ARG': return `${w.code}|${w.nodeId}|${w.job ?? ''}|${w.arg}`;
+    case 'UNKNOWN_PORT': return `${w.code}|${w.nodeId}|${w.job ?? ''}|${w.port}`;
+    case 'INVALID_PORT_DIRECTION': return `${w.code}|${w.nodeId}|${w.job ?? ''}|${w.port}`;
+    case 'UNKNOWN_JOB_TYPE': return `${w.code}|${w.nodeId}|${w.job}|${w.type}`;
+    case 'JOB_TYPE_NOT_ALLOWED': return `${w.code}|${w.nodeId}|${w.job}|${w.type}|${w.reason}`;
+    case 'EDGE_JOB_MISSING': return `${w.code}|${w.nodeId}|${w.from}|${w.to}`;
+    case 'EDGE_JOB_UNKNOWN': return `${w.code}|${w.nodeId}|${w.job}|${w.from}|${w.to}`;
     case 'ENTITY_UNREFERENCED': return `${w.code}|${w.name}`;
     case 'VERSION_MISMATCH': return `${w.code}|${w.nodeId}|${w.type}`;
   }
+}
+
+/** Checks an args map against a type's declared args; `job` names the job the args belong to. */
+function argWarnings(
+  nodeId: string,
+  specArgs: NonNullable<NodeDef['spec']['args']>,
+  args: PropertyMap,
+  job?: string,
+): EngineWarning[] {
+  const warnings: EngineWarning[] = [];
+  const at = job === undefined ? { nodeId } : { nodeId, job };
+
+  const specArgNames = new Set(specArgs.map((a) => a.name));
+  for (const argKey of Object.keys(args)) {
+    if (!specArgNames.has(argKey)) {
+      warnings.push({ code: 'INVALID_ARG', ...at, arg: argKey, reason: 'unknown argument' });
+    }
+  }
+
+  for (const argDef of specArgs) {
+    const value = args[argDef.name];
+
+    if (argDef.required && value === undefined) {
+      warnings.push({ code: 'INVALID_ARG', ...at, arg: argDef.name, reason: 'required argument missing' });
+      continue;
+    }
+
+    if (
+      value !== undefined &&
+      argDef.type === 'enum' &&
+      argDef.options &&
+      !argDef.options.includes(String(value))
+    ) {
+      warnings.push({
+        code: 'INVALID_ARG',
+        ...at,
+        arg: argDef.name,
+        reason: `invalid enum value, expected one of [${argDef.options.join(', ')}]`,
+      });
+    }
+  }
+
+  return warnings;
 }
 
 /**
@@ -48,49 +97,20 @@ export function validateNode(
     }
   }
 
-  // Args conformance (only if type resolves)
-  const specArgs = nodeDef.spec.args ?? [];
-  const nodeArgs = node.args ?? {};
+  warnings.push(...argWarnings(node.id, nodeDef.spec.args ?? [], node.args ?? {}));
 
-  // Check each provided arg exists in the NodeDef
-  const specArgNames = new Set(specArgs.map((a) => a.name));
-  for (const argKey of Object.keys(nodeArgs)) {
-    if (!specArgNames.has(argKey)) {
-      warnings.push({
-        code: 'INVALID_ARG',
-        nodeId: node.id,
-        arg: argKey,
-        reason: 'unknown argument',
-      });
-    }
-  }
-
-  // Check required args are present and enum values are valid
-  for (const argDef of specArgs) {
-    const value = nodeArgs[argDef.name];
-
-    if (argDef.required && value === undefined) {
-      warnings.push({
-        code: 'INVALID_ARG',
-        nodeId: node.id,
-        arg: argDef.name,
-        reason: 'required argument missing',
-      });
-      continue;
-    }
-
-    if (
-      value !== undefined &&
-      argDef.type === 'enum' &&
-      argDef.options &&
-      !argDef.options.includes(String(value))
-    ) {
-      warnings.push({
-        code: 'INVALID_ARG',
-        nodeId: node.id,
-        arg: argDef.name,
-        reason: `invalid enum value, expected one of [${argDef.options.join(', ')}]`,
-      });
+  const allowed = new Set(implementsOf(nodeDef));
+  for (const job of jobsOf(node)) {
+    const jobKey = parseTypeRef(job.type).typeKey;
+    const jobDef = registry.resolve(job.type);
+    if (!jobDef) {
+      warnings.push({ code: 'UNKNOWN_JOB_TYPE', nodeId: node.id, job: job.name, type: job.type });
+    } else if (isStackType(jobDef)) {
+      warnings.push({ code: 'JOB_TYPE_NOT_ALLOWED', nodeId: node.id, job: job.name, type: job.type, reason: 'stack-type' });
+    } else if (!allowed.has(jobKey)) {
+      warnings.push({ code: 'JOB_TYPE_NOT_ALLOWED', nodeId: node.id, job: job.name, type: job.type, reason: 'not-implemented' });
+    } else {
+      warnings.push(...argWarnings(node.id, jobDef.spec.args ?? [], job.args ?? {}, job.name));
     }
   }
 
@@ -118,29 +138,39 @@ export function validateEdge(
     { endpoint: edge.to, side: 'to', expectedDirection: 'inbound' },
   ];
 
-  for (const { endpoint, side: _, expectedDirection } of endpoints) {
-    if (!endpoint.port) continue;
-
+  for (const { endpoint, expectedDirection } of endpoints) {
     // Skip @ cross-scope references — cross-scope validation is not our concern
     if (endpoint.node.startsWith('@')) continue;
 
-    // Find the node in canvas
     const node = nodes.find((n) => n.id === endpoint.node);
-    if (!node || !hasNodeType(node)) continue;
+    if (!node) continue;
+    const at = { nodeId: endpoint.node, from: edge.from.node, to: edge.to.node };
 
-    // Resolve node type
-    const nodeDef = registry.resolve(node.type);
-    if (!nodeDef) continue; // Unknown type — already flagged by validateNode
+    // A ref node, or a typeless one, has no jobs to name.
+    if (!hasNodeType(node)) {
+      if (endpoint.job !== undefined) warnings.push({ code: 'EDGE_JOB_UNKNOWN', ...at, job: endpoint.job });
+      continue;
+    }
+
+    const reach = endReach(node, endpoint, registry);
+    if (reach?.kind === 'job-missing') {
+      warnings.push({ code: 'EDGE_JOB_MISSING', ...at });
+    } else if (reach?.kind === 'job-unknown') {
+      warnings.push({ code: 'EDGE_JOB_UNKNOWN', ...at, job: reach.job });
+    }
+
+    if (!endpoint.port) continue;
+
+    // Unknown type — already flagged by validateNode
+    const reachedJob = reach?.kind === 'job' ? { job: reach.job.name } : {};
+    const nodeDef = reachedDef(node, endpoint, registry);
+    if (!nodeDef) continue;
 
     const ports = nodeDef.spec.ports ?? [];
     const portDef = ports.find((p) => p.name === endpoint.port);
 
     if (!portDef) {
-      warnings.push({
-        code: 'UNKNOWN_PORT',
-        nodeId: endpoint.node,
-        port: endpoint.port,
-      });
+      warnings.push({ code: 'UNKNOWN_PORT', nodeId: endpoint.node, ...reachedJob, port: endpoint.port });
       continue;
     }
 
@@ -148,6 +178,7 @@ export function validateEdge(
       warnings.push({
         code: 'INVALID_PORT_DIRECTION',
         nodeId: endpoint.node,
+        ...reachedJob,
         port: endpoint.port,
         expected: expectedDirection,
       });

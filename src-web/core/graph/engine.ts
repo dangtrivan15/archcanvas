@@ -14,6 +14,7 @@ import { edgeKeyOf } from '@/types/edgeKey';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EngineResult, EngineWarning } from './types';
 import { validateNode, validateEdge } from './validation';
+import { reachedDef } from './jobs';
 import { arePortsCompatible } from '../protocol/compatibility';
 
 // --- Node Operations ---
@@ -248,8 +249,8 @@ export function addEdge(
       const toNode = nodes.find((n) => n.id === edge.to.node);
 
       if (fromNode && hasNodeType(fromNode) && toNode && hasNodeType(toNode)) {
-        const fromDef = registry.resolve(fromNode.type);
-        const toDef = registry.resolve(toNode.type);
+        const fromDef = reachedDef(fromNode, edge.from, registry);
+        const toDef = reachedDef(toNode, edge.to, registry);
 
         if (fromDef && toDef) {
           const fromPortDef = (fromDef.spec.ports ?? []).find(
