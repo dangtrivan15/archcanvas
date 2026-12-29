@@ -8,11 +8,12 @@ import type { InlineNode, RefNode } from '@/types/schema';
 // available in unit tests. We replace it with a simple <div> that carries
 // the data-* attrs we need to assert on.
 vi.mock('@xyflow/react', () => ({
-  Handle: ({ type, position, id, title }: {
+  Handle: ({ type, position, id, title, style }: {
     type: string;
     position: string;
     id?: string;
     title?: string;
+    style?: { top?: string };
   }) => (
     <div
       data-testid={`handle-${type}`}
@@ -20,6 +21,7 @@ vi.mock('@xyflow/react', () => ({
       data-handle-position={position}
       data-handle-id={id}
       data-handle-title={title}
+      data-handle-top={style?.top}
     />
   ),
   Position: { Left: 'left', Right: 'right' },
@@ -553,6 +555,43 @@ describe('NodeRenderer', () => {
         'query-in',
         'replication-out',
       ]);
+    });
+
+    const sources = (c: HTMLElement) => [...c.querySelectorAll('[data-handle-type="source"]')];
+
+    it('a one-job node draws its own and its job\'s ports as one evenly spaced list, a shared name once', () => {
+      const nodeDef = makeNodeDef();
+      nodeDef.spec = { ports: [{ name: 'backup-out', direction: 'outbound', protocol: ['HTTPS'] }, outPort] };
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node: makeInlineNode({ jobs: [{ type: 'data/database', name: 'orders-db' }] } as any),
+            nodeDef,
+            isRef: false,
+            jobPorts: [outPort, { name: 'extra-out', direction: 'outbound', protocol: ['SQL'] }],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const handles = sources(container);
+      expect(handles.map((h) => h.getAttribute('data-handle-id'))).toEqual(['backup-out', 'replication-out', 'extra-out']);
+      expect(handles.map((h) => h.getAttribute('data-handle-top'))).toEqual(['25%', '50%', '75%']);
+    });
+
+    it('a node with own ports and two jobs keeps its own handles outside the groups', () => {
+      const nodeDef = makeNodeDef();
+      nodeDef.spec = { ports: [{ name: 'backup-out', direction: 'outbound', protocol: ['HTTPS'] }] };
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef,
+            isRef: false,
+            jobGroups: [group('orders-db', 'Database · orders-db', [], []), group('embeddings', 'Vector Store · embeddings', [], [])],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const outside = [...container.querySelectorAll('[data-handle-id]')].filter((h) => !h.closest('[data-testid="job-group"]'));
+      expect(outside.map((h) => h.getAttribute('data-handle-id'))).toEqual(['backup-out']);
     });
   });
 });

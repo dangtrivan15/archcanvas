@@ -66,9 +66,13 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   const ports: PortDef[] = nodeDef?.spec.ports ?? [];
   const inboundPorts = ports.filter((p) => p.direction === 'inbound');
   const outboundPorts = ports.filter((p) => p.direction === 'outbound');
-  // One job draws its type's ports as the node's own. Several draw a group each, and no default handle.
-  const jobInbound = (jobPorts ?? []).filter((p) => p.direction === 'inbound');
-  const jobOutbound = (jobPorts ?? []).filter((p) => p.direction === 'outbound');
+  // One job draws its type's ports as the node's own, in one list per side: the type's own ports
+  // first, then the job's, leaving out a name the type already has. Several jobs draw a group each,
+  // and no default handle.
+  const ownNames = new Set(ports.map((p) => p.name));
+  const jobOnly = (jobPorts ?? []).filter((p) => !ownNames.has(p.name));
+  const sideInbound = [...inboundPorts, ...jobOnly.filter((p) => p.direction === 'inbound')];
+  const sideOutbound = [...outboundPorts, ...jobOnly.filter((p) => p.direction === 'outbound')];
   const hasGroups = jobGroups !== undefined && jobGroups.length > 0;
 
   // Namespace tinting — only for inline nodes (not RefNodes)
@@ -114,8 +118,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
 
   return (
     <div className={classNames} data-ns={namespace} style={nodeStyle}>
-      <PortHandles type="target" ports={inboundPorts} defaultHandle={!hasGroups && jobInbound.length === 0} />
-      {jobInbound.length > 0 && <PortHandles type="target" ports={jobInbound} />}
+      <PortHandles type="target" ports={sideInbound} defaultHandle={!hasGroups} />
 
       {/* Header: icon + display name */}
       <div className="arch-node-header">
@@ -205,8 +208,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
 
       {hasGroups && <JobGroups groups={jobGroups} />}
 
-      <PortHandles type="source" ports={outboundPorts} defaultHandle={!hasGroups && jobOutbound.length === 0} />
-      {jobOutbound.length > 0 && <PortHandles type="source" ports={jobOutbound} />}
+      <PortHandles type="source" ports={sideOutbound} defaultHandle={!hasGroups} />
     </div>
   );
 }
