@@ -115,7 +115,7 @@ function cloneProvenance(p: CanvasProvenance): CanvasProvenance {
  * object ever reaches the resolved view.
  */
 export const APPEND_FIELDS = {
-  node: ['codeRefs', 'notes', 'contains', 'acceptsFrom', 'enforcedBy'],
+  node: ['codeRefs', 'notes', 'contains', 'acceptsFrom', 'enforcedBy', 'jobs'],
   edge: ['notes', 'entities', 'enforcedBy'],
   entity: ['codeRefs'],
   canvas: ['codeRefs', 'notes'],

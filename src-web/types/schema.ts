@@ -77,6 +77,8 @@ export type Entity = KnownKeys<z.infer<typeof Entity>>;
 
 export const EdgeEndpoint = z.looseObject({
   node: z.string(),
+  /** The job on the node this end reaches. Absent: the node's default job (its first). */
+  job: z.string().optional(),
   port: z.string().optional(),
 });
 export type EdgeEndpoint = KnownKeys<z.infer<typeof EdgeEndpoint>>;
@@ -138,6 +140,21 @@ export type ProjectLink = KnownKeys<z.infer<typeof ProjectLink>>;
 
 // --- Software Pillar ---
 
+export const JOB_NAME_RE = /^[a-z][a-z0-9-]*$/;
+
+/** One job a node does: a generic job type, named uniquely within the node. */
+export const NodeJob = z.looseObject({
+  type: TypeRefString,
+  name: z.string().regex(JOB_NAME_RE, 'Job name must be lowercase letters, digits and hyphens, starting with a letter'),
+  displayName: z.string().optional(),
+  description: z.string().optional(),
+  args: PropertyMap.optional(),
+  notes: z.array(Note).optional(),
+  codeRefs: z.array(z.string()).optional(),
+});
+// KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
+export type NodeJob = Omit<KnownKeys<z.infer<typeof NodeJob>>, 'notes'> & { notes?: Note[] };
+
 export const InlineNode = z.looseObject({
   id: z.string(),
   type: TypeRefString,
@@ -148,15 +165,18 @@ export const InlineNode = z.looseObject({
   codeRefs: z.array(z.string()).optional(),
   notes: z.array(Note).optional(),
   link: NodeLink.optional(),
+  /** The jobs this node does; only a stack type's nodes list them. */
+  jobs: z.array(NodeJob).optional(),
   /** Per-instance color override (hex string, e.g. "#ff6b6b") */
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Must be a 6-digit hex color (e.g. "#ff6b6b")').optional(),
   ...zoneFields,
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
-export type InlineNode = Omit<KnownKeys<z.infer<typeof InlineNode>>, 'position' | 'notes' | 'link' | 'enforcedBy'> & {
+export type InlineNode = Omit<KnownKeys<z.infer<typeof InlineNode>>, 'position' | 'notes' | 'link' | 'jobs' | 'enforcedBy'> & {
   position?: Position;
   notes?: Note[];
   link?: NodeLink;
+  jobs?: NodeJob[];
   enforcedBy?: EnforcedBy[];
 };
 
@@ -253,8 +273,12 @@ export const PatchNode = z.looseObject({
   ...deletable(InlineNode.shape),
   type: TypeRefString.optional(),
   ...patchNodeLists,
+  // Not in patchNodeLists: ref entries have no jobs.
+  ...deletable({ jobs: appendable(NodeJob).optional() }),
 });
-export type PatchNode = Deletable<Omit<InlineNode, 'type' | NodeListKey> & PatchNodeLists> & { type?: string };
+export type PatchNode = Deletable<
+  Omit<InlineNode, 'type' | 'jobs' | NodeListKey> & PatchNodeLists & { jobs?: Appendable<NodeJob> }
+> & { type?: string };
 
 export const PatchRefNode = z.looseObject({ ...deletable(RefNode.shape), ...patchNodeLists });
 export type PatchRefNode = Deletable<Omit<RefNode, NodeListKey> & PatchNodeLists>;

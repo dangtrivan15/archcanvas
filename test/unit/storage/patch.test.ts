@@ -776,3 +776,13 @@ describe('per-entry path owners', () => {
     expect(r.provenance.entityPathFields.get('Cart')).toBe('cloud');
   });
 });
+
+describe('{ append } on jobs', () => {
+  it("{ append } on jobs adds to the base node's jobs; a plain list replaces them", () => {
+    const base = { nodes: [{ id: 'pg', type: 'test-stack/server', jobs: [{ type: 'data/database', name: 'a' }] }] };
+    const appended = applyPatch(base, { nodes: [{ id: 'pg', jobs: { append: [{ type: 'ai/vector-store', name: 'b' }] } }] }, baseProvenance(base, 'core'), CTX);
+    expect((appended.canvas.nodes![0] as any).jobs!.map((j: any) => j.name)).toEqual(['a', 'b']);
+    const replaced = applyPatch(base, { nodes: [{ id: 'pg', jobs: [{ type: 'ai/vector-store', name: 'b' }] }] }, baseProvenance(base, 'core'), CTX);
+    expect((replaced.canvas.nodes![0] as any).jobs!.map((j: any) => j.name)).toEqual(['b']);
+  });
+});
