@@ -353,10 +353,11 @@ nodes:
     codeRefs: { append: [src/install/api.go] }   # the base's codeRefs, plus this one
 ~~~
 
-- A node's \`jobs\` patch like other lists: a plain list replaces the base's, and \`jobs: { append: [...] }\` adds to it. Jobs are not matched by \`name\`, so to change one job, replace the list.
+- A node's \`jobs\` list patches like the others (listed below): a plain list replaces the base's. Jobs are not matched by \`name\`, so to change one job, replace the list or append.
 - The result is the base's list (or an empty one when the base has none), followed by each appended item it does not already hold. Items compare by value, so an \`enforcedBy\` entry with the same keys in another order is the same entry. Repeats within \`append\` count once.
 - It works on these unordered lists, and only in patch files:
   - nodes and ref nodes: \`codeRefs\`, \`notes\`, \`contains\`, \`acceptsFrom\`, \`enforcedBy\`;
+  - inline nodes only: \`jobs\`;
   - edges: \`notes\`, \`entities\`, \`enforcedBy\`;
   - entities: \`codeRefs\`;
   - the canvas itself (\`main.yaml\` and subsystem patches): \`codeRefs\`, \`notes\`.
