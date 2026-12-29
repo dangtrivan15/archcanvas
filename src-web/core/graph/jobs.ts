@@ -5,6 +5,9 @@ import { parseTypeRef } from '@/core/registry/version';
 
 export type Resolver = Pick<NodeDefRegistry, 'resolve'>;
 
+/** What resolves types while none are loaded: nothing. */
+export const NO_TYPES: Resolver = { resolve: () => undefined };
+
 /** What an arrow end lands on: the node's own type, or one of its jobs. */
 export type EndReach =
   | { kind: 'own'; type: string }

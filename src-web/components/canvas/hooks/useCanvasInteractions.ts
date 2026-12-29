@@ -2,7 +2,9 @@ import { useCallback } from 'react';
 import type { Node as RFNode, Connection } from '@xyflow/react';
 import { useSession } from '@/session';
 import { edgeRefKey } from '@/core/graph/engine';
-import { jobOfHandle } from '../jobHandles';
+import { viewOf } from '@/store/combinedCanvas';
+import { NO_TYPES } from '@/core/graph/jobs';
+import { drawnEnd } from '../jobHandles';
 import { isMultiSelectClick } from '../multiSelect';
 import type { CanvasEdgeData, CanvasNodeData } from '../types';
 
@@ -66,12 +68,14 @@ export function useCanvasInteractions() {
   const onConnect = useCallback((connection: Connection) => {
     if (connection.source && connection.target) {
       const canvasId = session.navigation.getState().currentCanvasId;
-      const toJob = jobOfHandle(connection.targetHandle);
-      const fromJob = jobOfHandle(connection.sourceHandle);
+      const nodes = viewOf(session, canvasId)?.nodes ?? [];
+      const registry = session.types.getState().registry ?? NO_TYPES;
+      const end = (id: string, handle: string | null | undefined, side: 'source' | 'target') =>
+        drawnEnd(nodes.find((n) => n.id === id), id, handle, side, registry);
       session.canvas.getState().completeDraftEdge(
         canvasId,
-        { node: connection.target, ...(toJob ? { job: toJob } : {}) },
-        { node: connection.source, ...(fromJob ? { job: fromJob } : {}) },
+        end(connection.target, connection.targetHandle, 'target'),
+        end(connection.source, connection.sourceHandle, 'source'),
       );
     }
   }, [session]);

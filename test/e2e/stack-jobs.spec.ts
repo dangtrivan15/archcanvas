@@ -5,6 +5,7 @@ import { waitForViewportToSettle } from './e2e-helpers';
 import { test } from './helpers/githubRoute';
 import { openMemoryProject } from './helpers/memoryProject';
 import { routeOfflineRegistry } from './helpers/offlineRegistry';
+import { screenMatrix } from './helpers/svgScreen';
 import {
   BASE_ZONES,
   LOCAL_ZONES,
@@ -166,6 +167,41 @@ test.describe('merge, draw, split and undo on one stack', () => {
       { from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db' } },
       { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } },
     ]);
+  });
+
+  test("an arrow drawn from the stack's own port saves the port and no job, and leaves from that port's dot", async () => {
+    const own = node(page, 'pg').locator('.react-flow__handle.source[data-handleid="backup-out"]');
+    const from = await middle(own);
+    const to = await middle(node(page, 'search').locator('.react-flow__handle.target[data-handleid="http-in"]'));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 10 });
+    await page.mouse.up();
+
+    await expect.poll(() => dirtyCount(page)).toBe(1);
+    const s = await saved(page);
+    expect(edgesFrom(s, 'pg')).toEqual([{ from: { node: 'pg', port: 'backup-out' }, to: { node: 'search' } }]);
+
+    // The arrow starts on the outer side of the own dot.
+    const ends = await page.evaluate(
+      ([id, screenMatrixOf]) => {
+        const edge = document.querySelector(`.react-flow__edge[data-id="${id}"]`)!;
+        const path = edge.querySelector('path.react-flow__edge-path') as SVGPathElement;
+        const p = path.getPointAtLength(0);
+        const start = new DOMPoint(p.x, p.y).matrixTransform(screenMatrixOf(path));
+        const side = (h: Element) => {
+          const r = h.getBoundingClientRect();
+          return [r.right, r.top + r.height / 2];
+        };
+        const pg = '.react-flow__node[data-id="pg"]';
+        return {
+          start: [start.x, start.y],
+          own: side(document.querySelector(`${pg} .react-flow__handle.source[data-handleid="backup-out"]`)!),
+        };
+      },
+      ['pg#backup-out→search', await screenMatrix(page)] as const,
+    );
+    for (const k of [0, 1]) expect(Math.abs(ends.start[k] - ends.own[k])).toBeLessThanOrEqual(0.5);
   });
 
   test("a group dragged onto the empty canvas becomes its own box again, in the stack's zone", async () => {

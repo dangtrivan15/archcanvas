@@ -4,6 +4,12 @@ import type { Session } from '@/session';
 import { useCanvasInteractions } from '@/components/canvas/hooks/useCanvasInteractions';
 import { createTestSession, openInSession, wrapperFor } from '../../../helpers/session';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
+import type { NodeJob } from '@/types';
+import type { NodeDef } from '@/types/nodeDefSchema';
+import { createRegistry } from '@/core/registry/core';
+import { loadBuiltins } from '@/core/registry/loader';
+import { validateEdge } from '@/core/graph/validation';
+import { STACK_TYPE } from '../../../helpers/stackTypes';
 
 const select = (s: Session, ...ids: string[]) =>
   s.canvas.setState({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() });
@@ -76,5 +82,68 @@ describe('onConnect saves the job of the handle, and no port', () => {
     const { result, edges } = await setup();
     result.current.onConnect({ source: 'svc', sourceHandle: 'job:primary:out', target: 'pg', targetHandle: 'target' });
     expect(edges()).toEqual([{ from: { node: 'svc', job: 'primary' }, to: { node: 'pg' } }]);
+  });
+});
+
+describe("onConnect from a type's own port on a node with several jobs saves the port", () => {
+  const TWO = [{ type: 'data/database', name: 'database' }, { type: 'ai/vector-store', name: 'vectors' }];
+  // A type whose own ports are literally named like job handles: they are still its own.
+  const TRICKY: NodeDef = {
+    ...STACK_TYPE,
+    metadata: { ...STACK_TYPE.metadata, name: 'tricky' },
+    spec: {
+      ...STACK_TYPE.spec,
+      ports: [
+        { name: 'job:database:out', direction: 'outbound', protocol: ['HTTPS'] },
+        { name: 'job:vectors:in', direction: 'inbound', protocol: ['HTTPS'] },
+      ],
+    },
+  };
+  async function setup(pgJobs: NodeJob[], type = 'test-stack/server') {
+    const session = createTestSession();
+    const { registry } = createRegistry(loadBuiltins(), new Map([['test-stack/server', STACK_TYPE], ['test-stack/tricky', TRICKY]]));
+    await openInSession(session, {
+      'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
+        project: { name: 'P' },
+        nodes: [{ id: 'pg', type, jobs: pgJobs }, { id: 'svc', type: 'compute/service' }],
+      },
+    });
+    // Opening loads the project's own types; these stand in for them.
+    session.types.setState({ registry });
+    const { result } = renderHook(() => useCanvasInteractions(), { wrapper: wrapperFor(session) });
+    const canvas = () => session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    return { result, canvas, registry };
+  }
+
+  it('from backup-out on a two-job node, the from end is the port and no job, with no job-missing warning', async () => {
+    const { result, canvas, registry } = await setup(TWO);
+    result.current.onConnect({ source: 'pg', sourceHandle: 'backup-out', target: 'svc', targetHandle: 'http-in' });
+    expect(canvas().edges).toEqual([{ from: { node: 'pg', port: 'backup-out' }, to: { node: 'svc' } }]);
+    expect(validateEdge(canvas().edges![0], canvas(), registry)).toEqual([]);
+  });
+
+  it('a one-job node, or one with none, saves no port from the same dot', async () => {
+    for (const jobs of [[TWO[0]], []]) {
+      const { result, canvas } = await setup(jobs);
+      result.current.onConnect({ source: 'pg', sourceHandle: 'backup-out', target: 'svc', targetHandle: 'http-in' });
+      expect(canvas().edges).toEqual([{ from: { node: 'pg' }, to: { node: 'svc' } }]);
+    }
+  });
+
+  it("an own port named like a job's handle is the type's own, on either end", async () => {
+    const { result, canvas } = await setup(TWO, 'test-stack/tricky');
+    result.current.onConnect({ source: 'pg', sourceHandle: 'job:database:out', target: 'svc', targetHandle: 'http-in' });
+    result.current.onConnect({ source: 'svc', sourceHandle: 'http-out', target: 'pg', targetHandle: 'job:vectors:in' });
+    expect(canvas().edges).toEqual([
+      { from: { node: 'pg', port: 'job:database:out' }, to: { node: 'svc' } },
+      { from: { node: 'svc' }, to: { node: 'pg', port: 'job:vectors:in' } },
+    ]);
+  });
+
+  it("a band's dot on the same node still saves its job, and no port", async () => {
+    const { result, canvas } = await setup(TWO);
+    result.current.onConnect({ source: 'pg', sourceHandle: 'job:database#replication-out', target: 'svc', targetHandle: 'http-in' });
+    expect(canvas().edges).toEqual([{ from: { node: 'pg', job: 'database' }, to: { node: 'svc' } }]);
   });
 });
