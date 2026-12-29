@@ -185,7 +185,7 @@ function RightPanelContent() {
           key={`${mode}:${edgeKey}`}
           edge={edge}
           canvasId={currentCanvasId}
-          origin={combined ? edgeOrigin(combined, edgeKeyOf(edge.from.node, edge.from.port, edge.to.node, edge.to.port)) : undefined}
+          origin={combined ? edgeOrigin(combined, edgeKeyOf(edge.from, edge.to)) : undefined}
         />;
     } else {
       contentKey = 'edge-not-found';

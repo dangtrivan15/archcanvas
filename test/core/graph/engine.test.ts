@@ -1107,3 +1107,29 @@ describe('removeNode and zone acceptsFrom', () => {
     expect(applyPatches(result.data, result.inversePatches)).toEqual(canvas);
   });
 });
+
+describe('edges that differ only by job', () => {
+  const setup = () => {
+    const c = makeCanvas({ nodes: [makeNode({ id: 'svc' }), makeNode({ id: 'pg', type: 'test-stack/server' })] });
+    const one = addEdge(c, { from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db' } });
+    expect(one.ok).toBe(true);
+    const two = addEdge(one.ok ? one.data : c, { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } });
+    expect(two.ok).toBe(true);
+    return two.ok ? two.data : c;
+  };
+
+  it('two arrows to one node that differ only by job are two arrows', () => {
+    const both = setup();
+    expect(both.edges).toHaveLength(2);
+    const dup = addEdge(both, { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } });
+    expect(dup.ok === false && dup.error.code).toBe('DUPLICATE_EDGE');
+  });
+
+  it('removeEdge removes only the arrow with that job', () => {
+    const r = removeEdge(setup(), { from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db' } });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.edges).toHaveLength(1);
+    expect(r.data.edges![0].to).toEqual({ node: 'pg', job: 'embeddings' });
+  });
+});

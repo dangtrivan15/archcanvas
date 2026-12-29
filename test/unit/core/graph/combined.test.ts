@@ -52,7 +52,7 @@ describe('composeCanvas', () => {
     const r = composeCanvas({ canvasId: 'x', baseName: 'core', base })!;
     expect(r.canvas).toBe(base);
     expect(nodeOrigin(r, 'api')).toBe('base');
-    expect(edgeOrigin(r, edgeKeyOf('api', undefined, 'db', undefined))).toBe('base');
+    expect(edgeOrigin(r, edgeKeyOf({ node: 'api' }, { node: 'db' }))).toBe('base');
     expect(entityOrigin(r, 'User')).toBe('base');
     expect(r.diff.summary.nodesAdded + r.diff.summary.nodesModified + r.diff.summary.nodesRemoved).toBe(0);
   });

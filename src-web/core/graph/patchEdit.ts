@@ -307,7 +307,7 @@ export function patchCheckNewId(ctx: PatchCtx, id: string): EngineResult | null 
 // patch can hold several entries between the same two nodes (one per base edge
 // with ports, or a removal next to an addition), so edge entries are found the same way.
 
-const keyOf = (e: Pick<Edge, 'from' | 'to'>) => edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port);
+const keyOf = (e: Pick<Edge, 'from' | 'to'>) => edgeKeyOf(e.from, e.to);
 const endpoint = (p: EdgeEndpoint): EdgeEndpoint => (p.port === undefined ? { node: p.node } : { node: p.node, port: p.port });
 const sameEdge = (ref: EdgeRef) => (e: Pick<Edge, 'from' | 'to'>) => keyOf(e) === keyOf(ref);
 

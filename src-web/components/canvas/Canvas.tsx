@@ -900,7 +900,7 @@ export function Canvas() {
   const handleEdgeDelete = useCallback((edgeData: CanvasEdgeData) => {
     const canvasId = session.navigation.getState().currentCanvasId;
     const { from, to } = edgeData.edge;
-    const label = edgeLabelOf(from.node, from.port, to.node, to.port);
+    const label = edgeLabelOf(from, to);
     setPendingDelete({
       label,
       action: () => {

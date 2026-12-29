@@ -210,7 +210,7 @@ export async function validateProject(
 
     /** Edges self wrote or changed; engine warnings and cycles that come from them are self's. */
     const mineEdges = (canvas.edges ?? []).filter(
-      (e) => !extending || selfTouched(prov?.edges.get(edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port)), self),
+      (e) => !extending || selfTouched(prov?.edges.get(edgeKeyOf(e.from, e.to)), self),
     );
     const mineEnds = new Set(mineEdges.flatMap((e) => [`${e.from.node}#${e.from.port ?? ''}`, `${e.to.node}#${e.to.port ?? ''}`]));
 

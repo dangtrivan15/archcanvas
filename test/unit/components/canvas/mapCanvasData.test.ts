@@ -81,7 +81,7 @@ describe('mapCanvasEdges', () => {
       ],
     } as any);
 
-    const result = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set([edgeKeyOf('a', 'p2', 'b', undefined)]) });
+    const result = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set([edgeKeyOf({ node: 'a', port: 'p2' }, { node: 'b' })]) });
 
     expect(new Set(result.map((e) => e.id)).size).toBe(2);
     expect(result.map((e) => e.data?.isSelected)).toEqual([false, true]);

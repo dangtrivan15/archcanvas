@@ -83,7 +83,7 @@ export function selectionEvent(session: Session): SelectionEvent {
     const e = byKey.get(key);
     if (!e || !shown) return [];
     const at = (end: string) => endAddress(session, names, canvasId, shown, end);
-    return [edgeKeyOf(at(e.from.node), e.from.port, at(e.to.node), e.to.port)];
+    return [edgeKeyOf({ ...e.from, node: at(e.from.node) }, { ...e.to, node: at(e.to.node) })];
   });
   return { type: 'selection', nodes: [...selectedNodeIds].map((node) => formatAddress({ canvas, node })), edges };
 }

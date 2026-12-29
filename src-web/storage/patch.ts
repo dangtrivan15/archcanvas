@@ -26,7 +26,7 @@ export function ownerAt(owner: PathOwner | undefined, index: number): string | u
 
 export interface CanvasProvenance {
   nodes: Map<string, Touch>;
-  /** Keyed by edgeKeyOf(from.node, from.port, to.node, to.port). */
+  /** Keyed by edgeKeyOf(from, to). */
   edges: Map<string, Touch>;
   entities: Map<string, Touch>;
   /** Per node id: 'codeRefs' | 'decision' | 'enforcedBy' -> who wrote it. */
@@ -71,7 +71,7 @@ export function mergePatch(target: unknown, patch: unknown): unknown {
 
 export const PATH_FIELDS = ['codeRefs', 'decision', 'enforcedBy'] as const;
 
-const edgeKey = (e: Edge) => edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port);
+const edgeKey = (e: Edge) => edgeKeyOf(e.from, e.to);
 
 /** Provenance for a canvas `project` wrote whole: every item and every path field it holds is `project`'s. */
 export function baseProvenance(canvas: Canvas, project: string): CanvasProvenance {
@@ -221,32 +221,42 @@ export const touchesEdgeEndpoint = (address: string, id: string) => address === 
 
 /**
  * The edge of `edges` a patch entry without `add` applies to, or -1. An entry
- * with ports matches the edge with exactly its ends (a port it leaves out means
- * none), else the first edge with the ports it gives. A portless entry prefers a
- * portless edge, else the only edge between its nodes; `ambiguous` counts the
- * candidates when there are several and none is portless.
+ * with ports or jobs matches the edge with exactly its ends (a port or job it
+ * leaves out means none), else the first edge with the ports and jobs it gives.
+ * An entry with neither prefers a portless, jobless edge, else the only edge
+ * between its nodes; `ambiguous` counts the candidates when there are several
+ * and none is plain.
  */
 export function matchEdgeEntry(
   entry: Pick<Edge, 'from' | 'to'>,
   edges: readonly Pick<Edge, 'from' | 'to'>[],
 ): { index: number; ambiguous: number } {
   const sameEnds = (b: Pick<Edge, 'from' | 'to'>) => b.from.node === entry.from.node && b.to.node === entry.to.node;
-  if (entry.from.port === undefined && entry.to.port === undefined) {
+  const plain = (e: Pick<Edge, 'from' | 'to'>) =>
+    e.from.port === undefined && e.to.port === undefined && e.from.job === undefined && e.to.job === undefined;
+  if (plain(entry)) {
     const candidates = edges.flatMap((b, i) => (sameEnds(b) ? [i] : []));
-    const portless = candidates.filter((i) => edges[i].from.port === undefined && edges[i].to.port === undefined);
+    const portless = candidates.filter((i) => plain(edges[i]));
     if (portless.length > 0) return { index: portless[0], ambiguous: 0 };
     if (candidates.length === 1) return { index: candidates[0], ambiguous: 0 };
     return { index: -1, ambiguous: candidates.length };
   }
   const exact = edges.findIndex(
-    (b) => sameEnds(b) && b.from.port === entry.from.port && b.to.port === entry.to.port,
+    (b) =>
+      sameEnds(b) &&
+      b.from.port === entry.from.port &&
+      b.to.port === entry.to.port &&
+      b.from.job === entry.from.job &&
+      b.to.job === entry.to.job,
   );
   if (exact !== -1) return { index: exact, ambiguous: 0 };
   const index = edges.findIndex(
     (b) =>
       sameEnds(b) &&
       (entry.from.port === undefined || entry.from.port === b.from.port) &&
-      (entry.to.port === undefined || entry.to.port === b.to.port),
+      (entry.to.port === undefined || entry.to.port === b.to.port) &&
+      (entry.from.job === undefined || entry.from.job === b.from.job) &&
+      (entry.to.job === undefined || entry.to.job === b.to.job),
   );
   return { index, ambiguous: 0 };
 }

@@ -20,6 +20,8 @@ export interface Crossing {
   to: string;
   fromPort?: string;
   toPort?: string;
+  fromJob?: string;
+  toJob?: string;
   protocol?: string;
   label?: string;
   /** Present only when the edge is marked `callback: true`. */
@@ -158,6 +160,8 @@ export function deriveCrossings(
     if (fromZone !== undefined) c.fromZone = fromZone;
     if (fromPort !== undefined) c.fromPort = fromPort;
     if (toPort !== undefined) c.toPort = toPort;
+    if (ie.edge.from.job !== undefined) c.fromJob = ie.edge.from.job;
+    if (ie.edge.to.job !== undefined) c.toJob = ie.edge.to.job;
     if (ie.edge.protocol !== undefined) c.protocol = ie.edge.protocol;
     if (ie.edge.label !== undefined) c.label = ie.edge.label;
     if (ie.edge.callback === true) c.callback = true;
@@ -168,7 +172,7 @@ export function deriveCrossings(
   }
 
   crossings.sort(
-    (a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.fromPort, b.fromPort) || cmp(a.toPort, b.toPort),
+    (a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.fromPort, b.fromPort) || cmp(a.toPort, b.toPort) || cmp(a.fromJob, b.fromJob) || cmp(a.toJob, b.toJob),
   );
 
   for (const ie of unused) {
@@ -176,12 +180,12 @@ export function deriveCrossings(
       integrityFinding(
         'edge-enforcement-unused',
         'warning',
-        `${edgeLabelOf(ie.from, ie.edge.from.port, ie.to, ie.edge.to.port)} sets enforcedBy but does not cross a trust boundary`,
+        `${edgeLabelOf({ ...ie.edge.from, node: ie.from }, { ...ie.edge.to, node: ie.to })} sets enforcedBy but does not cross a trust boundary`,
         {
           file: fileOf(ie.canvas),
           canvasId: ie.canvas,
           address: ie.from,
-          edgeKey: edgeKeyOf(ie.from, ie.edge.from.port, ie.to, ie.edge.to.port),
+          edgeKey: edgeKeyOf({ ...ie.edge.from, node: ie.from }, { ...ie.edge.to, node: ie.to }),
         },
       ),
     );

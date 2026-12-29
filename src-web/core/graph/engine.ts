@@ -196,7 +196,7 @@ export function updateNodePosition(
 export type EdgeRef = Pick<Edge, 'from' | 'to'>;
 
 /** The key of the edge `ref` names: `edgeKeyOf` over its two ends. */
-export const edgeRefKey = (ref: EdgeRef): string => edgeKeyOf(ref.from.node, ref.from.port, ref.to.node, ref.to.port);
+export const edgeRefKey = (ref: EdgeRef): string => edgeKeyOf(ref.from, ref.to);
 
 const sameEdge = (ref: EdgeRef) => {
   const key = edgeRefKey(ref);

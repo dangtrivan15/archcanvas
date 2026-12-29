@@ -23,9 +23,8 @@ import type {
 // ---------------------------------------------------------------------------
 
 export function edgeKey(edge: Edge): EdgeKey {
-  const fromPort = edge.from.port ?? '';
-  const toPort = edge.to.port ?? '';
-  return `${edge.from.node}:${fromPort}→${edge.to.node}:${toPort}`;
+  const end = ({ node, job, port }: Edge['from']) => `${node}${job ? `[${job}]` : ''}:${port ?? ''}`;
+  return `${end(edge.from)}→${end(edge.to)}`;
 }
 
 // ---------------------------------------------------------------------------

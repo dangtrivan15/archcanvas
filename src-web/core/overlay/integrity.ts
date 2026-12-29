@@ -197,16 +197,14 @@ export async function checkIntegrity(
     const entry = index.canvases.get(e.canvas);
     if (!entry) continue;
     const { from, to } = e.edge;
-    const key = edgeKeyOf(from.node, from.port, to.node, to.port);
+    const key = edgeKeyOf(from, to);
     const touch = view.provenance.get(e.canvas)?.edges.get(key);
     if (touch ? touch.project !== view.self : extending) continue;
     const label = `Edge '${from.node}' -> '${to.node}' in canvas '${e.canvas}'`;
     const survivor = e.from ?? e.to ?? undefined;
     const edgeKey = edgeKeyOf(
-      e.from ?? formatAddress({ canvas: e.canvas, node: from.node }),
-      from.port,
-      e.to ?? formatAddress({ canvas: e.canvas, node: to.node }),
-      to.port,
+      { ...from, node: e.from ?? formatAddress({ canvas: e.canvas, node: from.node }) },
+      { ...to, node: e.to ?? formatAddress({ canvas: e.canvas, node: to.node }) },
     );
     for (const [side, resolved] of [
       [from.node, e.from],

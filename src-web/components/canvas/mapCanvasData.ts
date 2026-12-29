@@ -430,7 +430,7 @@ export function mapCanvasEdges(opts: MapEdgesOptions): RFEdge<CanvasEdgeData>[] 
     const selectionKey = edgeRefKey(edge);
     const isSelected = selectedEdgeKeys.has(selectionKey);
     // Compute diff status for this edge
-    const diffEdgeKey = `${edge.from.node}:${edge.from.port ?? ''}→${edge.to.node}:${edge.to.port ?? ''}`;
+    const diffEdgeKey = edgeKey(edge);
     const edgeDiffStatus = diff?.edges.get(diffEdgeKey)?.status;
     const data: CanvasEdgeData = { edge, styleCategory, isSelected, diffStatus: edgeDiffStatus };
     return {

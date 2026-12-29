@@ -26,7 +26,7 @@ export const crossingsCommand: CommandSpec = {
         (e) => e.canvas === c.canvas && e.from === c.from && e.to === c.to && e.edge.from.port === c.fromPort && e.edge.to.port === c.toPort,
       );
       const edgeOwner = edge
-        ? view.provenance.get(c.canvas)?.edgePathFields.get(edgeKeyOf(edge.edge.from.node, edge.edge.from.port, edge.edge.to.node, edge.edge.to.port))
+        ? view.provenance.get(c.canvas)?.edgePathFields.get(edgeKeyOf(edge.edge.from, edge.edge.to))
         : undefined;
       // Each zone's entries, then the edge's, arrive in list order, so counting per list gives each entry's index.
       const counts = new Map<string, number>();

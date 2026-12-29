@@ -100,7 +100,7 @@ export function isBaseNode(c: Combined, id: string): boolean {
   return c.provenance.nodes.has(id) && nodeOrigin(c, id) !== 'added';
 }
 
-/** `edgeKey` is `edgeKeyOf(from.node, from.port, to.node, to.port)`. */
+/** `edgeKey` is `edgeKeyOf(from, to)`: the two nodes, each followed by `[job]` and `#port` when the end names them. */
 export function edgeOrigin(c: Combined, edgeKey: string): Origin3 {
   return originOf(c.provenance.edges.get(edgeKey)?.origin);
 }

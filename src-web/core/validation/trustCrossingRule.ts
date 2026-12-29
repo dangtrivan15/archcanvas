@@ -29,9 +29,9 @@ export function trustCrossingFindings(crossings: Crossing[], tree: ZoneTree, fil
       ruleId: TRUST_CROSSING_RULE_ID,
       severity: SEVERITY[c.direction],
       title: 'Trust crossing unenforced',
-      message: `${edgeLabelOf(c.from, c.fromPort, c.to, c.toPort)} crosses from ${sideIn(tree, c.fromTrustZone)} into ${sideIn(tree, c.toTrustZone)} with no enforcement`,
+      message: `${edgeLabelOf({ node: c.from, job: c.fromJob, port: c.fromPort }, { node: c.to, job: c.toJob, port: c.toPort })} crosses from ${sideIn(tree, c.fromTrustZone)} into ${sideIn(tree, c.toTrustZone)} with no enforcement`,
       canvasId: c.canvas,
-      edgeKey: edgeKeyOf(c.from, c.fromPort, c.to, c.toPort),
+      edgeKey: edgeKeyOf({ node: c.from, job: c.fromJob, port: c.fromPort }, { node: c.to, job: c.toJob, port: c.toPort }),
       suggestion:
         'Add enforcedBy to the zone being entered, add enforcedBy to the edge, or route the edge through a trust-enforcer node.',
       file: c.file ?? file,

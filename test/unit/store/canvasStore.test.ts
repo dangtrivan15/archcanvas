@@ -200,7 +200,7 @@ describe('canvasStore', () => {
     const p2 = { from: { node: 'node-a', port: 'p2' }, to: { node: 'node-b' } };
     const data = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
     session.file.getState().updateCanvasData(ROOT_CANVAS_KEY, { ...data, edges: [p1, p2] });
-    session.canvas.setState({ selectedEdgeKeys: new Set([edgeKeyOf('node-a', 'p2', 'node-b', undefined)]) });
+    session.canvas.setState({ selectedEdgeKeys: new Set([edgeKeyOf({ node: 'node-a', port: 'p2' }, { node: 'node-b' })]) });
 
     expect(session.canvas.getState().deleteSelection(ROOT_CANVAS_KEY)).toBeNull();
     expect(session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges).toEqual([p1]);

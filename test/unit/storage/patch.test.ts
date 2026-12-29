@@ -320,6 +320,22 @@ describe('applyPatch edges', () => {
   });
 });
 
+describe('applyPatch edges that name jobs', () => {
+  it('a patch edge enriches the base edge with the same job only', () => {
+    const b = {
+      nodes: [node('svc'), node('pg')],
+      edges: [
+        { from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db' } },
+        { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } },
+      ],
+    } as Canvas;
+    const r = run({ edges: [{ from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' }, label: 'search' }] }, b);
+    expect(r.issues).toEqual([]);
+    expect((r.canvas.edges![0] as any).label).toBeUndefined();
+    expect((r.canvas.edges![1] as any).label).toBe('search');
+  });
+});
+
 describe('applyPatch entities and root', () => {
   it('entities enrich, add, remove', () => {
     const r = run({ entities: [{ name: 'Order', description: 'new' }, { name: 'Cart', add: true }, { name: 'User', remove: true }] });

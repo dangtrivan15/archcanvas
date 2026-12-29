@@ -160,9 +160,9 @@ export function EdgeDetailPanel({ edge, canvasId, origin }: Props) {
       {/* Header */}
       <div className="p-3 border-b">
         <h3 className="font-medium text-sm">
-          <span className="font-mono">{endLabelOf(from, edge.from.port)}</span>
+          <span className="font-mono">{endLabelOf({ ...edge.from, node: from })}</span>
           <span className="text-muted-foreground mx-1">&rarr;</span>
-          <span className="font-mono">{endLabelOf(to, edge.to.port)}</span>
+          <span className="font-mono">{endLabelOf({ ...edge.to, node: to })}</span>
         </h3>
         <OriginLine origin={origin} />
         {edge.protocol && (

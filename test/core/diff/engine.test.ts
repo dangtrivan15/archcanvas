@@ -16,6 +16,14 @@ describe('edgeKey', () => {
     };
     expect(edgeKey(edge)).toBe('a:http-out→b:http-in');
   });
+
+  it('the diff keeps two job-distinct edges apart', () => {
+    const x: Edge = { from: { node: 'a' }, to: { node: 'pg', job: 'x' } };
+    const y: Edge = { from: { node: 'a' }, to: { node: 'pg', job: 'y' } };
+    expect(edgeKey(x)).not.toBe(edgeKey(y));
+    expect(edgeKey(x)).toBe('a:→pg[x]:');
+    expect(edgeKey({ from: { node: 'a' }, to: { node: 'b' } })).toBe('a:→b:');
+  });
 });
 
 describe('diffCanvas', () => {
