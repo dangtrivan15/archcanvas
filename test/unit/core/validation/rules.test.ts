@@ -335,6 +335,29 @@ describe('rules count a node\'s jobs', () => {
     expect(run(databaseBackupRule, [stack({ args: { replicas: 1 } })])).toHaveLength(0);
   });
 
+  it('replicas are read per job: a sibling database job without replicas still fires', () => {
+    const node = makeNode({
+      id: 'pg',
+      type: 'test-stack/server',
+      displayName: 'PG',
+      jobs: [
+        { name: 'orders-db', type: 'data/database', args: { replicas: 1 } },
+        { name: 'audit-db', type: 'data/database' },
+      ],
+    });
+    const findings = run(databaseBackupRule, [node]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toBe("'PG' job 'Database · audit-db' has no read replica and no backup target.");
+  });
+
+  it("an arrow that reaches another job is not the database job's backup, one that reaches it is", () => {
+    const store = makeNode({ id: 'bucket', type: 'data/object-storage' });
+    const other = makeEdge({ from: { node: 'pg', job: 'embeddings' }, to: { node: 'bucket' } });
+    const own = makeEdge({ from: { node: 'pg', job: 'orders-db' }, to: { node: 'bucket' } });
+    expect(run(databaseBackupRule, [stack(), store], [other])).toHaveLength(1);
+    expect(run(databaseBackupRule, [stack(), store], [own])).toHaveLength(0);
+  });
+
   it("an arrow from the stack's own backup port to object storage is every job's backup", () => {
     const store = makeNode({ id: 'bucket', type: 'data/object-storage' });
     const edge = makeEdge({ from: { node: 'pg', port: 'backup-out' }, to: { node: 'bucket' } });
@@ -353,5 +376,11 @@ describe('rules count a node\'s jobs', () => {
     const findings = run(reviewHintsRule, [stack()]);
     expect(findings.map((f) => f.message)).toContain('Stack hint');
     expect(findings.some((f) => f.title === 'Test Stack Server')).toBe(true);
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        title: 'Database',
+        message: 'Verify that replicas > 0 when high-availability is required.',
+      }),
+    );
   });
 });
