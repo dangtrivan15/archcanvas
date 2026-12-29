@@ -10,6 +10,7 @@ import { createTestSession } from '../../helpers/session';
 import type { Session } from '@/session';
 import { stackRegistry } from '../../helpers/stackTypes';
 import { writeRefusalText } from '@/store/writeRefusal';
+import { baseJobsRefusal } from '@/store/graphStore';
 
 let session: Session;
 beforeEach(() => {
@@ -542,6 +543,34 @@ describe('editJobs on a combined canvas', () => {
     expect(writeRefusalText(r)).toBe("'api' comes from the base project, so its jobs can't be changed here.");
     expect(patchData()).toBe(before);
     expect(session.history.getState().undoStack.length).toBe(0);
+  });
+
+  it('baseJobsRefusal names the first node the base owns, as editJobs would refuse it, and nothing for added nodes', () => {
+    open(c({ nodes: [{ id: 'api', description: 'x' }, { id: 'mine', add: true, type: 'data/database' }] }));
+    const refused = (nodeId: string) => ({ ok: false, error: { code: 'BASE_NODE_JOBS', nodeId } });
+    expect(baseJobsRefusal(session, ROOT_CANVAS_KEY, ['mine', 'db', 'api'])).toEqual(refused('db'));
+    // A base node this project changes is still the base's.
+    expect(baseJobsRefusal(session, ROOT_CANVAS_KEY, ['api'])).toEqual(refused('api'));
+    expect(baseJobsRefusal(session, ROOT_CANVAS_KEY, ['mine'])).toBeUndefined();
+    expect(baseJobsRefusal(session, ROOT_CANVAS_KEY, [])).toBeUndefined();
+    expect(session.graph.getState().editJobs(ROOT_CANVAS_KEY, { kind: 'rename', nodeId: 'db', job: 'x', name: 'y' })).toEqual(refused('db'));
+  });
+
+  it('baseJobsRefusal before the base is ready: an entry without add: true is the base\'s', () => {
+    open(c({ nodes: [{ id: 'api', description: 'x' }, { id: 'mine', add: true, type: 'data/database' }] }));
+    session.base.setState({ status: 'loading', baseName: 'core', canvases: new Map(), version: 1 });
+    expect(baseJobsRefusal(session, ROOT_CANVAS_KEY, ['mine', 'api'])).toEqual({ ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: 'api' } });
+    expect(baseJobsRefusal(session, ROOT_CANVAS_KEY, ['mine'])).toBeUndefined();
+  });
+
+  it('baseJobsRefusal in a project that extends nothing: every node is its own', () => {
+    const loaded = { filePath: 'archcanvas/main.yaml', data: c({ nodes: [{ id: 'api', type: 'compute/service' }] }) };
+    session.file.setState({
+      project: { root: loaded, canvases: new Map([[ROOT_CANVAS_KEY, loaded]]), byFile: new Map([[loaded.filePath, loaded]]), errors: [] } as never,
+      dirtyCanvases: new Set(),
+    });
+    session.base.getState().reset();
+    expect(baseJobsRefusal(session, ROOT_CANVAS_KEY, ['api'])).toBeUndefined();
   });
 
   it('merges two nodes the project added', () => {

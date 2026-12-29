@@ -1,4 +1,6 @@
 import { createStore, type StoreApi } from 'zustand';
+import type { JobEdit } from '@/core/graph/jobEdits';
+import type { EngineResult } from '@/core/graph/types';
 import type { Session } from '@/session';
 import { sessionStore } from '@/session/storeHook';
 import { viewOf } from './combinedCanvas';
@@ -14,6 +16,12 @@ export interface JobDialogRequest {
   notes: string[];
   confirmLabel: string;
 }
+
+/**
+ * What a job gesture does once it ends: shows a refusal at once (`refused`, for an edit that no name could make),
+ * or asks `request` and makes `edit` with the name given.
+ */
+export type JobAsk = { refused: EngineResult } | { request: JobDialogRequest; edit: (name: string) => JobEdit };
 
 /** `'dismissed'`: the request went stale, so nothing at all may be written for it. */
 export type JobDialogAnswer = { choice: 'confirm'; name: string } | { choice: 'decline' } | { choice: 'dismissed' };

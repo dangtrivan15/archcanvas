@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import type { Canvas } from '@/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { getFrameModel } from '@/store/frameModel';
-import { mergeRequest, mergeTarget, stackAt, stackDropOf } from '@/store/mergeDrop';
+import { mergeAsk, mergeRequest, mergeTarget, stackAt, stackDropOf } from '@/store/mergeDrop';
 import type { Session } from '@/session';
 import { createTestSession } from '../../helpers/session';
 import { stackRegistry } from '../../helpers/stackTypes';
@@ -17,7 +17,7 @@ const ROOT = ROOT_CANVAS_KEY;
 const c = (x: Record<string, unknown>) => x as unknown as Canvas;
 const at = (x: number, y: number) => ({ position: { x, y } });
 
-function open(own: Canvas) {
+function open(own: Canvas, opts: { extends?: string } = {}) {
   const loaded = { filePath: 'archcanvas/main.yaml', data: own };
   session.file.setState({
     project: {
@@ -25,6 +25,7 @@ function open(own: Canvas) {
       canvases: new Map([[ROOT, loaded]]),
       byFile: new Map([['archcanvas/main.yaml', loaded]]),
       errors: [],
+      ...opts,
     } as never,
     dirtyCanvases: new Set(),
   });
@@ -147,5 +148,34 @@ describe('mergeRequest', () => {
       edges: [{ from: { node: 'pg' }, to: { node: 'box' } }],
     }));
     expect(mergeRequest(session, ROOT, 'box', 'pg').notes).toEqual(["1 arrow between 'box' and 'pg' will be removed."]);
+  });
+});
+
+describe('mergeAsk', () => {
+  it('asks to merge, and the confirmed name makes the merge', () => {
+    open(c({ nodes: [{ id: 'box', type: 'data/database', ...at(0, 300) }, stack('pg', 0, 0)] }));
+    const ask = mergeAsk(session, ROOT, { boxId: 'box', stackId: 'pg' });
+    if (!('request' in ask)) throw new Error('expected a request');
+    expect(ask.request).toEqual(mergeRequest(session, ROOT, 'box', 'pg'));
+    expect(ask.edit('orders')).toEqual({ kind: 'merge', boxId: 'box', stackId: 'pg', name: 'orders' });
+  });
+
+  it('asks nothing when the base owns the box or the stack: the refusal is shown instead', () => {
+    open(c({
+      nodes: [
+        { id: 'mine', add: true, type: 'data/database', ...at(0, 300) },
+        { id: 'mine-pg', add: true, type: 'test-stack/server', ...at(400, 0) },
+      ],
+    }), { extends: 'core' });
+    session.base.setState({
+      status: 'ready',
+      baseName: 'core',
+      canvases: new Map([[ROOT, c({ nodes: [stack('pg', 0, 0), { id: 'db', type: 'data/database', ...at(0, 600) }] })]]),
+      version: 1,
+    });
+    const refused = (nodeId: string) => ({ refused: { ok: false, error: { code: 'BASE_NODE_JOBS', nodeId } } });
+    expect(mergeAsk(session, ROOT, { boxId: 'mine', stackId: 'pg' })).toEqual(refused('pg'));
+    expect(mergeAsk(session, ROOT, { boxId: 'db', stackId: 'mine-pg' })).toEqual(refused('db'));
+    expect('request' in mergeAsk(session, ROOT, { boxId: 'mine', stackId: 'mine-pg' })).toBe(true);
   });
 });

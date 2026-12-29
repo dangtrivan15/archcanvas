@@ -10,7 +10,8 @@ import type { Session } from '@/session';
 import { viewOf } from './combinedCanvas';
 import { shownProject } from './frameModel';
 import { displayedBoxes } from './frameWrites';
-import type { JobDialogRequest } from './jobDialogStore';
+import { baseJobsRefusal } from './graphStore';
+import type { JobAsk, JobDialogRequest } from './jobDialogStore';
 
 /** Where a drag of one box could end in a merge: the box's size as drawn, and the nodes that can take it. */
 export interface StackDrop {
@@ -96,5 +97,18 @@ export function mergeRequest(session: Session, canvasId: string, boxId: string, 
     taken: preview.taken,
     notes,
     confirmLabel: 'Merge',
+  };
+}
+
+/**
+ * What dropping box `boxId` on stack `stackId` does: asks to merge it, unless the base owns either node. Then no name
+ * could make the merge, so nothing is asked and the refusal is shown instead.
+ */
+export function mergeAsk(session: Session, canvasId: string, { boxId, stackId }: { boxId: string; stackId: string }): JobAsk {
+  const refused = baseJobsRefusal(session, canvasId, [boxId, stackId]);
+  if (refused) return { refused };
+  return {
+    request: mergeRequest(session, canvasId, boxId, stackId),
+    edit: (name) => ({ kind: 'merge', boxId, stackId, name }),
   };
 }

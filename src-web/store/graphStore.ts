@@ -277,6 +277,16 @@ function isBaseOwned(session: Session, canvasId: string, nodeId: string): boolea
 }
 
 /**
+ * The refusal any job edit naming `nodeIds` on `canvasId` meets when the base owns one of them: a base node's jobs
+ * are the base's, whatever name the edit gives. Undefined when this project owns them all. A job gesture checks it
+ * before asking for a name, so it never asks for an edit that can't be made.
+ */
+export function baseJobsRefusal(session: Session, canvasId: string, nodeIds: readonly string[]): EngineResult | undefined {
+  const nodeId = nodeIds.find((id) => isBaseOwned(session, canvasId, id));
+  return nodeId === undefined ? undefined : { ok: false, error: { code: 'BASE_NODE_JOBS', nodeId } };
+}
+
+/**
  * Each zone `changes` touches with the list it ends up with, in first-touched order.
  * Lists start from `view`'s; in change order a node leaves `from` and joins `to` unless
  * already listed. A zone that loses its last member keeps `contains: []`, so it stays a zone.

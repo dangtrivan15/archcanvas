@@ -59,7 +59,8 @@ import { badgeKindAt } from '../nodes/badges';
 import { hasNodeType } from '@/types/schema';
 import { getFrameModel } from '@/store/frameModel';
 import { commitDrop, describeChanges, dropOutcome, movedBy, noteWrite } from '@/store/frameWrites';
-import { mergeRequest, mergeTarget, stackAt, stackDropOf, type StackDrop } from '@/store/mergeDrop';
+import { mergeAsk, mergeTarget, stackAt, stackDropOf, type StackDrop } from '@/store/mergeDrop';
+import type { JobAsk } from '@/store/jobDialogStore';
 import { frameMemberIds } from '@/core/frames/model';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
 import { ZoneMoveDialog } from './ZoneMoveDialog';
@@ -188,18 +189,27 @@ export function Canvas() {
   }, []);
 
   /**
-   * Asks to make box `boxId` a job of `stackId`; until it's answered the box stays at `held`, where
-   * it was dropped. Anything short of "Merge", or a merge refused, puts it back.
+   * Makes the job edit a gesture asks for, once the job dialog is answered with a name. A refusal
+   * shows in the "Not saved" pill, at once when no name could make the edit. A box dropped to make
+   * it (`held`) stays where it was dropped until then; anything short of the confirm button, or a
+   * refusal, puts it back.
    */
-  const finishMerge = useCallback(
-    async (canvasId: string, { boxId, stackId }: { boxId: string; stackId: string }, held: ReadonlyMap<string, Point>) => {
-      heldRef.current = held;
-      const answer = await session.jobDialog.getState().ask(mergeRequest(session, canvasId, boxId, stackId));
-      if (answer.choice !== 'confirm') return restore(held);
-      heldRef.current = null;
-      const result = session.graph.getState().editJobs(canvasId, { kind: 'merge', boxId, stackId, name: answer.name });
+  const finishJobEdit = useCallback(
+    async (canvasId: string, ask: JobAsk, held?: ReadonlyMap<string, Point>) => {
+      const putBack = () => {
+        if (held) restore(held);
+      };
+      if ('refused' in ask) {
+        noteWrite(session, ask.refused, false);
+        return putBack();
+      }
+      if (held) heldRef.current = held;
+      const answer = await session.jobDialog.getState().ask(ask.request);
+      if (answer.choice !== 'confirm') return putBack();
+      if (held) heldRef.current = null;
+      const result = session.graph.getState().editJobs(canvasId, ask.edit(answer.name));
       noteWrite(session, result, result.ok);
-      if (!result.ok) restore();
+      if (!result.ok) putBack();
     },
     [restore, session],
   );
@@ -220,7 +230,7 @@ export function Canvas() {
       // first would only promise a move that can't be made.
       if (!model || !session.canEdit(canvasId).ok) return commit(dragged);
       const merge = mergeTarget(session, canvasId, model, dragged);
-      if (merge) return finishMerge(canvasId, merge, held);
+      if (merge) return finishJobEdit(canvasId, mergeAsk(session, canvasId, merge), held);
       const outcome = dropOutcome(session, canvasId, model, dragged);
       if (outcome.refused) return restore();
       if (outcome.changes.length === 0) return commit(outcome.positions);
@@ -237,7 +247,7 @@ export function Canvas() {
       heldRef.current = null;
       commit(outcome.positions, outcome.changes);
     },
-    [finishMerge, restore, session],
+    [finishJobEdit, restore, session],
   );
 
   // -------------------------------------------------------------------------
