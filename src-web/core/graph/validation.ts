@@ -152,16 +152,19 @@ export function validateEdge(
       continue;
     }
 
+    // An end whose job is missing or unknown has no type to check its port against.
     const reach = endReach(node, endpoint, registry);
     if (reach?.kind === 'job-missing') {
       warnings.push({ code: 'EDGE_JOB_MISSING', ...at });
-    } else if (reach?.kind === 'job-unknown') {
+      continue;
+    }
+    if (reach?.kind === 'job-unknown') {
       warnings.push({ code: 'EDGE_JOB_UNKNOWN', ...at, job: reach.job });
+      continue;
     }
 
     if (!endpoint.port) continue;
 
-    // Unknown type — already flagged by validateNode
     const reachedJob = reach?.kind === 'job' ? { job: reach.job.name } : {};
     const nodeDef = reachedDef(node, endpoint, registry);
     if (!nodeDef) continue;

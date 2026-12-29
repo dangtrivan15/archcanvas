@@ -378,6 +378,14 @@ describe('jobs', () => {
     expect(on('rn')).toEqual([{ code: 'EDGE_JOB_UNKNOWN', nodeId: 'rn', job: 'ghost', from: 'svc', to: 'rn' }]);
   });
 
+  it('an arrow that names no job, or a job the node lacks, gets only the job warning, not a port one', () => {
+    const canvas = canvasOf(twoJobs);
+    const missing = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', port: 'query-in' } });
+    expect(validateEdge(missing, canvas, reg)).toEqual([{ code: 'EDGE_JOB_MISSING', nodeId: 'pg', from: 'svc', to: 'pg' }]);
+    const unknown = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', job: 'ghost', port: 'query-in' } });
+    expect(validateEdge(unknown, canvas, reg)).toEqual([{ code: 'EDGE_JOB_UNKNOWN', nodeId: 'pg', job: 'ghost', from: 'svc', to: 'pg' }]);
+  });
+
   it('an arrow naming an existing job gives no warning', () => {
     const e = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db', port: 'query-in' } });
     expect(validateEdge(e, canvasOf(twoJobs), reg)).toEqual([]);

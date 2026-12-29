@@ -1042,6 +1042,12 @@ describe('job findings', () => {
     expect(b[0].message).toBe("Node 'pg' job 'embeddings' uses a port 'replication-out' that its job type does not declare");
   });
 
+  it('invalid-port-direction names the job', async () => {
+    const f = await find([svc, two], 'invalid-port-direction', [{ from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db', port: 'replication-out' } }]);
+    expect(f).toHaveLength(1);
+    expect(f[0].message).toBe("Port 'replication-out' on node 'pg' job 'orders-db' is used in the wrong direction (expected inbound)");
+  });
+
   it('an extending project keeps an edge-job warning only for an arrow it patched', async () => {
     const baseEdge = { from: { node: 'svc' }, to: { node: 'pg' } };
     const core = { 'main.yaml': { apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes: [svc, two], edges: [baseEdge] } };

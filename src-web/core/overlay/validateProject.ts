@@ -84,7 +84,7 @@ function engineWarningMessage(w: EngineWarning): string {
     case 'UNKNOWN_PORT':
       return `Node '${w.nodeId}'${w.job ? ` job '${w.job}'` : ''} uses a port '${w.port}' that its ${w.job ? 'job type' : 'type'} does not declare`;
     case 'INVALID_PORT_DIRECTION':
-      return `Port '${w.port}' on node '${w.nodeId}' is used in the wrong direction (expected ${w.expected})`;
+      return `Port '${w.port}' on node '${w.nodeId}'${w.job ? ` job '${w.job}'` : ''} is used in the wrong direction (expected ${w.expected})`;
     case 'ENTITY_UNREFERENCED':
       return `Entity '${w.name}' is not referenced by any node`;
     case 'VERSION_MISMATCH':

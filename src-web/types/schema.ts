@@ -77,7 +77,11 @@ export type Entity = KnownKeys<z.infer<typeof Entity>>;
 
 export const EdgeEndpoint = z.looseObject({
   node: z.string(),
-  /** The job on the node this end reaches. Absent: the node's default job (its first). */
+  /**
+   * The job on the node this end reaches. Absent, the end reaches the node itself
+   * when the node has no jobs or the end is on one of the node type's own ports,
+   * else the node's job when it has one; on a node with two or more jobs it must be set.
+   */
   job: z.string().optional(),
   port: z.string().optional(),
 });
