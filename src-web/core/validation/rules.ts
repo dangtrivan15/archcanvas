@@ -1,4 +1,5 @@
-import { isZoneNode } from '@/types';
+import { isZoneNode, type Edge } from '@/types';
+import { jobLabel } from '@/core/graph/jobs';
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { RuleContext, ValidationFinding, ValidationRule } from './types';
 import { buildAdjacency, findCycles, isOrphan } from './graph';
@@ -21,23 +22,35 @@ function incidentEdges(ctx: RuleContext, nodeId: string) {
   return ctx.edges.filter((e) => e.from.node === nodeId || e.to.node === nodeId);
 }
 
-function resolvedNeighbor(ctx: RuleContext, neighborId: string): NodeDef | undefined {
-  const node = ctx.inlineNodes.find((n) => n.id === neighborId);
-  return node ? ctx.resolve(node) : undefined;
+/** Edges on `nodeId` whose two ends are both canvas nodes and neither is `@`, the scope of `ctx.adjacency`. */
+function inScopeEdges(ctx: RuleContext, nodeId: string) {
+  return incidentEdges(ctx, nodeId).filter(
+    (e) =>
+      !e.from.node.startsWith('@') &&
+      !e.to.node.startsWith('@') &&
+      ctx.adjacency.has(e.from.node) &&
+      ctx.adjacency.has(e.to.node),
+  );
 }
 
-/** True when any 1-hop (in or out) in-scope neighbor's resolved def satisfies `predicate`. */
+/**
+ * True when any in-scope arrow on `nodeId` reaches, at its other end, a type satisfying
+ * `predicate`. `at` narrows to arrows by the end that sits on `nodeId`.
+ */
 function neighborsOfType(
   ctx: RuleContext,
   nodeId: string,
   predicate: (def: NodeDef) => boolean,
+  at?: (edge: Edge, side: 'from' | 'to') => boolean,
 ): boolean {
-  const entry = ctx.adjacency.get(nodeId);
-  if (!entry) return false;
-  const neighborIds = [...entry.out, ...entry.in];
-  return neighborIds.some((id) => {
-    const def = resolvedNeighbor(ctx, id);
-    return def ? predicate(def) : false;
+  return inScopeEdges(ctx, nodeId).some((edge) => {
+    // A self-loop has this node at both ends, so either end can be "ours".
+    return (['from', 'to'] as const).some((mine) => {
+      if (edge[mine].node !== nodeId) return false;
+      if (at && !at(edge, mine)) return false;
+      const def = ctx.reached(edge, mine === 'from' ? 'to' : 'from');
+      return def ? predicate(def) : false;
+    });
   });
 }
 
@@ -71,25 +84,36 @@ export const databaseBackupRule: ValidationRule = {
   evaluate(ctx) {
     const findings: ValidationFinding[] = [];
     for (const node of ctx.inlineNodes) {
-      const def = ctx.resolve(node);
-      if (!def) continue;
-      const isDatabaseLike = nsName(def) === 'data/database' || hasTag(def, 'persistence');
-      if (!isDatabaseLike) continue;
+      const name = node.displayName ?? node.id;
+      for (const { def, args, job } of ctx.roles(node)) {
+        const isDatabaseLike = nsName(def) === 'data/database' || hasTag(def, 'persistence');
+        if (!isDatabaseLike) continue;
 
-      const replicas = Number(node.args?.replicas ?? 0);
-      if (replicas >= 1) continue;
+        const replicas = Number(args.replicas ?? 0);
+        if (replicas >= 1) continue;
 
-      const hasBackupTarget = neighborsOfType(ctx, node.id, (d) => nsName(d) === 'data/object-storage');
-      if (hasBackupTarget) continue;
+        const hasBackupTarget = neighborsOfType(
+          ctx,
+          node.id,
+          (d) => nsName(d) === 'data/object-storage',
+          (edge, side) => {
+            const reach = ctx.reach(edge, side);
+            return reach?.kind === 'own' || (job !== undefined && reach?.kind === 'job' && reach.job.name === job.name);
+          },
+        );
+        if (hasBackupTarget) continue;
 
-      findings.push(finding({
-        ruleId: 'db-no-backup',
-        severity: 'warning',
-        title: node.displayName ?? def.metadata.displayName,
-        message: `'${node.displayName ?? node.id}' has no read replica and no backup target.`,
-        nodeId: node.id,
-        suggestion: 'Add a read replica (replicas ≥ 1) or connect it to a backup target.',
-      }, ctx));
+        findings.push(finding({
+          ruleId: 'db-no-backup',
+          severity: 'warning',
+          title: node.displayName ?? def.metadata.displayName,
+          message: job
+            ? `'${name}' job '${jobLabel(job, ctx.registry)}' has no read replica and no backup target.`
+            : `'${name}' has no read replica and no backup target.`,
+          nodeId: node.id,
+          suggestion: 'Add a read replica (replicas ≥ 1) or connect it to a backup target.',
+        }, ctx));
+      }
     }
     return findings;
   },
@@ -101,10 +125,11 @@ export const healthCheckRule: ValidationRule = {
   evaluate(ctx) {
     const findings: ValidationFinding[] = [];
     for (const node of ctx.inlineNodes) {
-      const def = ctx.resolve(node);
-      if (!def || !SERVICE_LIKE_TYPES.has(nsName(def))) continue;
+      const roles = ctx.roles(node);
+      const def = roles.find((r) => SERVICE_LIKE_TYPES.has(nsName(r.def)))?.def;
+      if (!def) continue;
 
-      const defHasHealthPort = (def.spec.ports ?? []).some((p) => HEALTH_PORT_RE.test(p.name));
+      const defHasHealthPort = roles.some((r) => (r.def.spec.ports ?? []).some((p) => HEALTH_PORT_RE.test(p.name)));
       if (defHasHealthPort) continue;
 
       const hasHealthEdge = incidentEdges(ctx, node.id).some(
@@ -131,14 +156,14 @@ export const publicExposureRule: ValidationRule = {
   evaluate(ctx) {
     const findings: ValidationFinding[] = [];
     for (const node of ctx.inlineNodes) {
-      const def = ctx.resolve(node);
+      const roles = ctx.roles(node);
+      const def = roles.find((r) => PUBLIC_ENTRYPOINT_TYPES.has(nsName(r.def)))?.def ?? roles[0]?.def;
       if (!def) continue;
 
-      const isEntrypointType = PUBLIC_ENTRYPOINT_TYPES.has(nsName(def));
-      const hasClientInbound = (ctx.adjacency.get(node.id)?.in ?? []).some((id) => {
-        const neighborDef = resolvedNeighbor(ctx, id);
-        return neighborDef?.metadata.namespace === 'client';
-      });
+      const isEntrypointType = roles.some((r) => PUBLIC_ENTRYPOINT_TYPES.has(nsName(r.def)));
+      const hasClientInbound = inScopeEdges(ctx, node.id).some(
+        (e) => e.to.node === node.id && ctx.reached(e, 'from')?.metadata.namespace === 'client',
+      );
       const isPublicFacing = isEntrypointType || hasClientInbound;
       if (!isPublicFacing) continue;
 
@@ -211,8 +236,8 @@ export const missingObservabilityRule: ValidationRule = {
   evaluate(ctx) {
     const findings: ValidationFinding[] = [];
     for (const node of ctx.inlineNodes) {
-      const def = ctx.resolve(node);
-      if (!def || !OBSERVABILITY_SOURCE_TYPES.has(nsName(def))) continue;
+      const def = ctx.roles(node).find((r) => OBSERVABILITY_SOURCE_TYPES.has(nsName(r.def)))?.def;
+      if (!def) continue;
 
       const hasObservabilityNeighbor = neighborsOfType(
         ctx,
@@ -240,19 +265,18 @@ export const reviewHintsRule: ValidationRule = {
   evaluate(ctx) {
     const findings: ValidationFinding[] = [];
     for (const node of ctx.inlineNodes) {
-      const def = ctx.resolve(node);
-      if (!def) continue;
-      const hints = def.spec.ai?.reviewHints ?? [];
-      for (const hint of hints) {
-        findings.push({
-          ruleId: 'review-hint',
-          severity: 'info',
-          title: def.metadata.displayName,
-          message: hint,
-          canvasId: ctx.canvasId,
-          nodeId: node.id,
-          source: 'review-hint',
-        });
+      for (const { def } of ctx.roles(node)) {
+        for (const hint of def.spec.ai?.reviewHints ?? []) {
+          findings.push({
+            ruleId: 'review-hint',
+            severity: 'info',
+            title: def.metadata.displayName,
+            message: hint,
+            canvasId: ctx.canvasId,
+            nodeId: node.id,
+            source: 'review-hint',
+          });
+        }
       }
     }
     return findings;

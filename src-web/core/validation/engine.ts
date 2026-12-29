@@ -1,5 +1,6 @@
 import { hasNodeType, type Canvas } from '@/types';
 import type { NodeDefRegistry } from '@/core/registry/core';
+import { endReach, rolesOf } from '@/core/graph/jobs';
 import { buildAdjacency } from './graph';
 import { ALL_RULES } from './rules';
 import type { RuleContext, Severity, Summary, ValidationFinding, ValidationReport, ValidationRule } from './types';
@@ -17,6 +18,12 @@ export function buildRuleContext(
   const nodeIds = new Set(allNodes.map((n) => n.id));
   const adjacency = buildAdjacency(edges, nodeIds);
 
+  const reach: RuleContext['reach'] = (edge, side) => {
+    const end = edge[side];
+    const node = inlineNodes.find((n) => n.id === end.node);
+    return node ? endReach(node, end, registry) : undefined;
+  };
+
   return {
     canvasId,
     canvas,
@@ -25,6 +32,16 @@ export function buildRuleContext(
     edges,
     resolve: (node) => registry.resolve(node.type),
     adjacency,
+    roles: (node) =>
+      rolesOf(node).flatMap((role) => {
+        const def = registry.resolve(role.type);
+        return def ? [{ def, args: role.args, job: role.job }] : [];
+      }),
+    reach,
+    reached: (edge, side) => {
+      const r = reach(edge, side);
+      return r ? registry.resolve(r.type) : undefined;
+    },
   };
 }
 

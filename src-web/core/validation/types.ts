@@ -1,4 +1,5 @@
-import type { Canvas, InlineNode, Edge } from '@/types';
+import type { Canvas, InlineNode, Edge, NodeJob, PropertyMap } from '@/types';
+import type { EndReach } from '@/core/graph/jobs';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { NodeDef } from '@/types/nodeDefSchema';
 
@@ -61,6 +62,12 @@ export interface RuleContext {
   edges: Edge[];
   resolve(node: InlineNode): NodeDef | undefined;
   adjacency: Map<string, { out: string[]; in: string[] }>;
+  /** What a node counts as: its own type, then each job it does. Unresolved roles are left out. */
+  roles(node: InlineNode): { def: NodeDef; args: PropertyMap; job?: NodeJob }[];
+  /** The type an arrow end reaches: the job it names, or the node's own type. */
+  reached(edge: Edge, side: 'from' | 'to'): NodeDef | undefined;
+  /** What an arrow end lands on, with how it got there. */
+  reach(edge: Edge, side: 'from' | 'to'): EndReach | undefined;
 }
 
 /** A single independently-testable validation rule. */
