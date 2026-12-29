@@ -161,6 +161,22 @@ describe('canvasStore', () => {
     expect(session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges).toEqual([p1]);
   });
 
+  it('completeDraftEdge allows a second arrow from svc to pg on another job', () => {
+    const { completeDraftEdge } = session.canvas.getState();
+    expect(completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b', job: 'a' }, { node: 'node-a' }).ok).toBe(true);
+    expect(completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b', job: 'b' }, { node: 'node-a' }).ok).toBe(true);
+    const edges = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges;
+    expect(edges).toHaveLength(3);
+  });
+
+  it('completeDraftEdge refuses the same job twice with DUPLICATE_EDGE', () => {
+    const { completeDraftEdge } = session.canvas.getState();
+    expect(completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b', job: 'a' }, { node: 'node-a' }).ok).toBe(true);
+    const again = completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b', job: 'a' }, { node: 'node-a' });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.error.code).toBe('DUPLICATE_EDGE');
+  });
+
   // --- cancelDraftEdge ---
 
   it('cancelDraftEdge clears draftEdge', () => {

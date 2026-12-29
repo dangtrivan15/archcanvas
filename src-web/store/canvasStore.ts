@@ -163,10 +163,13 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       const fromEndpoint = fromOverride ?? draftEdge?.from ?? { node: '' };
       // Always clear draftEdge regardless of outcome
       set({ draftEdge: null });
-      // Drawing picks no ports, so a second edge between nodes already joined in this
-      // direction would be written under the first one, where nobody can see it.
-      const joined = (viewOf(session, canvasId)?.edges ?? []).some((e) => e.from.node === fromEndpoint.node && e.to.node === to.node);
-      if (joined && fromEndpoint.port === undefined && to.port === undefined) {
+      // Drawing picks no ports, so a second edge between the same nodes and jobs, even one already
+      // joined by a ported edge, would be written under the first one, where nobody can see it.
+      const key = edgeRefKey({ from: fromEndpoint, to });
+      const unported = fromEndpoint.port === undefined && to.port === undefined;
+      const joined = (viewOf(session, canvasId)?.edges ?? []).some((e) => edgeRefKey(e) === key
+        || (unported && e.from.node === fromEndpoint.node && e.from.job === fromEndpoint.job && e.to.node === to.node && e.to.job === to.job));
+      if (joined) {
         return { ok: false, error: { code: 'DUPLICATE_EDGE', from: fromEndpoint.node, to: to.node } };
       }
       return session.graph.getState().addEdge(canvasId, { from: fromEndpoint, to });

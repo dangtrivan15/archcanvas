@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { Node as RFNode, Connection } from '@xyflow/react';
 import { useSession } from '@/session';
 import { edgeRefKey } from '@/core/graph/engine';
+import { jobOfHandle } from '../jobHandles';
 import { isMultiSelectClick } from '../multiSelect';
 import type { CanvasEdgeData, CanvasNodeData } from '../types';
 
@@ -65,10 +66,12 @@ export function useCanvasInteractions() {
   const onConnect = useCallback((connection: Connection) => {
     if (connection.source && connection.target) {
       const canvasId = session.navigation.getState().currentCanvasId;
+      const toJob = jobOfHandle(connection.targetHandle);
+      const fromJob = jobOfHandle(connection.sourceHandle);
       session.canvas.getState().completeDraftEdge(
         canvasId,
-        { node: connection.target },
-        { node: connection.source },
+        { node: connection.target, ...(toJob ? { job: toJob } : {}) },
+        { node: connection.source, ...(fromJob ? { job: fromJob } : {}) },
       );
     }
   }, [session]);
