@@ -3,6 +3,7 @@ import type { InlineNode, NodeJob, PropertyValue } from '@/types';
 import { useSession } from '@/session';
 import { useRegistryStore } from '@/store/registryStore';
 import { useProjectWritable } from '@/store/editGate';
+import { baseJobsRefusal } from '@/store/graphStore';
 import { jobLabel, jobsOf, NO_TYPES } from '@/core/graph/jobs';
 import { ArgsForm, controlClass } from './ArgsForm';
 import { ReadOnlyValue } from './ReadOnlyValue';
@@ -15,19 +16,39 @@ interface Props {
 
 /** One block per job the node does: its name, text and args. Notes and code references are edited in the file. */
 export function JobsSection({ node, canvasId }: Props) {
+  const session = useSession();
   const jobs = jobsOf(node);
   const registry = useRegistryStore((s) => s.registry);
   if (jobs.length === 0) return null;
+  // A base node's jobs are the base's to rename: the check the job gestures make before they ask for a
+  // name. `node` is read from the project and the base, so this renders again whenever the answer can change.
+  const namesFixed = baseJobsRefusal(session, canvasId, [node.id]) !== undefined;
   return (
     <div className="space-y-3 border-t border-border pt-3">
       {jobs.map((job) => (
-        <JobBlock key={job.name} node={node} job={job} canvasId={canvasId} label={jobLabel(job, registry ?? NO_TYPES)} />
+        <JobBlock
+          key={job.name}
+          node={node}
+          job={job}
+          canvasId={canvasId}
+          label={jobLabel(job, registry ?? NO_TYPES)}
+          nameFixed={namesFixed}
+        />
       ))}
     </div>
   );
 }
 
-function JobBlock({ node, job, canvasId, label }: { node: InlineNode; job: NodeJob; canvasId: string; label: string }) {
+interface BlockProps {
+  node: InlineNode;
+  job: NodeJob;
+  canvasId: string;
+  label: string;
+  /** The job's name can't be changed here (the base owns the node), though its other fields can. */
+  nameFixed: boolean;
+}
+
+function JobBlock({ node, job, canvasId, label, nameFixed }: BlockProps) {
   const session = useSession();
   const registry = useRegistryStore((s) => s.registry);
   const writable = useProjectWritable();
@@ -63,9 +84,9 @@ function JobBlock({ node, job, canvasId, label }: { node: InlineNode; job: NodeJ
         </p>
       )}
       <Field label="name">
-        {writable ? (
+        {writable && !nameFixed ? (
           <input
-            aria-label="name"
+            aria-label={`${job.name} name`}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onBlur={commitName}
@@ -81,7 +102,7 @@ function JobBlock({ node, job, canvasId, label }: { node: InlineNode; job: NodeJ
       <Field label="displayName">
         {writable ? (
           <input
-            aria-label="displayName"
+            aria-label={`${job.name} displayName`}
             value={job.displayName ?? ''}
             onChange={(e) => change({ displayName: e.target.value || undefined })}
             className={`w-full ${controlClass}`}
@@ -93,7 +114,7 @@ function JobBlock({ node, job, canvasId, label }: { node: InlineNode; job: NodeJ
       <Field label="description">
         {writable ? (
           <textarea
-            aria-label="description"
+            aria-label={`${job.name} description`}
             value={job.description ?? ''}
             onChange={(e) => change({ description: e.target.value || undefined })}
             rows={2}

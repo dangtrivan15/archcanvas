@@ -32,6 +32,9 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
     setRefusal(refusalText(result));
   };
 
+  // A node's jobs resolve their own types, so they show whether or not the node's type does.
+  const jobs = (node.jobs?.length ?? 0) > 0 && <JobsSection node={node} canvasId={canvasId} />;
+
   // If no NodeDef, show raw key-value editor
   if (!nodeDef) {
     return (
@@ -56,6 +59,7 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
             )}
           </div>
         ))}
+        {jobs}
       </div>
     );
   }
@@ -74,7 +78,7 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
       {specArgs.length === 0 && (
         <p className="text-xs text-muted-foreground">No configurable properties</p>
       )}
-      {(node.jobs?.length ?? 0) > 0 && <JobsSection node={node} canvasId={canvasId} />}
+      {jobs}
     </div>
   );
 }
