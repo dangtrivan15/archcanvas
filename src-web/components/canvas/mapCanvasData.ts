@@ -461,8 +461,14 @@ export function mapCanvasEdges(opts: MapEdgesOptions): RFEdge<CanvasEdgeData>[] 
     };
     if (!node || !hasNodeType(node) || !resolve) return own();
     const reach = endReach(node, end, { resolve });
+    const jobs = jobsOf(node);
+    if (jobs.length === 1 && end.job === undefined && end.port !== undefined) {
+      // The type's own port of this direction wins; else the one job's.
+      const job = jobs[0];
+      return own() ?? (declared(parseTypeRef(job.type).typeKey, end.port, direction) ? end.port : undefined);
+    }
     if (reach?.kind !== 'job') return own();
-    if (jobsOf(node).length < 2) {
+    if (jobs.length < 2) {
       return end.port !== undefined && declared(reach.type, end.port, direction) ? end.port : own();
     }
     // A group draws a handle per declared port, or one default for a direction with none.

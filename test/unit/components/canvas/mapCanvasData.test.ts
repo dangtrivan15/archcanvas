@@ -400,4 +400,21 @@ describe('jobs on the canvas', () => {
     const edges = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve: (t) => defs[t] });
     expect(edges[0].targetHandle).toBe('query-in');
   });
+
+  it('a one-job node maps a job outbound port to a source handle when the type has that name inbound', () => {
+    const defs: Record<string, any> = {
+      'o/t': { spec: { ports: [{ name: 'x', direction: 'inbound' }] } },
+      'j/t': { spec: { ports: [{ name: 'x', direction: 'outbound' }] } },
+    };
+    const canvas = makeCanvas({
+      nodes: [{ id: 'srv', type: 'o/t', jobs: [{ type: 'j/t', name: 'j' }] }, client],
+      edges: [
+        { from: { node: 'srv', port: 'x' }, to: { node: 'cli' } },
+        { from: { node: 'cli' }, to: { node: 'srv', port: 'x' } },
+      ],
+    } as any);
+    const edges = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve: (t) => defs[t] });
+    expect(edges[0].sourceHandle).toBe('x');
+    expect(edges[1].targetHandle).toBe('x');
+  });
 });

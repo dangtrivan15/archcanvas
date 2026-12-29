@@ -69,10 +69,14 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   // One job draws its type's ports as the node's own, in one list per side: the type's own ports
   // first, then the job's, leaving out a name the type already has. Several jobs draw a group each,
   // and no default handle.
-  const ownNames = new Set(ports.map((p) => p.name));
-  const jobOnly = (jobPorts ?? []).filter((p) => !ownNames.has(p.name));
-  const sideInbound = [...inboundPorts, ...jobOnly.filter((p) => p.direction === 'inbound')];
-  const sideOutbound = [...outboundPorts, ...jobOnly.filter((p) => p.direction === 'outbound')];
+  const ownNames = (direction: PortDef['direction']) =>
+    new Set(ports.filter((p) => p.direction === direction).map((p) => p.name));
+  const jobSide = (direction: PortDef['direction']) => {
+    const own = ownNames(direction);
+    return (jobPorts ?? []).filter((p) => p.direction === direction && !own.has(p.name));
+  };
+  const sideInbound = [...inboundPorts, ...jobSide('inbound')];
+  const sideOutbound = [...outboundPorts, ...jobSide('outbound')];
   const hasGroups = jobGroups !== undefined && jobGroups.length > 0;
 
   // Namespace tinting — only for inline nodes (not RefNodes)

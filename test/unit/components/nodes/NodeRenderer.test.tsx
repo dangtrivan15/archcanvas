@@ -593,5 +593,39 @@ describe('NodeRenderer', () => {
       const outside = [...container.querySelectorAll('[data-handle-id]')].filter((h) => !h.closest('[data-testid="job-group"]'));
       expect(outside.map((h) => h.getAttribute('data-handle-id'))).toEqual(['backup-out']);
     });
+
+    it('a job whose type does not resolve draws a group with the default job handles', () => {
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef: makeNodeDef(),
+            isRef: false,
+            jobGroups: [group('a', 'x/gone · a', [], []), group('orders-db', 'Database · orders-db', [inPort], [])],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const ids = (g: Element) => [...g.querySelectorAll('[data-handle-id]')].map((h) => h.getAttribute('data-handle-id'));
+      const groups = container.querySelectorAll('[data-testid="job-group"]');
+      expect(ids(groups[0])).toEqual(['job:a:in', 'job:a:out']);
+      expect(ids(groups[1])).toEqual(['job:orders-db#query-in', 'job:orders-db:out']);
+    });
+
+    it('an own inbound port does not hide a job outbound port of the same name', () => {
+      const nodeDef = makeNodeDef();
+      nodeDef.spec = { ports: [{ name: 'x', direction: 'inbound', protocol: ['HTTP'] }] };
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node: makeInlineNode({ jobs: [{ type: 'data/database', name: 'orders-db' }] } as any),
+            nodeDef,
+            isRef: false,
+            jobPorts: [{ name: 'x', direction: 'outbound', protocol: ['SQL'] }, { name: 'x', direction: 'inbound', protocol: ['SQL'] }],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      expect([...container.querySelectorAll('[data-handle-type="target"]')].map((h) => h.getAttribute('data-handle-id'))).toEqual(['x']);
+      expect([...container.querySelectorAll('[data-handle-type="source"]')].map((h) => h.getAttribute('data-handle-id'))).toEqual(['x']);
+    });
   });
 });
