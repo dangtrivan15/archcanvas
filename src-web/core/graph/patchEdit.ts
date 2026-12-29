@@ -2,7 +2,8 @@ import { produceWithPatches } from 'immer';
 import type { Canvas, Edge, EdgeEndpoint } from '@/types';
 import { isAppend } from '@/types';
 import { edgeKeyOf } from '@/types/edgeKey';
-import { createRegistry, type NodeDefRegistry } from '@/core/registry/core';
+import type { NodeDefRegistry } from '@/core/registry/core';
+import { parseTypeRef } from '@/core/registry/version';
 import { APPEND_FIELDS, appendTo, canonical, matchEdgeEntry, touchesEdgeEndpoint } from '@/storage/patch';
 import { edgeOrigin, entityOrigin, nodeOrigin, type Combined } from './combined';
 import {
@@ -20,6 +21,7 @@ import {
   type InlineNodeUpdates,
 } from './engine';
 import { applyJobEdit, type JobEdit } from './jobEdits';
+import { jobsOf, type Resolver } from './jobs';
 import type { EngineResult, EngineWarning } from './types';
 
 /*
@@ -317,21 +319,29 @@ function jobEditNodes(edit: JobEdit): string[] {
   }
 }
 
+/** What a job edit resolves types with while none are loaded: nothing. */
+const NO_TYPES: Resolver = { resolve: () => undefined };
+
 /**
  * A job edit on nodes this project added, made on their `add: true` entries.
  * Such a node has only edges the project added, since a base can't name it, so no
  * base entry changes. A base node's jobs and arrows live in the base, and the edit
  * is refused. A split's new box is an addition, and its id is checked against the
  * base's nodes too. With no registry loaded no type implements anything, so a
- * merge or a move is refused as `JOB_NOT_IMPLEMENTED`.
+ * merge or a move is refused as `JOB_NOT_IMPLEMENTED`. So is a split: without the
+ * node type's own ports it can't tell which arrows reach the job. A rename needs no types.
  */
 export function patchJobEdit(ctx: PatchCtx, edit: JobEdit): EngineResult {
+  const nodes = ctx.combined.canvas.nodes ?? [];
   for (const id of jobEditNodes(edit)) {
-    if (!(ctx.combined.canvas.nodes ?? []).some((n) => n.id === id)) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: id } };
+    if (!nodes.some((n) => n.id === id)) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: id } };
     if (nodeOrigin(ctx.combined, id) !== 'added') return { ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: id } };
   }
-  const registry = ctx.registry ?? createRegistry(new Map(), new Map()).registry;
-  const result = applyJobEdit(ctx.patch, edit, registry, { patchFile: true });
+  if (!ctx.registry && edit.kind === 'split') {
+    const split = jobsOf(nodes.find((n) => n.id === edit.nodeId)!).find((j) => j.name === edit.job);
+    if (split) return { ok: false, error: { code: 'JOB_NOT_IMPLEMENTED', nodeId: edit.nodeId, type: parseTypeRef(split.type).typeKey } };
+  }
+  const result = applyJobEdit(ctx.patch, edit, ctx.registry ?? NO_TYPES, { patchFile: true });
   return result.ok && edit.kind === 'split' ? (patchCheckNewId(ctx, edit.newId) ?? result) : result;
 }
 

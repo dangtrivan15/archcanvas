@@ -12,6 +12,7 @@ import {
   proposeNodeId,
   type JobEdit,
 } from '@/core/graph/jobEdits';
+import type { Resolver } from '@/core/graph/jobs';
 import { stackRegistry } from '../../../helpers/stackTypes';
 
 enablePatches();
@@ -288,11 +289,6 @@ describe('isUnusedJob', () => {
   it.each(used)('is false with %s', (_name, job, edges) => {
     expect(isUnusedJob(on(job, edges), stack(job), job, reg)).toBe(false);
   });
-
-  it('ignores arrows to the node it is told to ignore', () => {
-    const edges: Edge[] = [{ from: { node: 'svc' }, to: { node: 'pg' } }];
-    expect(isUnusedJob(on(DEFAULT, edges), stack(DEFAULT), DEFAULT, reg, 'svc')).toBe(true);
-  });
 });
 
 describe('proposeJobName', () => {
@@ -452,30 +448,53 @@ describe('movePreview', () => {
     expect(movePreview(stacks(), 'pg', 'database', 'svc', reg)).toEqual({
       taken: [],
       refusal: { code: 'JOB_NOT_IMPLEMENTED', nodeId: 'svc', type: 'data/database' },
+      dropped: 0,
     });
-    expect(movePreview(stacks(), 'pg', 'database', 'pg2', reg)).toEqual({ taken: [], replaces: 'database' });
+    expect(movePreview(stacks(), 'pg', 'database', 'pg2', reg)).toEqual({ taken: [], replaces: 'database', dropped: 0 });
   });
 
   it('counts only the arrows the move keeps as a use of the default job', () => {
     const jobToPg2: Edge = { from: { node: 'pg', job: 'database' }, to: { node: 'pg2' } };
     const vecToPg2: Edge = { from: { node: 'pg', job: 'embeddings' }, to: { node: 'pg2' } };
-    expect(movePreview(stacks({ edges: [jobToPg2] }), 'pg', 'database', 'pg2', reg)).toEqual({ taken: [], replaces: 'database' });
-    expect(movePreview(stacks({ edges: [vecToPg2] }), 'pg', 'database', 'pg2', reg)).toEqual({ taken: ['database'] });
+    expect(movePreview(stacks({ edges: [jobToPg2] }), 'pg', 'database', 'pg2', reg)).toEqual({ taken: [], replaces: 'database', dropped: 1 });
+    expect(movePreview(stacks({ edges: [vecToPg2] }), 'pg', 'database', 'pg2', reg)).toEqual({ taken: ['database'], dropped: 0 });
   });
 
-  it("gives the target's job names with the other refusals that don't depend on the name", () => {
+  it('counts the arrows between the job and the target, which the move drops', () => {
+    const backup: Edge = { from: { node: 'pg2', port: 'backup-out' }, to: { node: 'pg', job: 'database' }, label: 'nightly' };
+    const reads: Edge = { from: { node: 'pg', job: 'database' }, to: { node: 'pg2' } };
+    const input = stacks({ edges: [backup, reads, READS, SEARCHES] });
+    expect(movePreview(input, 'pg', 'database', 'pg2', reg)).toEqual({ taken: [], replaces: 'database', dropped: 2 });
+    const out = data(applyJobEdit(input, move(), reg));
+    expect(out.edges).toHaveLength(2);
+    expect(out.edges).not.toContainEqual(expect.objectContaining({ label: 'nightly' }));
+  });
+
+  it("gives the target's job names with the other refusals that don't depend on the name, and drops nothing", () => {
     expect(movePreview(stacks(), 'pg', 'nope', 'pg2', reg)).toEqual({
       taken: ['database'],
       refusal: { code: 'JOB_NOT_FOUND', nodeId: 'pg', job: 'nope' },
+      dropped: 0,
     });
     expect(movePreview(stacks(), 'pg', 'database', 'pg', reg)).toEqual({
       taken: ['database', 'embeddings'],
       refusal: { code: 'JOB_MERGE_REFUSED', nodeId: 'pg', reason: 'same-node' },
+      dropped: 0,
     });
     expect(movePreview(stacks(), 'pg', 'database', 'nope', reg)).toEqual({
       taken: [],
       refusal: { code: 'NODE_NOT_FOUND', nodeId: 'nope' },
+      dropped: 0,
     });
+  });
+
+  it('takes anything that resolves types, not only a whole registry', () => {
+    const resolver: Resolver = { resolve: (type) => reg.resolve(type) };
+    expect(movePreview(stacks(), 'pg', 'database', 'pg2', resolver)).toEqual(movePreview(stacks(), 'pg', 'database', 'pg2', reg));
+    expect(mergePreview(canvas(), 'orders-db', 'pg', resolver)).toEqual(mergePreview(canvas(), 'orders-db', 'pg', reg));
+    expect(mergeRefusal(canvas(), 'orders-db', 'pg', resolver)).toBeUndefined();
+    expect(isUnusedJob(canvas(), PG, PG.jobs![0], resolver)).toBe(false);
+    expect(data(applyJobEdit(canvas(), merge(), resolver))).toEqual(data(applyJobEdit(canvas(), merge(), reg)));
   });
 });
 

@@ -2,7 +2,6 @@ import { produceWithPatches } from 'immer';
 import type { Appendable, Canvas, Edge, EdgeEndpoint, InlineNode, Node, NodeJob, Position } from '@/types';
 import { hasNodeType, isAppend, isZoneNode, JOB_NAME_RE, listEntries, withEntries } from '@/types';
 import { edgeKeyOf } from '@/types/edgeKey';
-import type { NodeDefRegistry } from '@/core/registry/core';
 import { parseTypeRef } from '@/core/registry/version';
 import { dropNodeEntry } from './engine';
 import { defaultJobOf, endReach, implementsOf, type Resolver } from './jobs';
@@ -53,23 +52,15 @@ const hasContent = (job: NodeJob): boolean =>
 
 /**
  * A job with nothing on it: no edge end reaches it, and it has no displayName,
- * description, args, notes or codeRefs. An edge whose other end is on
- * `ignoreNodeId` doesn't count, for a caller about to drop those edges.
+ * description, args, notes or codeRefs.
  */
-export function isUnusedJob(
-  canvas: Canvas,
-  node: InlineNode,
-  job: NodeJob,
-  registry: NodeDefRegistry,
-  ignoreNodeId?: string,
-): boolean {
+export function isUnusedJob(canvas: Canvas, node: InlineNode, job: NodeJob, registry: Resolver): boolean {
   if (hasContent(job)) return false;
-  const reaches = (end: EdgeEndpoint, other: EdgeEndpoint) =>
-    (ignoreNodeId === undefined || other.node !== ignoreNodeId) && reachesJob(node, end, job.name, registry);
-  return !(canvas.edges ?? []).some((e) => reaches(e.from, e.to) || reaches(e.to, e.from));
+  const reaches = (end: EdgeEndpoint) => reachesJob(node, end, job.name, registry);
+  return !(canvas.edges ?? []).some((e) => reaches(e.from) || reaches(e.to));
 }
 
-const implementsType = (node: Node, type: string, registry: NodeDefRegistry): boolean =>
+const implementsType = (node: Node, type: string, registry: Resolver): boolean =>
   implementsOf(hasNodeType(node) ? registry.resolve(typeKeyOf(node.type)) : undefined).includes(type);
 
 /**
@@ -81,7 +72,7 @@ function replacedJob(
   canvas: Canvas,
   type: string,
   stack: Node,
-  registry: NodeDefRegistry,
+  registry: Resolver,
   dropped: (e: Edge) => boolean,
 ): NodeJob | undefined {
   if (!hasNodeType(stack)) return undefined;
@@ -184,7 +175,7 @@ export function mergeRefusal(
   canvas: Canvas,
   boxId: string,
   stackId: string,
-  registry: NodeDefRegistry,
+  registry: Resolver,
 ): EngineError | undefined {
   const box = nodeIn(canvas, boxId);
   if (!box) return { code: 'NODE_NOT_FOUND', nodeId: boxId };
@@ -212,7 +203,7 @@ export function mergePreview(
   canvas: Canvas,
   boxId: string,
   stackId: string,
-  registry: NodeDefRegistry,
+  registry: Resolver,
 ): { taken: string[]; replaces?: string; dropped: number } {
   const box = nodeIn(canvas, boxId);
   const stack = nodeIn(canvas, stackId);
@@ -234,7 +225,7 @@ export function mergePreview(
 function applyMerge(
   canvas: Canvas,
   edit: Extract<JobEdit, { kind: 'merge' }>,
-  registry: NodeDefRegistry,
+  registry: Resolver,
   opts: { patchFile?: boolean },
 ): EngineResult {
   const { boxId, stackId, name } = edit;
@@ -269,7 +260,7 @@ function moveRefusal(
   fromId: string,
   job: string,
   toId: string,
-  registry: NodeDefRegistry,
+  registry: Resolver,
 ): EngineError | undefined {
   const from = nodeIn(canvas, fromId);
   if (!from) return { code: 'NODE_NOT_FOUND', nodeId: fromId };
@@ -292,27 +283,30 @@ const betweenJobAnd = (from: Node, job: string, toId: string, registry: Resolver
  * What a move of job `job` of `fromId` to `toId` would do, for drop targets and
  * the dialog that asks for the job's name: the refusal that doesn't depend on
  * the name, if any; otherwise the target's job names once its unused default job
- * is replaced (`taken`), and that job's name (`replaces`). A refused move gives
- * the target's job names as they are.
+ * is replaced (`taken`), that job's name (`replaces`), and how many arrows between
+ * the job and the target go (`dropped`). A refused move gives the target's job
+ * names as they are, and drops nothing.
  */
 export function movePreview(
   canvas: Canvas,
   fromId: string,
   job: string,
   toId: string,
-  registry: NodeDefRegistry,
-): { taken: string[]; replaces?: string; refusal?: EngineError } {
+  registry: Resolver,
+): { taken: string[]; replaces?: string; refusal?: EngineError; dropped: number } {
   const to = nodeIn(canvas, toId);
   const names = (jobs: NodeJob[]) => jobs.map((j) => j.name);
   const refusal = moveRefusal(canvas, fromId, job, toId, registry);
-  if (refusal) return { taken: to ? names(jobList(to)) : [], refusal };
+  if (refusal) return { taken: to ? names(jobList(to)) : [], refusal, dropped: 0 };
 
   const from = nodeIn(canvas, fromId)!;
   const moved = findJob(from, job)!;
-  const replaced = replacedJob(canvas, moved.type, to!, registry, betweenJobAnd(from, job, toId, registry));
+  const dropped = betweenJobAnd(from, job, toId, registry);
+  const replaced = replacedJob(canvas, moved.type, to!, registry, dropped);
   return {
     taken: names(jobList(to!).filter((j) => j !== replaced)),
     ...(replaced ? { replaces: replaced.name } : {}),
+    dropped: (canvas.edges ?? []).filter(dropped).length,
   };
 }
 
@@ -322,7 +316,7 @@ export function movePreview(
  * and `toId` go. The target gains the job as a merge's stack does. `fromId` may
  * be left with no jobs.
  */
-function applyMove(canvas: Canvas, edit: Extract<JobEdit, { kind: 'move' }>, registry: NodeDefRegistry): EngineResult {
+function applyMove(canvas: Canvas, edit: Extract<JobEdit, { kind: 'move' }>, registry: Resolver): EngineResult {
   const { fromId, job, toId, name } = edit;
   const refused = moveRefusal(canvas, fromId, job, toId, registry);
   if (refused) return { ok: false, error: refused };
@@ -359,7 +353,7 @@ function applyMove(canvas: Canvas, edit: Extract<JobEdit, { kind: 'move' }>, reg
 function applySplit(
   canvas: Canvas,
   edit: Extract<JobEdit, { kind: 'split' }>,
-  registry: NodeDefRegistry,
+  registry: Resolver,
   opts: { patchFile?: boolean },
 ): EngineResult {
   const { nodeId, job, newId, position } = edit;
@@ -424,7 +418,7 @@ function applyRename(canvas: Canvas, edit: Extract<JobEdit, { kind: 'rename' }>)
 export function applyJobEdit(
   canvas: Canvas,
   edit: JobEdit,
-  registry: NodeDefRegistry,
+  registry: Resolver,
   opts: { patchFile?: boolean } = {},
 ): EngineResult {
   switch (edit.kind) {

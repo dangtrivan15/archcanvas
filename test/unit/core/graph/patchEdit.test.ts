@@ -950,6 +950,23 @@ describe('patchJobEdit', () => {
     expect(renamed.edges).toEqual([{ from: { node: 'svc' }, to: { node: 'pg', job: 'billing' }, add: true }]);
   });
 
+  it("with no registry loaded, patchJobEdit refuses a split as it does a merge or a move, and still renames", () => {
+    // pg does one job, so with no types its own-port arrow would look like the job's and move to the box.
+    const onePatch = {
+      nodes: [{ ...PG, jobs: [ORDERS] }, { ...PG, id: 'pg2' }, { id: 'obj', type: 'compute/service', add: true }],
+      edges: [{ from: { node: 'pg', port: 'backup-out' }, to: { node: 'obj' }, add: true }],
+    };
+    const noTypes: PatchCtx = { ...stackCtx(onePatch), registry: undefined };
+    const notImplemented = (nodeId: string) => ({ ok: false, error: { code: 'JOB_NOT_IMPLEMENTED', nodeId, type: 'data/database' } });
+    expect(patchJobEdit(noTypes, { kind: 'split', nodeId: 'pg', job: 'orders', newId: 'orders-db' })).toEqual(notImplemented('pg'));
+    expect(patchJobEdit(noTypes, { kind: 'move', fromId: 'pg', job: 'orders', toId: 'pg2', name: 'orders' })).toEqual(notImplemented('pg2'));
+    expect(patchJobEdit(noTypes, { kind: 'split', nodeId: 'pg', job: 'nope', newId: 'x' }))
+      .toEqual({ ok: false, error: { code: 'JOB_NOT_FOUND', nodeId: 'pg', job: 'nope' } });
+    const renamed = valid(data(patchJobEdit(noTypes, { kind: 'rename', nodeId: 'pg', job: 'orders', name: 'billing' })));
+    expect(node(renamed, 'pg')?.jobs).toEqual([{ ...ORDERS, name: 'billing' }]);
+    expect(renamed.edges).toEqual(onePatch.edges);
+  });
+
   it("patchJobEdit refuses a base node for a move, split or rename, and a split onto a base node's id", () => {
     const refused = (nodeId: string) => ({ ok: false, error: { code: 'BASE_NODE_JOBS', nodeId } });
     expect(patchJobEdit(stackCtx(jobsPatch), { kind: 'move', fromId: 'pg', job: 'orders', toId: 'db', name: 'orders' }))
