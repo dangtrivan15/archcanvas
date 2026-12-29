@@ -1,6 +1,7 @@
 import type { Node } from '@/types';
 import type { EngineResult } from '@/core/graph/types';
 import { createInFrames } from '@/store/frameWrites';
+import { defaultJobOf } from '@/core/graph/jobs';
 import type { Session } from '@/session';
 
 /**
@@ -30,6 +31,7 @@ function viewportCenterPosition(session: Session): { x: number; y: number } {
  * Create a node from a NodeDef type key and add it to a canvas.
  * Generates a unique display name and either uses the provided position
  * or places it at the viewport center with a small random offset.
+ * A stack type starts with its default job.
  * A spot inside a zone's frame asks first whether the node joins it.
  */
 export function createNodeFromType(
@@ -50,11 +52,13 @@ export function createNodeFromType(
 
   const finalPosition = position ?? viewportCenterPosition(session);
 
+  const defaultJob = nodeDef ? defaultJobOf(nodeDef) : undefined;
   const newNode: Node = {
     id: `node-${crypto.randomUUID().slice(0, 8)}`,
     type: typeKey,
     displayName,
     position: finalPosition,
+    ...(defaultJob ? { jobs: [defaultJob] } : {}),
   };
 
   return createInFrames(session, canvasId, [newNode], []);
