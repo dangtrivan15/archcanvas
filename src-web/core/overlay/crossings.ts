@@ -155,7 +155,7 @@ export function deriveCrossings(
         enforcedBy.push({
           source: 'node',
           node: ie.to,
-          type: reach.type,
+          type: reach.kind === 'job' ? reach.job.type : (target as { type: string }).type,
           ...(reach.kind === 'job' ? { job: reach.job.name } : {}),
           kind: TRUST_ENFORCER_TAG,
         });

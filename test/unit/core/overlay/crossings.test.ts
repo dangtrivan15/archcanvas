@@ -282,8 +282,19 @@ describe('deriveCrossings with a stack type', () => {
   it('an arrow into the same stack\'s database job is not enforced', async () => {
     const r = await into('orders-db');
     expect(r.crossings[0].enforced).toBe(false);
-    const [f] = trustCrossingFindings(r.crossings, r.tree, r.file);
-    expect(f.ruleId).toBe('trust-crossing-unenforced');
+    const found = trustCrossingFindings(r.crossings, r.tree, r.file);
+    expect(found).toHaveLength(1);
+    expect(found[0].ruleId).toBe('trust-crossing-unenforced');
+  });
+
+  it('a job-less enforcer written with a versioned type names it as written', async () => {
+    const r = await runR(
+      mainR(lowHigh([], [], [svc('a'), svc('b', 'security/auth-provider@^1.0.0')]), [edge('a', 'b')], withLevels),
+      stackRegistry(),
+    );
+    expect(r.crossings[0].enforcedBy).toStrictEqual([
+      { source: 'node', node: 'main:b', type: 'security/auth-provider@^1.0.0', kind: 'trust-enforcer' },
+    ]);
   });
 
   it('a crossing names the job it enters', async () => {
