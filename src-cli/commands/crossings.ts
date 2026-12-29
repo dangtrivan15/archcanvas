@@ -23,7 +23,14 @@ export const crossingsCommand: CommandSpec = {
 
     const tagged = (c: (typeof model.crossings)[number]): PrintedEnforcement[] => {
       const edge = index.edges.find(
-        (e) => e.canvas === c.canvas && e.from === c.from && e.to === c.to && e.edge.from.port === c.fromPort && e.edge.to.port === c.toPort,
+        (e) =>
+          e.canvas === c.canvas &&
+          e.from === c.from &&
+          e.to === c.to &&
+          e.edge.from.port === c.fromPort &&
+          e.edge.to.port === c.toPort &&
+          e.edge.from.job === c.fromJob &&
+          e.edge.to.job === c.toJob,
       );
       const edgeOwner = edge
         ? view.provenance.get(c.canvas)?.edgePathFields.get(edgeKeyOf(edge.edge.from, edge.edge.to))
@@ -55,6 +62,8 @@ export const crossingsCommand: CommandSpec = {
         to: c.to,
         ...(c.fromPort !== undefined ? { fromPort: c.fromPort } : {}),
         ...(c.toPort !== undefined ? { toPort: c.toPort } : {}),
+        ...(c.fromJob !== undefined ? { fromJob: c.fromJob } : {}),
+        ...(c.toJob !== undefined ? { toJob: c.toJob } : {}),
         ...(c.protocol !== undefined ? { protocol: c.protocol } : {}),
         ...(c.callback ? { callback: true } : {}),
         ...(c.fromZone !== undefined ? { fromZone: c.fromZone } : {}),
@@ -65,7 +74,15 @@ export const crossingsCommand: CommandSpec = {
         enforcedBy: tagged(c),
         enforced: c.enforced,
       }))
-      .sort((a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.fromPort, b.fromPort) || cmp(a.toPort, b.toPort));
+      .sort(
+        (a, b) =>
+          cmp(a.from, b.from) ||
+          cmp(a.to, b.to) ||
+          cmp(a.fromPort, b.fromPort) ||
+          cmp(a.toPort, b.toPort) ||
+          cmp(a.fromJob, b.fromJob) ||
+          cmp(a.toJob, b.toJob),
+      );
 
     const lines = crossings.map(
       (c) =>

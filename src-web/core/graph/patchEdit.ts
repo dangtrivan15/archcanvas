@@ -303,12 +303,16 @@ export function patchCheckNewId(ctx: PatchCtx, id: string): EngineResult | null 
 
 // --- Edges ---
 //
-// An edge is found by its exact ends, ports included, as the engine finds it. A
+// An edge is found by its exact ends, ports and jobs included, as the engine finds it. A
 // patch can hold several entries between the same two nodes (one per base edge
 // with ports, or a removal next to an addition), so edge entries are found the same way.
 
 const keyOf = (e: Pick<Edge, 'from' | 'to'>) => edgeKeyOf(e.from, e.to);
-const endpoint = (p: EdgeEndpoint): EdgeEndpoint => (p.port === undefined ? { node: p.node } : { node: p.node, port: p.port });
+const endpoint = (p: EdgeEndpoint): EdgeEndpoint => ({
+  node: p.node,
+  ...(p.job === undefined ? {} : { job: p.job }),
+  ...(p.port === undefined ? {} : { port: p.port }),
+});
 const sameEdge = (ref: EdgeRef) => (e: Pick<Edge, 'from' | 'to'>) => keyOf(e) === keyOf(ref);
 
 interface EdgeEntries {
@@ -373,14 +377,14 @@ export function patchUpdateEdge(ctx: PatchCtx, ref: EdgeRef, updates: EdgeUpdate
   const index = edgeEntries(ctx).changes.get(key) ?? -1;
   const entry = index === -1 ? undefined : ctx.patch.edges![index];
   const values = Object.keys(updates).map((k): [string, unknown] => [k, fieldValue(k, baseEdge, after, entry, APPEND_FIELDS.edge)]);
-  // The entry carries the base edge's ports, so it matches that edge exactly.
+  // The entry carries the base edge's jobs and ports, so it matches that edge exactly.
   const fresh = () => ({ from: endpoint(baseEdge.from), to: endpoint(baseEdge.to) });
   return writeEntry(ctx, 'edges', index, fresh, ['from', 'to'], values, checked.warnings);
 }
 
 /**
  * Removes the edge `ref` names, as the engine does: a base edge gets
- * `{ from, to, remove: true }` with its own ports, and an added edge's entry is
+ * `{ from, to, remove: true }` with its own jobs and ports, and an added edge's entry is
  * dropped.
  */
 export function patchRemoveEdge(ctx: PatchCtx, ref: EdgeRef): EngineResult {

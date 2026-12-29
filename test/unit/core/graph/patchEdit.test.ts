@@ -834,3 +834,43 @@ describe('patchRemoveNode scrubs zone acceptsFrom', () => {
     expect(accepts(reshow(out), 'edge')).toEqual([]);
   });
 });
+
+describe('patch edges that name jobs', () => {
+  const jobBase = c({
+    nodes: [
+      { id: 'svc', type: 'compute/service' },
+      { id: 'pg', type: 'compute/service' },
+    ],
+    edges: [
+      { from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db' } },
+      { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } },
+    ],
+  });
+  const jobCtx = (patch: Canvas = c({})): PatchCtx => {
+    const combined = composeCanvas({
+      canvasId: ROOT,
+      baseName: 'core',
+      base: jobBase,
+      own: { data: patch, filePath: 'archcanvas/main.yaml', isPatch: true },
+    })!;
+    return { patch, base: jobBase, combined };
+  };
+  const jobShown = (patch: Canvas) => jobCtx(patch).combined.canvas;
+  const embeddings = { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } };
+
+  it('patchRemoveEdge removes only the arrow with that job, and the entry carries the job', () => {
+    const out = data(patchRemoveEdge(jobCtx(), embeddings));
+    expect(out.edges).toEqual([{ ...embeddings, remove: true }]);
+    const left = jobShown(out).edges!;
+    expect(left).toHaveLength(1);
+    expect(left[0].to).toEqual({ node: 'pg', job: 'orders-db' });
+  });
+
+  it('patchUpdateEdge changes only the arrow with that job, and the entry carries the job', () => {
+    const out = data(patchUpdateEdge(jobCtx(), embeddings, { label: 'search' }));
+    expect(out.edges).toEqual([{ ...embeddings, label: 'search' }]);
+    const [orders, emb] = jobShown(out).edges! as Edge[];
+    expect(orders.label).toBeUndefined();
+    expect(emb.label).toBe('search');
+  });
+});
