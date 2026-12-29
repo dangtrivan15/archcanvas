@@ -151,13 +151,17 @@ export async function checkIntegrity(
         }
       }
 
-      // Each job's codeRefs belong to the project that wrote that job, entry by entry after an append.
+      // A job belongs to the project that wrote it, entry by entry after an append. Its codeRefs
+      // are checked only when that is self, and a duplicate name only when self wrote one of the jobs.
       if ('jobs' in node && Array.isArray(node.jobs)) {
+        const jobs = node.jobs;
         const jobOwners = owners?.get('jobs');
+        const ownsJob = (j: number) => !extending || ownerAt(jobOwners, j) === view.self;
+        const ownsName = (name: string) => jobs.some((other, k) => other.name === name && ownsJob(k));
         const names = new Set<string>();
         const reported = new Set<string>();
-        for (const [j, job] of node.jobs.entries()) {
-          if (names.has(job.name) && !reported.has(job.name)) {
+        for (const [j, job] of jobs.entries()) {
+          if (names.has(job.name) && !reported.has(job.name) && ownsName(job.name)) {
             reported.add(job.name);
             findings.push(
               integrityFinding(

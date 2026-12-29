@@ -352,7 +352,8 @@ describe('checkIntegrity: jobs', () => {
     expect(findings.some((x) => x.ruleId === 'coderef-outside-root')).toBe(true);
   });
 
-  it('a patch that appends a job whose name the base uses gives job-name-duplicate in the extending project', async () => {
+  /** The findings of a project extending a base whose main.yaml has `baseNodes`; `selfNodes` is the patch's. */
+  async function runExtending(baseNodes: unknown[], selfNodes: unknown[]) {
     const ys = (d: Record<string, unknown>) => stringify(d);
     const mem = (name: string, files: Record<string, string>) => {
       const fs = new InMemoryFileSystem(name);
@@ -360,25 +361,39 @@ describe('checkIntegrity: jobs', () => {
       return fs as FileSystem;
     };
     const base = mem('base', {
-      'archcanvas/main.yaml': ys({ apiVersion: 'v1', project: { name: 'Base' }, nodes: [pg([job('db', { codeRefs: ['src/db.ts'] })])] }),
+      'archcanvas/main.yaml': ys({ apiVersion: 'v1', project: { name: 'Base' }, nodes: baseNodes }),
       'src/db.ts': '',
     });
     const self = mem('self', {
-      'archcanvas/main.yaml': ys({
-        apiVersion: 'v1',
-        extends: 'app',
-        projects: { app: { path: 'base' } },
-        nodes: [{ id: 'pg', jobs: { append: [job('db')] } }],
-      }),
+      'archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'app', projects: { app: { path: 'base' } }, nodes: selfNodes }),
     });
     const view = await loadResolvedProject(self, async () => base);
     expect(view.issues).toEqual([]);
     const index = buildProjectIndex(view.project);
     const { tree } = buildZoneTree(index, view.project.root.data);
-    const findings = await checkIntegrity(view, index, tree);
+    return checkIntegrity(view, index, tree);
+  }
+
+  it('a patch that appends a job whose name the base uses gives job-name-duplicate in the extending project', async () => {
+    const findings = await runExtending(
+      [pg([job('db', { codeRefs: ['src/db.ts'] })])],
+      [{ id: 'pg', jobs: { append: [job('db')] } }],
+    );
     expect(findings.filter((f) => f.ruleId === 'job-name-duplicate').map((f) => f.address)).toEqual(['main:pg']);
     // The base's job codeRef exists only in the base folder and resolves from there.
     expect(findings.filter((f) => f.ruleId === 'coderef-missing')).toEqual([]);
+  });
+
+  it("an extending project that only enriches a node is not charged with the base's duplicate job names", async () => {
+    const findings = await runExtending([pg([job('db'), job('db')])], [{ id: 'pg', displayName: 'PG' }]);
+    expect(findings.filter((f) => f.ruleId === 'job-name-duplicate')).toEqual([]);
+  });
+
+  it('a patch that replaces the jobs list, or adds a node, owns its duplicate names', async () => {
+    const replaced = await runExtending([pg([job('db')])], [{ id: 'pg', jobs: [job('db'), job('db')] }]);
+    expect(replaced.filter((f) => f.ruleId === 'job-name-duplicate').map((f) => f.address)).toEqual(['main:pg']);
+    const added = await runExtending([pg([job('db')])], [{ ...pg([job('db'), job('db')]), id: 'pg2', add: true }]);
+    expect(added.filter((f) => f.ruleId === 'job-name-duplicate').map((f) => f.address)).toEqual(['main:pg2']);
   });
 });
 
