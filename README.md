@@ -85,6 +85,7 @@ cd archcanvas
 
 # Install dependencies
 npm install
+pre-commit install  # once per clone: runs the AGENTS.md checks before each commit
 ```
 
 ### Running the Web App
