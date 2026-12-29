@@ -46,6 +46,8 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   // the affected NodeRenderer(s), never the entire rfNodes array. See the
   // disappearing-node bug for context.
   const isSelected = useCanvasStore((s) => s.selectedNodeIds.has(node.id));
+  // The node a dragged box would become a job of, were it dropped now.
+  const isDropTarget = useCanvasStore((s) => s.jobDropTargetId === node.id);
   // A ref node's canvas is keyed by the node's id. What it shows is the combined canvas when there is one.
   const subsystemName = useShownDisplayName(node.id, isRef);
   // Determine display name
@@ -121,7 +123,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
     .join(' ');
 
   return (
-    <div className={classNames} data-ns={namespace} style={nodeStyle}>
+    <div className={classNames} data-ns={namespace} data-drop-target={isDropTarget ? 'true' : undefined} style={nodeStyle}>
       <PortHandles type="target" ports={sideInbound} defaultHandle={!hasGroups} />
 
       {/* Header: icon + display name */}

@@ -59,11 +59,13 @@ vi.mock('@/store/diffStore', () => {
 });
 
 // Mock canvasStore — NodeRenderer subscribes to its own selection state.
-// `selectedIdsForTest` is mutated per-test to drive `isSelected`.
+// `selectedIdsForTest` is mutated per-test to drive `isSelected`, `dropTargetForTest` the drop target.
 const selectedIdsForTest = new Set<string>();
+const dropTargetForTest: { id: string | null } = { id: null };
 vi.mock('@/store/canvasStore', () => {
   const state = {
     get selectedNodeIds() { return selectedIdsForTest; },
+    get jobDropTargetId() { return dropTargetForTest.id; },
   };
   const hook = (selector?: (s: typeof state) => any) => {
     if (selector) return selector(state);
@@ -134,6 +136,7 @@ describe('NodeRenderer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     selectedIdsForTest.clear();
+    dropTargetForTest.id = null;
   });
 
   it('renders the displayName for an InlineNode', () => {
@@ -217,6 +220,22 @@ describe('NodeRenderer', () => {
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('selected');
+  });
+
+  it('the node under a dragged box is marked as the drop target', () => {
+    dropTargetForTest.id = 'node-1';
+    const render = (id: string) =>
+      renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node: makeInlineNode({ id }),
+            nodeDef: makeNodeDef(),
+            isRef: false,
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      ).container.firstChild as HTMLElement;
+    expect(render('node-1').getAttribute('data-drop-target')).toBe('true');
+    expect(render('node-2').hasAttribute('data-drop-target')).toBe(false);
   });
 
   it('does not apply selected class when the node id is not in canvasStore.selectedNodeIds', () => {

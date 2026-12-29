@@ -58,7 +58,8 @@ import { MULTI_SELECT_KEYS, isMultiSelectClick } from './multiSelect';
 import { badgeKindAt } from '../nodes/badges';
 import { hasNodeType } from '@/types/schema';
 import { getFrameModel } from '@/store/frameModel';
-import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
+import { commitDrop, describeChanges, dropOutcome, movedBy, noteWrite } from '@/store/frameWrites';
+import { mergeRequest, mergeTarget, stackAt, stackDropOf, type StackDrop } from '@/store/mergeDrop';
 import { frameMemberIds } from '@/core/frames/model';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
 import { ZoneMoveDialog } from './ZoneMoveDialog';
@@ -125,9 +126,11 @@ export function Canvas() {
   const prevStoreNodesRef = useRef(storeNodes);
   const frameIdsRef = useRef(idsWhere(storeNodes, isFrameNode));
   const measuredIdsRef = useRef(idsWhere(storeNodes, isMeasuredNode));
-  // Where dropped nodes stay while the zone dialog asks about them; nothing is written until it is answered.
+  // Where dropped nodes stay while the zone or job dialog asks about them; nothing is written until it is answered.
   const heldRef = useRef<ReadonlyMap<string, Point> | null>(null);
   const followRef = useRef<Follow | null>(null);
+  // Where the box being dragged alone could be merged into another node; set as its drag starts.
+  const stackDropRef = useRef<StackDrop | undefined>(undefined);
   // The canvas the last sync's nodes are on: a node of the same id on another canvas is another node.
   const canvasId = useNavigationStore((s) => s.currentCanvasId);
   const syncedCanvasRef = useRef(canvasId);
@@ -185,9 +188,27 @@ export function Canvas() {
   }, []);
 
   /**
-   * Writes a finished drag. A drop that changes zone membership asks first; until it's answered the
-   * nodes stay at `held` (by default where they were dropped) and nothing is written. Anything short
-   * of "Move", or a write that changes nothing, puts them back.
+   * Asks to make box `boxId` a job of `stackId`; until it's answered the box stays at `held`, where
+   * it was dropped. Anything short of "Merge", or a merge refused, puts it back.
+   */
+  const finishMerge = useCallback(
+    async (canvasId: string, { boxId, stackId }: { boxId: string; stackId: string }, held: ReadonlyMap<string, Point>) => {
+      heldRef.current = held;
+      const answer = await session.jobDialog.getState().ask(mergeRequest(session, canvasId, boxId, stackId));
+      if (answer.choice !== 'confirm') return restore(held);
+      heldRef.current = null;
+      const result = session.graph.getState().editJobs(canvasId, { kind: 'merge', boxId, stackId, name: answer.name });
+      noteWrite(session, result, result.ok);
+      if (!result.ok) restore();
+    },
+    [restore, session],
+  );
+
+  /**
+   * Writes a finished drag. A single box dropped on a node that can take it as a job asks to merge
+   * it, whatever zone it lands in. A drop that changes zone membership asks first; until it's
+   * answered the nodes stay at `held` (by default where they were dropped) and nothing is written.
+   * Anything short of "Move", or a write that changes nothing, puts them back.
    */
   const finishDrop = useCallback(
     async (canvasId: string, dragged: ReadonlyMap<string, Point>, held: ReadonlyMap<string, Point> = dragged) => {
@@ -198,6 +219,8 @@ export function Canvas() {
       // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
       // first would only promise a move that can't be made.
       if (!model || !session.canEdit(canvasId).ok) return commit(dragged);
+      const merge = mergeTarget(session, canvasId, model, dragged);
+      if (merge) return finishMerge(canvasId, merge, held);
       const outcome = dropOutcome(session, canvasId, model, dragged);
       if (outcome.refused) return restore();
       if (outcome.changes.length === 0) return commit(outcome.positions);
@@ -214,7 +237,7 @@ export function Canvas() {
       heldRef.current = null;
       commit(outcome.positions, outcome.changes);
     },
-    [restore, session],
+    [finishMerge, restore, session],
   );
 
   // -------------------------------------------------------------------------
@@ -629,7 +652,10 @@ export function Canvas() {
     (_e: React.MouseEvent, node: RFNode<CanvasNodeData>, nodes: RFNode<CanvasNodeData>[]) => {
       onDragStart();
       followRef.current = null;
-      const model = getFrameModel(session, session.navigation.getState().currentCanvasId);
+      const canvasId = session.navigation.getState().currentCanvasId;
+      const model = getFrameModel(session, canvasId);
+      // Worked out once: nothing else moves while one box is dragged.
+      stackDropRef.current = model && nodes.length === 1 ? stackDropOf(session, canvasId, model, node.id) : undefined;
       if (!model) return;
       const dragged = new Set(nodes.map((n) => n.id));
       const stored = new Map(prevStoreNodesRef.current.map((n) => [n.id, n.position]));
@@ -645,11 +671,18 @@ export function Canvas() {
     },
     [onDragStart, session],
   );
+  // While one box is dragged, the node it would be merged into if dropped now is marked.
+  const onNodeDrag = useCallback((_e: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
+    const drop = stackDropRef.current;
+    session.canvas.getState().setJobDropTarget((drop && stackAt(drop, node.position)) ?? null);
+  }, [session]);
   // A drag that moved nothing ends without a position change.
   const onNodeDragStop = useCallback(() => {
     followRef.current = null;
+    stackDropRef.current = undefined;
+    session.canvas.getState().setJobDropTarget(null);
     onDragStop();
-  }, [onDragStop]);
+  }, [onDragStop, session]);
 
   const onMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
     clearTimeout(moveSettleTimer.current);
@@ -962,6 +995,7 @@ export function Canvas() {
         onMove={onViewportMove}
         onMoveEnd={onMoveEnd}
         onNodeDragStart={onNodeDragStart}
+        onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
         onSelectionDragStart={onDragStart}
         onSelectionDragStop={onDragStop}

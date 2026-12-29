@@ -16,8 +16,8 @@ import { ensureOwnPatch } from './graphStore';
 import { writeRefusalText } from './writeRefusal';
 import type { ZoneDialogAnswer, ZoneDialogRequest, ZoneDialogRow } from './zoneDialogStore';
 
-/** Shows why a zone write was refused, or clears the pill once a write has gone through. */
-function noteWrite(session: Session, result: EngineResult | null, wrote: boolean): void {
+/** Shows why a canvas write was refused, or clears the pill once a write has gone through. */
+export function noteWrite(session: Session, result: EngineResult | null, wrote: boolean): void {
   const text = result && writeRefusalText(result);
   if (text) session.canvas.getState().setWriteError(text);
   else if (wrote) session.canvas.getState().setWriteError(null);

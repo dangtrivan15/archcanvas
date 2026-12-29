@@ -91,8 +91,10 @@ export interface CanvasStoreState {
   zoomTier: ZoomTier;
   /** Transient error surfaced by auto-layout; cleared on next successful run. */
   layoutError: string | null;
-  /** Why the last zone write was refused (shown as "Not saved"); cleared by the next write that goes through. */
+  /** Why the last zone or job write was refused (shown as "Not saved"); cleared by the next write that goes through. */
   writeError: string | null;
+  /** The node a box being dragged would be merged into if dropped now; null when there is none. */
+  jobDropTargetId: string | null;
 
   selectNodes(ids: string[]): void;
   selectEdge(edge: EdgeRef): void;
@@ -110,6 +112,7 @@ export interface CanvasStoreState {
   setZoomTier(tier: ZoomTier): void;
   setLayoutError(error: string | null): void;
   setWriteError(error: string | null): void;
+  setJobDropTarget(id: string | null): void;
 }
 
 /** The selection, draft edge and highlights of one open project, and its canvas edit actions. */
@@ -141,6 +144,7 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
     zoomTier: 'close' as ZoomTier,
     layoutError: null,
     writeError: null,
+    jobDropTargetId: null,
 
     selectNodes(ids) {
       set({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() });
@@ -294,6 +298,10 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
     setWriteError(error) {
       if (error !== null) watchProjectWrites();
       if (get().writeError !== error) set({ writeError: error });
+    },
+
+    setJobDropTarget(id) {
+      if (get().jobDropTargetId !== id) set({ jobDropTargetId: id });
     },
   }));
   return store;

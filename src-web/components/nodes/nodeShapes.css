@@ -49,6 +49,12 @@
   box-shadow: 0 0 0 2px var(--color-node-selected-ring);
 }
 
+/* The node a dragged box would become a job of. An outline, so no shape's clipped layers hide it. */
+.arch-node[data-drop-target="true"] {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 4px;
+}
+
 .arch-node.ref-node {
   --_node-bg: var(--color-node-ref-bg);
   --_node-border: var(--color-node-ref-border);
