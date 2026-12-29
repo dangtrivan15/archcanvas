@@ -182,7 +182,7 @@ test.describe('merge, draw, split and undo on one stack', () => {
     const s = await saved(page);
     expect(edgesFrom(s, 'pg')).toEqual([{ from: { node: 'pg', port: 'backup-out' }, to: { node: 'search' } }]);
 
-    // The arrow starts on the outer side of the own dot.
+    // The arrow starts on the outer side of the own dot, not of a group's.
     const ends = await page.evaluate(
       ([id, screenMatrixOf]) => {
         const edge = document.querySelector(`.react-flow__edge[data-id="${id}"]`)!;
@@ -197,11 +197,14 @@ test.describe('merge, draw, split and undo on one stack', () => {
         return {
           start: [start.x, start.y],
           own: side(document.querySelector(`${pg} .react-flow__handle.source[data-handleid="backup-out"]`)!),
+          groups: [...document.querySelectorAll(`${pg} [data-testid="job-group"] .react-flow__handle.source`)].map(side),
         };
       },
       ['pg#backup-out→search', await screenMatrix(page)] as const,
     );
     for (const k of [0, 1]) expect(Math.abs(ends.start[k] - ends.own[k])).toBeLessThanOrEqual(0.5);
+    expect(ends.groups).toHaveLength(2);
+    for (const g of ends.groups) expect(Math.abs(ends.start[1] - g[1])).toBeGreaterThan(8);
   });
 
   test("a group dragged onto the empty canvas becomes its own box again, in the stack's zone", async () => {

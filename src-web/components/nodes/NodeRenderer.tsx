@@ -122,10 +122,9 @@ export function NodeRenderer({ data }: NodeRendererProps) {
     .filter(Boolean)
     .join(' ');
 
-  return (
-    <div className={classNames} data-ns={namespace} data-drop-target={isDropTarget ? 'true' : undefined} style={nodeStyle}>
-      <PortHandles type="target" ports={sideInbound} defaultHandle={!hasGroups} />
-
+  // What the node says of itself, above any job groups.
+  const ownSection = (
+    <>
       {/* Header: icon + display name */}
       <div className="arch-node-header">
         <span className="arch-node-header-icon" aria-hidden="true">
@@ -159,6 +158,28 @@ export function NodeRenderer({ data }: NodeRendererProps) {
       {/* Container mini-summary — namespace-grouped child count */}
       {isRef && childSummary && (
         <div className="arch-node-child-summary">{childSummary}</div>
+      )}
+    </>
+  );
+
+  return (
+    <div className={classNames} data-ns={namespace} data-drop-target={isDropTarget ? 'true' : undefined} style={nodeStyle}>
+      {hasGroups ? (
+        // The type's own handles are spaced over this section only, so they sit beside the header, clear
+        // of the groups' handles. Their box lies over the section instead of round it: the header must
+        // have no positioned box round it (it lends the clip-path shapes a layer, nodeShapes.css).
+        <div className="arch-node-own">
+          <div className="arch-node-own-ports" data-testid="own-ports">
+            <PortHandles type="target" ports={sideInbound} defaultHandle={false} />
+            <PortHandles type="source" ports={sideOutbound} defaultHandle={false} />
+          </div>
+          <div className="arch-node-own-body">{ownSection}</div>
+        </div>
+      ) : (
+        <>
+          <PortHandles type="target" ports={sideInbound} />
+          {ownSection}
+        </>
       )}
 
       {/* Corner icons: a "…" at rest; pointed at, selected or focused, the buttons that open
@@ -212,9 +233,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
         </DiffTooltip>
       )}
 
-      {hasGroups && <JobGroups nodeId={node.id} groups={jobGroups} />}
-
-      <PortHandles type="source" ports={sideOutbound} defaultHandle={!hasGroups} />
+      {hasGroups ? <JobGroups nodeId={node.id} groups={jobGroups} /> : <PortHandles type="source" ports={sideOutbound} />}
     </div>
   );
 }
