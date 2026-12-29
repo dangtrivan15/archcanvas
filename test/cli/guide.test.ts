@@ -1,8 +1,14 @@
-import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { stringify } from 'yaml';
+import { edgeKeyOf } from '@/types/edgeKey';
+import { PATH_FIELDS } from '@/storage/patch';
 import { run, COMMANDS, type CliIo } from '../../src-cli/run';
 import { GUIDE_MARKDOWN } from '../../src-cli/guide';
+import { writeProjectFile } from '../helpers/marked';
+import { STACK_TYPE } from '../helpers/stackTypes';
 
 const GUIDE_SOURCE = readFileSync(resolve(__dirname, '../../src-cli/guide.ts'), 'utf-8');
 
@@ -93,6 +99,11 @@ describe('guide', () => {
     }
   });
 
+  it('says a changed job replaces the list, and an append only adds one', () => {
+    expect(GUIDE_MARKDOWN).toContain('Jobs are not matched by `name`, so to change a job, replace the list; append only to add one');
+    expect(GUIDE_MARKDOWN).not.toContain('replace the list or append');
+  });
+
   it('every finding id the guide names is emitted by the source', () => {
     // src-cli emits the CLI error codes; the guide itself is not evidence.
     const all = ['src-web/core', 'src-web/storage', 'src-cli']
@@ -165,6 +176,73 @@ describe('guide', () => {
       'The file keeps its position until someone next moves a node or lays out that canvas in the app.',
       'is shown as a label, not a frame',
     ]) expect(s6).toContain(s);
+  });
+});
+
+describe('the --json results the guide lists', () => {
+  type Obj = Record<string, unknown>;
+  let root: string;
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-guide-results-')));
+    mkdirSync(join(root, 'archcanvas', 'nodedefs'), { recursive: true });
+    writeProjectFile(join(root, 'archcanvas', 'nodedefs', 'server.yaml'), stringify(STACK_TYPE));
+    writeProjectFile(
+      join(root, 'archcanvas', 'main.yaml'),
+      stringify({
+        apiVersion: 'v1',
+        project: { name: 'P' },
+        trustLevels: ['low', 'high'],
+        nodes: [
+          { id: 'svc', type: 'compute/service' },
+          {
+            id: 'pg',
+            type: 'test-stack/server',
+            jobs: [
+              { type: 'security/auth-provider', name: 'login' },
+              { type: 'data/database', name: 'orders', args: { engine: 'PostgreSQL' } },
+            ],
+          },
+          { id: 'lo', type: 'zone/namespace', trust: 'low', contains: ['svc'] },
+          { id: 'hi', type: 'zone/namespace', trust: 'high', contains: ['pg'], enforcedBy: [{ kind: 'mtls' }] },
+        ],
+        edges: [
+          { from: { node: 'svc' }, to: { node: 'pg', job: 'login' } },
+          { from: { node: 'svc', port: 'http-out' }, to: { node: 'pg', job: 'orders', port: 'query-in' }, protocol: 'SQL' },
+          { from: { node: 'pg', job: 'orders', port: 'replication-out' }, to: { node: 'svc' }, callback: true },
+        ],
+      }),
+    );
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const result = async (command: string) => JSON.parse((await cli([command, '--root', root, '--json'])).out).result;
+  /** The guide's entry for `command` in its list of --json results. */
+  const line = (command: string) => GUIDE_MARKDOWN.split('\n').find((l) => l.startsWith(`- \`${command}\`: `)) ?? '';
+  /** Every key of `objects` is in `shape`, an object written `{ a, b?, … }`. */
+  const expectKeys = (shape: string, objects: Obj[]) => {
+    const keys = new Set(objects.flatMap((o) => Object.keys(o)));
+    expect(keys.size).toBeGreaterThan(0);
+    for (const k of keys) expect(shape, k).toMatch(new RegExp(`[{,] ${k}\\??[,} ]`));
+  };
+
+  it('catalog: every field of a type, implements and implementedBy included', async () => {
+    const { types } = (await result('catalog')) as { types: Obj[] };
+    expect(types.some((t) => 'implements' in t) && types.some((t) => 'implementedBy' in t)).toBe(true);
+    expectKeys(line('catalog'), types);
+  });
+
+  it('crossings: every field of a crossing and of its enforcedBy entries, the jobs included', async () => {
+    const { crossings } = (await result('crossings')) as { crossings: (Obj & { enforcedBy: Obj[] })[] };
+    for (const k of ['fromJob', 'toJob', 'callback']) expect(crossings.some((c) => k in c), k).toBe(true);
+    expectKeys(line('crossings'), crossings);
+    const entries = crossings.flatMap((c) => c.enforcedBy);
+    expect(entries).toContainEqual({ source: 'node', node: 'main:pg', type: 'security/auth-provider', job: 'login', kind: 'trust-enforcer' });
+    for (const k of new Set(entries.flatMap((e) => Object.keys(e)))) expect(line('crossings'), k).toContain(`\`${k}\``);
+  });
+
+  it('resolve: every path field, and the key of an edge whose end names a job and a port', () => {
+    for (const f of PATH_FIELDS) expect(line('resolve'), f).toContain(`\`${f}\``);
+    expect(line('resolve')).toContain(`\`${edgeKeyOf({ node: 'main:api' }, { node: 'main:pg', job: 'orders-db', port: 'query-in' })}\``);
   });
 });
 
