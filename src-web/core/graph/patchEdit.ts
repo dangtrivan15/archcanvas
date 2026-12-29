@@ -2,7 +2,7 @@ import { produceWithPatches } from 'immer';
 import type { Canvas, Edge, EdgeEndpoint } from '@/types';
 import { isAppend } from '@/types';
 import { edgeKeyOf } from '@/types/edgeKey';
-import type { NodeDefRegistry } from '@/core/registry/core';
+import { createRegistry, type NodeDefRegistry } from '@/core/registry/core';
 import { APPEND_FIELDS, appendTo, canonical, matchEdgeEntry, touchesEdgeEndpoint } from '@/storage/patch';
 import { edgeOrigin, entityOrigin, nodeOrigin, type Combined } from './combined';
 import {
@@ -19,6 +19,7 @@ import {
   type EntityUpdates,
   type InlineNodeUpdates,
 } from './engine';
+import { applyJobEdit, type JobEdit } from './jobEdits';
 import type { EngineResult, EngineWarning } from './types';
 
 /*
@@ -299,6 +300,27 @@ export function patchCheckNewId(ctx: PatchCtx, id: string): EngineResult | null 
   return (ctx.combined.canvas.nodes ?? []).some((n) => n.id === id)
     ? { ok: false, error: { code: 'DUPLICATE_NODE_ID', nodeId: id } }
     : null;
+}
+
+// --- Jobs ---
+
+/** The nodes a job edit changes. */
+const jobEditNodes = (edit: JobEdit): string[] => [edit.boxId, edit.stackId];
+
+/**
+ * A job edit on nodes this project added, made on their `add: true` entries.
+ * Such a node has only edges the project added, since a base can't name it, so no
+ * base entry changes. A base node's jobs and arrows live in the base, and the edit
+ * is refused. With no registry loaded no type implements anything, so a merge is
+ * refused as `JOB_NOT_IMPLEMENTED`.
+ */
+export function patchJobEdit(ctx: PatchCtx, edit: JobEdit): EngineResult {
+  for (const id of jobEditNodes(edit)) {
+    if (!(ctx.combined.canvas.nodes ?? []).some((n) => n.id === id)) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: id } };
+    if (nodeOrigin(ctx.combined, id) !== 'added') return { ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: id } };
+  }
+  const registry = ctx.registry ?? createRegistry(new Map(), new Map()).registry;
+  return applyJobEdit(ctx.patch, edit, registry, { patchFile: true });
 }
 
 // --- Edges ---

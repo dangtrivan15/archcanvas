@@ -35,7 +35,19 @@ export type EngineError =
   /** A patch file can't remove one key of a base node's `args` while keeping the others. */
   | { code: 'BASE_ARG_REMOVAL'; nodeId: string; arg: string }
   /** The parent patch already points this subsystem at a file that did not load, so no new patch file is made for it. */
-  | { code: 'PATCH_REF_UNLOADED'; nodeId: string; ref: string };
+  | { code: 'PATCH_REF_UNLOADED'; nodeId: string; ref: string }
+  | { code: 'JOB_NOT_FOUND'; nodeId: string; job: string }
+  | { code: 'JOB_NAME_TAKEN'; nodeId: string; job: string }
+  | { code: 'JOB_NAME_INVALID'; job: string }
+  /** The node's type doesn't list `type` in its `implements`. */
+  | { code: 'JOB_NOT_IMPLEMENTED'; nodeId: string; type: string }
+  | {
+      code: 'JOB_MERGE_REFUSED';
+      nodeId: string;
+      reason: 'zone' | 'link' | 'ref' | 'has-jobs' | 'same-node' | 'untyped';
+    }
+  /** A patch file edits jobs only on nodes the project added: a base node's arrows live in the base. */
+  | { code: 'BASE_NODE_JOBS'; nodeId: string };
 
 // --- Warning Codes (soft — operation succeeds) ---
 
