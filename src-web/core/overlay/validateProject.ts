@@ -11,6 +11,7 @@ import { validateArchitecture, SEVERITY_ORDER, emptySummary } from '@/core/valid
 import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { Severity, Summary, ValidationFinding } from '@/core/validation/types';
+import { reachedDef } from '@/core/graph/jobs';
 import { canvasNameOf, formatAddress, edgeKeyOf } from './address';
 import { buildProjectIndex, type ProjectIndex } from './projectIndex';
 import { buildZoneTree, type ZoneTree } from './zones';
@@ -337,7 +338,9 @@ function replaceIncompatible(model: ProjectModel, registry: NodeDefRegistry): Va
         if (edge.protocol === undefined) continue;
         for (const [end, direction] of [[edge.from, 'outbound'], [edge.to, 'inbound']] as const) {
           if (end.node !== node.id) continue;
-          if (accepts(oldDef, direction, edge.protocol) && !accepts(newDef, direction, edge.protocol)) {
+          const reached = reachedDef(node, end, registry);
+          if (!reached) continue;
+          if (accepts(oldDef, direction, edge.protocol) && !accepts(reached, direction, edge.protocol)) {
             lost.add(`${direction} ${edge.protocol}`);
           }
         }

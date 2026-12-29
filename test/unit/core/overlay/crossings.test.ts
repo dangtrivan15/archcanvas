@@ -13,6 +13,7 @@ import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolv
 import type { FileSystem } from '@/platform/fileSystem';
 import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
 import { fixtureOpener } from '../../../helpers/fixturePins';
+import { stackRegistry } from '../../../helpers/stackTypes';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const y = (d: Record<string, unknown>) => serializeCanvas(d as any);
@@ -252,6 +253,42 @@ describe('deriveCrossings with a downloaded official type', () => {
     );
     expect(r.crossings.map((x) => x.enforced)).toEqual([true]);
     expect(r.crossings[0].enforcedBy.map((e) => e.source)).toEqual(['node']);
+  });
+});
+
+describe('deriveCrossings with a stack type', () => {
+  const stack = {
+    id: 'b',
+    type: 'test-stack/server',
+    jobs: [
+      { name: 'auth', type: 'security/auth-provider' },
+      { name: 'orders-db', type: 'data/database' },
+    ],
+  };
+  const into = (job: string) =>
+    runR(mainR(lowHigh([], [], [svc('a'), stack]), [{ from: { node: 'a' }, to: { node: 'b', job } }], withLevels), stackRegistry());
+
+  it('an arrow into a stack\'s auth-provider job is enforced by the node', async () => {
+    const r = await into('auth');
+    expect(r.crossings[0].enforcedBy).toContainEqual({
+      source: 'node',
+      node: 'main:b',
+      type: 'security/auth-provider',
+      job: 'auth',
+      kind: 'trust-enforcer',
+    });
+  });
+
+  it('an arrow into the same stack\'s database job is not enforced', async () => {
+    const r = await into('orders-db');
+    expect(r.crossings[0].enforced).toBe(false);
+    const [f] = trustCrossingFindings(r.crossings, r.tree, r.file);
+    expect(f.ruleId).toBe('trust-crossing-unenforced');
+  });
+
+  it('a crossing names the job it enters', async () => {
+    const r = await into('orders-db');
+    expect(r.crossings[0].toJob).toBe('orders-db');
   });
 });
 

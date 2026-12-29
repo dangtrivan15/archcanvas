@@ -2,6 +2,7 @@ import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EnforcedBy } from '@/types';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
+import { endReach } from '@/core/graph/jobs';
 import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Placement } from './placement';
 import type { IndexedEdge, ProjectIndex } from './projectIndex';
@@ -10,7 +11,7 @@ import type { ZoneTree } from './zones';
 export type EnforcementSource =
   | { source: 'zone'; zone: string; kind: string; description?: string; decision?: string; node?: string }
   | { source: 'edge'; kind: string; description?: string; decision?: string; node?: string }
-  | { source: 'node'; node: string; type: string; kind: 'trust-enforcer' };
+  | { source: 'node'; node: string; type: string; job?: string; kind: 'trust-enforcer' };
 
 export interface Crossing {
   canvas: string;
@@ -147,10 +148,17 @@ export function deriveCrossings(
     for (const e of ie.edge.enforcedBy ?? []) enforcedBy.push({ source: 'edge', ...entryFields(e) });
 
     const target = index.nodes.get(ie.to)?.node;
-    if (target && !('ref' in target) && target.type) {
-      const tags = registry.resolve(target.type)?.metadata.tags ?? [];
+    const reach = target && !('ref' in target) ? endReach(target, ie.edge.to, registry) : undefined;
+    if (reach) {
+      const tags = registry.resolve(reach.type)?.metadata.tags ?? [];
       if (tags.includes(TRUST_ENFORCER_TAG)) {
-        enforcedBy.push({ source: 'node', node: ie.to, type: target.type, kind: TRUST_ENFORCER_TAG });
+        enforcedBy.push({
+          source: 'node',
+          node: ie.to,
+          type: reach.type,
+          ...(reach.kind === 'job' ? { job: reach.job.name } : {}),
+          kind: TRUST_ENFORCER_TAG,
+        });
       }
     }
 

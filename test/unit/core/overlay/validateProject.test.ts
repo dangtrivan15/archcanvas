@@ -255,6 +255,17 @@ describe('replace-incompatible', () => {
     expect(ids(r)).not.toContain('replace-incompatible');
   });
 
+  it('judges a stack replacement by the type its end reaches', async () => {
+    const stack = (jobType: string) =>
+      ext([{ id: 'db', type: 'test-stack/server', jobs: [{ name: 'main', type: jobType, args: { engine: 'PostgreSQL' } }] }]);
+    const kept = mem({ core, ext: stack('data/database') });
+    const ok = await validateView(kept.fs('ext'), kept.open, undefined, undefined, stackRegistry());
+    expect(ids(ok)).not.toContain('replace-incompatible');
+    const lost = mem({ core, ext: stack('security/auth-provider') });
+    const bad = await validateView(lost.fs('ext'), lost.open, undefined, undefined, stackRegistry());
+    expect(bad.result.findings.filter((f) => f.ruleId === 'replace-incompatible')).toHaveLength(1);
+  });
+
   it('skips a replacement whose new type is not in the registry (unknown-node-type reports it)', async () => {
     const p = mem({ core, ext: ext([{ id: 'db', type: 'nope/unknown' }]) });
     const r = await validateView(p.fs('ext'), p.open);
