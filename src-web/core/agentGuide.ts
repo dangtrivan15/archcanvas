@@ -72,6 +72,8 @@ entities:
 
 - **Nodes.** An inline node has \`id\` and \`type\`. A ref node has \`id\` and \`ref\`, and stands for a whole subsystem canvas. Model a subsystem by writing the new canvas file and a ref node for it.
 - **Edges.** \`from\` and \`to\` are \`{node, port?}\`. \`protocol\`, \`label\`, \`entities\` and \`notes\` are optional. Ports must exist on the node type, with the right direction. Mark an edge \`callback: true\` when it is the reply to a request going the other way (a payment provider's webhook back into the service that called it): the cycle check skips it, and trust-crossing checks still count it. Do not delete or invert a real arrow to clear a \`circular-dependency\` warning.
+- **Jobs.** A node of a stack type (section 5) lists what it does in \`jobs:\`, inline nodes only. Each job is \`{ type, name, displayName?, description?, args?, notes?, codeRefs? }\`. \`name\` matches \`^[a-z][a-z0-9-]*$\` and is unique within the node: a name that breaks the pattern is a schema error and the file does not load, and two jobs with one name give \`job-name-duplicate\` (error). \`args\` are checked against the job's type like a node's own.
+- **An arrow end** may also name a job: \`{ node, port?, job? }\`. See "Stack types and jobs" in section 5 for when it must.
 - **Entities** are domain objects (\`Order\`, \`Artifact\`) defined once per canvas and referenced by name from edges.
 - **Notes** are \`{author, content, tags?}\`. Use them for decisions and caveats worth keeping.
 - **Zones.** Only \`contains\` or \`trust\` makes a node a zone. \`acceptsFrom\`, \`enforcedBy\` and \`decision\` apply only on a zone; on any other node they give \`zone-field-ignored\` (warning). Zones describe where things run and how far each place is trusted (section 6).
@@ -111,6 +113,47 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - Prefer a project-specific type over a generic one when it matches the domain.
 - Built-in outlines say the job. A box (\`rectangle\`) runs code, a cylinder keeps data, a pipe carries messages, a stadium is where requests come in, and a container holds other nodes. Custom types may use any outline the format allows, \`pipe\` included.
 - An outline never says where a thing runs or whose it is. That goes in zones. Put services you call but do not run inside a \`zone/vendor\` (section 6).
+
+### Stack types and jobs
+
+One real thing often does several jobs: a data service that is a database and a cache at once. A **job type** is an ordinary type with no \`implements\` of its own (\`data/database\`, \`data/cache\`). A **stack type** has \`spec.implements\`: a list of unversioned \`namespace/name\` job types it can do. The first entry is the stack's default job. \`archcanvas catalog\` shows \`implements\` on a stack and \`implementedBy\` on a job type; the text line ends with \`  implements: a, b\`.
+
+~~~yaml
+nodes:
+  - id: data-main
+    type: acme/data-platform       # a stack type whose implements lists data/database, data/cache
+    jobs:
+      - { type: data/database, name: main-db, args: { engine: MySQL, replicas: 2 } }
+      - { type: data/cache, name: hot-cache, args: { engine: Valkey } }
+  - id: api
+    type: compute/service
+edges:
+  - from: { node: api }
+    to: { node: data-main, job: main-db }          # the arrow is to the database job
+  - from: { node: api }
+    to: { node: data-main, port: cache-in, job: hot-cache }   # a port must be one of that job type's ports
+~~~
+
+**When an arrow names its job.**
+- The node has no jobs: \`job\` must be absent. Everything works as it does for any node.
+- One job: \`job\` is optional. Without it the arrow uses that job. A \`port\` is looked up in the node type's own ports, then the job type's ports.
+- Two or more jobs: an arrow must name its \`job\`. The exception is an arrow on one of the node type's own ports.
+- When \`job\` is given it must name a job on that node, and a \`port\` must be one of that job type's ports.
+- Two arrows between the same nodes that differ only by \`job\` are two arrows.
+
+**Findings** (from \`archcanvas validate\`):
+- \`job-type-not-allowed\` (warning): the job's type is not in the node type's \`implements\` (any job on a type with no \`implements\` gives it), or the job's type is itself a stack type.
+- \`unknown-job-type\` (warning): the job's type is not installed.
+- \`job-name-duplicate\` (error): two jobs on one node share a name.
+- \`edge-job-missing\` (warning): an arrow on a node with two or more jobs names no job and is not on an own port.
+- \`edge-job-unknown\` (warning): an arrow's \`job\` names no job on that node. It also fires when the node has no jobs, or is a ref node.
+- \`invalid-arg\`, \`unknown-port\` and \`invalid-port-direction\` keep their ids and name the job when the args or the arrow belong to one.
+
+**Rules and trust see jobs.** A node counts as each job it does: a database job without replicas gives \`db-no-backup\` naming the job. An arrow is guarded by the trust-enforcer job it reaches, not the whole node, so a stack doing a database job and an auth-provider job does not guard arrows into its database.
+
+**Jobs are not containment.** \`contains\` means placement, where a thing runs, and a node sits in only one place. One real thing doing several jobs is a different relation, so it is not modelled as nodes inside a node.
+
+You write the YAML directly. In the app, dropping a box onto a stack node makes it one of the stack's jobs (its arrows move along), and dragging a job out splits it back into a box.
 
 ## 6. Zones and trust
 
@@ -310,6 +353,7 @@ nodes:
     codeRefs: { append: [src/install/api.go] }   # the base's codeRefs, plus this one
 ~~~
 
+- A node's \`jobs\` patch like other lists: a plain list replaces the base's, and \`jobs: { append: [...] }\` adds to it. Jobs are not matched by \`name\`, so to change one job, replace the list.
 - The result is the base's list (or an empty one when the base has none), followed by each appended item it does not already hold. Items compare by value, so an \`enforcedBy\` entry with the same keys in another order is the same entry. Repeats within \`append\` count once.
 - It works on these unordered lists, and only in patch files:
   - nodes and ref nodes: \`codeRefs\`, \`notes\`, \`contains\`, \`acceptsFrom\`, \`enforcedBy\`;

@@ -87,6 +87,12 @@ describe('guide', () => {
     expect(GUIDE_MARKDOWN).not.toContain("relative to this project's root");
   });
 
+  it('teaches stack types, jobs and the arrow job rule', () => {
+    for (const s of ['implements:', 'jobs:', 'job:', 'edge-job-missing', 'job-type-not-allowed', 'job-name-duplicate', 'unknown-job-type', 'edge-job-unknown', '### Stack types and jobs']) {
+      expect(GUIDE_MARKDOWN).toContain(s);
+    }
+  });
+
   it('every finding id the guide names is emitted by the source', () => {
     // src-cli emits the CLI error codes; the guide itself is not evidence.
     const all = ['src-web/core', 'src-web/storage', 'src-cli']
