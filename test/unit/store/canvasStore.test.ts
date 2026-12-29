@@ -108,6 +108,28 @@ describe('canvasStore', () => {
     expect(selectedEdgeKeys.size).toBe(0);
   });
 
+  // --- deselectNodes ---
+
+  it('deselectNodes takes only the given nodes off the selection', () => {
+    const edges = new Set(['node-a→node-b']);
+    session.canvas.setState({ selectedNodeIds: new Set(['node-a', 'node-b']), selectedEdgeKeys: edges });
+
+    session.canvas.getState().deselectNodes(['node-a', 'gone']);
+
+    const { selectedNodeIds, selectedEdgeKeys } = session.canvas.getState();
+    expect(selectedNodeIds).toEqual(new Set(['node-b']));
+    expect(selectedEdgeKeys).toBe(edges);
+  });
+
+  it('deselectNodes leaves the selection as it is when none of the nodes is selected', () => {
+    const selected = new Set(['node-b']);
+    session.canvas.setState({ selectedNodeIds: selected });
+
+    session.canvas.getState().deselectNodes(['node-a']);
+
+    expect(session.canvas.getState().selectedNodeIds).toBe(selected);
+  });
+
   // --- startDraftEdge ---
 
   it('startDraftEdge sets draftEdge', () => {

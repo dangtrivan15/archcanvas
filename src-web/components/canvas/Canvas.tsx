@@ -211,9 +211,12 @@ export function Canvas() {
       const answer = await session.jobDialog.getState().ask(ask.request);
       if (answer.choice !== 'confirm') return putBack();
       if (held) heldRef.current = null;
-      const result = session.graph.getState().editJobs(canvasId, ask.edit(answer.name));
+      const edit = ask.edit(answer.name);
+      const result = session.graph.getState().editJobs(canvasId, edit);
       noteWrite(session, result, result.ok);
-      if (!result.ok) putBack();
+      if (!result.ok) return putBack();
+      // The merged box is gone, so it can't stay selected.
+      if (edit.kind === 'merge') session.canvas.getState().deselectNodes([edit.boxId]);
     },
     [restore, session],
   );

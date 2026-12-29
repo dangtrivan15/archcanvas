@@ -109,6 +109,8 @@ export interface CanvasStoreState {
   selectNodes(ids: string[]): void;
   selectEdge(edge: EdgeRef): void;
   clearSelection(): void;
+  /** Takes `ids` off the node selection, as when those nodes are gone; the rest of the selection stays. */
+  deselectNodes(ids: readonly string[]): void;
   startDraftEdge(from: EdgeEndpoint): void;
   completeDraftEdge(canvasId: string, to: EdgeEndpoint, fromOverride?: EdgeEndpoint): EngineResult;
   cancelDraftEdge(): void;
@@ -171,6 +173,12 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
 
     clearSelection() {
       set({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
+    },
+
+    deselectNodes(ids) {
+      const { selectedNodeIds } = get();
+      if (!ids.some((id) => selectedNodeIds.has(id))) return;
+      set({ selectedNodeIds: new Set([...selectedNodeIds].filter((id) => !ids.includes(id))) });
     },
 
     startDraftEdge(from) {
