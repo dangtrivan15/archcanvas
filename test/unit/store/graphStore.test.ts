@@ -6,6 +6,7 @@ import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { memorySource } from '@/platform/projectSource';
 import { createTestSession, openInSession } from '../../helpers/session';
 import type { Session } from '@/session';
+import { stackRegistry } from '../../helpers/stackTypes';
 
 let session: Session;
 beforeEach(() => {
@@ -534,5 +535,33 @@ describe('graphStore pinning of auto-placed nodes', () => {
     session.graph.getState().updateNodePosition(id, 'a', { x: 1, y: 2 });
     expect(nodeOf('b').position).toEqual({ x: 10, y: 20 });
     expect(nodeOf('c').position).toBeUndefined();
+  });
+});
+
+describe('graphStore.editJobs', () => {
+  it('merges a box into a stack as one undo step', async () => {
+    await openInSession(session, {
+      'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
+        project: { name: 'Jobs' },
+        nodes: [
+          { id: 'box', type: 'data/database', displayName: 'Box' },
+          { id: 'pg', type: 'test-stack/server', jobs: [{ type: 'data/database', name: 'database' }] },
+        ],
+        edges: [],
+      },
+    });
+    session.types.setState({ registry: stackRegistry() });
+    const before = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    const undos = session.history.getState().undoStack.length;
+
+    const r = session.graph.getState().editJobs(ROOT_CANVAS_KEY, { kind: 'merge', boxId: 'box', stackId: 'pg', name: 'box' });
+    expect(r.ok).toBe(true);
+    const after = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    expect(after.nodes!.some((n) => n.id === 'box')).toBe(false);
+    expect(session.history.getState().undoStack.length).toBe(undos + 1);
+
+    session.history.getState().undo();
+    expect(session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data).toEqual(before);
   });
 });

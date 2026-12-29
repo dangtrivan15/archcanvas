@@ -40,7 +40,7 @@ const ids = (s: Session, canvasId = ROOT_CANVAS_KEY) => s.file.getState().getCan
 
 /** Each session store's key: a key added to the session without one here fails typecheck. */
 const STORE_KEYS = Object.keys({
-  tool: true, clipboard: true, pinAction: true, nodeSize: true, placement: true, validation: true, zoneDialog: true,
+  tool: true, clipboard: true, pinAction: true, nodeSize: true, placement: true, validation: true, zoneDialog: true, jobDialog: true,
   diff: true, history: true, navigation: true, canvas: true, graph: true, base: true, diskSync: true, file: true, types: true,
 } satisfies Record<keyof SessionStores, true>) as (keyof SessionStores)[];
 
@@ -269,7 +269,7 @@ describe('two sessions on one page', () => {
     const s = createTestSession();
     startSessionWatchers(s);
     const fs = await openInSession(s, SHOP);
-    expect(STORE_KEYS).toHaveLength(16);
+    expect(STORE_KEYS).toHaveLength(17);
     for (const key of STORE_KEYS) expect(s[key].getState(), key).toBeDefined();
     const cleanup = vi.fn();
     s.own(cleanup);

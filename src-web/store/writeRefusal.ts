@@ -1,4 +1,5 @@
 import type { EngineResult } from '@/core/graph/types';
+import { jobRefusalText } from '@/components/panels/refusalText';
 import { VIEW_ONLY_TEXT } from '@/platform/projectSource';
 
 /** One plain sentence on why the engine refused a zone write; its own message for a code with no sentence here. */
@@ -15,6 +16,6 @@ export function writeRefusalText(result: EngineResult): string | undefined {
     case 'PROJECT_VIEW_ONLY':
       return VIEW_ONLY_TEXT;
     default:
-      return 'message' in error && typeof error.message === 'string' ? error.message : error.code;
+      return jobRefusalText(error) ?? ('message' in error && typeof error.message === 'string' ? error.message : error.code);
   }
 }

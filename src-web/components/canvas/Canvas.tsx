@@ -62,6 +62,7 @@ import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frame
 import { frameMemberIds } from '@/core/frames/model';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
 import { ZoneMoveDialog } from './ZoneMoveDialog';
+import { JobDialog } from './JobDialog';
 
 const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer, [FRAME_NODE_TYPE]: ZoneFrameRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
@@ -1034,6 +1035,7 @@ export function Canvas() {
       </AlertDialog>
 
       <ZoneMoveDialog />
+      <JobDialog />
     </div>
   );
 }

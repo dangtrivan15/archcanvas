@@ -3,6 +3,7 @@ import { produceWithPatches } from 'immer';
 import type { Node, Edge, Entity, Position } from '@/types';
 import { isFlatYamlName } from '@/core/refName';
 import type { EngineResult } from '@/core/graph/types';
+import { applyJobEdit, type JobEdit } from '@/core/graph/jobEdits';
 import type { InlineNodeUpdates, EdgeRef, EdgeUpdates, EntityUpdates } from '@/core/graph/engine';
 import {
   addNode as engineAddNode,
@@ -18,6 +19,7 @@ import {
 } from '@/core/graph/engine';
 import {
   patchAddEdge,
+  patchJobEdit,
   patchCheckNewEntity,
   patchCheckNewId,
   patchRemoveEdge,
@@ -49,6 +51,8 @@ export interface GraphStoreState {
    */
   setMembership(canvasId: string, changes: readonly MembershipChange[], positions: ReadonlyMap<string, Point>): EngineResult;
   addEdge(canvasId: string, edge: Edge): EngineResult;
+  /** Merges, moves, splits or renames jobs, as one undo step. */
+  editJobs(canvasId: string, edit: JobEdit): EngineResult;
   removeEdge(canvasId: string, ref: EdgeRef): EngineResult;
   updateEdge(canvasId: string, ref: EdgeRef, updates: EdgeUpdates): EngineResult;
   addEntity(canvasId: string, entity: Entity): EngineResult;
@@ -80,6 +84,9 @@ function resolveCanvas(session: Session, canvasId: string): ResolveResult {
 }
 
 // null → undefined: engine accepts NodeDefRegistry | undefined
+/** What a job edit resolves types with while none are loaded: nothing. */
+const NO_TYPES = { resolve: () => undefined };
+
 function getRegistry(session: Session) {
   return session.types.getState().registry ?? undefined;
 }
@@ -484,6 +491,14 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
       if (target.error) return target.error;
       const stamped = created(session, canvasId, edge);
       const result = target.ctx ? patchAddEdge(target.ctx, stamped) : engineAddEdge(target.data, stamped, getRegistry(session));
+      return applyResult(session, canvasId, result);
+    },
+
+    editJobs(canvasId, edit) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchJobEdit(ctx, edit)));
+      if (target.error) return target.error;
+      const registry = getRegistry(session) ?? NO_TYPES;
+      const result = target.ctx ? patchJobEdit(target.ctx, edit) : applyJobEdit(target.data, edit, registry);
       return applyResult(session, canvasId, result);
     },
 

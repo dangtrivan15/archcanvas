@@ -10,7 +10,7 @@ import { SHELL_ENTRY, SHELL_TESTS } from '../helpers/sessionExemptions';
 const ROOT = join(__dirname, '..', '..');
 const STORES = [
   'File', 'Graph', 'Canvas', 'History', 'Navigation', 'Placement', 'NodeSize', 'Tool', 'Clipboard',
-  'PinAction', 'ZoneDialog', 'Validation', 'DiskSync', 'Diff', 'Base', 'Registry',
+  'PinAction', 'ZoneDialog', 'JobDialog', 'Validation', 'DiskSync', 'Diff', 'Base', 'Registry',
 ];
 const HOOK = `use(?:${STORES.join('|')})Store`;
 const STATIC = `\\s*\\??\\.\\s*(?:getState|setState|subscribe|getInitialState)\\b`;

@@ -7,6 +7,7 @@ import { createNodeSizeStore, type NodeSizeStoreState } from '@/store/nodeSizeSt
 import { createPlacementStore, type PlacementStoreState } from '@/store/placementStore';
 import { createValidationStore, type ValidationStoreState } from '@/store/validationStore';
 import { createZoneDialogStore, type ZoneDialogState } from '@/store/zoneDialogStore';
+import { createJobDialogStore, type JobDialogState } from '@/store/jobDialogStore';
 import { createDiffStore, type DiffStoreState } from '@/store/diffStore';
 import { createHistoryStore, type HistoryStoreState } from '@/store/historyStore';
 import { createNavigationStore, type NavigationStoreState } from '@/store/navigationStore';
@@ -30,6 +31,7 @@ export interface SessionStores {
   placement: StoreApi<PlacementStoreState>;
   validation: StoreApi<ValidationStoreState>;
   zoneDialog: StoreApi<ZoneDialogState>;
+  jobDialog: StoreApi<JobDialogState>;
   diff: StoreApi<DiffStoreState>;
   history: StoreApi<HistoryStoreState>;
   navigation: StoreApi<NavigationStoreState>;
@@ -53,6 +55,7 @@ const builders: { [K in keyof SessionStores]: (session: Session) => SessionStore
   placement: (s) => createPlacementStore(s),
   validation: (s) => createValidationStore(s),
   zoneDialog: (s) => createZoneDialogStore(s),
+  jobDialog: (s) => createJobDialogStore(s),
   diff: (s) => createDiffStore(s),
   history: (s) => createHistoryStore(s),
   navigation: (s) => createNavigationStore(s),

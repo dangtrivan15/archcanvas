@@ -8,6 +8,8 @@ import { applyLayout } from '@/components/canvas/applyLayout';
 import { isBaseOwnedEntry } from '@/storage/patchCanvases';
 import { createTestSession } from '../../helpers/session';
 import type { Session } from '@/session';
+import { stackRegistry } from '../../helpers/stackTypes';
+import { writeRefusalText } from '@/store/writeRefusal';
 
 let session: Session;
 beforeEach(() => {
@@ -523,5 +525,35 @@ describe('deleting own nodes while the base is not ready', () => {
       { id: 'bz', acceptsFrom: { append: [] } },
       { id: 'svc', contains: { append: [] } },
     ]);
+  });
+});
+
+describe('editJobs on a combined canvas', () => {
+  beforeEach(() => {
+    session.history.getState().clear();
+    session.types.setState({ registry: stackRegistry() });
+  });
+
+  it('refuses BASE_NODE_JOBS for a base node, and writeRefusalText says so', () => {
+    open(c({ nodes: [{ id: 'mine', add: true, type: 'data/database' }] }));
+    const before = patchData();
+    const r = session.graph.getState().editJobs(ROOT_CANVAS_KEY, { kind: 'rename', nodeId: 'api', job: 'x', name: 'y' });
+    expect(r).toEqual({ ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: 'api' } });
+    expect(writeRefusalText(r)).toBe("'api' comes from the base project, so its jobs can't be changed here.");
+    expect(patchData()).toBe(before);
+    expect(session.history.getState().undoStack.length).toBe(0);
+  });
+
+  it('merges two nodes the project added', () => {
+    open(c({
+      nodes: [
+        { id: 'box', add: true, type: 'data/database' },
+        { id: 'pg', add: true, type: 'test-stack/server', jobs: [{ type: 'data/database', name: 'database' }] },
+      ],
+    }));
+    const r = session.graph.getState().editJobs(ROOT_CANVAS_KEY, { kind: 'merge', boxId: 'box', stackId: 'pg', name: 'box' });
+    expect(r.ok).toBe(true);
+    expect(patchData().nodes!.some((n) => n.id === 'box')).toBe(false);
+    expect(session.history.getState().undoStack.length).toBe(1);
   });
 });
