@@ -490,4 +490,69 @@ describe('NodeRenderer', () => {
     // 1 outbound → 1 source handle; default single source should NOT be rendered
     expect(sources).toHaveLength(1);
   });
+
+  describe('jobs', () => {
+    const group = (name: string, label: string, inbound: any[], outbound: any[]) => ({ name, label, inbound, outbound });
+    const inPort = { name: 'query-in', direction: 'inbound' as const, protocol: ['SQL'] };
+    const outPort = { name: 'replication-out', direction: 'outbound' as const, protocol: ['SQL'] };
+    const node = makeInlineNode({ jobs: [{ type: 'data/database', name: 'orders-db' }, { type: 'ai/vector-store', name: 'embeddings' }] } as any);
+
+    it('two jobs render two labeled groups with job handles', () => {
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef: makeNodeDef(),
+            isRef: false,
+            jobGroups: [
+              group('orders-db', 'Database · orders-db', [inPort], [outPort]),
+              group('embeddings', 'Vector Store · embeddings', [], []),
+            ],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const groups = container.querySelectorAll('[data-testid="job-group"]');
+      expect([...groups].map((g) => g.getAttribute('data-job'))).toEqual(['orders-db', 'embeddings']);
+      expect([...container.querySelectorAll('[data-testid="job-group-label"]')].map((l) => l.textContent)).toEqual([
+        'Database · orders-db',
+        'Vector Store · embeddings',
+      ]);
+      const ids = (g: Element) => [...g.querySelectorAll('[data-handle-id]')].map((h) => h.getAttribute('data-handle-id'));
+      expect(ids(groups[0])).toEqual(['job:orders-db#query-in', 'job:orders-db#replication-out']);
+      expect(ids(groups[1])).toEqual(['job:embeddings:in', 'job:embeddings:out']);
+    });
+
+    it('a node with two jobs and no own ports has no node-level default handle', () => {
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef: makeNodeDef(),
+            isRef: false,
+            jobGroups: [group('orders-db', 'Database · orders-db', [], []), group('embeddings', 'Vector Store · embeddings', [], [])],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const outside = [...container.querySelectorAll('[data-handle-id]')].filter((h) => !h.closest('[data-testid="job-group"]'));
+      expect(outside).toHaveLength(0);
+    });
+
+    it('one job renders no group and draws its job\'s ports as the node\'s', () => {
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node: makeInlineNode({ jobs: [{ type: 'data/database', name: 'orders-db' }] } as any),
+            nodeDef: makeNodeDef(),
+            isRef: false,
+            jobPorts: [inPort, outPort],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      expect(container.querySelector('[data-testid="job-group"]')).toBeNull();
+      expect([...container.querySelectorAll('[data-handle-id]')].map((h) => h.getAttribute('data-handle-id'))).toEqual([
+        'query-in',
+        'replication-out',
+      ]);
+    });
+  });
 });

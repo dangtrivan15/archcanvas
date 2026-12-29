@@ -8,6 +8,7 @@ import { useCanvasStore } from '@/store/canvasStore';
 import { useDiffStore } from '@/store/diffStore';
 import { NodeIcon } from './NodeIcon';
 import { PortHandles } from './NodeHandles';
+import { JobGroups } from './JobGroups';
 import { StickyNote, Code2, Ellipsis } from 'lucide-react';
 import { DiffTooltip } from './DiffTooltip';
 import { extractNamespace } from '@/core/namespaceColors';
@@ -39,7 +40,7 @@ const openSubsystemLabel = (name: string, count: number) =>
   `Open ${name} (${count} ${count === 1 ? 'node' : 'nodes'} inside)`;
 
 export function NodeRenderer({ data }: NodeRendererProps) {
-  const { node, nodeDef, isRef, diffStatus, keyArgs, badges, childSummary } = data;
+  const { node, nodeDef, isRef, diffStatus, keyArgs, badges, childSummary, jobGroups, jobPorts } = data;
   // Subscribe to selection state directly. Lifting this out of `data` keeps
   // mapCanvasNodes independent of selection — selecting a node only re-renders
   // the affected NodeRenderer(s), never the entire rfNodes array. See the
@@ -65,6 +66,10 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   const ports: PortDef[] = nodeDef?.spec.ports ?? [];
   const inboundPorts = ports.filter((p) => p.direction === 'inbound');
   const outboundPorts = ports.filter((p) => p.direction === 'outbound');
+  // One job draws its type's ports as the node's own. Several draw a group each, and no default handle.
+  const jobInbound = (jobPorts ?? []).filter((p) => p.direction === 'inbound');
+  const jobOutbound = (jobPorts ?? []).filter((p) => p.direction === 'outbound');
+  const hasGroups = jobGroups !== undefined && jobGroups.length > 0;
 
   // Namespace tinting — only for inline nodes (not RefNodes)
   const namespace = nodeType ? extractNamespace(nodeType) : undefined;
@@ -109,7 +114,8 @@ export function NodeRenderer({ data }: NodeRendererProps) {
 
   return (
     <div className={classNames} data-ns={namespace} style={nodeStyle}>
-      <PortHandles type="target" ports={inboundPorts} />
+      <PortHandles type="target" ports={inboundPorts} defaultHandle={!hasGroups && jobInbound.length === 0} />
+      {jobInbound.length > 0 && <PortHandles type="target" ports={jobInbound} />}
 
       {/* Header: icon + display name */}
       <div className="arch-node-header">
@@ -197,7 +203,10 @@ export function NodeRenderer({ data }: NodeRendererProps) {
         </DiffTooltip>
       )}
 
-      <PortHandles type="source" ports={outboundPorts} />
+      {hasGroups && <JobGroups groups={jobGroups} />}
+
+      <PortHandles type="source" ports={outboundPorts} defaultHandle={!hasGroups && jobOutbound.length === 0} />
+      {jobOutbound.length > 0 && <PortHandles type="source" ports={jobOutbound} />}
     </div>
   );
 }

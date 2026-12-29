@@ -1,5 +1,6 @@
 import type { Node } from '@/types';
-import type { NodeDef } from '@/types/nodeDefSchema';
+import type { NodeDef, PortDef } from '@/types/nodeDefSchema';
+import type { JobGroupData } from './jobHandles';
 import type { Edge } from '@/types';
 import type { DiffStatus } from '@/core/diff/types';
 
@@ -46,6 +47,10 @@ export interface CanvasNodeData extends Record<string, unknown> {
   badges?: NodeBadges;
   /** Namespace-grouped child summary string (RefNodes only) */
   childSummary?: ChildSummary;
+  /** One group per job, set only with two or more jobs. */
+  jobGroups?: JobGroupData[];
+  /** The one job's type ports, drawn as the node's own, set only with exactly one job. */
+  jobPorts?: PortDef[];
   /** Set on 'archZoneFrame' nodes only: what the frame draws and its size. */
   frame?: FrameNodeData;
 }

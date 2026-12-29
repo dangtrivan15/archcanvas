@@ -1,12 +1,15 @@
 import { applyNodeChanges } from '@xyflow/react';
 import type { Node as RFNode, Edge as RFEdge, NodeSelectionChange } from '@xyflow/react';
-import { hasNodeType, listEntries, isAppend, type Canvas, type InlineNode } from '@/types';
+import { hasNodeType, listEntries, isAppend, type Canvas, type EdgeEndpoint, type InlineNode, type Node } from '@/types';
+import { jobsOf, endReach, jobLabel } from '@/core/graph/jobs';
+import { parseTypeRef } from '@/core/registry/version';
+import { jobHandleId } from './jobHandles';
 import type { CanvasNodeData, CanvasEdgeData, KeyArg, NodeBadges } from './types';
 import { PROTOCOL_STYLES } from './types';
 import type { CanvasDiff } from '@/core/diff/types';
 import { edgeKey } from '@/core/diff/engine';
 import { edgeRefKey } from '@/core/graph/engine';
-import type { ArgDef } from '@/types/nodeDefSchema';
+import type { ArgDef, NodeDef } from '@/types/nodeDefSchema';
 import { extractNamespace } from '@/core/namespaceColors';
 import type { Box, FrameModel, Point, Size } from '@/core/frames/types';
 import { EMPTY_FRAME, UNMEASURED_NODE, frameRects } from '@/core/frames/geometry';
@@ -138,6 +141,7 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
       keyArgs,
       badges,
       childSummary,
+      ...jobDrawing(node, resolve),
     };
     const position = node.position ?? placed?.get(node.id) ?? { x: 0, y: 0 };
     const zone = frames?.frames.get(node.id);
@@ -176,6 +180,28 @@ export function mapCanvasNodes(opts: MapNodesOptions): RFNode<CanvasNodeData>[] 
 
     return rfNode;
   });
+}
+
+/** What a node's jobs add to its face: one job draws its ports as its own, several draw a group each. */
+function jobDrawing(
+  node: Node,
+  resolve: (type: string) => NodeDef | undefined,
+): Pick<CanvasNodeData, 'jobGroups' | 'jobPorts'> {
+  const jobs = jobsOf(node);
+  if (jobs.length === 0) return {};
+  const portsOf = (type: string) => resolve(parseTypeRef(type).typeKey)?.spec.ports ?? [];
+  if (jobs.length === 1) return { jobPorts: portsOf(jobs[0].type) };
+  return {
+    jobGroups: jobs.map((job) => {
+      const ports = portsOf(job.type);
+      return {
+        name: job.name,
+        label: jobLabel(job, { resolve }),
+        inbound: ports.filter((p) => p.direction === 'inbound'),
+        outbound: ports.filter((p) => p.direction === 'outbound'),
+      };
+    }),
+  };
 }
 
 export interface FrameLayout {
@@ -378,12 +404,15 @@ export function withSelection<N extends RFNode>(nodes: N[], selectedIds: Readonl
   return changes.length > 0 ? applyNodeChanges(changes, nodes) : nodes;
 }
 
+/** The names and types of a node's jobs: what decides which handles it draws. */
+const jobsKey = (node: Node): string => jobsOf(node).map((j) => `${j.name}:${j.type}`).join('|');
+
 /**
  * Ids of the nodes mapped again that keep their measured size (as `keepReactFlowState` gives it) and
  * may draw other handles than before. ReactFlow reads handle positions only when it measures a node,
  * and it measures one again by itself only when its size changes. A node's handles are its type's
- * ports, which change only when the type resolves to another definition (a registry replace, a type
- * now known or unknown).
+ * ports, which change when the type resolves to another definition (a registry replace, a type
+ * now known or unknown), and its jobs' ports, which change with their names or types.
  */
 export function handlesToRemeasure(
   prevStore: readonly RFNode<CanvasNodeData>[],
@@ -393,7 +422,12 @@ export function handlesToRemeasure(
   return nextStore
     .filter((n) => {
       const before = prevById.get(n.id);
-      return !!before && before !== n && sizedLike(before, n) && before.data.nodeDef !== n.data.nodeDef;
+      return (
+        !!before &&
+        before !== n &&
+        sizedLike(before, n) &&
+        (before.data.nodeDef !== n.data.nodeDef || jobsKey(before.data.node) !== jobsKey(n.data.node))
+      );
     })
     .map((n) => n.id);
 }
@@ -414,12 +448,27 @@ export function mapCanvasEdges(opts: MapEdgesOptions): RFEdge<CanvasEdgeData>[] 
   const rawEdges = (canvas?.edges ?? []).filter(
     (e) => !hiddenNodeIds || (!hiddenNodeIds.has(e.from.node) && !hiddenNodeIds.has(e.to.node)),
   );
-  const types = new Map((canvas?.nodes ?? []).flatMap((n) => (hasNodeType(n) ? [[n.id, n.type] as const] : [])));
+  const nodes = new Map((canvas?.nodes ?? []).map((n) => [n.id, n] as const));
+  const declared = (type: string, port: string, direction: 'inbound' | 'outbound') =>
+    resolve?.(type)?.spec.ports?.find((p) => p.name === port && p.direction === direction);
   // ReactFlow drops an edge whose handle the node doesn't draw, and a node draws one per declared port.
-  const handle = (nodeId: string, port: string | undefined, direction: 'inbound' | 'outbound') => {
-    const type = port === undefined ? undefined : types.get(nodeId);
-    const ports = type === undefined ? undefined : resolve?.(type)?.spec.ports;
-    return ports?.some((p) => p.name === port && p.direction === direction) ? port : undefined;
+  const handle = (end: EdgeEndpoint, side: 'source' | 'target') => {
+    const direction = side === 'source' ? 'outbound' : 'inbound';
+    const node = nodes.get(end.node);
+    const own = () => {
+      const type = end.port === undefined || !node || !hasNodeType(node) ? undefined : node.type;
+      return type !== undefined && end.port !== undefined && declared(type, end.port, direction) ? end.port : undefined;
+    };
+    if (!node || !hasNodeType(node) || !resolve) return own();
+    const reach = endReach(node, end, { resolve });
+    if (reach?.kind !== 'job') return own();
+    if (jobsOf(node).length < 2) {
+      return end.port !== undefined && declared(reach.type, end.port, direction) ? end.port : own();
+    }
+    // A group draws a handle per declared port, or one default for a direction with none.
+    const ports = resolve(reach.type)?.spec.ports?.filter((p) => p.direction === direction) ?? [];
+    const port = end.port !== undefined && ports.some((p) => p.name === end.port) ? end.port : ports[0]?.name;
+    return jobHandleId(reach.job.name, side, port);
   };
   return rawEdges.map((edge) => {
     const protocol = edge.protocol;
@@ -437,8 +486,8 @@ export function mapCanvasEdges(opts: MapEdgesOptions): RFEdge<CanvasEdgeData>[] 
       id: selectionKey,
       source: edge.from.node,
       target: edge.to.node,
-      sourceHandle: handle(edge.from.node, edge.from.port, 'outbound'),
-      targetHandle: handle(edge.to.node, edge.to.port, 'inbound'),
+      sourceHandle: handle(edge.from, 'source'),
+      targetHandle: handle(edge.to, 'target'),
       type: 'archEdge',
       data,
     };

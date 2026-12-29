@@ -982,3 +982,20 @@
   background-color: var(--color-diff-modified-bg);
   border: 1px solid var(--color-diff-modified-border);
 }
+
+/* A node with several jobs: one band per job, full-bleed so its handles sit on the node's edges. */
+.arch-node-job-group {
+  position: relative;
+  margin: 0 -12px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--_node-border);
+  min-height: 24px;
+}
+
+.arch-node-job-label {
+  font-size: calc(0.625rem * var(--node-text-scale, 1));
+  color: var(--color-muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
