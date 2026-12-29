@@ -212,6 +212,7 @@ test.describe('merge, draw, split and undo on one stack', () => {
     await drag(page, await middle(handle), emptySpot);
 
     await expect(jobDialog(page).getByLabel('Box id')).toHaveValue('embeddings');
+    await expect(jobDialog(page).getByTestId('job-dialog-note')).toHaveText(["Joins zone 'VPC'."]);
     await confirm(page, 'Split');
     await expect(node(page, 'embeddings')).toBeVisible();
     await expect(groups(page, 'pg')).toHaveCount(0);

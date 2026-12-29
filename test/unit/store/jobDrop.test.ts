@@ -95,7 +95,7 @@ describe('splitRequest', () => {
     open(c({
       nodes: [stack('pg', [DB('database'), VECTORS('vectors')]), { id: 'vectors', type: 'compute/service' }],
     }));
-    expect(splitRequest(session, ROOT, 'vectors')).toEqual({
+    expect(splitRequest(session, ROOT, 'pg', 'vectors')).toEqual({
       kind: 'split',
       title: "Make job 'vectors' its own box?",
       nameLabel: 'Box id',
@@ -104,6 +104,19 @@ describe('splitRequest', () => {
       notes: [],
       confirmLabel: 'Split',
     });
+  });
+
+  it('names each zone that lists the node, in canvas order, as the zones the box will join', () => {
+    open(c({
+      nodes: [
+        { id: 'vpc', type: 'zone/network', displayName: 'VPC', contains: ['pg', 'team'] },
+        { id: 'elsewhere', type: 'zone/network', contains: ['svc'] },
+        { id: 'team', type: 'zone/cluster', contains: ['svc', 'pg'] },
+        stack('pg', [DB('database'), VECTORS('vectors')]),
+        { id: 'svc', type: 'compute/service' },
+      ],
+    }));
+    expect(splitRequest(session, ROOT, 'pg', 'vectors').notes).toEqual(["Joins zone 'VPC'.", "Joins zone 'team'."]);
   });
 });
 
@@ -127,7 +140,7 @@ describe('jobDropAsk', () => {
   it('over the empty canvas, asks to split the job off into a box where it was let go', () => {
     open(CANVAS);
     const ask = asked(jobDropAsk(session, ROOT, drag('pg', 'vectors'), PANE, { x: 40, y: 60 }));
-    expect(ask.request).toEqual(splitRequest(session, ROOT, 'vectors'));
+    expect(ask.request).toEqual(splitRequest(session, ROOT, 'pg', 'vectors'));
     const edit = ask.edit('embeddings');
     expect(edit).toEqual({ kind: 'split', nodeId: 'pg', job: 'vectors', newId: 'embeddings', position: { x: 40, y: 60 } });
 

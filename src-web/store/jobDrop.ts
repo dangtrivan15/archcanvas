@@ -1,6 +1,7 @@
 import type { Point } from '@/core/frames/types';
 import { movePreview, proposeJobName, proposeNodeId } from '@/core/graph/jobEdits';
 import { jobsOf, NO_TYPES } from '@/core/graph/jobs';
+import { listEntries, type Appendable } from '@/types';
 import type { Session } from '@/session';
 import type { JobDrag } from './canvasStore';
 import { viewOf } from './combinedCanvas';
@@ -36,16 +37,21 @@ export function moveRequest(session: Session, canvasId: string, fromId: string, 
   };
 }
 
-/** The job dialog request that confirms splitting job `job` off into a box: the box's id, clear of every id on the canvas. */
-export function splitRequest(session: Session, canvasId: string, job: string): JobDialogRequest {
-  const ids = (viewOf(session, canvasId)?.nodes ?? []).map((n) => n.id);
+/**
+ * The job dialog request that confirms splitting job `job` of `nodeId` off into a box: the box's id, clear of every
+ * id on the canvas, and the zones the box joins, which are those that list `nodeId`, as the split writes them.
+ */
+export function splitRequest(session: Session, canvasId: string, nodeId: string, job: string): JobDialogRequest {
+  const nodes = viewOf(session, canvasId)?.nodes ?? [];
+  const ids = nodes.map((n) => n.id);
+  const zones = nodes.filter((n) => listEntries((n as { contains?: Appendable<string> }).contains).includes(nodeId));
   return {
     kind: 'split',
     title: `Make job '${job}' its own box?`,
     nameLabel: 'Box id',
     proposed: proposeNodeId(job, ids),
     taken: ids,
-    notes: [],
+    notes: zones.map((zone) => `Joins zone '${labelOf(nodes, zone.id)}'.`),
     confirmLabel: 'Split',
   };
 }
@@ -84,7 +90,7 @@ export function jobDropAsk(
   const refused = baseJobsRefusal(session, canvasId, [nodeId]);
   if (refused) return { refused };
   return {
-    request: splitRequest(session, canvasId, job),
+    request: splitRequest(session, canvasId, nodeId, job),
     edit: (newId) => ({ kind: 'split', nodeId, job, newId, position: { x: at.x, y: at.y } }),
   };
 }

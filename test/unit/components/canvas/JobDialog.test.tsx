@@ -59,6 +59,27 @@ describe('JobDialog', () => {
     await expect(answer).resolves.toEqual({ choice: 'confirm', name: 'store-2' });
   });
 
+  it('Enter in the name field confirms a valid name, and does nothing while the name is refused', async () => {
+    renderInSession(<JobDialog />, session);
+    const answer = ask();
+    fireEvent.change(input(), { target: { value: 'database' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(session.jobDialog.getState().pending).toBe(REQ);
+    fireEvent.change(input(), { target: { value: 'store-2' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await expect(answer).resolves.toEqual({ choice: 'confirm', name: 'store-2' });
+  });
+
+  it('marks a refused name invalid and points the field at the reason', () => {
+    renderInSession(<JobDialog />, session);
+    void ask();
+    expect(input()).toHaveAttribute('aria-invalid', 'false');
+    expect(input()).not.toHaveAttribute('aria-describedby');
+    fireEvent.change(input(), { target: { value: 'Bad Name' } });
+    expect(input()).toHaveAttribute('aria-invalid', 'true');
+    expect(input()).toHaveAccessibleDescription('Use lowercase letters, digits and hyphens, starting with a letter');
+  });
+
   it('cancel answers decline', async () => {
     renderInSession(<JobDialog />, session);
     const answer = ask();

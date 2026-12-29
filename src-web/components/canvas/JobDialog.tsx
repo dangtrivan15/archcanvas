@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -38,8 +38,10 @@ function JobDialogBody({ request }: { request: JobDialogRequest }) {
   const session = useSession();
   const [name, setName] = useState(request.proposed);
   const problem = nameProblem(name, request.taken);
+  const problemId = useId();
   // The cancel button and Escape both close it. The confirm click answers first, so the decline after it finds nothing pending.
   const decline = () => session.jobDialog.getState().answer({ choice: 'decline' });
+  const confirm = () => session.jobDialog.getState().answer({ choice: 'confirm', name });
   return (
     <AlertDialogContent
       onEscapeKeyDown={decline}
@@ -59,10 +61,19 @@ function JobDialogBody({ request }: { request: JobDialogRequest }) {
                 className="rounded border bg-background px-2 py-1 text-foreground"
                 value={name}
                 autoFocus
+                aria-invalid={problem !== undefined}
+                aria-describedby={problem ? problemId : undefined}
                 onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && problem === undefined) confirm();
+                }}
               />
             </label>
-            {problem && <p className="text-destructive text-sm">{problem}</p>}
+            {problem && (
+              <p id={problemId} className="text-destructive text-sm">
+                {problem}
+              </p>
+            )}
           </div>
         </AlertDialogDescription>
       </AlertDialogHeader>
@@ -71,7 +82,7 @@ function JobDialogBody({ request }: { request: JobDialogRequest }) {
         <AlertDialogAction
           className="bg-primary text-primary-foreground hover:bg-primary-hover"
           disabled={problem !== undefined}
-          onClick={() => session.jobDialog.getState().answer({ choice: 'confirm', name })}
+          onClick={confirm}
         >
           {request.confirmLabel}
         </AlertDialogAction>

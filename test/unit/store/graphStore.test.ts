@@ -564,4 +564,36 @@ describe('graphStore.editJobs', () => {
     session.history.getState().undo();
     expect(session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data).toEqual(before);
   });
+
+  it('one undo of a merge brings back the box, its arrows and its zone membership', async () => {
+    await openInSession(session, {
+      'archcanvas/main.yaml': {
+        apiVersion: 'archcanvas/v1',
+        project: { name: 'Jobs' },
+        nodes: [
+          { id: 'svc', type: 'compute/service' },
+          { id: 'box', type: 'data/database', displayName: 'Box' },
+          { id: 'pg', type: 'test-stack/server', jobs: [{ type: 'data/database', name: 'database' }] },
+          { id: 'vpc', type: 'zone/network', contains: ['box', 'pg'] },
+        ],
+        edges: [
+          { from: { node: 'svc' }, to: { node: 'box' } },
+          { from: { node: 'box' }, to: { node: 'pg' } },
+        ],
+      },
+    });
+    session.types.setState({ registry: stackRegistry() });
+    const data = () => session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
+    const before = data();
+
+    expect(session.graph.getState().editJobs(ROOT_CANVAS_KEY, { kind: 'merge', boxId: 'box', stackId: 'pg', name: 'box' }).ok).toBe(true);
+    // The merge did change all three: the box, its arrows, and the zone that listed it.
+    expect(data().nodes!.map((n) => n.id)).toEqual(['svc', 'pg', 'vpc']);
+    expect(data().edges).toEqual([{ from: { node: 'svc' }, to: { node: 'pg', job: 'box' } }]);
+    expect((data().nodes!.find((n) => n.id === 'vpc') as { contains?: string[] }).contains).toEqual(['pg']);
+
+    session.history.getState().undo();
+    expect(data()).toEqual(before);
+    expect(session.history.getState().undoStack).toHaveLength(0);
+  });
 });
