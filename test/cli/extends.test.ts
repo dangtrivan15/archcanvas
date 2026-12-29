@@ -446,6 +446,30 @@ describe('resolve: paths a base wrote (rule 7)', () => {
     }
   });
 
+  it('resolve prints the origin of a base\'s job', async () => {
+    const dir = tempProjects({
+      'base/archcanvas/main.yaml': [
+        'apiVersion: v1',
+        'project: { name: Core }',
+        'nodes:',
+        '  - id: pg',
+        '    type: compute/service',
+        '    jobs:',
+        '      - { type: data/database, name: db, codeRefs: [src/db.ts] }',
+        '',
+      ].join('\n'),
+      'ext/archcanvas/main.yaml': EXTENDS_BASE,
+    });
+    try {
+      const { doc } = await json(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
+      expect(doc.result.pathOrigins).toEqual([{ address: 'main:pg', field: 'jobs', index: 0, project: 'app' }]);
+      const r = await cli(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
+      expect(r.out).toContain("# main:pg jobs[0]: from project 'app'");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('a project with no base has none, and no comment', async () => {
     const { doc } = await json(['resolve', '--root', fixture('base')]);
     expect(doc.result.pathOrigins).toEqual([]);

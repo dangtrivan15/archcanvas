@@ -151,6 +151,32 @@ export async function checkIntegrity(
         }
       }
 
+      // Each job's codeRefs belong to the project that wrote that job, entry by entry after an append.
+      if ('jobs' in node && Array.isArray(node.jobs)) {
+        const jobOwners = owners?.get('jobs');
+        const names = new Set<string>();
+        const reported = new Set<string>();
+        for (const [j, job] of node.jobs.entries()) {
+          if (names.has(job.name) && !reported.has(job.name)) {
+            reported.add(job.name);
+            findings.push(
+              integrityFinding(
+                'job-name-duplicate',
+                'error',
+                `Node '${node.id}' has more than one job named '${job.name}' in canvas '${entry.name}'`,
+                here,
+              ),
+            );
+          }
+          names.add(job.name);
+          if (Array.isArray(job.codeRefs)) {
+            for (const ref of job.codeRefs) {
+              await checkPath(ref, 'codeRef', 'coderef-missing', here, ownerAt(jobOwners, j));
+            }
+          }
+        }
+      }
+
       // By id: a nested zone's path ('outer/inner') is not its id. The address check skips a duplicate id.
       const zone = tree.byId.get(node.id);
       if (zone && zone.address === address) {

@@ -705,6 +705,20 @@ describe('per-entry path owners', () => {
     expect(p.rootPathFields.get('codeRefs')).toBe('core');
   });
 
+  it('an appended job is owned by the patching project', () => {
+    const base = { nodes: [{ id: 'pg', type: 'test-stack/server', jobs: [{ type: 'data/database', name: 'a' }] }] } as unknown as Canvas;
+    const prov = baseProvenance(base, 'core');
+    expect(prov.pathFields.get('pg')!.get('jobs')).toBe('core');
+    const r = applyPatch(
+      base,
+      { nodes: [{ id: 'pg', jobs: { append: [{ type: 'data/database', name: 'b' }] } }] } as unknown as PatchCanvas,
+      prov,
+      { project: 'self', file: 'f' },
+    );
+    expect(r.issues).toEqual([]);
+    expect(r.provenance.pathFields.get('pg')!.get('jobs')).toEqual(['core', 'self']);
+  });
+
   it('after an append, base entries keep their owners and appended entries are the patch project', () => {
     const base = b();
     const r = applyPatch(
