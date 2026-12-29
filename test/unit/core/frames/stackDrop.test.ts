@@ -8,7 +8,7 @@ describe('stackUnder', () => {
       { id: 'pg', box: box(0, 0, 200, 100) },
       { id: 'redis', box: box(400, 0, 200, 100) },
     ];
-    // Centre (460, 26): inside redis only, though the box's corner still overlaps nothing else.
+    // Centre (460, 26): inside redis.
     expect(stackUnder(box(400, 0), candidates)).toBe('redis');
     // Overlapping pg, but the centre (250, 26) is outside it.
     expect(stackUnder(box(190, 0), candidates)).toBeUndefined();

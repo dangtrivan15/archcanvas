@@ -2,6 +2,7 @@ import type { Box, FrameModel, Point, Size } from '@/core/frames/types';
 import { UNMEASURED_NODE } from '@/core/frames/geometry';
 import { stackUnder } from '@/core/frames/stackDrop';
 import { mergePreview, mergeRefusal, proposeJobName } from '@/core/graph/jobEdits';
+import { NO_TYPES } from '@/core/graph/jobs';
 import { canvasNameOf, formatAddress } from '@/core/overlay/address';
 import { buildProjectIndex } from '@/core/overlay/projectIndex';
 import { nodeReferences } from '@/core/overlay/references';
@@ -71,7 +72,7 @@ export const labelOf = (nodes: readonly Node[], id: string): string => {
  */
 export function mergeRequest(session: Session, canvasId: string, boxId: string, stackId: string): JobDialogRequest {
   const canvas = viewOf(session, canvasId) ?? {};
-  const registry = session.types.getState().registry ?? { resolve: () => undefined };
+  const registry = session.types.getState().registry ?? NO_TYPES;
   const preview = mergePreview(canvas, boxId, stackId, registry);
   const box = labelOf(canvas.nodes ?? [], boxId);
   const stack = labelOf(canvas.nodes ?? [], stackId);

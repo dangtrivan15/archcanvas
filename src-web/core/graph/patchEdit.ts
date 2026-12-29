@@ -21,7 +21,7 @@ import {
   type InlineNodeUpdates,
 } from './engine';
 import { applyJobEdit, type JobEdit } from './jobEdits';
-import { jobsOf, type Resolver } from './jobs';
+import { jobsOf, NO_TYPES } from './jobs';
 import type { EngineResult, EngineWarning } from './types';
 
 /*
@@ -318,9 +318,6 @@ function jobEditNodes(edit: JobEdit): string[] {
       return [edit.nodeId];
   }
 }
-
-/** What a job edit resolves types with while none are loaded: nothing. */
-const NO_TYPES: Resolver = { resolve: () => undefined };
 
 /**
  * A job edit on nodes this project added, made on their `add: true` entries.

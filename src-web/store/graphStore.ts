@@ -4,6 +4,7 @@ import type { Node, Edge, Entity, Position } from '@/types';
 import { isFlatYamlName } from '@/core/refName';
 import type { EngineResult } from '@/core/graph/types';
 import { applyJobEdit, type JobEdit } from '@/core/graph/jobEdits';
+import { NO_TYPES } from '@/core/graph/jobs';
 import type { InlineNodeUpdates, EdgeRef, EdgeUpdates, EntityUpdates } from '@/core/graph/engine';
 import {
   addNode as engineAddNode,
@@ -84,9 +85,6 @@ function resolveCanvas(session: Session, canvasId: string): ResolveResult {
 }
 
 // null → undefined: engine accepts NodeDefRegistry | undefined
-/** What a job edit resolves types with while none are loaded: nothing. */
-const NO_TYPES = { resolve: () => undefined };
-
 function getRegistry(session: Session) {
   return session.types.getState().registry ?? undefined;
 }

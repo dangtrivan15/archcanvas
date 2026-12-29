@@ -1,6 +1,6 @@
 import type { Point } from '@/core/frames/types';
 import { movePreview, proposeJobName, proposeNodeId } from '@/core/graph/jobEdits';
-import { jobsOf } from '@/core/graph/jobs';
+import { jobsOf, NO_TYPES } from '@/core/graph/jobs';
 import type { Session } from '@/session';
 import type { JobDrag } from './canvasStore';
 import { viewOf } from './combinedCanvas';
@@ -10,8 +10,6 @@ import { labelOf } from './mergeDrop';
 
 /** Where a dragged job was let go: over a node, or over the empty canvas (a zone's frame counts as empty). */
 export type JobDropTarget = { kind: 'node'; id: string } | { kind: 'pane' };
-
-const NO_TYPES = { resolve: () => undefined };
 
 /**
  * The job dialog request that confirms moving job `job` of `fromId` to `toId`: the job's name there, and what else

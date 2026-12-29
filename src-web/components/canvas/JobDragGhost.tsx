@@ -3,9 +3,7 @@ import { useSession, type Session } from '@/session';
 import { popupParent, useGuest } from '@/guest';
 import { useCanvasStore, type JobDrag } from '@/store/canvasStore';
 import { viewOf } from '@/store/combinedCanvas';
-import { jobLabel, jobsOf } from '@/core/graph/jobs';
-
-const NO_TYPES = { resolve: () => undefined };
+import { jobLabel, jobsOf, NO_TYPES } from '@/core/graph/jobs';
 
 /** The label of the dragged job's group, read as the drag is drawn: nothing on the canvas changes while it goes on. */
 function ghostLabel(session: Session, { nodeId, job }: JobDrag): string {

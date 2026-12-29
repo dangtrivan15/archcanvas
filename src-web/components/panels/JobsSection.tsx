@@ -3,7 +3,7 @@ import type { InlineNode, NodeJob, PropertyValue } from '@/types';
 import { useSession } from '@/session';
 import { useRegistryStore } from '@/store/registryStore';
 import { useProjectWritable } from '@/store/editGate';
-import { jobLabel, jobsOf } from '@/core/graph/jobs';
+import { jobLabel, jobsOf, NO_TYPES } from '@/core/graph/jobs';
 import { ArgsForm, controlClass } from './ArgsForm';
 import { ReadOnlyValue } from './ReadOnlyValue';
 import { refusalText } from './refusalText';
@@ -26,8 +26,6 @@ export function JobsSection({ node, canvasId }: Props) {
     </div>
   );
 }
-
-const NO_TYPES = { resolve: () => undefined };
 
 function JobBlock({ node, job, canvasId, label }: { node: InlineNode; job: NodeJob; canvasId: string; label: string }) {
   const session = useSession();
