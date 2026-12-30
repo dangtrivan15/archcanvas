@@ -1,0 +1,112 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { ArchCanvasEvent } from '@archcanvas/react';
+import { canvas, events, focusInBox, openDemo, settledTransform } from './helpers';
+
+/** The change walk: the list of every change against a handed baseline, in the host's order, and a step's effects. */
+
+const box = (page: Page) => page.locator('#box');
+const flowNode = (page: Page, id: string) => canvas(page).locator(`.react-flow__node[data-id="${id}"]`);
+const breadcrumb = (page: Page) => box(page).getByTestId('breadcrumb');
+const list = (page: Page) => box(page).getByRole('listbox', { name: 'Changes' });
+const options = (page: Page) => list(page).getByRole('option');
+const row = (page: Page, name: string) => options(page).filter({ hasText: name });
+const ofType = async (page: Page, type: ArchCanvasEvent['type']) =>
+  (await events(page)).filter((event) => event.type === type);
+
+const NEXT = 'Next change';
+const PREVIOUS = 'Previous change';
+const EVENTS_WHY = 'The queue is renamed so its name says what it carries.';
+const SEARCH_WHY = 'Search is new: the catalog reads from it.';
+
+test('(a) the list shows with its count, the notes first in their order, and no step chosen', async ({ page }) => {
+  await openDemo(page, 'files=v2&baseline=v1&notes=walk');
+  // V2 against V1: `search` added, `reports` removed, `db` and `events` renamed: four steps. The unmatched note adds none.
+  await expect(box(page).getByTestId('change-list')).toContainText('Changes (4)');
+  await expect(options(page)).toHaveCount(4);
+  await expect(options(page).nth(0)).toContainText('Order Event Stream');
+  await expect(options(page).nth(1)).toContainText('Product Search');
+  await expect(list(page).locator('[aria-selected="true"]')).toHaveCount(0);
+  await expect(box(page).getByText(EVENTS_WHY)).toHaveCount(0);
+  await expect(box(page).getByRole('button', { name: PREVIOUS })).toBeDisabled();
+});
+
+test('(b) next opens orders, selects its node, shows the why line and sends the selection', async ({ page }) => {
+  await openDemo(page, 'files=v2&baseline=v1&notes=walk');
+  await settledTransform(page);
+
+  await box(page).getByRole('button', { name: NEXT }).click();
+
+  await expect(breadcrumb(page)).toContainText('Orders');
+  await expect(flowNode(page, 'events')).toBeVisible();
+  await expect(flowNode(page, 'events').locator('.arch-node')).toHaveClass(/selected/);
+  await expect(options(page).nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(box(page).getByText(EVENTS_WHY)).toBeVisible();
+  await expect.poll(async () => (await ofType(page, 'selection')).at(-1)).toEqual({
+    type: 'selection',
+    nodes: ['orders:events'],
+    edges: [],
+  });
+});
+
+test('(c) next again goes back to the root and its search node', async ({ page }) => {
+  await openDemo(page, 'files=v2&baseline=v1&notes=walk');
+  await settledTransform(page);
+  const next = box(page).getByRole('button', { name: NEXT });
+  await next.click();
+  await expect(breadcrumb(page)).toContainText('Orders');
+  await settledTransform(page);
+
+  await next.click();
+
+  await expect(breadcrumb(page)).not.toContainText('Orders');
+  await expect(flowNode(page, 'search')).toBeVisible();
+  await expect(flowNode(page, 'search').locator('.arch-node')).toHaveClass(/selected/);
+  await expect(box(page).getByText(SEARCH_WHY)).toBeVisible();
+  await expect(box(page).getByText(EVENTS_WHY)).toHaveCount(0);
+  await expect(box(page).getByRole('button', { name: PREVIOUS })).toBeEnabled();
+});
+
+test('(d) choosing the removed reports marks its ghost as the walk focus', async ({ page }) => {
+  await openDemo(page, 'files=v2&baseline=v1&notes=walk');
+  await settledTransform(page);
+
+  await row(page, 'Nightly Reports').click();
+
+  const focused = canvas(page).locator('.arch-node.diff-walk-focus');
+  await expect(focused).toHaveCount(1);
+  await expect(focused).toContainText('Nightly Reports');
+  await expect(row(page, 'Nightly Reports')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('(e) the arrow keys in the list move the step and keep focus in the list', async ({ page }) => {
+  await openDemo(page, 'files=v2&baseline=v1&notes=walk');
+  await settledTransform(page);
+  await list(page).focus();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(options(page).nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(breadcrumb(page)).toContainText('Orders');
+  await settledTransform(page);
+
+  await page.keyboard.press('ArrowDown');
+  await expect(options(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(breadcrumb(page)).not.toContainText('Orders');
+  await expect(flowNode(page, 'search').locator('.arch-node')).toHaveClass(/selected/);
+  expect(await focusInBox(page)).toMatchObject({ role: 'listbox' });
+  await settledTransform(page);
+
+  await page.keyboard.press('ArrowUp');
+  await expect(options(page).nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(breadcrumb(page)).toContainText('Orders');
+  expect(await focusInBox(page)).toMatchObject({ role: 'listbox' });
+});
+
+test('(f) v3 against v2 lists the removed orders subsystem as one step, and its removed edge', async ({ page }) => {
+  await openDemo(page, 'files=v3&baseline=v2');
+
+  await expect(box(page).getByTestId('change-list')).toContainText('Changes (2)');
+  await expect(options(page)).toHaveCount(2);
+  await expect(row(page, 'Orders').filter({ hasNotText: '→' })).toHaveCount(1);
+  await expect(row(page, '→')).toHaveCount(1);
+  await expect(row(page, '→')).toContainText('API Gateway');
+});

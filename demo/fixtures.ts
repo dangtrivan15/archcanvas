@@ -1,5 +1,5 @@
 // The demo's test data: the projects a host hands the box, in three versions, and the host's two themes.
-import type { Palette, ProjectFile, Theme } from '@archcanvas/react';
+import type { ChangeNote, Palette, ProjectFile, Theme } from '@archcanvas/react';
 import { ROSE_PINE_DAWN } from '../test/theme/hostPalettes';
 
 const MAIN = 'archcanvas/main.yaml';
@@ -76,6 +76,16 @@ export const V3: readonly ProjectFile[] = [
       [edge.webGateway, edge.gatewayCatalog, edge.catalogDb],
     ),
   },
+];
+
+/**
+ * The walk's notes for `v2` against `v1`: `orders:events` first, then `main:search`, each with a why line, and one note
+ * that matches no change (the box skips it and warns once).
+ */
+export const NOTES_WALK: readonly ChangeNote[] = [
+  { address: 'orders:events', why: 'The queue is renamed so its name says what it carries.' },
+  { address: 'main:search', why: 'Search is new: the catalog reads from it.' },
+  { address: 'main:nowhere', why: 'This note names no change.' },
 ];
 
 // An extending project and its git-pinned base, vendored with it the way the CLI saves a copy. The marker's hashes are
