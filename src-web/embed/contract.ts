@@ -26,6 +26,8 @@ export interface Settings {
   sidebarWidth?: 'narrow' | 'standard' | 'wide'; statusBarDensity?: 'compact' | 'comfortable' | 'expanded';
   toolbarButtonSize?: number; nodeTextScale?: number;
 }
+/** One step of the walk through the changes: where it is, and why it was made. */
+export interface ChangeNote { address: string; why: string }
 export interface ArchCanvasProps {
   contractVersion: 1;
   /** ② the host's copy */
@@ -34,6 +36,8 @@ export interface ArchCanvasProps {
   mode: Mode;
   /** the diff overlay's "before" */
   baseline?: readonly ProjectFile[];
+  /** the walk's order and its why lines; used only with a `baseline` */
+  changeNotes?: readonly ChangeNote[];
   /** default: light, built-in palette */
   theme?: Theme;
   /** read once, at mount */

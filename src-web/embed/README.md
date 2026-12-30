@@ -27,13 +27,15 @@ The box fills its parent, so give the parent a size.
 ```tsx
 import { ArchCanvas, CONTRACT_VERSION, type ProjectFile } from '@archcanvas/react';
 
-export function Architecture({ files }: { files: readonly ProjectFile[] }) {
+export function Architecture({ files, before }: { files: readonly ProjectFile[]; before: readonly ProjectFile[] }) {
   return (
     <div style={{ width: '100%', height: 600 }}>
       <ArchCanvas
         contractVersion={CONTRACT_VERSION}
         files={files} // paths relative to the project root: 'archcanvas/main.yaml'
         mode="view"
+        baseline={before} // the "before" copy: the box shows what changed since
+        changeNotes={[{ address: 'main:web', why: 'The entry point now fronts the cache.' }]}
         theme={{ mode: 'dark' }}
         onEvent={(event) => {
           if (event.type === 'error') console.warn(event.code, event.message);
@@ -43,6 +45,8 @@ export function Architecture({ files }: { files: readonly ProjectFile[] }) {
   );
 }
 ```
+
+The `changeNotes` set the order of the walk through the changes and give each one a why line; they never go into the map.
 
 The types in `index.d.ts` are the contract: the props, the events the box sends through `onEvent`, and the handle a
 `ref` receives.

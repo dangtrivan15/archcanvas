@@ -15,11 +15,11 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySettings, type SettingsPort } from '@/settings/port';
 import { createPinOpener } from '@/storage/pins/opener';
 import { viewOf } from '@/store/combinedCanvas';
-import { CONTRACT_VERSION, type ArchCanvasEvent, type ArchCanvasProps, type ErrorCode, type Mode, type ProjectFile, type Settings } from './contract';
+import { CONTRACT_VERSION, type ArchCanvasEvent, type ArchCanvasProps, type ChangeNote, type ErrorCode, type Mode, type ProjectFile, type Settings } from './contract';
 import { canvasIdOfName, navigateEvent, selectionEvent } from './events';
 import { createFilesSource, keptFiles, limitRefusal, sameFiles, type HeldFiles } from './filesSource';
 
-export type ControllerProps = Pick<ArchCanvasProps, 'contractVersion' | 'files' | 'mode' | 'baseline'>;
+export type ControllerProps = Pick<ArchCanvasProps, 'contractVersion' | 'files' | 'mode' | 'baseline' | 'changeNotes'>;
 
 export interface ContractController {
   /**
@@ -238,6 +238,17 @@ export function createContractController(
       .catch((err: unknown) => console.error('[embed] Handing over the baseline failed:', err));
   }
 
+  /** The notes last handed to the diff store. */
+  let notes: readonly ChangeNote[] = [];
+
+  /** Hands the walk's notes over when they differ by content from the last ones; a new array with equal content is not new. */
+  function takeNotes(next: readonly ChangeNote[] | undefined): void {
+    const given = next ?? [];
+    if (given.length === notes.length && given.every((n, i) => n.address === notes[i]!.address && n.why === notes[i]!.why)) return;
+    notes = given;
+    session.diff.getState().setChangeNotes(given);
+  }
+
   /** Resolves once the newest baseline handed has reached the session's diff. */
   async function baselineSettled(): Promise<void> {
     for (let seen = handing; ; seen = handing) {
@@ -311,6 +322,7 @@ export function createContractController(
       stops.push(session.navigation.subscribe(sendView), session.canvas.subscribe(sendView));
       started = startSession();
       takeBaseline(props.baseline);
+      takeNotes(props.changeNotes);
       const kept = keptFiles(props.files);
       lastProp = { files: props.files, kept };
       take(kept);
@@ -323,6 +335,7 @@ export function createContractController(
       if (!accepting() || !lastProp) return;
       checkMode(props.mode);
       takeBaseline(props.baseline);
+      takeNotes(props.changeNotes);
       if (props.files === lastProp.files) return;
       const kept = keptFiles(props.files);
       const previous = lastProp.kept;

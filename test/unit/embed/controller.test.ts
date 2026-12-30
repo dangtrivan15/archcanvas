@@ -1117,3 +1117,35 @@ describe('the rest of the handle', () => {
     expect(fitView).not.toHaveBeenCalled();
   });
 });
+
+describe('changeNotes', () => {
+  const notes = () => [
+    { address: 'main:web', why: 'The entry point moved.' },
+    { address: 'main:db', why: 'A new index.' },
+  ];
+
+  it('hands changeNotes to the session at open', async () => {
+    await controller.open(props(handed(shop()), { changeNotes: notes() }));
+    expect(diff().changeNotes).toEqual(notes());
+  });
+
+  it('hands new notes on update, and nothing for an equal copy', async () => {
+    await controller.open(props(handed(shop()), { changeNotes: notes() }));
+    const spy = vi.spyOn(diff(), 'setChangeNotes');
+    controller.update(props(handed(shop()), { changeNotes: notes() }));
+    expect(spy).not.toHaveBeenCalled();
+    const next = [{ address: 'main:db', why: 'Dropped.' }];
+    controller.update(props(handed(shop()), { changeNotes: next }));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(diff().changeNotes).toEqual(next);
+    controller.update(props(handed(shop()), { changeNotes: [{ ...next[0]! }] }));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats missing notes as none', async () => {
+    await controller.open(props(handed(shop()), { changeNotes: notes() }));
+    expect(diff().changeNotes).toEqual(notes());
+    controller.update(props(handed(shop())));
+    expect(diff().changeNotes).toEqual([]);
+  });
+});
