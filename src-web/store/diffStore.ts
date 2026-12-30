@@ -4,6 +4,7 @@ import { sessionStore } from '@/session/storeHook';
 import type { Canvas } from '@/types';
 import type { CanvasDiff, DiffOptions, DiffStatus, ProjectDiff } from '@/core/diff/types';
 import { diffProject } from '@/core/diff/engine';
+import { nestedCounts, type ChangeCounts } from '@/core/diff/nested';
 import { parseCanvas } from '@/storage/yamlCodec';
 import { toCombined, type BeforeBase } from './combinedCanvas';
 
@@ -30,6 +31,8 @@ export interface DiffStoreState {
   baseRef: string;
   /** Per-canvas diffs */
   canvasDiffs: Map<string, CanvasDiff>;
+  /** Changes on each canvas and every canvas below it, nodes and edges together. */
+  nestedCounts: Map<string, ChangeCounts>;
   /** Project-level diff summary */
   projectDiff: ProjectDiff | null;
   /** Filter which diff categories to show */
@@ -97,6 +100,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
     enabled: false,
     baseRef: 'HEAD',
     canvasDiffs: new Map(),
+    nestedCounts: new Map(),
     projectDiff: null,
     filter: { ...DEFAULT_FILTER },
     loading: false,
@@ -124,6 +128,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
       set({
         enabled: false,
         canvasDiffs: new Map(),
+        nestedCounts: new Map(),
         projectDiff: null,
         error: null,
         baseCanvases: new Map(),
@@ -190,6 +195,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
           enabled: true,
           baseRef: ref,
           canvasDiffs: projectDiff.canvases,
+          nestedCounts: nestedCounts(projectDiff, baseCanvases, currentCanvases),
           projectDiff,
           baseCanvases,
           baselineOwn: ownBaseline,
@@ -217,6 +223,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
       set({
         enabled: false,
         canvasDiffs: new Map(),
+        nestedCounts: new Map(),
         projectDiff: null,
         error: null,
         baseCanvases: new Map(),
