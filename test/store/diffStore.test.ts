@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Canvas } from '@/types';
 import type { Session } from '@/session';
-import { createTestSession } from '../helpers/session';
+import { stringify } from 'yaml';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { parseCanvas } from '@/storage/yamlCodec';
+import { createTestSession, openInSession } from '../helpers/session';
 
 // Stub matchMedia for jsdom
 const matchMediaMock = vi.fn().mockReturnValue({
@@ -276,5 +279,41 @@ describe('diffStore walk inputs', () => {
     session.diff.getState().setWalkFocus('n1');
     session.diff.getState().clear();
     expect(session.diff.getState().walkFocus).toBeNull();
+  });
+});
+
+describe('diffStore steps of an extending project', () => {
+  const core = (db: string) => ({
+    apiVersion: 'archcanvas/v1',
+    project: { name: 'Core' },
+    nodes: [
+      { id: 'api', type: 'compute/service' },
+      { id: 'db', type: 'data/database', displayName: db },
+    ],
+  });
+  const root = (nodes: unknown[]) => ({
+    apiVersion: 'archcanvas/v1',
+    extends: 'core',
+    projects: { core: { git: 'https://github.com/acme/core', rev: 'a'.repeat(40) } },
+    nodes,
+  });
+
+  it('lists a modified base node before the node the patch adds', async () => {
+    const baseFs = new InMemoryFileSystem('core');
+    baseFs.seed({ 'archcanvas/main.yaml': stringify(core('Same')) });
+    session.base.getState().setOpenerOverride(async () => baseFs);
+    await openInSession(session, { 'archcanvas/main.yaml': root([{ id: 'x', add: true, type: 'data/cache' }]) });
+    await vi.waitFor(() => expect(session.base.getState().status).toBe('ready'));
+
+    const own = new Map<string, Canvas>([[ROOT_CANVAS_KEY, parseCanvas(stringify(root([]))).data]]);
+    const olderBase = new Map<string, Canvas>([[ROOT_CANVAS_KEY, parseCanvas(stringify(core('Older'))).data]]);
+    session.diff.getState().computeFromCanvases(own, 'baseline', { name: 'core', canvases: olderBase });
+
+    expect(
+      session.diff.getState().steps.map((s) => (s.kind === 'node' ? [s.nodeId, s.status, s.path] : null)),
+    ).toEqual([
+      ['db', 'modified', []],
+      ['x', 'added', []],
+    ]);
   });
 });

@@ -279,7 +279,7 @@ describe('diffSteps paths and combined order', () => {
     expect(steps.map((s) => [s.kind, s.path])).toEqual([['edge', ['a']]]);
   });
 
-  it("keeps an extending map's combined order: base entries before the patch's additions", () => {
+  it("follows the current canvas's own order", () => {
     const baseNodes = [makeNode({ id: 'b1', description: 'old' }), makeNode({ id: 'b2' })];
     const base = { [ROOT]: makeCanvas({ nodes: baseNodes }) };
     const current = {
