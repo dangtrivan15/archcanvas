@@ -275,6 +275,8 @@ export function Canvas() {
   // -------------------------------------------------------------------------
   const reactFlow = useReactFlow();
   const rfStore = useStoreApi();
+  // Declared before the auto-fit code below, which marks the canvas while a fit is pending.
+  const canvasRootRef = useRef<HTMLDivElement>(null);
 
   // ---------------------------------------------------------------------------
   // Auto-fit refs — declared before onNodesChange which references pendingFitRef.
@@ -299,6 +301,9 @@ export function Canvas() {
   const baseStatus = useBaseStore((st) => st.status);
   const prevBaseStatusRef = useRef(baseStatus);
   const hasFittedRef = useRef(false);
+  // While an arrival fit waits for its nodes to be measured, the view holds still where it was, and
+  // the canvas carries `data-fit-pending`: holding still is not the final view yet. Tests that read
+  // the view wait for it to go (waitForViewportToSettle).
   const pendingFitRef = useRef<PendingFit | null>(null);
   // The project's own types arrived after this canvas was framed: the fit effect frames it again
   // once the nodes have been measured with them.
@@ -362,7 +367,10 @@ export function Canvas() {
       // One frame later: in a frame where the canvas itself also resized (a banner above it
       // left), ReactFlow learns the nodes' sizes before the canvas's, and the fit must use
       // the canvas's final size.
-      requestAnimationFrame(() => runArrivalFit(pending));
+      requestAnimationFrame(() => {
+        runArrivalFit(pending);
+        if (!pendingFitRef.current) canvasRootRef.current?.removeAttribute('data-fit-pending');
+      });
     }
 
     // A drag is written only when it ends; a multi-node drag ends with one change per node, written
@@ -526,6 +534,7 @@ export function Canvas() {
       // Store the pending action — it will be executed when onNodesChange
       // reports 'dimensions' events (confirming real DOM measurements).
       pendingFitRef.current = { ...action, canvasId };
+      canvasRootRef.current?.setAttribute('data-fit-pending', '');
     }
     // A fit still waiting re-arms the timer: frames are laid out in a later store
     // update than the one that set the fit, which cleared the first timer.
@@ -538,7 +547,10 @@ export function Canvas() {
       if (!pending) return;
       pendingFitRef.current = null;
       // One frame later, as in onNodesChange: the canvas's own size must be current.
-      requestAnimationFrame(() => runArrivalFit(pending));
+      requestAnimationFrame(() => {
+        runArrivalFit(pending);
+        if (!pendingFitRef.current) canvasRootRef.current?.removeAttribute('data-fit-pending');
+      });
     }, 500);
 
     return () => clearTimeout(safetyTimer);
@@ -646,7 +658,6 @@ export function Canvas() {
   // The flowing dash on async edges repaints each frame: held still while the viewport
   // moves or nodes drag (EdgeRenderer.css). Set on the DOM node, not in state, so a pan
   // start does not re-render the canvas.
-  const canvasRootRef = useRef<HTMLDivElement>(null);
   useSessionView(reactFlow, canvasRootRef);
 
   // Moving to another canvas replaces its nodes. A focused node or corner icon goes with them,

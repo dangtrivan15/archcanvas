@@ -41,8 +41,14 @@ export async function gotoApp(page: Page, path: string = '/'): Promise<void> {
  * Wait until the canvas viewport stops moving. Opening a project frames it
  * with a short viewport tween, so pixel reads taken right away can land on
  * a moving canvas.
+ *
+ * Before that tween, the view holds still where it started while the canvas
+ * waits for its nodes to be measured, up to half a second. Holding still then
+ * is not settled: the canvas marks it with `data-fit-pending`, so this waits
+ * for that mark to go first.
  */
 export async function waitForViewportToSettle(page: Page): Promise<void> {
+  await page.waitForFunction(() => !document.querySelector('[data-fit-pending]'), undefined, { timeout: 10_000 });
   const transform = () =>
     page.evaluate(() => getComputedStyle(document.querySelector('.react-flow__viewport')!).transform);
   for (let tries = 0; tries < 40; tries++) {
