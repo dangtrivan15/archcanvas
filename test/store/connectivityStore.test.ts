@@ -4,7 +4,6 @@ import { NEEDS_CONNECTION, useConnectivityStore } from '@/store/connectivityStor
 import { watchConnectivity } from '@/shell/connectivity';
 
 const SAVED_AT = '2026-12-01T09:30:00.000Z';
-const flush = () => new Promise((r) => setTimeout(r, 20));
 
 let stop: (() => void) | null = null;
 const start = () => (stop = watchConnectivity());
@@ -66,8 +65,8 @@ describe('watchConnectivity', () => {
     stop = watch();
     expect(store.getState().startedFromCache).toBeNull();
     sw.registerServiceWorker();
-    await flush();
-    expect(store.getState().startedFromCache).toEqual({ savedAt: SAVED_AT });
+    // Polled, not read after a fixed wait: after a stall, an expired timer runs before the worker's reply is delivered.
+    await vi.waitFor(() => expect(store.getState().startedFromCache).toEqual({ savedAt: SAVED_AT }));
     expect(store.getState().updateWaiting).toBe(false);
   });
 
