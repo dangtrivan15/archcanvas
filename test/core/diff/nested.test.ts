@@ -74,6 +74,47 @@ describe('nestedCounts', () => {
     expect(maps(base, current).counts.get('a')).toEqual({ added: 1, removed: 0, modified: 0 });
   });
 
+  it('counts a canvas reached from two parents once', () => {
+    const mk = (extra: string[]) => ({
+      [ROOT]: makeCanvas({ nodes: [makeRefNode({ id: 'a' })] }),
+      a: makeCanvas({ nodes: [makeRefNode({ id: 'b' }), makeRefNode({ id: 'c' })] }),
+      b: makeCanvas({ nodes: [makeRefNode({ id: 'shared' })] }),
+      c: makeCanvas({ nodes: [makeRefNode({ id: 'shared' })] }),
+      shared: makeCanvas({ nodes: extra.map((e) => makeNode({ id: e })) }),
+    });
+    const { counts } = maps(mk([]), mk(['n']));
+    expect(counts.get('a')).toEqual({ added: 1, removed: 0, modified: 0 });
+    expect(counts.get('b')).toEqual({ added: 1, removed: 0, modified: 0 });
+    expect(counts.get(ROOT)).toEqual({ added: 1, removed: 0, modified: 0 });
+  });
+
+  it('shows a change on a ref cycle on both canvases whichever is computed first', () => {
+    const mk = (order: string[], extra: boolean) => {
+      const canvases: Record<string, Canvas> = {
+        a: makeCanvas({ nodes: [makeRefNode({ id: 'b' }), ...(extra ? [makeNode({ id: 'n' })] : [])] }),
+        b: makeCanvas({ nodes: [makeRefNode({ id: 'a' })] }),
+      };
+      return Object.fromEntries(order.map((k) => [k, canvases[k]]));
+    };
+    for (const order of [['a', 'b'], ['b', 'a']]) {
+      const { counts } = maps(mk(order, false), mk(order, true));
+      expect(counts.get('a')).toEqual({ added: 1, removed: 0, modified: 0 });
+      expect(counts.get('b')).toEqual({ added: 1, removed: 0, modified: 0 });
+    }
+  });
+
+  it("counts a removed subsystem's contents as removed when both maps hold its canvas", () => {
+    const c = () =>
+      makeCanvas({
+        nodes: [makeNode({ id: 'p' }), makeNode({ id: 'q' })],
+        edges: [makeEdge({ from: { node: 'p' }, to: { node: 'q' } })],
+      });
+    const base = { [ROOT]: makeCanvas({ nodes: [makeRefNode({ id: 'c' })] }), c: c() };
+    const current = { [ROOT]: makeCanvas(), c: c() };
+    const { counts } = maps(base, current);
+    expect(counts.get(ROOT)).toEqual({ added: 0, removed: 4, modified: 0 });
+  });
+
   it('skips a ref node whose canvas is in neither map', () => {
     const base = { [ROOT]: makeCanvas({ nodes: [makeRefNode({ id: 'ghost' })] }) };
     const current = { [ROOT]: makeCanvas({ nodes: [makeRefNode({ id: 'ghost' }), makeNode({ id: 'n' })] }) };

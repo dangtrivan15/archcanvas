@@ -38,11 +38,22 @@ function ownCounts(diff: CanvasDiff | undefined): ChangeCounts {
   return counts;
 }
 
+/** Every node and edge of a canvas counted as one status, for the contents of an added or removed subsystem. */
+function wholeCounts(canvas: Canvas | undefined, status: 'added' | 'removed'): ChangeCounts {
+  const counts: ChangeCounts = { added: 0, removed: 0, modified: 0 };
+  counts[status] = (canvas?.nodes?.length ?? 0) + (canvas?.edges?.length ?? 0);
+  return counts;
+}
+
 /**
  * For each canvas, the nodes and edges added, removed or modified on it and on every canvas below
- * it. The walk follows ref nodes through both maps, so a change deep below an unchanged canvas
- * still reaches the canvases above it. A canvas already on the walk's path adds nothing, which
- * ends a ref cycle. Canvases with nothing changed anywhere below them have no entry.
+ * it, each distinct canvas counted once however many parents reach it, and a ref cycle counted
+ * the same from any canvas on it. The walk follows ref nodes through both maps, so a change deep
+ * below an unchanged canvas still reaches the canvases above it. Below a ref node that is itself
+ * added or removed, every node and edge counts as added (from the current map) or removed (from
+ * the base map) whatever the diff holds for that canvas, since an extending project keeps its
+ * base canvases in both maps; a canvas also reached through a live ref counts by its diff entries.
+ * Canvases with nothing changed anywhere below them have no entry.
  */
 export function nestedCounts(
   diff: ProjectDiff,
@@ -50,27 +61,46 @@ export function nestedCounts(
   current: ReadonlyMap<string, Canvas>,
 ): Map<string, ChangeCounts> {
   const result = new Map<string, ChangeCounts>();
-  const onPath = new Set<string>();
+  const exists = (id: string) => base.has(id) || current.has(id);
 
-  const total = (canvasId: string): ChangeCounts => {
-    const done = result.get(canvasId);
-    if (done) return done;
-    const sum = ownCounts(diff.canvases.get(canvasId));
-    if (onPath.has(canvasId)) return { added: 0, removed: 0, modified: 0 };
-    onPath.add(canvasId);
-    for (const child of childCanvasIds(base, current, canvasId)) {
-      if (!base.has(child) && !current.has(child)) continue;
-      const c = total(child);
+  const total = (startId: string): ChangeCounts => {
+    const sum: ChangeCounts = { added: 0, removed: 0, modified: 0 };
+    const add = (c: ChangeCounts) => {
       sum.added += c.added;
       sum.removed += c.removed;
       sum.modified += c.modified;
-    }
-    onPath.delete(canvasId);
-    result.set(canvasId, sum);
+    };
+
+    const live = new Set<string>();
+    const ghostRoots: Array<{ id: string; status: 'added' | 'removed' }> = [];
+    const walkLive = (id: string) => {
+      if (live.has(id)) return;
+      live.add(id);
+      add(ownCounts(diff.canvases.get(id)));
+      for (const child of childCanvasIds(base, current, id)) {
+        if (!exists(child)) continue;
+        const status = diff.canvases.get(id)?.nodes.get(child)?.status;
+        if (status === 'added' || status === 'removed') ghostRoots.push({ id: child, status });
+        else walkLive(child);
+      }
+    };
+    walkLive(startId);
+
+    const ghost = new Set<string>();
+    const walkGhost = (id: string, status: 'added' | 'removed') => {
+      if (live.has(id) || ghost.has(id)) return;
+      ghost.add(id);
+      const map = status === 'added' ? current : base;
+      add(wholeCounts(map.get(id), status));
+      for (const child of refIds(map.get(id))) if (exists(child)) walkGhost(child, status);
+    };
+    for (const g of ghostRoots) walkGhost(g.id, g.status);
     return sum;
   };
 
-  for (const id of new Set([...base.keys(), ...current.keys(), ...diff.canvases.keys()])) total(id);
-  for (const [id, c] of result) if (c.added + c.removed + c.modified === 0) result.delete(id);
+  for (const id of new Set([...base.keys(), ...current.keys(), ...diff.canvases.keys()])) {
+    const sum = total(id);
+    if (sum.added + sum.removed + sum.modified > 0) result.set(id, sum);
+  }
   return result;
 }

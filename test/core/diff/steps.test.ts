@@ -128,7 +128,7 @@ describe('diffSteps', () => {
     expect(byStatus.removed).toBe(baseGone);
   });
 
-  it('places a changed canvas the root does not reach last', () => {
+  it('leaves out a changed canvas the root does not reach', () => {
     const base = {
       [ROOT]: makeCanvas({ nodes: [makeNode({ id: 'r1' })] }),
       orphan: makeCanvas({ nodes: [makeNode({ id: 'o1' })] }),
@@ -137,7 +137,30 @@ describe('diffSteps', () => {
       [ROOT]: makeCanvas({ nodes: [makeNode({ id: 'r1' }), makeNode({ id: 'r2' })] }),
       orphan: makeCanvas({ nodes: [makeNode({ id: 'o1' }), makeNode({ id: 'o2' })] }),
     };
-    expect(ids(run(base, current).steps)).toEqual([`${ROOT}:r2:added`, 'orphan:o2:added']);
+    expect(ids(run(base, current).steps)).toEqual([`${ROOT}:r2:added`]);
+  });
+
+  it('walks a canvas shared by an added subsystem and a live one, whichever comes first', () => {
+    const mk = (order: string[], shared: string[], withAdded: boolean) => {
+      const refs = (withAdded ? order : order.filter((o) => o !== 'added')).map((o) => makeRefNode({ id: o }));
+      return {
+        [ROOT]: makeCanvas({ nodes: refs }),
+        ...(withAdded ? { added: makeCanvas({ nodes: [makeRefNode({ id: 'shared' })] }) } : {}),
+        svc: makeCanvas({ nodes: [makeRefNode({ id: 'shared' })] }),
+        shared: makeCanvas({ nodes: shared.map((s) => makeNode({ id: s, description: withAdded ? 'new' : 'old' })) }),
+      };
+    };
+    for (const order of [['added', 'svc'], ['svc', 'added']]) {
+      const { steps } = run(mk(order, ['s1'], false), mk(order, ['s1'], true));
+      expect(ids(steps)).toEqual([`${ROOT}:added:added`, 'shared:s1:modified']);
+    }
+  });
+
+  it('makes one step for two identical edges that fold into one diff entry', () => {
+    const nodes = [makeNode({ id: 'x' }), makeNode({ id: 'y' })];
+    const base = { [ROOT]: makeCanvas({ nodes }) };
+    const current = { [ROOT]: makeCanvas({ nodes, edges: [edge('x', 'y'), edge('x', 'y')] }) };
+    expect(ids(run(base, current).steps)).toEqual([`${ROOT}:${edgeKey(edge('x', 'y'))}:added`]);
   });
 
   it('stops on a ref cycle', () => {

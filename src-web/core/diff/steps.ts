@@ -46,9 +46,12 @@ function canvasSteps(
   for (const node of current?.nodes ?? []) pushNode(node, (s) => s !== 'removed');
   for (const node of base?.nodes ?? []) pushNode(node, (s) => s === 'removed');
 
+  const emitted = new Set<string>();
   const pushEdge = (edge: Edge, wanted: (s: StepStatus) => boolean) => {
-    const entry = diff.edges.get(edgeKey(edge));
-    if (!entry || !isStep(entry.status) || !wanted(entry.status)) return;
+    const key = edgeKey(edge);
+    const entry = diff.edges.get(key);
+    if (!entry || !isStep(entry.status) || !wanted(entry.status) || emitted.has(key)) return;
+    emitted.add(key);
     steps.push({ kind: 'edge', canvasId, edge, status: entry.status, properties: entry.properties });
   };
   for (const edge of current?.edges ?? []) pushEdge(edge, (s) => s !== 'removed');
@@ -60,8 +63,9 @@ function canvasSteps(
  * Every added, removed or modified node and edge as one step, depth-first from the root: a
  * canvas's own steps, then each child canvas in ref-node order. The walk follows ref nodes
  * through both maps, so a change below an unchanged canvas is still reached. An added or removed
- * subsystem is one step on its ref node and nothing below it is listed. Changed canvases the root
- * does not reach come last, in the diff's order.
+ * subsystem is one step on its ref node and nothing below it is listed, but a canvas that a live
+ * ref also reaches is still walked there. Canvases the root does not reach are not listed, since
+ * the box cannot navigate to them.
  */
 export function diffSteps(
   diff: ProjectDiff,
@@ -71,10 +75,11 @@ export function diffSteps(
 ): DiffStep[] {
   const steps: DiffStep[] = [];
   const visited = new Set<string>();
+  const hidden = new Set<string>();
 
   const hide = (canvasId: string) => {
-    if (visited.has(canvasId)) return;
-    visited.add(canvasId);
+    if (hidden.has(canvasId)) return;
+    hidden.add(canvasId);
     for (const child of childCanvasIds(base, current, canvasId)) hide(child);
   };
 
@@ -94,14 +99,13 @@ export function diffSteps(
   };
 
   visit(rootId);
-  for (const [canvasId] of diff.canvases) visit(canvasId);
   return steps;
 }
 
 /**
  * Puts the steps the notes name first, in the notes' order, each with its reason; the rest follow
- * in their given order. A note that matches no step, or whose step an earlier note already
- * claimed, is returned in `skipped`.
+ * in their given order. A note claims the first step with an equal address that no earlier note
+ * claimed; a note that claims none is returned in `skipped`.
  */
 export function withNotes(
   steps: readonly DiffStep[],
