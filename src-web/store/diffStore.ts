@@ -4,6 +4,8 @@ import { sessionStore } from '@/session/storeHook';
 import type { Canvas } from '@/types';
 import type { CanvasDiff, DiffOptions, DiffStatus, ProjectDiff } from '@/core/diff/types';
 import { diffProject } from '@/core/diff/engine';
+import { diffSteps, type ChangeNote, type DiffStep } from '@/core/diff/steps';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { nestedCounts, type ChangeCounts } from '@/core/diff/nested';
 import { parseCanvas } from '@/storage/yamlCodec';
 import { toCombined, type BeforeBase } from './combinedCanvas';
@@ -33,6 +35,14 @@ export interface DiffStoreState {
   canvasDiffs: Map<string, CanvasDiff>;
   /** Changes on each canvas and every canvas below it, nodes and edges together. */
   nestedCounts: Map<string, ChangeCounts>;
+  /** The combined current canvases the diff was computed against; empty until computed. */
+  currentCanvases: Map<string, Canvas>;
+  /** Every change as a walk step, depth-first from the root. */
+  steps: DiffStep[];
+  /** The host's reasons for changes; survives `clear()` and `disable()`. */
+  changeNotes: readonly ChangeNote[];
+  /** The id of the node the walk is on, so a removed node's ghost can be marked; reset with the diff. */
+  walkFocus: string | null;
   /** Project-level diff summary */
   projectDiff: ProjectDiff | null;
   /** Filter which diff categories to show */
@@ -61,6 +71,8 @@ export interface DiffStoreState {
   disable: () => void;
   setAvailable: (v: boolean) => void;
   setHanded: (b: HandedBaseline | null) => void;
+  setChangeNotes: (notes: readonly ChangeNote[]) => void;
+  setWalkFocus: (id: string | null) => void;
   setFilter: (filter: Partial<DiffFilter>) => void;
   /** Compute diff from raw YAML strings keyed by canvas ID */
   computeFromYaml: (baseYamls: Map<string, string>, ref?: string) => void;
@@ -101,6 +113,10 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
     baseRef: 'HEAD',
     canvasDiffs: new Map(),
     nestedCounts: new Map(),
+    currentCanvases: new Map(),
+    steps: [],
+    changeNotes: [],
+    walkFocus: null,
     projectDiff: null,
     filter: { ...DEFAULT_FILTER },
     loading: false,
@@ -129,6 +145,9 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
         enabled: false,
         canvasDiffs: new Map(),
         nestedCounts: new Map(),
+        currentCanvases: new Map(),
+        steps: [],
+        walkFocus: null,
         projectDiff: null,
         error: null,
         baseCanvases: new Map(),
@@ -140,6 +159,10 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
     setAvailable: (v) => set({ available: v }),
 
     setHanded: (b) => set({ handed: b }),
+
+    setChangeNotes: (notes) => set({ changeNotes: notes }),
+
+    setWalkFocus: (id) => set({ walkFocus: id }),
 
     setFilter: (partial) => {
       set({ filter: { ...get().filter, ...partial } });
@@ -185,17 +208,19 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
         }
         // An extending project is compared as what it shows: both revisions combined with
         // the base, so a base node is never marked for a patch entry that came or went.
-        const currentCanvases = toCombined(session, currentOwn);
+        const current = toCombined(session, currentOwn);
         const baseCanvases = toCombined(session, ownBaseline, beforeBase);
 
         // Compute project-level diff
-        const projectDiff = diffProject(baseCanvases, currentCanvases, DEFAULT_OPTIONS);
+        const projectDiff = diffProject(baseCanvases, current, DEFAULT_OPTIONS);
 
         set({
           enabled: true,
           baseRef: ref,
           canvasDiffs: projectDiff.canvases,
-          nestedCounts: nestedCounts(projectDiff, baseCanvases, currentCanvases),
+          nestedCounts: nestedCounts(projectDiff, baseCanvases, current),
+          currentCanvases: current,
+          steps: diffSteps(projectDiff, baseCanvases, current, ROOT_CANVAS_KEY),
           projectDiff,
           baseCanvases,
           baselineOwn: ownBaseline,
@@ -224,6 +249,9 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
         enabled: false,
         canvasDiffs: new Map(),
         nestedCounts: new Map(),
+        currentCanvases: new Map(),
+        steps: [],
+        walkFocus: null,
         projectDiff: null,
         error: null,
         baseCanvases: new Map(),

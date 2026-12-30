@@ -218,3 +218,63 @@ entities: []
     expect(session.diff.getState().available).toBe(true);
   });
 });
+
+describe('diffStore walk inputs', () => {
+  beforeEach(() => {
+    session.file.getState().initializeEmptyProject('Test');
+    session.file.getState().updateCanvasData(ROOT_CANVAS_KEY, {
+      project: { name: 'Test' },
+      nodes: [{ id: 'n1', type: 'compute/service' }],
+      edges: [],
+      entities: [],
+    });
+  });
+  const compute = () =>
+    session.diff.getState().computeFromCanvases(new Map([[ROOT_CANVAS_KEY, makeTestCanvas()]]), 'HEAD');
+
+  it('holds the combined current canvases and the steps after compute, and empties them on disable and clear', () => {
+    expect(session.diff.getState().currentCanvases.size).toBe(0);
+    expect(session.diff.getState().steps).toEqual([]);
+    compute();
+    const { currentCanvases, steps } = session.diff.getState();
+    expect([...currentCanvases.keys()]).toEqual([ROOT_CANVAS_KEY]);
+    expect(currentCanvases.get(ROOT_CANVAS_KEY)!.nodes?.map((n) => n.id)).toEqual(['n1']);
+    expect(steps).toEqual([
+      expect.objectContaining({ kind: 'node', canvasId: ROOT_CANVAS_KEY, nodeId: 'n1', status: 'added', path: [] }),
+    ]);
+    session.diff.getState().disable();
+    expect(session.diff.getState().currentCanvases.size).toBe(0);
+    expect(session.diff.getState().steps).toEqual([]);
+    compute();
+    session.diff.getState().clear();
+    expect(session.diff.getState().currentCanvases.size).toBe(0);
+    expect(session.diff.getState().steps).toEqual([]);
+  });
+
+  it('keeps changeNotes across clear and disable, and replaces them on setChangeNotes', () => {
+    expect(session.diff.getState().changeNotes).toEqual([]);
+    const a = [{ address: 'x', why: 'one' }];
+    session.diff.getState().setChangeNotes(a);
+    compute();
+    session.diff.getState().disable();
+    expect(session.diff.getState().changeNotes).toBe(a);
+    session.diff.getState().clear();
+    expect(session.diff.getState().changeNotes).toBe(a);
+    const b = [{ address: 'y', why: 'two' }];
+    session.diff.getState().setChangeNotes(b);
+    expect(session.diff.getState().changeNotes).toBe(b);
+  });
+
+  it('resets walkFocus where canvasDiffs is reset', () => {
+    expect(session.diff.getState().walkFocus).toBeNull();
+    session.diff.getState().setWalkFocus('n1');
+    expect(session.diff.getState().walkFocus).toBe('n1');
+    compute();
+    expect(session.diff.getState().walkFocus).toBe('n1');
+    session.diff.getState().disable();
+    expect(session.diff.getState().walkFocus).toBeNull();
+    session.diff.getState().setWalkFocus('n1');
+    session.diff.getState().clear();
+    expect(session.diff.getState().walkFocus).toBeNull();
+  });
+});

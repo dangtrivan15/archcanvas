@@ -252,3 +252,39 @@ describe('withNotes', () => {
     expect(withNotes([], [note('a:x')], addressOf)).toEqual({ steps: [], skipped: [note('a:x')] });
   });
 });
+
+describe('diffSteps paths and combined order', () => {
+  it('gives each step the canvas path below the root', () => {
+    const base = tree(
+      makeCanvas({ nodes: [makeNode({ id: 'n1', description: 'old' })] }),
+      makeCanvas({ nodes: [makeRefNode({ id: 'b' })] }),
+      makeCanvas({ nodes: [makeNode({ id: 'r1', description: 'old' }), makeRefNode({ id: 'a' })] }),
+    );
+    const current = tree(
+      makeCanvas({ nodes: [makeNode({ id: 'n1', description: 'new' })] }),
+      makeCanvas({ nodes: [makeRefNode({ id: 'b' }), makeNode({ id: 'x' })] }),
+      makeCanvas({ nodes: [makeNode({ id: 'r1', description: 'new' }), makeRefNode({ id: 'a' })] }),
+    );
+    const { steps } = run(base, current);
+    expect(steps.map((s) => s.path)).toEqual([[], ['a'], ['a', 'b']]);
+  });
+
+  it('gives edge steps their canvas path too', () => {
+    const nodes = [makeNode({ id: 'x' }), makeNode({ id: 'y' })];
+    const mk = (edges: ReturnType<typeof edge>[]) => ({
+      [ROOT]: makeCanvas({ nodes: [makeRefNode({ id: 'a' })] }),
+      a: makeCanvas({ nodes, edges }),
+    });
+    const { steps } = run(mk([]), mk([edge('x', 'y')]));
+    expect(steps.map((s) => [s.kind, s.path])).toEqual([['edge', ['a']]]);
+  });
+
+  it("keeps an extending map's combined order: base entries before the patch's additions", () => {
+    const baseNodes = [makeNode({ id: 'b1', description: 'old' }), makeNode({ id: 'b2' })];
+    const base = { [ROOT]: makeCanvas({ nodes: baseNodes }) };
+    const current = {
+      [ROOT]: makeCanvas({ nodes: [makeNode({ id: 'b1', description: 'new' }), makeNode({ id: 'b2' }), makeNode({ id: 'p1' })] }),
+    };
+    expect(ids(run(base, current).steps)).toEqual([`${ROOT}:b1:modified`, `${ROOT}:p1:added`]);
+  });
+});
