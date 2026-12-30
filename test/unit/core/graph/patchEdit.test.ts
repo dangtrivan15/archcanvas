@@ -10,6 +10,7 @@ import {
   patchAddEdge,
   patchCheckNewEntity,
   patchCheckNewId,
+  patchJobEdit,
   patchRemoveEdge,
   patchRemoveEntity,
   patchRemoveNode,
@@ -19,6 +20,7 @@ import {
   type PatchCtx,
 } from '@/core/graph/patchEdit';
 import { registryWith, serviceNodeDef } from '../../../core/graph/helpers';
+import { stackRegistry } from '../../../helpers/stackTypes';
 
 enablePatches();
 
@@ -832,5 +834,146 @@ describe('patchRemoveNode scrubs zone acceptsFrom', () => {
     const out = data(patchRemoveNode(zctx({}), 'inner'));
     expect(out.nodes).toEqual([{ id: 'inner', remove: true }]);
     expect(accepts(reshow(out), 'edge')).toEqual([]);
+  });
+});
+
+describe('patch edges that name jobs', () => {
+  const jobBase = c({
+    nodes: [
+      { id: 'svc', type: 'compute/service' },
+      { id: 'pg', type: 'compute/service' },
+    ],
+    edges: [
+      { from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db' } },
+      { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } },
+    ],
+  });
+  const jobCtx = (patch: Canvas = c({})): PatchCtx => {
+    const combined = composeCanvas({
+      canvasId: ROOT,
+      baseName: 'core',
+      base: jobBase,
+      own: { data: patch, filePath: 'archcanvas/main.yaml', isPatch: true },
+    })!;
+    return { patch, base: jobBase, combined };
+  };
+  const jobShown = (patch: Canvas) => jobCtx(patch).combined.canvas;
+  const embeddings = { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } };
+
+  it('patchRemoveEdge removes only the arrow with that job, and the entry carries the job', () => {
+    const out = data(patchRemoveEdge(jobCtx(), embeddings));
+    expect(out.edges).toEqual([{ ...embeddings, remove: true }]);
+    const left = jobShown(out).edges!;
+    expect(left).toHaveLength(1);
+    expect(left[0].to).toEqual({ node: 'pg', job: 'orders-db' });
+  });
+
+  it('patchUpdateEdge changes only the arrow with that job, and the entry carries the job', () => {
+    const out = data(patchUpdateEdge(jobCtx(), embeddings, { label: 'search' }));
+    expect(out.edges).toEqual([{ ...embeddings, label: 'search' }]);
+    const [orders, emb] = jobShown(out).edges! as Edge[];
+    expect(orders.label).toBeUndefined();
+    expect(emb.label).toBe('search');
+  });
+});
+
+describe('patchJobEdit', () => {
+  const stackBase = c({
+    nodes: [
+      { id: 'svc', type: 'compute/service' },
+      { id: 'db', type: 'data/database' },
+      { id: 'vpc', type: 'zone/network', contains: ['svc'] },
+    ],
+  });
+  const stackCtx = (patch: Record<string, unknown>): PatchCtx => {
+    const p = c(patch);
+    const combined = composeCanvas({
+      canvasId: ROOT,
+      baseName: 'core',
+      base: stackBase,
+      own: { data: p, filePath: 'archcanvas/main.yaml', isPatch: true },
+    })!;
+    return { patch: p, base: stackBase, combined, registry: stackRegistry() };
+  };
+  const PG = { id: 'pg', type: 'test-stack/server', add: true, jobs: [{ type: 'data/database', name: 'database' }] };
+  const BOX = { id: 'orders-db', type: 'data/database', add: true, args: { engine: 'PostgreSQL' } };
+  const patch = {
+    nodes: [BOX, PG, { id: 'vpc', contains: { append: ['orders-db', 'pg'] } }],
+    edges: [{ from: { node: 'svc' }, to: { node: 'orders-db' }, add: true }],
+  };
+
+  it('patchJobEdit refuses BASE_NODE_JOBS for a base node, and merges two added nodes, dropping the box from a base zone\'s { append }', () => {
+    expect(patchJobEdit(stackCtx(patch), { kind: 'merge', boxId: 'db', stackId: 'pg', name: 'db' }))
+      .toEqual({ ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: 'db' } });
+
+    const out = data(patchJobEdit(stackCtx(patch), { kind: 'merge', boxId: 'orders-db', stackId: 'pg', name: 'orders-db' }));
+    expect(out.nodes).toEqual([
+      { ...PG, jobs: [{ type: 'data/database', name: 'orders-db', args: { engine: 'PostgreSQL' } }] },
+      { id: 'vpc', contains: { append: ['pg'] } },
+    ]);
+    expect(out.edges).toEqual([{ from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db' }, add: true }]);
+
+    const combined = stackCtx(out as never).combined.canvas;
+    expect(node(combined, 'vpc')?.contains).toEqual(['svc', 'pg']);
+    expect(node(combined, 'orders-db')).toBeUndefined();
+  });
+
+  it('names a base stack when only the box was added, and a missing node is NODE_NOT_FOUND', () => {
+    expect(patchJobEdit(stackCtx(patch), { kind: 'merge', boxId: 'orders-db', stackId: 'svc', name: 'x' }))
+      .toEqual({ ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: 'svc' } });
+    expect(patchJobEdit(stackCtx(patch), { kind: 'merge', boxId: 'nope', stackId: 'pg', name: 'x' }))
+      .toEqual({ ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: 'nope' } });
+  });
+
+  const ORDERS = { type: 'data/database', name: 'orders', args: { engine: 'PostgreSQL' } };
+  const jobsPatch = {
+    nodes: [
+      { ...PG, jobs: [ORDERS, { type: 'ai/vector-store', name: 'embeddings' }] },
+      { ...PG, id: 'pg2' },
+      { id: 'vpc', contains: { append: ['pg'] } },
+    ],
+    edges: [{ from: { node: 'svc' }, to: { node: 'pg', job: 'orders' }, add: true }],
+  };
+
+  it("patchJobEdit moves, splits and renames jobs on added nodes; the split box is added, and joins a base zone's { append }", () => {
+    const moved = valid(data(patchJobEdit(stackCtx(jobsPatch), { kind: 'move', fromId: 'pg', job: 'orders', toId: 'pg2', name: 'orders' })));
+    expect(node(moved, 'pg2')?.jobs).toEqual([ORDERS]);
+    expect(moved.edges).toEqual([{ from: { node: 'svc' }, to: { node: 'pg2', job: 'orders' }, add: true }]);
+
+    const split = valid(data(patchJobEdit(stackCtx(jobsPatch), { kind: 'split', nodeId: 'pg', job: 'orders', newId: 'orders-db' })));
+    expect(node(split, 'orders-db')).toEqual({ id: 'orders-db', type: 'data/database', args: { engine: 'PostgreSQL' }, add: true });
+    expect(node(split, 'vpc')).toEqual({ id: 'vpc', contains: { append: ['pg', 'orders-db'] } });
+    expect(split.edges).toEqual([{ from: { node: 'svc' }, to: { node: 'orders-db' }, add: true }]);
+    expect(node(stackCtx(split as never).combined.canvas, 'vpc')?.contains).toEqual(['svc', 'pg', 'orders-db']);
+
+    const renamed = valid(data(patchJobEdit(stackCtx(jobsPatch), { kind: 'rename', nodeId: 'pg', job: 'orders', name: 'billing' })));
+    expect(renamed.edges).toEqual([{ from: { node: 'svc' }, to: { node: 'pg', job: 'billing' }, add: true }]);
+  });
+
+  it("with no registry loaded, patchJobEdit refuses a split as it does a merge or a move, and still renames", () => {
+    // pg does one job, so with no types its own-port arrow would look like the job's and move to the box.
+    const onePatch = {
+      nodes: [{ ...PG, jobs: [ORDERS] }, { ...PG, id: 'pg2' }, { id: 'obj', type: 'compute/service', add: true }],
+      edges: [{ from: { node: 'pg', port: 'backup-out' }, to: { node: 'obj' }, add: true }],
+    };
+    const noTypes: PatchCtx = { ...stackCtx(onePatch), registry: undefined };
+    const notImplemented = (nodeId: string) => ({ ok: false, error: { code: 'JOB_NOT_IMPLEMENTED', nodeId, type: 'data/database' } });
+    expect(patchJobEdit(noTypes, { kind: 'split', nodeId: 'pg', job: 'orders', newId: 'orders-db' })).toEqual(notImplemented('pg'));
+    expect(patchJobEdit(noTypes, { kind: 'move', fromId: 'pg', job: 'orders', toId: 'pg2', name: 'orders' })).toEqual(notImplemented('pg2'));
+    expect(patchJobEdit(noTypes, { kind: 'split', nodeId: 'pg', job: 'nope', newId: 'x' }))
+      .toEqual({ ok: false, error: { code: 'JOB_NOT_FOUND', nodeId: 'pg', job: 'nope' } });
+    const renamed = valid(data(patchJobEdit(noTypes, { kind: 'rename', nodeId: 'pg', job: 'orders', name: 'billing' })));
+    expect(node(renamed, 'pg')?.jobs).toEqual([{ ...ORDERS, name: 'billing' }]);
+    expect(renamed.edges).toEqual(onePatch.edges);
+  });
+
+  it("patchJobEdit refuses a base node for a move, split or rename, and a split onto a base node's id", () => {
+    const refused = (nodeId: string) => ({ ok: false, error: { code: 'BASE_NODE_JOBS', nodeId } });
+    expect(patchJobEdit(stackCtx(jobsPatch), { kind: 'move', fromId: 'pg', job: 'orders', toId: 'db', name: 'orders' }))
+      .toEqual(refused('db'));
+    expect(patchJobEdit(stackCtx(jobsPatch), { kind: 'split', nodeId: 'db', job: 'orders', newId: 'x' })).toEqual(refused('db'));
+    expect(patchJobEdit(stackCtx(jobsPatch), { kind: 'rename', nodeId: 'db', job: 'orders', name: 'x' })).toEqual(refused('db'));
+    expect(patchJobEdit(stackCtx(jobsPatch), { kind: 'split', nodeId: 'pg', job: 'orders', newId: 'svc' }))
+      .toEqual({ ok: false, error: { code: 'DUPLICATE_NODE_ID', nodeId: 'svc' } });
   });
 });

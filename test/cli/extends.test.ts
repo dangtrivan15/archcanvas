@@ -154,6 +154,43 @@ describe('crossings: enforcement written by a base', () => {
   });
 });
 
+describe('crossings: two edges that differ only by job', () => {
+  it('each crossing is attributed to its own edge, and prints its jobs', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'archcanvas-extends-')));
+    try {
+      for (const [rel, text] of Object.entries({
+        'base/archcanvas/main.yaml': [
+          'apiVersion: v1',
+          'project: { name: Core }',
+          'trustLevels: [low, high]',
+          'nodes:',
+          '  - { id: outer, type: zone/environment, trust: low, contains: [a] }',
+          '  - { id: inner, type: zone/environment, trust: high, contains: [b] }',
+          '  - { id: a, type: compute/service }',
+          '  - { id: b, type: compute/service }',
+          'edges:',
+          '  - { from: { node: a }, to: { node: b, job: first } }',
+          '  - { from: { node: a }, to: { node: b, job: second }, enforcedBy: [{ kind: mtls }] }',
+          '',
+        ].join('\n'),
+        'ext/archcanvas/main.yaml': EXTENDS_BASE,
+      })) {
+        const p = join(dir, rel);
+        mkdirSync(join(p, '..'), { recursive: true });
+        writeProjectFile(p, text);
+      }
+      const { code, doc } = await json(['crossings', '--root', join(dir, 'ext')], tempGitHub(dir));
+      expect(code).toBe(0);
+      const [first, second] = doc.result.crossings;
+      expect(first).toMatchObject({ toJob: 'first', enforced: false, enforcedBy: [] });
+      expect(second).toMatchObject({ toJob: 'second', enforced: true });
+      expect(second.enforcedBy).toEqual([{ source: 'edge', kind: 'mtls', project: 'app' }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('placement', () => {
   it('text mode prints a header row, then the row', async () => {
     const r = await cli(['placement', 'main:agent-runtime', '--root', fixture('cluster')]);
@@ -404,6 +441,30 @@ describe('resolve: paths a base wrote (rule 7)', () => {
       ]);
       const { doc } = await json(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
       expect(parseCanvas(r.out).data).toEqual(doc.result.content);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('resolve prints the origin of a base\'s job', async () => {
+    const dir = tempProjects({
+      'base/archcanvas/main.yaml': [
+        'apiVersion: v1',
+        'project: { name: Core }',
+        'nodes:',
+        '  - id: pg',
+        '    type: compute/service',
+        '    jobs:',
+        '      - { type: data/database, name: db, codeRefs: [src/db.ts] }',
+        '',
+      ].join('\n'),
+      'ext/archcanvas/main.yaml': EXTENDS_BASE,
+    });
+    try {
+      const { doc } = await json(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
+      expect(doc.result.pathOrigins).toEqual([{ address: 'main:pg', field: 'jobs', index: 0, project: 'app' }]);
+      const r = await cli(['resolve', '--root', join(dir, 'ext')], tempGitHub(dir));
+      expect(r.out).toContain("# main:pg jobs[0]: from project 'app'");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

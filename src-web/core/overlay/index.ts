@@ -10,3 +10,4 @@ export * from './validateProject';
 export * from './unreferenced';
 export * from './projectRegistry';
 export * from './projectIssues';
+export * from './references';

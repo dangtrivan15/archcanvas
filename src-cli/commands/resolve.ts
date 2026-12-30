@@ -53,8 +53,8 @@ function pathOriginsOf(model: ProjectModel, canvas: string): PathOrigin[] {
   }
   const end = (e: EdgeEndpoint) => index.resolveEndpoint(canvas, e.node) ?? formatAddress({ canvas, node: e.node });
   for (const edge of content.edges ?? []) {
-    const owner = prov.edgePathFields.get(edgeKeyOf(edge.from.node, edge.from.port, edge.to.node, edge.to.port));
-    add(edgeKeyOf(end(edge.from), edge.from.port, end(edge.to), edge.to.port), 'enforcedBy', owner, edge.enforcedBy);
+    const owner = prov.edgePathFields.get(edgeKeyOf(edge.from, edge.to));
+    add(edgeKeyOf({ ...edge.from, node: end(edge.from) }, { ...edge.to, node: end(edge.to) }), 'enforcedBy', owner, edge.enforcedBy);
   }
   add(canvas, 'codeRefs', prov.rootPathFields.get('codeRefs'), content.codeRefs);
 

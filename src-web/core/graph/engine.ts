@@ -8,12 +8,14 @@ import type {
   Note,
   Position,
   Node,
+  NodeJob,
 } from '@/types';
 import { hasNodeType, listEntries } from '@/types';
 import { edgeKeyOf } from '@/types/edgeKey';
 import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EngineResult, EngineWarning } from './types';
 import { validateNode, validateEdge } from './validation';
+import { reachedDef } from './jobs';
 import { arePortsCompatible } from '../protocol/compatibility';
 
 // --- Node Operations ---
@@ -94,6 +96,19 @@ export function dropFromZoneLists(
 }
 
 /**
+ * Takes node `nodeId` out of `draft` and out of every zone's lists, leaving its
+ * edges alone. With `patchFile`, see `removeNode`.
+ */
+export function dropNodeEntry(draft: Canvas, nodeId: string, patchFile?: boolean): void {
+  // An entry without `add: true` patches a base node: dropping it would bring that node back when the base loads.
+  const removeMark = patchFile && (draft.nodes ?? []).some((n) => n.id === nodeId && (n as { add?: boolean }).add !== true);
+  draft.nodes = removeMark
+    ? (draft.nodes ?? []).map((n) => (n.id === nodeId ? ({ id: nodeId, remove: true } as unknown as typeof n) : n))
+    : (draft.nodes ?? []).filter((n) => n.id !== nodeId);
+  dropFromZoneLists(draft.nodes, nodeId, undefined, patchFile);
+}
+
+/**
  * `patchFile` says `canvas` is an extending project's patch file edited without its
  * base: what the base lists or sets is unknown, so an emptied `{ append }` stays
  * `{ append: [] }`, and an entry that patches a base node becomes `{ id, remove: true }`. A plain canvas passes nothing.
@@ -110,12 +125,7 @@ export function removeNode(
   }
 
   const [data, patches, inversePatches] = produceWithPatches(canvas, (draft) => {
-    // An entry without `add: true` patches a base node: dropping it would bring that node back when the base loads.
-    const removeMark = opts.patchFile && (draft.nodes ?? []).some((n) => n.id === nodeId && (n as { add?: boolean }).add !== true);
-    draft.nodes = removeMark
-      ? (draft.nodes ?? []).map((n) => (n.id === nodeId ? ({ id: nodeId, remove: true } as unknown as typeof n) : n))
-      : (draft.nodes ?? []).filter((n) => n.id !== nodeId);
-    dropFromZoneLists(draft.nodes, nodeId, undefined, opts.patchFile);
+    dropNodeEntry(draft, nodeId, opts.patchFile);
     const touches = (e: Edge) =>
       e.from.node === nodeId || e.to.node === nodeId ||
       e.from.node.startsWith(`@${nodeId}/`) || e.to.node.startsWith(`@${nodeId}/`);
@@ -133,7 +143,12 @@ export function removeNode(
 /** List fields may stay `{ append }` in an extending project's patch file (see `withEntries`). */
 export type InlineNodeUpdates = Partial<
   Pick<InlineNode, 'displayName' | 'description' | 'args' | 'position' | 'color'>
-> & { codeRefs?: Appendable<string>; notes?: Appendable<Note>; contains?: Appendable<string> };
+> & {
+  codeRefs?: Appendable<string>;
+  notes?: Appendable<Note>;
+  contains?: Appendable<string>;
+  jobs?: Appendable<NodeJob>;
+};
 
 export function updateNode(
   canvas: Canvas,
@@ -196,7 +211,7 @@ export function updateNodePosition(
 export type EdgeRef = Pick<Edge, 'from' | 'to'>;
 
 /** The key of the edge `ref` names: `edgeKeyOf` over its two ends. */
-export const edgeRefKey = (ref: EdgeRef): string => edgeKeyOf(ref.from.node, ref.from.port, ref.to.node, ref.to.port);
+export const edgeRefKey = (ref: EdgeRef): string => edgeKeyOf(ref.from, ref.to);
 
 const sameEdge = (ref: EdgeRef) => {
   const key = edgeRefKey(ref);
@@ -248,8 +263,8 @@ export function addEdge(
       const toNode = nodes.find((n) => n.id === edge.to.node);
 
       if (fromNode && hasNodeType(fromNode) && toNode && hasNodeType(toNode)) {
-        const fromDef = registry.resolve(fromNode.type);
-        const toDef = registry.resolve(toNode.type);
+        const fromDef = reachedDef(fromNode, edge.from, registry);
+        const toDef = reachedDef(toNode, edge.to, registry);
 
         if (fromDef && toDef) {
           const fromPortDef = (fromDef.spec.ports ?? []).find(

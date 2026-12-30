@@ -112,6 +112,10 @@ export type NodeDefMetadata = Omit<KnownKeys<z.infer<typeof NodeDefMetadata>>, '
 };
 
 export const NodeDefSpec = z.looseObject({
+  /** Job types a stack type's nodes may do, as unversioned namespace/name; the first is the default job. */
+  implements: z
+    .array(z.string().regex(/^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/, 'implements entries are namespace/name, without a version'))
+    .optional(),
   args: z.array(ArgDef).optional(),
   ports: z.array(PortDef).optional(),
   children: z.array(ChildConstraint).optional(),
@@ -119,6 +123,7 @@ export const NodeDefSpec = z.looseObject({
 });
 // KnownKeys only strips the top level, so nested object fields are re-typed explicitly.
 export type NodeDefSpec = Omit<KnownKeys<z.infer<typeof NodeDefSpec>>, 'args' | 'ports' | 'children' | 'ai'> & {
+  implements?: string[];
   args?: ArgDef[];
   ports?: PortDef[];
   children?: ChildConstraint[];

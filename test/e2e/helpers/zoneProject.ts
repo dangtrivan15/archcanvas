@@ -147,12 +147,18 @@ export async function openZones(page: Page, main = ZONES): Promise<void> {
 /**
  * Opens `local` (by default `LOCAL_ZONES`) on an in-memory filesystem (`window.__files__`), with `base`
  * (by default `BASE_ZONES`) injected as its base through the opener override, so no request reaches GitHub.
+ * `localFiles` are more of the project's own files (project-relative paths), such as its NodeDefs.
  */
-export async function openExtending(page: Page, local = LOCAL_ZONES, base = BASE_ZONES): Promise<void> {
+export async function openExtending(
+  page: Page,
+  local = LOCAL_ZONES,
+  base = BASE_ZONES,
+  localFiles: Record<string, string> = {},
+): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
   await page.evaluate(
-    async ([local, base]) => {
+    async ([local, base, localFiles]) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const w = window as any;
       const makeFs = (name: string, files: Map<string, string>) => ({
@@ -164,9 +170,11 @@ export async function openExtending(page: Page, local = LOCAL_ZONES, base = BASE
         },
         readFileBytes: async (p: string) => new TextEncoder().encode(files.get(p) ?? ''),
         writeFile: async (p: string, c: string) => { files.set(p, c); },
-        exists: async (p: string) => p === 'archcanvas' || files.has(p),
+        // A directory exists while a file is under it.
+        exists: async (p: string) => files.has(p) || [...files.keys()].some((k) => k.startsWith(p + '/')),
         mkdir: async () => {},
-        listFiles: async () => [...files.keys()],
+        listFiles: async (dir: string) =>
+          [...files.keys()].filter((k) => k.startsWith(dir + '/')).map((k) => k.slice(dir.length + 1)),
         listFilesRecursive: async () => [...files.keys()],
         listEntries: async (dir: string) =>
           [...files.keys()]
@@ -176,14 +184,14 @@ export async function openExtending(page: Page, local = LOCAL_ZONES, base = BASE
         deleteFile: async (p: string) => { files.delete(p); },
         getRootHandle: () => ({ name }),
       });
-      const files = new Map<string, string>([['archcanvas/main.yaml', local]]);
+      const files = new Map<string, string>([...Object.entries(localFiles), ['archcanvas/main.yaml', local]]);
       w.__files__ = files;
       const baseFs = makeFs('base', new Map<string, string>([['archcanvas/main.yaml', base]]));
       w.__archcanvas_baseStore__.getState().setOpenerOverride(async () => baseFs);
       const asSource = (f: { getName(): string }) => ({ kind: 'memory', fs: f, capabilities: { write: true, watch: true }, name: f.getName() });
       await w.__archcanvas_fileStore__.getState().openProject(asSource(makeFs('local', files)));
     },
-    [withMarker(local), base] as const,
+    [withMarker(local), base, localFiles] as const,
   );
   await expect(node(page, 'cache')).toBeVisible();
   await settle(page, ['core']);

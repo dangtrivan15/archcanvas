@@ -373,3 +373,11 @@ describe('NodeDef metadata', () => {
     expect((result.nodeDef.spec as Record<string, unknown>).futureSpec).toBe(42);
   });
 });
+
+describe('NodeDefSpec.implements', () => {
+  it('spec.implements takes unversioned namespace/name entries', () => {
+    expect(NodeDefSpec.safeParse({ implements: ['data/database', 'ai/vector-store'] }).success).toBe(true);
+    expect(NodeDefSpec.safeParse({ implements: ['data/database@1.0.0'] }).success).toBe(false);
+    expect(NodeDefSpec.safeParse({ implements: ['database'] }).success).toBe(false);
+  });
+});

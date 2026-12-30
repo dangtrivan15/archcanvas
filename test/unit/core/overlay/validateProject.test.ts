@@ -13,6 +13,7 @@ import { loadResolvedProject, type ProjectOpener } from '@/storage/extendsResolv
 import { buildProjectModel, validateProject, engineWarningId } from '@/core/overlay';
 import { fixtureOpener } from '../../../helpers/fixturePins';
 import { memorySource } from '@/platform/projectSource';
+import { stackRegistry } from '../../../helpers/stackTypes';
 import { createTestSession } from '../../../helpers/session';
 import type { Session } from '@/session';
 
@@ -29,11 +30,12 @@ async function validateView(
   open: ProjectOpener | null,
   nodeDefIssues?: { file: string; message: string }[],
   nodeDefWarnings?: { file: string; message: string }[],
+  reg = registry,
 ) {
   const view = await loadResolvedProject(fs, open);
-  const model = buildProjectModel(view, registry);
+  const model = buildProjectModel(view, reg);
   const result = await validateProject(model, {
-    registry,
+    registry: reg,
     links: { openProject: open, chain: view.chain, requireProjects: false },
     nodeDefIssues,
     nodeDefWarnings,
@@ -251,6 +253,17 @@ describe('replace-incompatible', () => {
     const p = mem({ core, ext: ext([{ id: 'db', type: 'integration/etl-pipeline' }]) });
     const r = await validateView(p.fs('ext'), p.open);
     expect(ids(r)).not.toContain('replace-incompatible');
+  });
+
+  it('judges a stack replacement by the type its end reaches', async () => {
+    const stack = (jobType: string) =>
+      ext([{ id: 'db', type: 'test-stack/server', jobs: [{ name: 'main', type: jobType, args: { engine: 'PostgreSQL' } }] }]);
+    const kept = mem({ core, ext: stack('data/database') });
+    const ok = await validateView(kept.fs('ext'), kept.open, undefined, undefined, stackRegistry());
+    expect(ids(ok)).not.toContain('replace-incompatible');
+    const lost = mem({ core, ext: stack('security/auth-provider') });
+    const bad = await validateView(lost.fs('ext'), lost.open, undefined, undefined, stackRegistry());
+    expect(bad.result.findings.filter((f) => f.ruleId === 'replace-incompatible')).toHaveLength(1);
   });
 
   it('skips a replacement whose new type is not in the registry (unknown-node-type reports it)', async () => {
@@ -976,5 +989,76 @@ describe('symlink-ignored', () => {
     fs.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'v1', project: { name: 'P' }, nodes: [] }) });
     const r = await validateView(fs, null);
     expect(ids(r)).not.toContain('symlink-ignored');
+  });
+});
+
+describe('job findings', () => {
+  const job = (type: string, name: string, extra: Record<string, unknown> = {}) => ({ type, name, ...extra });
+  const single = (nodes: unknown[], edges: unknown[] = []) =>
+    mem({ p: { 'main.yaml': { apiVersion: 'archcanvas/v1', project: { name: 'P' }, nodes, edges } } });
+  const find = async (nodes: unknown[], ruleId: string, edges: unknown[] = []) => {
+    const p = single(nodes, edges);
+    const r = await validateView(p.fs('p'), null, undefined, undefined, stackRegistry());
+    return r.result.findings.filter((f) => f.ruleId === ruleId);
+  };
+  const svc = { id: 'svc', type: 'compute/service' };
+  const two = {
+    id: 'pg',
+    type: 'test-stack/server',
+    jobs: [job('data/database', 'orders-db', { args: { engine: 'PostgreSQL' } }), job('ai/vector-store', 'embeddings', { args: { engine: 'pgvector' } })],
+  };
+
+  it('unknown-job-type', async () => {
+    const f = await find([{ id: 'pg', type: 'test-stack/server', jobs: [job('nope/missing', 'x')] }], 'unknown-job-type');
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ severity: 'warning', message: "Node 'pg' has a job 'x' of type 'nope/missing', which is not in the registry" });
+  });
+
+  it('job-type-not-allowed, not implemented and stack type', async () => {
+    const a = await find([{ id: 'pg', type: 'test-stack/server', jobs: [job('compute/service', 'api')] }], 'job-type-not-allowed');
+    expect(a[0]).toMatchObject({ severity: 'warning', message: "Node 'pg' has a job 'api' of type 'compute/service', which its type does not implement" });
+    const b = await find([{ id: 'r', type: 'test-stack/replica', jobs: [job('test-stack/server', 'srv')] }], 'job-type-not-allowed');
+    expect(b[0]).toMatchObject({
+      severity: 'warning',
+      message: "Node 'r' has a job 'srv' of type 'test-stack/server', which is a stack type; a job must be a type with no implements",
+    });
+  });
+
+  it('edge-job-missing', async () => {
+    const f = await find([svc, two], 'edge-job-missing', [{ from: { node: 'svc' }, to: { node: 'pg' } }]);
+    expect(f[0]).toMatchObject({ severity: 'warning', message: "Edge 'svc' -> 'pg' names no job, but node 'pg' does several jobs" });
+  });
+
+  it('edge-job-unknown', async () => {
+    const f = await find([svc, two], 'edge-job-unknown', [{ from: { node: 'svc' }, to: { node: 'pg', job: 'ghost' } }]);
+    expect(f[0]).toMatchObject({ severity: 'warning', message: "Edge 'svc' -> 'pg' names job 'ghost', which node 'pg' does not have" });
+  });
+
+  it('invalid-arg and unknown-port name the job', async () => {
+    const bad = { id: 'pg', type: 'test-stack/server', jobs: [job('data/database', 'orders-db', { args: { engine: 'PostgreSQL', colour: 'red' } })] };
+    const a = await find([bad], 'invalid-arg');
+    expect(a[0].message).toBe("Node 'pg' job 'orders-db' has an invalid argument 'colour': unknown argument");
+    const b = await find([svc, two], 'unknown-port', [{ from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings', port: 'replication-out' } }]);
+    expect(b[0].message).toBe("Node 'pg' job 'embeddings' uses a port 'replication-out' that its job type does not declare");
+  });
+
+  it('invalid-port-direction names the job', async () => {
+    const f = await find([svc, two], 'invalid-port-direction', [{ from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db', port: 'replication-out' } }]);
+    expect(f).toHaveLength(1);
+    expect(f[0].message).toBe("Port 'replication-out' on node 'pg' job 'orders-db' is used in the wrong direction (expected inbound)");
+  });
+
+  it('an extending project keeps an edge-job warning only for an arrow it patched', async () => {
+    const baseEdge = { from: { node: 'svc' }, to: { node: 'pg' } };
+    const core = { 'main.yaml': { apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes: [svc, two], edges: [baseEdge] } };
+    const ext = (edges?: unknown[]) => ({
+      'main.yaml': { apiVersion: 'archcanvas/v1', extends: 'core', projects: { core: { path: 'core' } }, ...(edges ? { edges } : {}) },
+    });
+    const patched = mem({ core, ext: ext([{ ...baseEdge, enforcedBy: [{ kind: 'mtls' }] }]) });
+    const r = await validateView(patched.fs('ext'), patched.open, undefined, undefined, stackRegistry());
+    expect(ids(r)).toContain('edge-job-missing');
+    const untouched = mem({ core, ext: ext() });
+    const q = await validateView(untouched.fs('ext'), untouched.open, undefined, undefined, stackRegistry());
+    expect(ids(q)).not.toContain('edge-job-missing');
   });
 });

@@ -320,6 +320,22 @@ describe('applyPatch edges', () => {
   });
 });
 
+describe('applyPatch edges that name jobs', () => {
+  it('a patch edge enriches the base edge with the same job only', () => {
+    const b = {
+      nodes: [node('svc'), node('pg')],
+      edges: [
+        { from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db' } },
+        { from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' } },
+      ],
+    } as Canvas;
+    const r = run({ edges: [{ from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings' }, label: 'search' }] }, b);
+    expect(r.issues).toEqual([]);
+    expect((r.canvas.edges![0] as any).label).toBeUndefined();
+    expect((r.canvas.edges![1] as any).label).toBe('search');
+  });
+});
+
 describe('applyPatch entities and root', () => {
   it('entities enrich, add, remove', () => {
     const r = run({ entities: [{ name: 'Order', description: 'new' }, { name: 'Cart', add: true }, { name: 'User', remove: true }] });
@@ -689,6 +705,20 @@ describe('per-entry path owners', () => {
     expect(p.rootPathFields.get('codeRefs')).toBe('core');
   });
 
+  it('an appended job is owned by the patching project', () => {
+    const base = { nodes: [{ id: 'pg', type: 'test-stack/server', jobs: [{ type: 'data/database', name: 'a' }] }] } as unknown as Canvas;
+    const prov = baseProvenance(base, 'core');
+    expect(prov.pathFields.get('pg')!.get('jobs')).toBe('core');
+    const r = applyPatch(
+      base,
+      { nodes: [{ id: 'pg', jobs: { append: [{ type: 'data/database', name: 'b' }] } }] } as unknown as PatchCanvas,
+      prov,
+      { project: 'self', file: 'f' },
+    );
+    expect(r.issues).toEqual([]);
+    expect(r.provenance.pathFields.get('pg')!.get('jobs')).toEqual(['core', 'self']);
+  });
+
   it('after an append, base entries keep their owners and appended entries are the patch project', () => {
     const base = b();
     const r = applyPatch(
@@ -774,5 +804,15 @@ describe('per-entry path owners', () => {
     expect(r.provenance.rootPathFields.has('codeRefs')).toBe(false);
     expect(r.provenance.entityPathFields.has('Order')).toBe(false);
     expect(r.provenance.entityPathFields.get('Cart')).toBe('cloud');
+  });
+});
+
+describe('{ append } on jobs', () => {
+  it("{ append } on jobs adds to the base node's jobs; a plain list replaces them", () => {
+    const base = { nodes: [{ id: 'pg', type: 'test-stack/server', jobs: [{ type: 'data/database', name: 'a' }] }] };
+    const appended = applyPatch(base, { nodes: [{ id: 'pg', jobs: { append: [{ type: 'ai/vector-store', name: 'b' }] } }] }, baseProvenance(base, 'core'), CTX);
+    expect((appended.canvas.nodes![0] as any).jobs!.map((j: any) => j.name)).toEqual(['a', 'b']);
+    const replaced = applyPatch(base, { nodes: [{ id: 'pg', jobs: [{ type: 'ai/vector-store', name: 'b' }] }] }, baseProvenance(base, 'core'), CTX);
+    expect((replaced.canvas.nodes![0] as any).jobs!.map((j: any) => j.name)).toEqual(['b']);
   });
 });

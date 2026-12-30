@@ -150,7 +150,9 @@ function checkCore(
         cmp(a.from, b.from) ||
         cmp(a.to, b.to) ||
         cmp(a.edge.from.port ?? '', b.edge.from.port ?? '') ||
-        cmp(a.edge.to.port ?? '', b.edge.to.port ?? ''),
+        cmp(a.edge.to.port ?? '', b.edge.to.port ?? '') ||
+        cmp(a.edge.from.job ?? '', b.edge.from.job ?? '') ||
+        cmp(a.edge.to.job ?? '', b.edge.to.job ?? ''),
     );
   for (const e of edges) {
     if (index.inFailedCanvas(e.from) || index.inFailedCanvas(e.to)) continue;
@@ -166,18 +168,16 @@ function checkCore(
       .ancestorsOrSelf(toZone)
       .find((z) => z.acceptsFrom !== undefined && (fromZone === undefined || !tree.admits(z.path, fromZone)));
     if (!rule) continue;
-    const fromPort = e.edge.from.port;
-    const toPort = e.edge.to.port;
     findings.push(
       integrityFinding(
         ACCESS_RULE_VIOLATED_ID,
         'error',
-        `${edgeLabelOf(e.from, fromPort, e.to, toPort)} enters zone '${rule.path}', which ${acceptsText(rule)}, from ${fromZone === undefined ? 'an unplaced node' : `zone '${fromZone}'`}`,
+        `${edgeLabelOf({ ...e.edge.from, node: e.from }, { ...e.edge.to, node: e.to })} enters zone '${rule.path}', which ${acceptsText(rule)}, from ${fromZone === undefined ? 'an unplaced node' : `zone '${fromZone}'`}`,
         {
           ...edgeLoc(e.canvas),
           canvasId: e.canvas,
           address: e.from,
-          edgeKey: edgeKeyOf(e.from, fromPort, e.to, toPort),
+          edgeKey: edgeKeyOf({ ...e.edge.from, node: e.from }, { ...e.edge.to, node: e.to }),
           suggestion: `Remove the edge, move a node into an admitted zone, or add the source zone to acceptsFrom on '${rule.path}'.`,
         },
       ),

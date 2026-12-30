@@ -114,7 +114,7 @@ describe('selectionEvent', () => {
 
     canvas().selectEdge(withPort);
     expect(selectionEvent(session)).toEqual({ type: 'selection', nodes: [], edges: ['main:web#out→main:gw'] });
-    expect(selectionEvent(session).edges).toEqual([edgeKeyOf('main:web', 'out', 'main:gw', undefined)]);
+    expect(selectionEvent(session).edges).toEqual([edgeKeyOf({ node: 'main:web', port: 'out' }, { node: 'main:gw' })]);
 
     canvas().selectEdge(plain);
     expect(selectionEvent(session).edges).toEqual(['main:gw→main:web']);
@@ -134,7 +134,7 @@ describe('selectionEvent', () => {
     fs.replaceAll(shop);
     const index = buildProjectIndex((await loadResolvedProject(fs, async () => fs)).project);
     const keyOf = (e: (typeof index.edges)[number]) =>
-      edgeKeyOf(e.from ?? formatAddress({ canvas: e.canvas, node: e.edge.from.node }), e.edge.from.port, e.to ?? formatAddress({ canvas: e.canvas, node: e.edge.to.node }), e.edge.to.port);
+      edgeKeyOf({ ...e.edge.from, node: e.from ?? formatAddress({ canvas: e.canvas, node: e.edge.from.node }) }, { ...e.edge.to, node: e.to ?? formatAddress({ canvas: e.canvas, node: e.edge.to.node }) });
     const onMain = index.edges.filter((e) => e.canvas === 'main');
     expect(onMain).toHaveLength(2 + 1 + unresolved.length);
     for (const e of onMain) {
@@ -152,8 +152,8 @@ describe('selectionEvent', () => {
 
   it('drops a selected edge key the shown canvas has no edge for', async () => {
     const session = await openShop();
-    const shown = edgeKeyOf('gw', undefined, 'web', undefined);
-    session.canvas.setState({ selectedEdgeKeys: new Set([edgeKeyOf('web', undefined, 'nope', undefined), shown]) });
+    const shown = edgeKeyOf({ node: 'gw' }, { node: 'web' });
+    session.canvas.setState({ selectedEdgeKeys: new Set([edgeKeyOf({ node: 'web' }, { node: 'nope' }), shown]) });
     expect(selectionEvent(session).edges).toEqual(['main:gw→main:web']);
   });
 });

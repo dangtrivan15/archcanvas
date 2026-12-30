@@ -1,5 +1,6 @@
 import type { NodeDef } from '@/types/nodeDefSchema';
 import type { RegistrySource } from '@/core/overlay';
+import { implementsOf } from '@/core/graph/jobs';
 import { openProject } from '../project';
 import type { CommandSpec } from '../run';
 
@@ -13,6 +14,8 @@ interface CatalogEntry {
   ports: { name: string; direction: string; protocols: string[]; description?: string }[];
   source: RegistrySource;
   ai?: { context?: string; reviewHints?: string[] };
+  implements?: string[];
+  implementedBy?: string[];
 }
 
 function toEntry(def: NodeDef, source: RegistrySource): CatalogEntry {
@@ -46,6 +49,8 @@ function toEntry(def: NodeDef, source: RegistrySource): CatalogEntry {
     };
     if (Object.keys(ai).length > 0) entry.ai = ai;
   }
+  const impl = implementsOf(def);
+  if (impl.length > 0) entry.implements = impl;
   return entry;
 }
 
@@ -59,7 +64,8 @@ function renderText(types: CatalogEntry[]): string {
       lines.push(ns);
       namespace = ns;
     }
-    lines.push(`${t.key}  ${t.version}  ${t.displayName}  [${t.source}]`);
+    const impl = t.implements ? `  implements: ${t.implements.join(', ')}` : '';
+    lines.push(`${t.key}  ${t.version}  ${t.displayName}  [${t.source}]${impl}`);
   }
   return lines.join('\n');
 }
@@ -78,6 +84,14 @@ export const catalogCommand: CommandSpec = {
         return toEntry(def, project.registrySources.get(key) ?? 'builtin');
       })
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const byJob = new Map<string, string[]>();
+    for (const t of types) {
+      for (const job of t.implements ?? []) byJob.set(job, [...(byJob.get(job) ?? []), t.key]);
+    }
+    for (const t of types) {
+      const stacks = byJob.get(t.key);
+      if (stacks) t.implementedBy = stacks;
+    }
     return { result: { types }, text: renderText(types), exitCode: 0 };
   },
 };

@@ -325,6 +325,78 @@ describe('checkIntegrity', () => {
   });
 });
 
+describe('checkIntegrity: jobs', () => {
+  const job = (name: string, extra: Record<string, unknown> = {}) => ({ type: 'data/database', name, ...extra });
+  const pg = (jobs: unknown[]) => node('pg', { type: 'test-stack/server', jobs });
+
+  it('two jobs with one name give job-name-duplicate (error)', async () => {
+    const { findings } = await run({ nodes: [pg([job('db'), job('db'), job('other')])] });
+    const dup = findings.filter((f) => f.ruleId === 'job-name-duplicate');
+    expect(dup).toHaveLength(1);
+    expect(dup[0]).toMatchObject({
+      severity: 'error',
+      message: "Node 'pg' has more than one job named 'db' in canvas 'main'",
+      address: 'main:pg',
+    });
+  });
+
+  it("a job's missing codeRef gives coderef-missing", async () => {
+    const { findings } = await run({ nodes: [pg([job('db', { codeRefs: ['src/gone.ts'] })])] });
+    const f = findings.filter((x) => x.ruleId === 'coderef-missing');
+    expect(f).toHaveLength(1);
+    expect(f[0].message).toBe("codeRef 'src/gone.ts' does not exist");
+  });
+
+  it("a job's outside-root codeRef gives coderef-outside-root", async () => {
+    const { findings } = await run({ nodes: [pg([job('db', { codeRefs: ['../x.ts'] })])] });
+    expect(findings.some((x) => x.ruleId === 'coderef-outside-root')).toBe(true);
+  });
+
+  /** The findings of a project extending a base whose main.yaml has `baseNodes`; `selfNodes` is the patch's. */
+  async function runExtending(baseNodes: unknown[], selfNodes: unknown[]) {
+    const ys = (d: Record<string, unknown>) => stringify(d);
+    const mem = (name: string, files: Record<string, string>) => {
+      const fs = new InMemoryFileSystem(name);
+      fs.seed(files);
+      return fs as FileSystem;
+    };
+    const base = mem('base', {
+      'archcanvas/main.yaml': ys({ apiVersion: 'v1', project: { name: 'Base' }, nodes: baseNodes }),
+      'src/db.ts': '',
+    });
+    const self = mem('self', {
+      'archcanvas/main.yaml': ys({ apiVersion: 'v1', extends: 'app', projects: { app: { path: 'base' } }, nodes: selfNodes }),
+    });
+    const view = await loadResolvedProject(self, async () => base);
+    expect(view.issues).toEqual([]);
+    const index = buildProjectIndex(view.project);
+    const { tree } = buildZoneTree(index, view.project.root.data);
+    return checkIntegrity(view, index, tree);
+  }
+
+  it('a patch that appends a job whose name the base uses gives job-name-duplicate in the extending project', async () => {
+    const findings = await runExtending(
+      [pg([job('db', { codeRefs: ['src/db.ts'] })])],
+      [{ id: 'pg', jobs: { append: [job('db')] } }],
+    );
+    expect(findings.filter((f) => f.ruleId === 'job-name-duplicate').map((f) => f.address)).toEqual(['main:pg']);
+    // The base's job codeRef exists only in the base folder and resolves from there.
+    expect(findings.filter((f) => f.ruleId === 'coderef-missing')).toEqual([]);
+  });
+
+  it("an extending project that only enriches a node is not charged with the base's duplicate job names", async () => {
+    const findings = await runExtending([pg([job('db'), job('db')])], [{ id: 'pg', displayName: 'PG' }]);
+    expect(findings.filter((f) => f.ruleId === 'job-name-duplicate')).toEqual([]);
+  });
+
+  it('a patch that replaces the jobs list, or adds a node, owns its duplicate names', async () => {
+    const replaced = await runExtending([pg([job('db')])], [{ id: 'pg', jobs: [job('db'), job('db')] }]);
+    expect(replaced.filter((f) => f.ruleId === 'job-name-duplicate').map((f) => f.address)).toEqual(['main:pg']);
+    const added = await runExtending([pg([job('db')])], [{ ...pg([job('db'), job('db')]), id: 'pg2', add: true }]);
+    expect(added.filter((f) => f.ruleId === 'job-name-duplicate').map((f) => f.address)).toEqual(['main:pg2']);
+  });
+});
+
 describe('checkIntegrity: nested zones', () => {
   // `inner` sits in `outer`, so its path is 'outer/inner' while its id is 'inner'.
   const nested = (inner: Record<string, unknown>) =>

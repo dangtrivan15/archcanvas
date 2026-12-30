@@ -18,13 +18,16 @@ vi.mock('@/store/frameWrites', () => ({
 
 import type { Session } from '@/session';
 import { createNodeFromType } from '@/lib/createNodeFromType';
+import { STACK_TYPE } from '../../helpers/stackTypes';
 
 const mockScreenToFlowPosition = vi.fn().mockReturnValue({ x: 100, y: 200 });
 
 const resolve = (type: string) =>
   type === 'compute/service'
-    ? { metadata: { displayName: 'Service', namespace: 'compute', name: 'service' } }
-    : undefined;
+    ? { metadata: { displayName: 'Service', namespace: 'compute', name: 'service' }, spec: {} }
+    : type === 'test-stack/server'
+      ? STACK_TYPE
+      : undefined;
 
 // A minimal session: only what createNodeFromType reads.
 function makeSession(withView: boolean): Session {
@@ -105,5 +108,17 @@ describe('createNodeFromType', () => {
     partial.view.canvasElement = null;
     createNodeFromType(partial, '__root__', 'compute/service');
     expect(mockCreate.mock.calls[0][2][0].position).toEqual({ x: 0, y: 0 });
+  });
+
+  it('a stack type is created with its default job', () => {
+    createNodeFromType(session, '__root__', 'test-stack/server');
+    const node = mockCreate.mock.calls[0][2][0];
+    expect(node.jobs).toEqual([{ type: 'data/database', name: 'database' }]);
+  });
+
+  it('a type without implements is created without jobs', () => {
+    createNodeFromType(session, '__root__', 'compute/service');
+    const node = mockCreate.mock.calls[0][2][0];
+    expect('jobs' in node).toBe(false);
   });
 });

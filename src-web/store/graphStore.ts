@@ -3,6 +3,8 @@ import { produceWithPatches } from 'immer';
 import type { Node, Edge, Entity, Position } from '@/types';
 import { isFlatYamlName } from '@/core/refName';
 import type { EngineResult } from '@/core/graph/types';
+import { applyJobEdit, type JobEdit } from '@/core/graph/jobEdits';
+import { NO_TYPES } from '@/core/graph/jobs';
 import type { InlineNodeUpdates, EdgeRef, EdgeUpdates, EntityUpdates } from '@/core/graph/engine';
 import {
   addNode as engineAddNode,
@@ -18,6 +20,7 @@ import {
 } from '@/core/graph/engine';
 import {
   patchAddEdge,
+  patchJobEdit,
   patchCheckNewEntity,
   patchCheckNewId,
   patchRemoveEdge,
@@ -49,6 +52,8 @@ export interface GraphStoreState {
    */
   setMembership(canvasId: string, changes: readonly MembershipChange[], positions: ReadonlyMap<string, Point>): EngineResult;
   addEdge(canvasId: string, edge: Edge): EngineResult;
+  /** Merges, moves, splits or renames jobs, as one undo step. */
+  editJobs(canvasId: string, edit: JobEdit): EngineResult;
   removeEdge(canvasId: string, ref: EdgeRef): EngineResult;
   updateEdge(canvasId: string, ref: EdgeRef, updates: EdgeUpdates): EngineResult;
   addEntity(canvasId: string, entity: Entity): EngineResult;
@@ -270,6 +275,16 @@ function isBaseOwned(session: Session, canvasId: string, nodeId: string): boolea
 }
 
 /**
+ * The refusal any job edit naming `nodeIds` on `canvasId` meets when the base owns one of them: a base node's jobs
+ * are the base's, whatever name the edit gives. Undefined when this project owns them all. A job gesture checks it
+ * before asking for a name, so it never asks for an edit that can't be made.
+ */
+export function baseJobsRefusal(session: Session, canvasId: string, nodeIds: readonly string[]): EngineResult | undefined {
+  const nodeId = nodeIds.find((id) => isBaseOwned(session, canvasId, id));
+  return nodeId === undefined ? undefined : { ok: false, error: { code: 'BASE_NODE_JOBS', nodeId } };
+}
+
+/**
  * Each zone `changes` touches with the list it ends up with, in first-touched order.
  * Lists start from `view`'s; in change order a node leaves `from` and joins `to` unless
  * already listed. A zone that loses its last member keeps `contains: []`, so it stays a zone.
@@ -484,6 +499,14 @@ export function createGraphStore(session: Session): StoreApi<GraphStoreState> {
       if (target.error) return target.error;
       const stamped = created(session, canvasId, edge);
       const result = target.ctx ? patchAddEdge(target.ctx, stamped) : engineAddEdge(target.data, stamped, getRegistry(session));
+      return applyResult(session, canvasId, result);
+    },
+
+    editJobs(canvasId, edit) {
+      const target = resolveEdit(session, canvasId, (ctx) => failure(patchJobEdit(ctx, edit)));
+      if (target.error) return target.error;
+      const registry = getRegistry(session) ?? NO_TYPES;
+      const result = target.ctx ? patchJobEdit(target.ctx, edit) : applyJobEdit(target.data, edit, registry);
       return applyResult(session, canvasId, result);
     },
 

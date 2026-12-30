@@ -49,6 +49,12 @@
   box-shadow: 0 0 0 2px var(--color-node-selected-ring);
 }
 
+/* The node a dragged box would become a job of. An outline, so no shape's clipped layers hide it. */
+.arch-node[data-drop-target="true"] {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 4px;
+}
+
 .arch-node.ref-node {
   --_node-bg: var(--color-node-ref-bg);
   --_node-border: var(--color-node-ref-border);
@@ -197,6 +203,9 @@
     .node-shape-diamond) > .arch-node-header::before,
 :is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
     .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond) > .arch-node-own .arch-node-header::before,
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
     .node-shape-diamond)::after {
   content: '';
   position: absolute;
@@ -215,10 +224,15 @@
 
 /* Band layer. A node has only two pseudo-elements of its own, so the header
    lends one. The header is not positioned, so this layer is placed against the
-   node box, and the header's overflow: hidden doesn't clip it. */
+   node box, and the header's overflow: hidden doesn't clip it. On a node with
+   several jobs the header sits in the node's own section, which is not
+   positioned either. */
 :is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
     .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
-    .node-shape-diamond) > .arch-node-header::before {
+    .node-shape-diamond) > .arch-node-header::before,
+:is(.node-shape-hexagon, .node-shape-parallelogram, .node-shape-trapezoid,
+    .node-shape-octagon, .node-shape-pentagon, .node-shape-arrow-right, .node-shape-custom,
+    .node-shape-diamond) > .arch-node-own .arch-node-header::before {
   inset: var(--_shape-stroke);
   background-color: var(--_shape-band-bg);
   transition: background-color 150ms ease;
@@ -415,7 +429,8 @@
 /* The tip meets at half the node's height, so on a taller node it slopes in further at the
    title's height: the title keeps 12px more room on that side. A node with badges gives its
    title more room than this, through the more specific badge rule further down. */
-.node-shape-arrow-right > .arch-node-header {
+.node-shape-arrow-right > .arch-node-header,
+.node-shape-arrow-right > .arch-node-own .arch-node-header {
   padding-right: 12px;
 }
 
@@ -555,7 +570,8 @@
   .arch-node,
   .arch-node::before,
   .node-shape-container,
-  .arch-node > .arch-node-header::before {
+  .arch-node > .arch-node-header::before,
+  .arch-node > .arch-node-own .arch-node-header::before {
     transition: none;
   }
 }
@@ -723,7 +739,8 @@
 .node-shape-octagon,
 .node-shape-arrow-right { --badge-right: 38px; }
 
-.arch-node.has-badges > .arch-node-header {
+.arch-node.has-badges > .arch-node-header,
+.arch-node.has-badges > .arch-node-own .arch-node-header {
   padding-right: max(0px, calc(var(--badge-right) + 18px + 6px - var(--pad-right)));
 }
 
@@ -732,7 +749,8 @@
    3px between), so the open icons never meet the title. Its node padding is 28px
    a side. */
 .node-shape-diamond { --pad-right: 28px; }
-.node-shape-diamond.has-badges > .arch-node-header {
+.node-shape-diamond.has-badges > .arch-node-header,
+.node-shape-diamond.has-badges > .arch-node-own .arch-node-header {
   padding-inline: max(0px, calc(
     var(--badge-right) + 21px * var(--badge-count) - 3px + 6px - var(--pad-right)
   ));
@@ -740,7 +758,8 @@
 
 /* The badge outline centres its title in the node too: room for every icon, on the
    right as before. */
-.node-shape-badge.has-badges > .arch-node-header {
+.node-shape-badge.has-badges > .arch-node-header,
+.node-shape-badge.has-badges > .arch-node-own .arch-node-header {
   padding-right: max(0px, calc(
     var(--badge-right) + 21px * var(--badge-count) - 3px + 6px - var(--pad-right)
   ));
@@ -981,4 +1000,51 @@
   color: var(--color-warning-foreground);
   background-color: var(--color-diff-modified-bg);
   border: 1px solid var(--color-diff-modified-border);
+}
+
+/* A node with several jobs: its own section (header, type, key args) above the bands. The type's
+   own handles are spaced over a box laid on the section, full-bleed like a band, so they sit on the
+   node's edges beside the section, clear of the bands' handles. The section is not positioned, so
+   the header still lends the clip-path shapes their band layer, placed against the node box. */
+.arch-node-own {
+  display: grid;
+}
+
+.arch-node-own > * {
+  grid-area: 1 / 1;
+}
+
+.arch-node-own-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Only its handles take the pointer: the section under it is the node's, to select and drag. */
+.arch-node-own-ports {
+  position: relative;
+  margin: 0 -12px;
+  pointer-events: none;
+}
+
+/* A node with several jobs: one band per job, full-bleed so its handles sit on the node's edges. */
+.arch-node-job-group {
+  position: relative;
+  margin: 0 -12px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--_node-border);
+  min-height: 24px;
+}
+
+.arch-node-job-label {
+  font-size: calc(0.625rem * var(--node-text-scale, 1));
+  color: var(--color-muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A label that drags its job off the node. */
+.arch-node-job-label[data-draggable="true"] {
+  cursor: grab;
 }

@@ -7,6 +7,7 @@ import {
   Entity,
   Edge,
   InlineNode,
+  EdgeEndpoint,
   Node,
   Canvas,
   RootCanvas,
@@ -595,5 +596,27 @@ describe('Appendable helpers', () => {
     expect(withEntries(['a'], ['a', 'b'])).toEqual(['a', 'b']);
     expect(withEntries(undefined, ['a'])).toEqual(['a']);
     expect(withEntries(null, ['a'])).toEqual(['a']);
+  });
+});
+
+describe('jobs on nodes and edge ends', () => {
+  it('an inline node keeps its jobs and their content fields', () => {
+    const job = { type: 'data/database', name: 'orders-db', displayName: 'Orders DB', description: 'Orders',
+      args: { replicas: 1 }, notes: [{ author: 'a', content: 'c' }], codeRefs: ['db/orders/'] };
+    const r = InlineNode.safeParse({ id: 'pg-main', type: 'test-stack/server', jobs: [job] });
+    expect(r.success && r.data.jobs).toEqual([job]);
+  });
+  it.each(['Orders', '1db', 'orders_db', ''])('job name %j is rejected', (name) => {
+    const r = InlineNode.safeParse({ id: 'pg', type: 'test-stack/server', jobs: [{ type: 'data/database', name }] });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues[0].message).toContain('Job name');
+  });
+  it('an edge end keeps its job', () => {
+    expect(EdgeEndpoint.parse({ node: 'pg', job: 'orders-db', port: 'query-in' }))
+      .toEqual({ node: 'pg', job: 'orders-db', port: 'query-in' });
+  });
+  it('a patch node takes jobs as a list or { append }', () => {
+    expect(PatchCanvas.safeParse({ nodes: [{ id: 'pg', jobs: { append: [{ type: 'data/database', name: 'a' }] } }] }).success).toBe(true);
+    expect(PatchCanvas.safeParse({ nodes: [{ id: 'pg', jobs: [{ type: 'data/database', name: 'a' }] }] }).success).toBe(true);
   });
 });

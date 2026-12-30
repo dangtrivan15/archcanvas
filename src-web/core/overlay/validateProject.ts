@@ -11,6 +11,7 @@ import { validateArchitecture, SEVERITY_ORDER, emptySummary } from '@/core/valid
 import { trustCrossingFindings } from '@/core/validation/trustCrossingRule';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { Severity, Summary, ValidationFinding } from '@/core/validation/types';
+import { reachedDef } from '@/core/graph/jobs';
 import { canvasNameOf, formatAddress, edgeKeyOf } from './address';
 import { buildProjectIndex, type ProjectIndex } from './projectIndex';
 import { buildZoneTree, type ZoneTree } from './zones';
@@ -67,6 +68,10 @@ export function engineWarningId(code: EngineWarning['code']): string {
     case 'INVALID_PORT_DIRECTION': return 'invalid-port-direction';
     case 'ENTITY_UNREFERENCED': return 'entity-unreferenced';
     case 'VERSION_MISMATCH': return 'version-mismatch';
+    case 'UNKNOWN_JOB_TYPE': return 'unknown-job-type';
+    case 'JOB_TYPE_NOT_ALLOWED': return 'job-type-not-allowed';
+    case 'EDGE_JOB_MISSING': return 'edge-job-missing';
+    case 'EDGE_JOB_UNKNOWN': return 'edge-job-unknown';
   }
 }
 
@@ -75,15 +80,25 @@ function engineWarningMessage(w: EngineWarning): string {
     case 'UNKNOWN_NODE_TYPE':
       return `Node type '${w.type}' is not in the registry`;
     case 'INVALID_ARG':
-      return `Node '${w.nodeId}' has an invalid argument '${w.arg}': ${w.reason}`;
+      return `Node '${w.nodeId}'${w.job ? ` job '${w.job}'` : ''} has an invalid argument '${w.arg}': ${w.reason}`;
     case 'UNKNOWN_PORT':
-      return `Node '${w.nodeId}' uses a port '${w.port}' that its type does not declare`;
+      return `Node '${w.nodeId}'${w.job ? ` job '${w.job}'` : ''} uses a port '${w.port}' that its ${w.job ? 'job type' : 'type'} does not declare`;
     case 'INVALID_PORT_DIRECTION':
-      return `Port '${w.port}' on node '${w.nodeId}' is used in the wrong direction (expected ${w.expected})`;
+      return `Port '${w.port}' on node '${w.nodeId}'${w.job ? ` job '${w.job}'` : ''} is used in the wrong direction (expected ${w.expected})`;
     case 'ENTITY_UNREFERENCED':
       return `Entity '${w.name}' is not referenced by any node`;
     case 'VERSION_MISMATCH':
       return `Node '${w.nodeId}' requires ${w.type} ${w.constraint}, but the registry has ${w.actual}`;
+    case 'UNKNOWN_JOB_TYPE':
+      return `Node '${w.nodeId}' has a job '${w.job}' of type '${w.type}', which is not in the registry`;
+    case 'JOB_TYPE_NOT_ALLOWED':
+      return w.reason === 'stack-type'
+        ? `Node '${w.nodeId}' has a job '${w.job}' of type '${w.type}', which is a stack type; a job must be a type with no implements`
+        : `Node '${w.nodeId}' has a job '${w.job}' of type '${w.type}', which its type does not implement`;
+    case 'EDGE_JOB_MISSING':
+      return `Edge '${w.from}' -> '${w.to}' names no job, but node '${w.nodeId}' does several jobs`;
+    case 'EDGE_JOB_UNKNOWN':
+      return `Edge '${w.from}' -> '${w.to}' names job '${w.job}', which node '${w.nodeId}' does not have`;
   }
 }
 
@@ -210,7 +225,7 @@ export async function validateProject(
 
     /** Edges self wrote or changed; engine warnings and cycles that come from them are self's. */
     const mineEdges = (canvas.edges ?? []).filter(
-      (e) => !extending || selfTouched(prov?.edges.get(edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port)), self),
+      (e) => !extending || selfTouched(prov?.edges.get(edgeKeyOf(e.from, e.to)), self),
     );
     const mineEnds = new Set(mineEdges.flatMap((e) => [`${e.from.node}#${e.from.port ?? ''}`, `${e.to.node}#${e.to.port ?? ''}`]));
 
@@ -238,7 +253,10 @@ export async function validateProject(
           ? selfTypes.has(w.type)
           : w.code === 'ENTITY_UNREFERENCED'
             ? selfTouched(prov?.entities.get(w.name), self)
-            : mine(nodeId) || (edgeEnd && mineEnds.has(`${nodeId}#${w.port}`)));
+            : mine(nodeId) ||
+              (edgeEnd && mineEnds.has(`${nodeId}#${w.port}`)) ||
+              ((w.code === 'EDGE_JOB_MISSING' || w.code === 'EDGE_JOB_UNKNOWN') &&
+                mineEdges.some((e) => e.from.node === w.from && e.to.node === w.to)));
       if (!keep) continue;
       all.push(
         integrityFinding(engineWarningId(w.code), 'warning', engineWarningMessage(w), {
@@ -320,7 +338,9 @@ function replaceIncompatible(model: ProjectModel, registry: NodeDefRegistry): Va
         if (edge.protocol === undefined) continue;
         for (const [end, direction] of [[edge.from, 'outbound'], [edge.to, 'inbound']] as const) {
           if (end.node !== node.id) continue;
-          if (accepts(oldDef, direction, edge.protocol) && !accepts(newDef, direction, edge.protocol)) {
+          const reached = reachedDef(node, end, registry);
+          if (!reached) continue;
+          if (accepts(oldDef, direction, edge.protocol) && !accepts(reached, direction, edge.protocol)) {
             lost.add(`${direction} ${edge.protocol}`);
           }
         }

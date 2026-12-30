@@ -302,8 +302,8 @@ describe('reloads', () => {
 
   it('keeps the selected nodes and edges the shown canvas still has, and drops the rest', async () => {
     await controller.open(props(handed(shop())));
-    const kept = edgeKeyOf('web', undefined, 'db', undefined);
-    const gone = edgeKeyOf('web', undefined, 'cache', undefined);
+    const kept = edgeKeyOf({ node: 'web' }, { node: 'db' });
+    const gone = edgeKeyOf({ node: 'web' }, { node: 'cache' });
     session.canvas.setState({ selectedNodeIds: new Set(['web', 'cache']), selectedEdgeKeys: new Set([kept, gone]) });
 
     controller.setFiles(handed({ ...shop(), [M]: main([svc('web'), svc('db'), { id: 'orders', ref: 'orders.yaml' }], [edge('web', 'db')]) }));

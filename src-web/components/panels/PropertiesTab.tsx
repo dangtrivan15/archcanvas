@@ -1,16 +1,14 @@
 import type { InlineNode } from '@/types';
-import type { ArgDef, NodeDef } from '@/types/nodeDefSchema';
+import type { NodeDef } from '@/types/nodeDefSchema';
 import type { PropertyValue } from '@/types/schema';
 import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
 import { refusalText } from './refusalText';
 import { useSession } from '@/session';
-import { Checkbox } from '@/components/ui/checkbox';
 import { useProjectWritable } from '@/store/editGate';
 import { ReadOnlyValue } from './ReadOnlyValue';
+import { ArgsForm, controlClass } from './ArgsForm';
+import { JobsSection } from './JobsSection';
 
-// Border, placeholder and focus ring come from the form-control base style in index.css.
-const controlClass = 'rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground';
 
 interface Props {
   node: InlineNode;
@@ -33,6 +31,9 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
     });
     setRefusal(refusalText(result));
   };
+
+  // A node's jobs resolve their own types, so they show whether or not the node's type does.
+  const jobs = (node.jobs?.length ?? 0) > 0 && <JobsSection node={node} canvasId={canvasId} />;
 
   // If no NodeDef, show raw key-value editor
   if (!nodeDef) {
@@ -58,6 +59,7 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
             )}
           </div>
         ))}
+        {jobs}
       </div>
     );
   }
@@ -72,97 +74,11 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
           {refusal}
         </p>
       )}
-      {specArgs.map((arg) => (
-        <div key={arg.name} className="text-xs">
-          <label className="block font-medium text-foreground mb-0.5">
-            {arg.name}
-            {arg.required ? <span className="text-destructive ml-0.5">*</span> : ''}
-          </label>
-          {writable ? (
-            renderArgInput(arg, args[arg.name], (val) => updateArg(arg.name, val))
-          ) : (
-            <ReadOnlyValue value={args[arg.name] ?? arg.default} />
-          )}
-          {arg.description && (
-            <p className="text-muted-foreground mt-0.5">{arg.description}</p>
-          )}
-        </div>
-      ))}
+      <ArgsForm specArgs={specArgs} args={args} writable={writable} onChange={updateArg} />
       {specArgs.length === 0 && (
         <p className="text-xs text-muted-foreground">No configurable properties</p>
       )}
+      {jobs}
     </div>
   );
-}
-
-function renderArgInput(
-  arg: ArgDef,
-  value: PropertyValue | undefined,
-  onChange: (val: PropertyValue) => void,
-) {
-  const inputClass = `w-full ${controlClass}`;
-
-  switch (arg.type) {
-    case 'boolean':
-      return (
-        <Checkbox
-          checked={Boolean(value ?? arg.default ?? false)}
-          onCheckedChange={(checked) => onChange(Boolean(checked))}
-          className="mt-0.5"
-        />
-      );
-
-    case 'number':
-      return (
-        <input
-          type="number"
-          value={String(value ?? arg.default ?? '')}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className={inputClass}
-        />
-      );
-
-    case 'enum':
-      return (
-        <div className="relative">
-          <select
-            value={String(value ?? arg.default ?? '')}
-            onChange={(e) => onChange(e.target.value)}
-            className={`${inputClass} appearance-none pr-6`}
-          >
-            {(arg.options ?? []).map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            aria-hidden
-            className="pointer-events-none absolute right-1.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-        </div>
-      );
-
-    case 'duration':
-      return (
-        <input
-          type="text"
-          value={String(value ?? arg.default ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="e.g. 30s, 5m, 1h"
-          className={inputClass}
-        />
-      );
-
-    case 'string':
-    default:
-      return (
-        <input
-          type="text"
-          value={String(value ?? arg.default ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-          className={inputClass}
-        />
-      );
-  }
 }

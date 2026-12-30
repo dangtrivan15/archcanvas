@@ -11,6 +11,8 @@ import {
   registryWith,
   makeMockRegistry,
 } from './helpers';
+import { stackRegistry } from '../../helpers/stackTypes';
+import type { NodeJob } from '@/types';
 
 // --- validateNode ---
 
@@ -310,5 +312,108 @@ describe('typeless patch entries', () => {
     const registry = registryWith(['compute/service', serviceNodeDef]);
     const canvas = makeCanvas({ nodes: [makeNode({ id: 'a', args: { runtime: 'go' } }), typeless] });
     expect(validateCanvas(canvas, registry)).toEqual([]);
+  });
+});
+
+// --- jobs ---
+
+describe('jobs', () => {
+  const reg = stackRegistry();
+  const job = (type: string, name: string, args?: Record<string, string>): NodeJob => ({ type, name, ...(args ? { args } : {}) });
+  const stack = (jobs: NodeJob[]): Node => ({ id: 'pg', type: 'test-stack/server', jobs });
+  const twoJobs = stack([
+    job('data/database', 'orders-db', { engine: 'PostgreSQL' }),
+    job('ai/vector-store', 'embeddings', { engine: 'pgvector' }),
+  ]);
+  const canvasOf = (...nodes: Node[]) => makeCanvas({ nodes: [...nodes, makeNode({ id: 'svc' })] });
+
+  it('a job of a type the node type does not implement gives JOB_TYPE_NOT_ALLOWED', () => {
+    const w = validateNode(stack([job('compute/service', 'api')]), reg);
+    expect(w).toContainEqual({ code: 'JOB_TYPE_NOT_ALLOWED', nodeId: 'pg', job: 'api', type: 'compute/service', reason: 'not-implemented' });
+  });
+
+  it('any job on a type with no implements is not allowed', () => {
+    const w = validateNode(makeNode({ id: 'svc', jobs: [job('data/database', 'db', { engine: 'PostgreSQL' })] }), reg);
+    expect(w).toEqual([{ code: 'JOB_TYPE_NOT_ALLOWED', nodeId: 'svc', job: 'db', type: 'data/database', reason: 'not-implemented' }]);
+  });
+
+  it('a job whose type is a stack is not allowed (stack-type)', () => {
+    const w = validateNode({ id: 'r', type: 'test-stack/replica', jobs: [job('test-stack/server', 'srv')] }, reg);
+    expect(w).toEqual([{ code: 'JOB_TYPE_NOT_ALLOWED', nodeId: 'r', job: 'srv', type: 'test-stack/server', reason: 'stack-type' }]);
+  });
+
+  it('an unresolvable job type gives UNKNOWN_JOB_TYPE', () => {
+    const w = validateNode(stack([job('nope/missing', 'x')]), reg);
+    expect(w).toEqual([{ code: 'UNKNOWN_JOB_TYPE', nodeId: 'pg', job: 'x', type: 'nope/missing' }]);
+  });
+
+  it('valid jobs give no warnings', () => {
+    expect(validateNode(twoJobs, reg)).toEqual([]);
+  });
+
+  it("a job's args are checked against its type, naming the job", () => {
+    const w = validateNode(stack([job('data/database', 'orders-db', { engine: 'PostgreSQL', colour: 'red' })]), reg);
+    expect(w).toContainEqual({ code: 'INVALID_ARG', nodeId: 'pg', job: 'orders-db', arg: 'colour', reason: 'unknown argument' });
+  });
+
+  it('a job missing a required arg and a bad enum value are reported with the job', () => {
+    const w = validateNode(stack([job('data/database', 'a'), job('ai/vector-store', 'b', { engine: 'Nope' })]), reg);
+    expect(w).toContainEqual({ code: 'INVALID_ARG', nodeId: 'pg', job: 'a', arg: 'engine', reason: 'required argument missing' });
+    expect(w).toContainEqual(expect.objectContaining({ code: 'INVALID_ARG', job: 'b', arg: 'engine' }));
+  });
+
+  it('an arrow with no job on a node with two jobs gives EDGE_JOB_MISSING; an own-port arrow does not', () => {
+    const canvas = canvasOf(twoJobs);
+    const bare = makeEdge({ from: { node: 'svc' }, to: { node: 'pg' } });
+    expect(validateEdge(bare, canvas, reg)).toEqual([{ code: 'EDGE_JOB_MISSING', nodeId: 'pg', from: 'svc', to: 'pg' }]);
+    const own = makeEdge({ from: { node: 'pg', port: 'backup-out' }, to: { node: 'svc' } });
+    expect(validateEdge(own, canvas, reg)).toEqual([]);
+  });
+
+  it('an arrow naming a job the node lacks gives EDGE_JOB_UNKNOWN, also on a node without jobs and on a ref node', () => {
+    const canvas = canvasOf(twoJobs, makeRefNode({ id: 'rn' }));
+    const on = (node: string) => validateEdge(makeEdge({ from: { node: 'svc' }, to: { node, job: 'ghost' } }), canvas, reg);
+    expect(on('pg')).toEqual([{ code: 'EDGE_JOB_UNKNOWN', nodeId: 'pg', job: 'ghost', from: 'svc', to: 'pg' }]);
+    expect(on('svc')).toEqual([{ code: 'EDGE_JOB_UNKNOWN', nodeId: 'svc', job: 'ghost', from: 'svc', to: 'svc' }]);
+    expect(on('rn')).toEqual([{ code: 'EDGE_JOB_UNKNOWN', nodeId: 'rn', job: 'ghost', from: 'svc', to: 'rn' }]);
+  });
+
+  it('an arrow that names no job, or a job the node lacks, gets only the job warning, not a port one', () => {
+    const canvas = canvasOf(twoJobs);
+    const missing = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', port: 'query-in' } });
+    expect(validateEdge(missing, canvas, reg)).toEqual([{ code: 'EDGE_JOB_MISSING', nodeId: 'pg', from: 'svc', to: 'pg' }]);
+    const unknown = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', job: 'ghost', port: 'query-in' } });
+    expect(validateEdge(unknown, canvas, reg)).toEqual([{ code: 'EDGE_JOB_UNKNOWN', nodeId: 'pg', job: 'ghost', from: 'svc', to: 'pg' }]);
+  });
+
+  it('an arrow naming an existing job gives no warning', () => {
+    const e = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db', port: 'query-in' } });
+    expect(validateEdge(e, canvasOf(twoJobs), reg)).toEqual([]);
+  });
+
+  it('a port is checked against the job the arrow reaches', () => {
+    const e = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings', port: 'replication-out' } });
+    expect(validateEdge(e, canvasOf(twoJobs), reg)).toEqual([
+      { code: 'UNKNOWN_PORT', nodeId: 'pg', job: 'embeddings', port: 'replication-out' },
+    ]);
+    const wrongDir = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db', port: 'replication-out' } });
+    expect(validateEdge(wrongDir, canvasOf(twoJobs), reg)).toEqual([
+      { code: 'INVALID_PORT_DIRECTION', nodeId: 'pg', job: 'orders-db', port: 'replication-out', expected: 'inbound' },
+    ]);
+  });
+
+  it('a one-job node takes a port of its job without a job on the arrow', () => {
+    const one = stack([job('data/database', 'orders-db', { engine: 'PostgreSQL' })]);
+    const e = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', port: 'query-in' } });
+    expect(validateEdge(e, canvasOf(one), reg)).toEqual([]);
+  });
+
+  it('validateCanvas dedupes job warnings by their fields', () => {
+    const canvas = canvasOf(twoJobs);
+    canvas.edges = [
+      makeEdge({ from: { node: 'svc' }, to: { node: 'pg' } }),
+      makeEdge({ from: { node: 'svc', port: 'http-out' }, to: { node: 'pg' } }),
+    ];
+    expect(validateCanvas(canvas, reg).filter((w) => w.code === 'EDGE_JOB_MISSING')).toHaveLength(1);
   });
 });

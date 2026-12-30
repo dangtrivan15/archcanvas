@@ -2,6 +2,7 @@ import type { NodeDefRegistry } from '@/core/registry/core';
 import type { EnforcedBy } from '@/types';
 import { integrityFinding } from '@/core/validation/integrityFinding';
 import type { ValidationFinding } from '@/core/validation/types';
+import { endReach } from '@/core/graph/jobs';
 import { edgeKeyOf, edgeLabelOf } from './address';
 import type { Placement } from './placement';
 import type { IndexedEdge, ProjectIndex } from './projectIndex';
@@ -10,7 +11,7 @@ import type { ZoneTree } from './zones';
 export type EnforcementSource =
   | { source: 'zone'; zone: string; kind: string; description?: string; decision?: string; node?: string }
   | { source: 'edge'; kind: string; description?: string; decision?: string; node?: string }
-  | { source: 'node'; node: string; type: string; kind: 'trust-enforcer' };
+  | { source: 'node'; node: string; type: string; job?: string; kind: 'trust-enforcer' };
 
 export interface Crossing {
   canvas: string;
@@ -20,6 +21,8 @@ export interface Crossing {
   to: string;
   fromPort?: string;
   toPort?: string;
+  fromJob?: string;
+  toJob?: string;
   protocol?: string;
   label?: string;
   /** Present only when the edge is marked `callback: true`. */
@@ -145,10 +148,17 @@ export function deriveCrossings(
     for (const e of ie.edge.enforcedBy ?? []) enforcedBy.push({ source: 'edge', ...entryFields(e) });
 
     const target = index.nodes.get(ie.to)?.node;
-    if (target && !('ref' in target) && target.type) {
-      const tags = registry.resolve(target.type)?.metadata.tags ?? [];
+    const reach = target && !('ref' in target) ? endReach(target, ie.edge.to, registry) : undefined;
+    if (reach) {
+      const tags = registry.resolve(reach.type)?.metadata.tags ?? [];
       if (tags.includes(TRUST_ENFORCER_TAG)) {
-        enforcedBy.push({ source: 'node', node: ie.to, type: target.type, kind: TRUST_ENFORCER_TAG });
+        enforcedBy.push({
+          source: 'node',
+          node: ie.to,
+          type: reach.kind === 'job' ? reach.job.type : (target as { type: string }).type,
+          ...(reach.kind === 'job' ? { job: reach.job.name } : {}),
+          kind: TRUST_ENFORCER_TAG,
+        });
       }
     }
 
@@ -158,6 +168,8 @@ export function deriveCrossings(
     if (fromZone !== undefined) c.fromZone = fromZone;
     if (fromPort !== undefined) c.fromPort = fromPort;
     if (toPort !== undefined) c.toPort = toPort;
+    if (ie.edge.from.job !== undefined) c.fromJob = ie.edge.from.job;
+    if (ie.edge.to.job !== undefined) c.toJob = ie.edge.to.job;
     if (ie.edge.protocol !== undefined) c.protocol = ie.edge.protocol;
     if (ie.edge.label !== undefined) c.label = ie.edge.label;
     if (ie.edge.callback === true) c.callback = true;
@@ -168,7 +180,7 @@ export function deriveCrossings(
   }
 
   crossings.sort(
-    (a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.fromPort, b.fromPort) || cmp(a.toPort, b.toPort),
+    (a, b) => cmp(a.from, b.from) || cmp(a.to, b.to) || cmp(a.fromPort, b.fromPort) || cmp(a.toPort, b.toPort) || cmp(a.fromJob, b.fromJob) || cmp(a.toJob, b.toJob),
   );
 
   for (const ie of unused) {
@@ -176,12 +188,12 @@ export function deriveCrossings(
       integrityFinding(
         'edge-enforcement-unused',
         'warning',
-        `${edgeLabelOf(ie.from, ie.edge.from.port, ie.to, ie.edge.to.port)} sets enforcedBy but does not cross a trust boundary`,
+        `${edgeLabelOf({ ...ie.edge.from, node: ie.from }, { ...ie.edge.to, node: ie.to })} sets enforcedBy but does not cross a trust boundary`,
         {
           file: fileOf(ie.canvas),
           canvasId: ie.canvas,
           address: ie.from,
-          edgeKey: edgeKeyOf(ie.from, ie.edge.from.port, ie.to, ie.edge.to.port),
+          edgeKey: edgeKeyOf({ ...ie.edge.from, node: ie.from }, { ...ie.edge.to, node: ie.to }),
         },
       ),
     );

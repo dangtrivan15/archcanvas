@@ -108,6 +108,28 @@ describe('canvasStore', () => {
     expect(selectedEdgeKeys.size).toBe(0);
   });
 
+  // --- deselectNodes ---
+
+  it('deselectNodes takes only the given nodes off the selection', () => {
+    const edges = new Set(['node-a→node-b']);
+    session.canvas.setState({ selectedNodeIds: new Set(['node-a', 'node-b']), selectedEdgeKeys: edges });
+
+    session.canvas.getState().deselectNodes(['node-a', 'gone']);
+
+    const { selectedNodeIds, selectedEdgeKeys } = session.canvas.getState();
+    expect(selectedNodeIds).toEqual(new Set(['node-b']));
+    expect(selectedEdgeKeys).toBe(edges);
+  });
+
+  it('deselectNodes leaves the selection as it is when none of the nodes is selected', () => {
+    const selected = new Set(['node-b']);
+    session.canvas.setState({ selectedNodeIds: selected });
+
+    session.canvas.getState().deselectNodes(['node-a']);
+
+    expect(session.canvas.getState().selectedNodeIds).toBe(selected);
+  });
+
   // --- startDraftEdge ---
 
   it('startDraftEdge sets draftEdge', () => {
@@ -161,6 +183,22 @@ describe('canvasStore', () => {
     expect(session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges).toEqual([p1]);
   });
 
+  it('completeDraftEdge allows a second arrow from svc to pg on another job', () => {
+    const { completeDraftEdge } = session.canvas.getState();
+    expect(completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b', job: 'a' }, { node: 'node-a' }).ok).toBe(true);
+    expect(completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b', job: 'b' }, { node: 'node-a' }).ok).toBe(true);
+    const edges = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges;
+    expect(edges).toHaveLength(3);
+  });
+
+  it('completeDraftEdge refuses the same job twice with DUPLICATE_EDGE', () => {
+    const { completeDraftEdge } = session.canvas.getState();
+    expect(completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b', job: 'a' }, { node: 'node-a' }).ok).toBe(true);
+    const again = completeDraftEdge(ROOT_CANVAS_KEY, { node: 'node-b', job: 'a' }, { node: 'node-a' });
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.error.code).toBe('DUPLICATE_EDGE');
+  });
+
   // --- cancelDraftEdge ---
 
   it('cancelDraftEdge clears draftEdge', () => {
@@ -200,7 +238,7 @@ describe('canvasStore', () => {
     const p2 = { from: { node: 'node-a', port: 'p2' }, to: { node: 'node-b' } };
     const data = session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data;
     session.file.getState().updateCanvasData(ROOT_CANVAS_KEY, { ...data, edges: [p1, p2] });
-    session.canvas.setState({ selectedEdgeKeys: new Set([edgeKeyOf('node-a', 'p2', 'node-b', undefined)]) });
+    session.canvas.setState({ selectedEdgeKeys: new Set([edgeKeyOf({ node: 'node-a', port: 'p2' }, { node: 'node-b' })]) });
 
     expect(session.canvas.getState().deleteSelection(ROOT_CANVAS_KEY)).toBeNull();
     expect(session.file.getState().getCanvas(ROOT_CANVAS_KEY)!.data.edges).toEqual([p1]);
@@ -330,6 +368,27 @@ describe('canvasStore', () => {
       expect(session.canvas.getState().highlightedEdgeIds).toEqual([]);
     });
   });
+
+  // --- jobDrag ---
+
+  describe('jobDrag', () => {
+    it('follows the pointer from its start until it ends', () => {
+      const canvas = () => session.canvas.getState();
+      expect(canvas().jobDrag).toBeNull();
+      canvas().startJobDrag({ nodeId: 'node-a', job: 'cache', x: 10, y: 20 });
+      expect(canvas().jobDrag).toEqual({ nodeId: 'node-a', job: 'cache', x: 10, y: 20 });
+      canvas().moveJobDrag(30, 40);
+      expect(canvas().jobDrag).toEqual({ nodeId: 'node-a', job: 'cache', x: 30, y: 40 });
+      canvas().endJobDrag();
+      expect(canvas().jobDrag).toBeNull();
+    });
+
+    it('a move with no drag going starts none', () => {
+      session.canvas.getState().moveJobDrag(30, 40);
+      expect(session.canvas.getState().jobDrag).toBeNull();
+    });
+  });
+
   it('a throw inside a batched operation still closes the batch', () => {
     session.canvas.getState().selectNodes(['node-a']);
     const removeNode = vi.spyOn(session.graph.getState(), 'removeNode').mockImplementation(() => {

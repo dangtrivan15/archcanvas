@@ -76,6 +76,14 @@ async function createCopies(session: Session, canvasId: string, nodes: Node[], e
 
 export type ZoomTier = 'far' | 'medium' | 'close';
 
+/** A job being dragged off its group on node `nodeId`, and where the pointer is, in window coordinates. */
+export interface JobDrag {
+  nodeId: string;
+  job: string;
+  x: number;
+  y: number;
+}
+
 /** Convert a raw zoom level to one of the three display density tiers. */
 export function zoomToTier(zoom: number): ZoomTier {
   if (zoom < 0.4) return 'far';
@@ -91,12 +99,18 @@ export interface CanvasStoreState {
   zoomTier: ZoomTier;
   /** Transient error surfaced by auto-layout; cleared on next successful run. */
   layoutError: string | null;
-  /** Why the last zone write was refused (shown as "Not saved"); cleared by the next write that goes through. */
+  /** Why the last zone or job write was refused (shown as "Not saved"); cleared by the next write that goes through. */
   writeError: string | null;
+  /** The node a box being dragged would be merged into if dropped now; null when there is none. */
+  jobDropTargetId: string | null;
+  /** The job being dragged off its group; null when none is. */
+  jobDrag: JobDrag | null;
 
   selectNodes(ids: string[]): void;
   selectEdge(edge: EdgeRef): void;
   clearSelection(): void;
+  /** Takes `ids` off the node selection, as when those nodes are gone; the rest of the selection stays. */
+  deselectNodes(ids: readonly string[]): void;
   startDraftEdge(from: EdgeEndpoint): void;
   completeDraftEdge(canvasId: string, to: EdgeEndpoint, fromOverride?: EdgeEndpoint): EngineResult;
   cancelDraftEdge(): void;
@@ -110,6 +124,11 @@ export interface CanvasStoreState {
   setZoomTier(tier: ZoomTier): void;
   setLayoutError(error: string | null): void;
   setWriteError(error: string | null): void;
+  setJobDropTarget(id: string | null): void;
+  startJobDrag(drag: JobDrag): void;
+  /** The pointer of the job drag going on is at `x`, `y`; with none going on, nothing happens. */
+  moveJobDrag(x: number, y: number): void;
+  endJobDrag(): void;
 }
 
 /** The selection, draft edge and highlights of one open project, and its canvas edit actions. */
@@ -141,6 +160,8 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
     zoomTier: 'close' as ZoomTier,
     layoutError: null,
     writeError: null,
+    jobDropTargetId: null,
+    jobDrag: null,
 
     selectNodes(ids) {
       set({ selectedNodeIds: new Set(ids), selectedEdgeKeys: new Set() });
@@ -154,6 +175,12 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       set({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
     },
 
+    deselectNodes(ids) {
+      const { selectedNodeIds } = get();
+      if (!ids.some((id) => selectedNodeIds.has(id))) return;
+      set({ selectedNodeIds: new Set([...selectedNodeIds].filter((id) => !ids.includes(id))) });
+    },
+
     startDraftEdge(from) {
       set({ draftEdge: { from } });
     },
@@ -163,10 +190,13 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       const fromEndpoint = fromOverride ?? draftEdge?.from ?? { node: '' };
       // Always clear draftEdge regardless of outcome
       set({ draftEdge: null });
-      // Drawing picks no ports, so a second edge between nodes already joined in this
-      // direction would be written under the first one, where nobody can see it.
-      const joined = (viewOf(session, canvasId)?.edges ?? []).some((e) => e.from.node === fromEndpoint.node && e.to.node === to.node);
-      if (joined && fromEndpoint.port === undefined && to.port === undefined) {
+      // Drawing picks no ports, so a second edge between the same nodes and jobs, even one already
+      // joined by a ported edge, would be written under the first one, where nobody can see it.
+      const key = edgeRefKey({ from: fromEndpoint, to });
+      const unported = fromEndpoint.port === undefined && to.port === undefined;
+      const joined = (viewOf(session, canvasId)?.edges ?? []).some((e) => edgeRefKey(e) === key
+        || (unported && e.from.node === fromEndpoint.node && e.from.job === fromEndpoint.job && e.to.node === to.node && e.to.job === to.job));
+      if (joined) {
         return { ok: false, error: { code: 'DUPLICATE_EDGE', from: fromEndpoint.node, to: to.node } };
       }
       return session.graph.getState().addEdge(canvasId, { from: fromEndpoint, to });
@@ -291,6 +321,23 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
     setWriteError(error) {
       if (error !== null) watchProjectWrites();
       if (get().writeError !== error) set({ writeError: error });
+    },
+
+    setJobDropTarget(id) {
+      if (get().jobDropTargetId !== id) set({ jobDropTargetId: id });
+    },
+
+    startJobDrag(drag) {
+      set({ jobDrag: { ...drag } });
+    },
+
+    moveJobDrag(x, y) {
+      const drag = get().jobDrag;
+      if (drag && (drag.x !== x || drag.y !== y)) set({ jobDrag: { ...drag, x, y } });
+    },
+
+    endJobDrag() {
+      if (get().jobDrag !== null) set({ jobDrag: null });
     },
   }));
   return store;

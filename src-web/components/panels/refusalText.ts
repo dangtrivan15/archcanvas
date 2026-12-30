@@ -1,4 +1,5 @@
 import type { EngineResult } from '@/core/graph/types';
+import { jobRefusalText } from '@/store/writeRefusal';
 
 /**
  * Why a combined-canvas edit was refused, for the two refusals the user can cause
@@ -14,6 +15,6 @@ export function refusalText(result: EngineResult): string | undefined {
     case 'PATCH_REF_UNLOADED':
       return "This subsystem's patch file couldn't be loaded; fix it (see Issues) before editing here.";
     default:
-      return undefined;
+      return jobRefusalText(result.error);
   }
 }

@@ -3,6 +3,8 @@ import { mapCanvasNodes, mapCanvasEdges, mapRemovedNodes, mapRemovedEdges } from
 import { diffCanvas } from '@/core/diff/engine';
 import type { Canvas } from '@/types';
 import { edgeKeyOf } from '@/types/edgeKey';
+import { stackRegistry } from '../../../helpers/stackTypes';
+import { handlesToRemeasure } from '@/components/canvas/mapCanvasData';
 
 function makeCanvas(partial: Partial<Canvas> = {}): Canvas {
   return {
@@ -81,7 +83,7 @@ describe('mapCanvasEdges', () => {
       ],
     } as any);
 
-    const result = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set([edgeKeyOf('a', 'p2', 'b', undefined)]) });
+    const result = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set([edgeKeyOf({ node: 'a', port: 'p2' }, { node: 'b' })]) });
 
     expect(new Set(result.map((e) => e.id)).size).toBe(2);
     expect(result.map((e) => e.data?.isSelected)).toEqual([false, true]);
@@ -291,5 +293,128 @@ describe('mapCanvasEdges port handles', () => {
       [undefined, undefined],
       [undefined, 'in1'],
     ]);
+  });
+});
+
+describe('jobs on the canvas', () => {
+  const registry = stackRegistry();
+  const resolve = (t: string) => registry.resolve(t);
+  const twoJobs = {
+    id: 'srv',
+    type: 'test-stack/server',
+    jobs: [
+      { type: 'data/database', name: 'orders-db' },
+      { type: 'ai/vector-store', name: 'embeddings' },
+    ],
+  };
+  const oneJob = { id: 'srv', type: 'test-stack/server', jobs: [{ type: 'ai/vector-store', name: 'embeddings' }] };
+  const client = { id: 'cli', type: 'compute/service' };
+
+  it('a node with two jobs carries a labeled group per job with that job\'s ports', () => {
+    const [node] = mapCanvasNodes({ canvas: makeCanvas({ nodes: [twoJobs] } as any), resolve, canvasesRef: undefined });
+    const groups = node.data.jobGroups!;
+    expect(groups.map((g) => [g.name, g.label])).toEqual([
+      ['orders-db', 'Database · orders-db'],
+      ['embeddings', 'Vector Store · embeddings'],
+    ]);
+    expect(groups[0].inbound.map((p) => p.name)).toEqual(['query-in']);
+    expect(groups[0].outbound.map((p) => p.name)).toEqual(['replication-out']);
+    expect(groups[1].inbound.map((p) => p.name)).toEqual(['embed-in', 'query-in']);
+    expect(groups[1].outbound.map((p) => p.name)).toEqual(['query-out']);
+    expect(node.data.jobPorts).toBeUndefined();
+  });
+
+  it('a one-job node carries its job\'s ports and no groups', () => {
+    const [node] = mapCanvasNodes({ canvas: makeCanvas({ nodes: [oneJob] } as any), resolve, canvasesRef: undefined });
+    expect(node.data.jobGroups).toBeUndefined();
+    expect(node.data.jobPorts!.map((p) => p.name)).toEqual(['embed-in', 'query-in', 'query-out']);
+  });
+
+  it('an arrow naming a job ends on that job\'s port handle', () => {
+    const canvas = makeCanvas({
+      nodes: [twoJobs, client],
+      edges: [
+        { from: { node: 'cli' }, to: { node: 'srv', job: 'embeddings', port: 'query-in' } },
+        { from: { node: 'srv', job: 'orders-db', port: 'replication-out' }, to: { node: 'cli' } },
+        { from: { node: 'srv', port: 'backup-out' }, to: { node: 'cli' } },
+      ],
+    } as any);
+    const edges = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve });
+    expect(edges[0].targetHandle).toBe('job:embeddings#query-in');
+    expect(edges[1].sourceHandle).toBe('job:orders-db#replication-out');
+    expect(edges[2].sourceHandle).toBe('backup-out');
+  });
+
+  it('a portless arrow to a job ends on the group\'s first handle in that direction', () => {
+    const canvas = makeCanvas({
+      nodes: [twoJobs, client],
+      edges: [
+        { from: { node: 'cli' }, to: { node: 'srv', job: 'embeddings' } },
+        { from: { node: 'srv', job: 'embeddings' }, to: { node: 'cli' } },
+        { from: { node: 'cli' }, to: { node: 'srv', job: 'nope' } },
+      ],
+    } as any);
+    const edges = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve });
+    expect(edges[0].targetHandle).toBe('job:embeddings#embed-in');
+    expect(edges[1].sourceHandle).toBe('job:embeddings#query-out');
+    expect(edges[2].targetHandle).toBeUndefined();
+  });
+
+  it('a one-job node maps a job port to its handle', () => {
+    const canvas = makeCanvas({
+      nodes: [oneJob, client],
+      edges: [{ from: { node: 'cli' }, to: { node: 'srv', port: 'query-in' } }],
+    } as any);
+    const edges = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve });
+    expect(edges[0].targetHandle).toBe('query-in');
+  });
+
+  it('changing a node\'s jobs remeasures its handles', () => {
+    const map = (n: unknown) => mapCanvasNodes({ canvas: makeCanvas({ nodes: [n] } as any), resolve, canvasesRef: undefined });
+    const sized = (nodes: ReturnType<typeof map>) => nodes.map((n) => ({ ...n, measured: { width: 100, height: 50 } }));
+    const prev = sized(map(oneJob));
+    expect(handlesToRemeasure(prev, sized(map(twoJobs)))).toEqual(['srv']);
+    expect(handlesToRemeasure(prev, sized(map({ ...oneJob })))).toEqual([]);
+  });
+
+  it('a job whose type does not resolve gets a group with the default handles', () => {
+    const canvas = makeCanvas({
+      nodes: [{ id: 'srv', type: 'test-stack/server', jobs: [{ type: 'x/gone', name: 'a' }, { type: 'x/gone', name: 'b' }] }, client],
+      edges: [{ from: { node: 'cli' }, to: { node: 'srv', job: 'a' } }],
+    } as any);
+    const [node] = mapCanvasNodes({ canvas, resolve, canvasesRef: undefined });
+    expect(node.data.jobGroups!.map((g) => [g.name, g.inbound, g.outbound])).toEqual([['a', [], []], ['b', [], []]]);
+    expect(mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve })[0].targetHandle).toBe('job:a:in');
+  });
+
+  it('a one-job node maps a port both the type and the job declare to the own handle', () => {
+    const both = (ports: any[]) => ({ spec: { ports } }) as any;
+    const defs: Record<string, any> = {
+      'o/t': both([{ name: 'query-in', direction: 'inbound' }]),
+      'j/t': both([{ name: 'query-in', direction: 'inbound' }]),
+    };
+    const canvas = makeCanvas({
+      nodes: [{ id: 'srv', type: 'o/t', jobs: [{ type: 'j/t', name: 'j' }] }, client],
+      edges: [{ from: { node: 'cli' }, to: { node: 'srv', port: 'query-in' } }],
+    } as any);
+    const edges = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve: (t) => defs[t] });
+    expect(edges[0].targetHandle).toBe('query-in');
+  });
+
+  it('a one-job node maps a job outbound port to a source handle when the type has that name inbound', () => {
+    const defs: Record<string, any> = {
+      'o/t': { spec: { ports: [{ name: 'x', direction: 'inbound' }] } },
+      'j/t': { spec: { ports: [{ name: 'x', direction: 'outbound' }] } },
+    };
+    const canvas = makeCanvas({
+      nodes: [{ id: 'srv', type: 'o/t', jobs: [{ type: 'j/t', name: 'j' }] }, client],
+      edges: [
+        { from: { node: 'srv', port: 'x' }, to: { node: 'cli' } },
+        { from: { node: 'cli' }, to: { node: 'srv', port: 'x' } },
+      ],
+    } as any);
+    const edges = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve: (t) => defs[t] });
+    expect(edges[0].sourceHandle).toBe('x');
+    expect(edges[1].targetHandle).toBe('x');
   });
 });

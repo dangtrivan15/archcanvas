@@ -8,11 +8,12 @@ import type { InlineNode, RefNode } from '@/types/schema';
 // available in unit tests. We replace it with a simple <div> that carries
 // the data-* attrs we need to assert on.
 vi.mock('@xyflow/react', () => ({
-  Handle: ({ type, position, id, title }: {
+  Handle: ({ type, position, id, title, style }: {
     type: string;
     position: string;
     id?: string;
     title?: string;
+    style?: { top?: string };
   }) => (
     <div
       data-testid={`handle-${type}`}
@@ -20,6 +21,7 @@ vi.mock('@xyflow/react', () => ({
       data-handle-position={position}
       data-handle-id={id}
       data-handle-title={title}
+      data-handle-top={style?.top}
     />
   ),
   Position: { Left: 'left', Right: 'right' },
@@ -57,11 +59,13 @@ vi.mock('@/store/diffStore', () => {
 });
 
 // Mock canvasStore — NodeRenderer subscribes to its own selection state.
-// `selectedIdsForTest` is mutated per-test to drive `isSelected`.
+// `selectedIdsForTest` is mutated per-test to drive `isSelected`, `dropTargetForTest` the drop target.
 const selectedIdsForTest = new Set<string>();
+const dropTargetForTest: { id: string | null } = { id: null };
 vi.mock('@/store/canvasStore', () => {
   const state = {
     get selectedNodeIds() { return selectedIdsForTest; },
+    get jobDropTargetId() { return dropTargetForTest.id; },
   };
   const hook = (selector?: (s: typeof state) => any) => {
     if (selector) return selector(state);
@@ -132,6 +136,7 @@ describe('NodeRenderer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     selectedIdsForTest.clear();
+    dropTargetForTest.id = null;
   });
 
   it('renders the displayName for an InlineNode', () => {
@@ -215,6 +220,22 @@ describe('NodeRenderer', () => {
     );
     const node = container.firstChild as HTMLElement;
     expect(node.className).toContain('selected');
+  });
+
+  it('the node under a dragged box is marked as the drop target', () => {
+    dropTargetForTest.id = 'node-1';
+    const render = (id: string) =>
+      renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node: makeInlineNode({ id }),
+            nodeDef: makeNodeDef(),
+            isRef: false,
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      ).container.firstChild as HTMLElement;
+    expect(render('node-1').getAttribute('data-drop-target')).toBe('true');
+    expect(render('node-2').hasAttribute('data-drop-target')).toBe(false);
   });
 
   it('does not apply selected class when the node id is not in canvasStore.selectedNodeIds', () => {
@@ -489,5 +510,189 @@ describe('NodeRenderer', () => {
     expect(targets).toHaveLength(2);
     // 1 outbound → 1 source handle; default single source should NOT be rendered
     expect(sources).toHaveLength(1);
+  });
+
+  describe('jobs', () => {
+    const group = (name: string, label: string, inbound: any[], outbound: any[]) => ({ name, label, inbound, outbound });
+    const inPort = { name: 'query-in', direction: 'inbound' as const, protocol: ['SQL'] };
+    const outPort = { name: 'replication-out', direction: 'outbound' as const, protocol: ['SQL'] };
+    const node = makeInlineNode({ jobs: [{ type: 'data/database', name: 'orders-db' }, { type: 'ai/vector-store', name: 'embeddings' }] } as any);
+
+    it('two jobs render two labeled groups with job handles', () => {
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef: makeNodeDef(),
+            isRef: false,
+            jobGroups: [
+              group('orders-db', 'Database · orders-db', [inPort], [outPort]),
+              group('embeddings', 'Vector Store · embeddings', [], []),
+            ],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const groups = container.querySelectorAll('[data-testid="job-group"]');
+      expect([...groups].map((g) => g.getAttribute('data-job'))).toEqual(['orders-db', 'embeddings']);
+      expect([...container.querySelectorAll('[data-testid="job-group-label"]')].map((l) => l.textContent)).toEqual([
+        'Database · orders-db',
+        'Vector Store · embeddings',
+      ]);
+      const ids = (g: Element) => [...g.querySelectorAll('[data-handle-id]')].map((h) => h.getAttribute('data-handle-id'));
+      expect(ids(groups[0])).toEqual(['job:orders-db#query-in', 'job:orders-db#replication-out']);
+      expect(ids(groups[1])).toEqual(['job:embeddings:in', 'job:embeddings:out']);
+    });
+
+    it('a node with two jobs and no own ports has no node-level default handle', () => {
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef: makeNodeDef(),
+            isRef: false,
+            jobGroups: [group('orders-db', 'Database · orders-db', [], []), group('embeddings', 'Vector Store · embeddings', [], [])],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const outside = [...container.querySelectorAll('[data-handle-id]')].filter((h) => !h.closest('[data-testid="job-group"]'));
+      expect(outside).toHaveLength(0);
+    });
+
+    it('one job renders no group and draws its job\'s ports as the node\'s', () => {
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node: makeInlineNode({ jobs: [{ type: 'data/database', name: 'orders-db' }] } as any),
+            nodeDef: makeNodeDef(),
+            isRef: false,
+            jobPorts: [inPort, outPort],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      expect(container.querySelector('[data-testid="job-group"]')).toBeNull();
+      expect([...container.querySelectorAll('[data-handle-id]')].map((h) => h.getAttribute('data-handle-id'))).toEqual([
+        'query-in',
+        'replication-out',
+      ]);
+    });
+
+    const sources = (c: HTMLElement) => [...c.querySelectorAll('[data-handle-type="source"]')];
+
+    it('a one-job node draws its own and its job\'s ports as one evenly spaced list, a shared name once', () => {
+      const nodeDef = makeNodeDef();
+      nodeDef.spec = { ports: [{ name: 'backup-out', direction: 'outbound', protocol: ['HTTPS'] }, outPort] };
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node: makeInlineNode({ jobs: [{ type: 'data/database', name: 'orders-db' }] } as any),
+            nodeDef,
+            isRef: false,
+            jobPorts: [outPort, { name: 'extra-out', direction: 'outbound', protocol: ['SQL'] }],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const handles = sources(container);
+      expect(handles.map((h) => h.getAttribute('data-handle-id'))).toEqual(['backup-out', 'replication-out', 'extra-out']);
+      expect(handles.map((h) => h.getAttribute('data-handle-top'))).toEqual(['25%', '50%', '75%']);
+    });
+
+    it('a node with own ports and two jobs keeps its own handles outside the groups', () => {
+      const nodeDef = makeNodeDef();
+      nodeDef.spec = { ports: [{ name: 'backup-out', direction: 'outbound', protocol: ['HTTPS'] }] };
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef,
+            isRef: false,
+            jobGroups: [group('orders-db', 'Database · orders-db', [], []), group('embeddings', 'Vector Store · embeddings', [], [])],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const outside = [...container.querySelectorAll('[data-handle-id]')].filter((h) => !h.closest('[data-testid="job-group"]'));
+      expect(outside.map((h) => h.getAttribute('data-handle-id'))).toEqual(['backup-out']);
+    });
+
+    it("a node with two jobs draws its type's own handles in a box laid over its own section, above the groups", () => {
+      const nodeDef = makeNodeDef();
+      nodeDef.spec = { ports: [{ name: 'backup-out', direction: 'outbound', protocol: ['HTTPS'] }, { name: 'admin-in', direction: 'inbound', protocol: ['HTTPS'] }] };
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef,
+            isRef: false,
+            keyArgs: [{ name: 'engine', value: 'postgres' }],
+            jobGroups: [group('orders-db', 'Database · orders-db', [inPort], [outPort]), group('embeddings', 'Vector Store · embeddings', [], [])],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const own = container.querySelector('.arch-node-own')!;
+      expect(own).not.toBeNull();
+      const ports = own.querySelector('[data-testid="own-ports"]')!;
+      expect([...ports.querySelectorAll('[data-handle-id]')].map((h) => h.getAttribute('data-handle-id'))).toEqual(['admin-in', 'backup-out']);
+      // Spaced over the section, not over the whole node with its groups.
+      expect([...ports.querySelectorAll('[data-handle-id]')].map((h) => h.getAttribute('data-handle-top'))).toEqual(['50%', '50%']);
+      // The box is laid over the header, the type and the key args, not wrapped round them.
+      const body = own.querySelector('.arch-node-own-body')!;
+      expect(body.contains(ports)).toBe(false);
+      expect([...body.children].map((c) => c.className)).toEqual(['arch-node-header', 'arch-node-type', 'arch-node-key-args']);
+      // Every handle is in the section or in a group; the section comes first.
+      const handles = [...container.querySelectorAll('[data-handle-id]')];
+      expect(handles.filter((h) => !ports.contains(h) && !h.closest('[data-testid="job-group"]'))).toEqual([]);
+      const firstGroup = container.querySelector('[data-testid="job-group"]')!;
+      expect(own.compareDocumentPosition(firstGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('a node with zero or one job keeps its header and handles as direct children', () => {
+      const nodeDef = makeNodeDef();
+      nodeDef.spec = { ports: [{ name: 'backup-out', direction: 'outbound', protocol: ['HTTPS'] }] };
+      for (const jobs of [undefined, [{ type: 'data/database', name: 'orders-db' }]]) {
+        const { container, unmount } = renderInSession(
+          <NodeRenderer
+            {...(makeProps({ node: makeInlineNode({ jobs } as any), nodeDef, isRef: false }) as Parameters<typeof NodeRenderer>[0])}
+          />, session
+        );
+        const root = container.querySelector('.arch-node')!;
+        expect(container.querySelector('.arch-node-own')).toBeNull();
+        expect(root.querySelector(':scope > .arch-node-header')).not.toBeNull();
+        expect(root.querySelector(':scope > [data-handle-id="backup-out"]')).not.toBeNull();
+        unmount();
+      }
+    });
+
+    it('a job whose type does not resolve draws a group with the default job handles', () => {
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node,
+            nodeDef: makeNodeDef(),
+            isRef: false,
+            jobGroups: [group('a', 'x/gone · a', [], []), group('orders-db', 'Database · orders-db', [inPort], [])],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      const ids = (g: Element) => [...g.querySelectorAll('[data-handle-id]')].map((h) => h.getAttribute('data-handle-id'));
+      const groups = container.querySelectorAll('[data-testid="job-group"]');
+      expect(ids(groups[0])).toEqual(['job:a:in', 'job:a:out']);
+      expect(ids(groups[1])).toEqual(['job:orders-db#query-in', 'job:orders-db:out']);
+    });
+
+    it('an own inbound port does not hide a job outbound port of the same name', () => {
+      const nodeDef = makeNodeDef();
+      nodeDef.spec = { ports: [{ name: 'x', direction: 'inbound', protocol: ['HTTP'] }] };
+      const { container } = renderInSession(
+        <NodeRenderer
+          {...(makeProps({
+            node: makeInlineNode({ jobs: [{ type: 'data/database', name: 'orders-db' }] } as any),
+            nodeDef,
+            isRef: false,
+            jobPorts: [{ name: 'x', direction: 'outbound', protocol: ['SQL'] }, { name: 'x', direction: 'inbound', protocol: ['SQL'] }],
+          }) as Parameters<typeof NodeRenderer>[0])}
+        />, session
+      );
+      expect([...container.querySelectorAll('[data-handle-type="target"]')].map((h) => h.getAttribute('data-handle-id'))).toEqual(['x']);
+      expect([...container.querySelectorAll('[data-handle-type="source"]')].map((h) => h.getAttribute('data-handle-id'))).toEqual(['x']);
+    });
   });
 });

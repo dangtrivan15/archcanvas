@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run, type CliIo } from '../../src-cli/run';
 import { loadBuiltins } from '@/core/registry/loader';
+import { stringify } from 'yaml';
+import { STACK_TYPE } from '../helpers/stackTypes';
 
 let tmp: string;
 
@@ -131,5 +133,33 @@ describe('catalog', () => {
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/compute\/service\s+\S+\s+Service\s+\[builtin\]/);
     expect(r.out).toMatch(/^compute$/m);
+  });
+  describe('stack types', () => {
+    function installStack() {
+      mkdirSync(join(tmp, 'archcanvas', 'nodedefs'), { recursive: true });
+      writeProjectFile(join(tmp, 'archcanvas', 'nodedefs', 'server.yaml'), stringify(STACK_TYPE));
+    }
+
+    it('lists what a stack implements and which stacks do each job', async () => {
+      installStack();
+      const { doc } = await catalogJson();
+      const stack = doc.result.types.find((t: any) => t.key === 'test-stack/server');
+      expect(stack.implements).toEqual(['data/database', 'ai/vector-store', 'security/auth-provider']);
+      expect(stack.implementedBy).toBeUndefined();
+      const db = doc.result.types.find((t: any) => t.key === 'data/database');
+      expect(db.implementedBy).toEqual(['test-stack/server']);
+      expect(db.implements).toBeUndefined();
+    });
+
+    it('text output ends a stack line with its implements list', async () => {
+      installStack();
+      const r = await cli(['catalog']);
+      expect(r.out).toMatch(/test-stack\/server .*implements: data\/database, ai\/vector-store, security\/auth-provider$/m);
+    });
+
+    it('bare project: no entry has implements or implementedBy', async () => {
+      const { doc } = await catalogJson();
+      expect(doc.result.types.some((t: any) => 'implements' in t || 'implementedBy' in t)).toBe(false);
+    });
   });
 });

@@ -68,7 +68,7 @@ describe('the controller and the CLI', () => {
       expect([cross.from, cross.to]).toEqual(['main:api', 'svc:worker']);
       session.canvas.getState().selectEdge(cross.edge);
       const selection = events.filter((e): e is Extract<ArchCanvasEvent, { type: 'selection' }> => e.type === 'selection').at(-1)!;
-      expect(selection.edges).toEqual([edgeKeyOf(cross.from!, cross.edge.from.port, cross.to!, cross.edge.to.port)]);
+      expect(selection.edges).toEqual([edgeKeyOf({ ...cross.edge.from, node: cross.from! }, { ...cross.edge.to, node: cross.to! })]);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       controller.dispose();

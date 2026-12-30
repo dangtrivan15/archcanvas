@@ -72,6 +72,8 @@ entities:
 
 - **Nodes.** An inline node has \`id\` and \`type\`. A ref node has \`id\` and \`ref\`, and stands for a whole subsystem canvas. Model a subsystem by writing the new canvas file and a ref node for it.
 - **Edges.** \`from\` and \`to\` are \`{node, port?}\`. \`protocol\`, \`label\`, \`entities\` and \`notes\` are optional. Ports must exist on the node type, with the right direction. Mark an edge \`callback: true\` when it is the reply to a request going the other way (a payment provider's webhook back into the service that called it): the cycle check skips it, and trust-crossing checks still count it. Do not delete or invert a real arrow to clear a \`circular-dependency\` warning.
+- **Jobs.** A node of a stack type (section 5) lists what it does in \`jobs:\`, inline nodes only. Each job is \`{ type, name, displayName?, description?, args?, notes?, codeRefs? }\`. \`name\` matches \`^[a-z][a-z0-9-]*$\` and is unique within the node: a name that breaks the pattern is a schema error and the file does not load, and two jobs with one name give \`job-name-duplicate\` (error). \`args\` are checked against the job's type like a node's own.
+- **An arrow end** may also name a job: \`{ node, port?, job? }\`. See "Stack types and jobs" in section 5 for when it must.
 - **Entities** are domain objects (\`Order\`, \`Artifact\`) defined once per canvas and referenced by name from edges.
 - **Notes** are \`{author, content, tags?}\`. Use them for decisions and caveats worth keeping.
 - **Zones.** Only \`contains\` or \`trust\` makes a node a zone. \`acceptsFrom\`, \`enforcedBy\` and \`decision\` apply only on a zone; on any other node they give \`zone-field-ignored\` (warning). Zones describe where things run and how far each place is trusted (section 6).
@@ -111,6 +113,47 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - Prefer a project-specific type over a generic one when it matches the domain.
 - Built-in outlines say the job. A box (\`rectangle\`) runs code, a cylinder keeps data, a pipe carries messages, a stadium is where requests come in, and a container holds other nodes. Custom types may use any outline the format allows, \`pipe\` included.
 - An outline never says where a thing runs or whose it is. That goes in zones. Put services you call but do not run inside a \`zone/vendor\` (section 6).
+
+### Stack types and jobs
+
+One real thing often does several jobs: a data service that is a database and a cache at once. A **job type** is an ordinary type with no \`implements\` of its own (\`data/database\`, \`data/cache\`). A **stack type** has \`spec.implements\`: a list of unversioned \`namespace/name\` job types it can do. The first entry is the stack's default job. A job type works like an interface that stack types implement. A job is what one node does, not a batch run: a scheduled task is the \`compute/cron-job\` type. \`archcanvas catalog\` shows \`implements\` on a stack and \`implementedBy\` on a job type; the text line ends with \`  implements: a, b\`.
+
+~~~yaml
+nodes:
+  - id: data-main
+    type: acme/data-platform       # a stack type whose implements lists data/database, data/cache
+    jobs:
+      - { type: data/database, name: main-db, args: { engine: MySQL, replicas: 2 } }
+      - { type: data/cache, name: hot-cache, args: { engine: Valkey } }
+  - id: api
+    type: compute/service
+edges:
+  - from: { node: api }
+    to: { node: data-main, job: main-db }          # the arrow is to the database job
+  - from: { node: api }
+    to: { node: data-main, port: cache-in, job: hot-cache }   # a port must be one of that job type's ports
+~~~
+
+**When an arrow names its job.**
+- The node has no jobs: \`job\` must be absent. Everything works as it does for any node.
+- One job: \`job\` is optional. Without it the arrow uses that job. A \`port\` is looked up in the node type's own ports, then the job type's ports.
+- Two or more jobs: an arrow must name its \`job\`. The exception is an arrow on one of the node type's own ports.
+- When \`job\` is given it must name a job on that node, and a \`port\` must be one of that job type's ports.
+- Two arrows between the same nodes that differ only by \`job\` are two arrows.
+
+**Findings** (from \`archcanvas validate\`):
+- \`job-type-not-allowed\` (warning): the job's type is not in the node type's \`implements\` (any job on a type with no \`implements\` gives it), or the job's type is itself a stack type.
+- \`unknown-job-type\` (warning): the job's type is not installed.
+- \`job-name-duplicate\` (error): two jobs on one node share a name.
+- \`edge-job-missing\` (warning): an arrow on a node with two or more jobs names no job and is not on an own port.
+- \`edge-job-unknown\` (warning): an arrow's \`job\` names no job on that node. It also fires when the node has no jobs, or is a ref node.
+- \`invalid-arg\`, \`unknown-port\` and \`invalid-port-direction\` keep their ids and name the job when the args or the arrow belong to one.
+
+**Rules and trust see jobs.** A node counts as each job it does: a database job without replicas gives \`db-no-backup\` naming the job. An arrow is guarded by the trust-enforcer job it reaches, not the whole node, so a stack doing a database job and an auth-provider job does not guard arrows into its database.
+
+**Jobs are not containment.** \`contains\` means placement, where a thing runs, and a node sits in only one place. One real thing doing several jobs is a different relation, so it is not modelled as nodes inside a node.
+
+You write the YAML directly. In the app, dropping a node onto a stack node makes it one of the stack's jobs (its arrows move along), and dragging a job out splits it back into its own node.
 
 ## 6. Zones and trust
 
@@ -310,9 +353,11 @@ nodes:
     codeRefs: { append: [src/install/api.go] }   # the base's codeRefs, plus this one
 ~~~
 
+- A node's \`jobs\` list patches like the others (listed below): a plain list replaces the base's. Jobs are not matched by \`name\`, so to change a job, replace the list; append only to add one. An appended copy of a job under a name the base uses is a second job, and gives \`job-name-duplicate\` (error).
 - The result is the base's list (or an empty one when the base has none), followed by each appended item it does not already hold. Items compare by value, so an \`enforcedBy\` entry with the same keys in another order is the same entry. Repeats within \`append\` count once.
 - It works on these unordered lists, and only in patch files:
   - nodes and ref nodes: \`codeRefs\`, \`notes\`, \`contains\`, \`acceptsFrom\`, \`enforcedBy\`;
+  - inline nodes only: \`jobs\`;
   - edges: \`notes\`, \`entities\`, \`enforcedBy\`;
   - entities: \`codeRefs\`;
   - the canvas itself (\`main.yaml\` and subsystem patches): \`codeRefs\`, \`notes\`.
@@ -494,11 +539,11 @@ Global: --root <dir>  --json  --help
 
 Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the resolved view (section 7). \`fmt\` reads only this project's own files, so it needs no network; it exits \`1\` when it left a file (comments, or a file that does not load), else \`0\`. With \`--json\`, each returns this \`result\`:
 - \`validate\`: \`{ findings, summary }\`, as shown below.
-- \`catalog\`: \`{ types: [{ key, version, displayName, description, tags, args, ports, source, ai? }] }\`.
+- \`catalog\`: \`{ types: [{ key, version, displayName, description, tags, args, ports, source, ai?, implements?, implementedBy? }] }\`. \`implements\` is on a stack type: the job types it can do, its default job first. \`implementedBy\` is on a job type: the stack types that can do it.
 - \`zones\`: \`{ extends, trustLevels, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first.
-- \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, protocol?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
+- \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, fromJob?, toJob?, protocol?, callback?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. \`fromJob\` and \`toJob\` are the \`job\` each end names, as written; \`callback\` is \`true\` on an edge marked so. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`; when the arrow reaches one of the node's jobs, that job's \`type\` and its name as \`job\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
 - \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name. Without \`--json\` it prints a header row, \`ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA\`, then one row, with \`-\` for an absent value.
-- \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`); a \`decision\` has none. \`address\` is a node address, an edge key (\`main:a→main:b\`, with \`#<port>\` on an end that names a port), or the canvas name for canvas-level \`codeRefs\`. \`content\` keeps \`apiVersion\` as written in the file (\`archcanvas/v1\` for the root). Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
+- \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`, or \`jobs\`, since a job's own \`codeRefs\` resolve in the folder of the project that wrote the job); a \`decision\` has none. \`address\` is a node address, an edge key, or the canvas name for canvas-level \`codeRefs\`. An edge key is \`main:a→main:b\`; an end that names a job carries \`[<job>]\` after the node, then \`#<port>\` when it names a port, as in \`main:api→main:pg[orders-db]#query-in\`. \`content\` keeps \`apiVersion\` as written in the file (\`archcanvas/v1\` for the root). Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
 - \`fmt\`: \`{ formatted, unchanged, left: [{ file, reason, lines?, message? }] }\`. \`formatted\` lists the files it rewrote and \`unchanged\` counts the ones already in form. \`reason\` is \`comments\` (with \`lines\`), \`would-change\` (YAML the canonical form would change), or \`unloadable\` (with the load error as \`message\`).
 
 - \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`fmt\`${MIGRATE_ALSO}, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.

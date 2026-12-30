@@ -10,6 +10,7 @@ import {
   missingObservabilityRule,
   reviewHintsRule,
 } from '@/core/validation/rules';
+import { stackRegistry } from '../../../helpers/stackTypes';
 import { makeCanvas, makeNode, makeEdge, registryWith, serviceNodeDef } from '../../../core/graph/helpers';
 
 function def(overrides: {
@@ -303,5 +304,83 @@ describe('reviewHintsRule', () => {
     const registry = registryWith();
     const ctx = buildRuleContext(canvas, registry, '__root__');
     expect(reviewHintsRule.evaluate(ctx)).toHaveLength(0);
+  });
+});
+
+describe('rules count a node\'s jobs', () => {
+  const stack = (extra: Record<string, unknown> = {}) =>
+    makeNode({
+      id: 'pg',
+      type: 'test-stack/server',
+      displayName: 'PG',
+      jobs: [
+        { name: 'orders-db', type: 'data/database', ...extra },
+        { name: 'embeddings', type: 'ai/vector-store' },
+        { name: 'auth', type: 'security/auth-provider' },
+      ],
+    });
+  const run = (rule: { evaluate: (c: ReturnType<typeof buildRuleContext>) => unknown[] }, nodes: ReturnType<typeof makeNode>[], edges: ReturnType<typeof makeEdge>[] = []) =>
+    rule.evaluate(buildRuleContext(makeCanvas({ nodes, edges }), stackRegistry(), '__root__')) as {
+      message: string; title: string; nodeId?: string;
+    }[];
+
+  it("a stack's database job without replicas gives db-no-backup naming the job", () => {
+    const findings = run(databaseBackupRule, [stack()]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toBe("'PG' job 'Database · orders-db' has no read replica and no backup target.");
+    expect(findings[0].nodeId).toBe('pg');
+  });
+
+  it('a database job with replicas: 1 in its args gives none', () => {
+    expect(run(databaseBackupRule, [stack({ args: { replicas: 1 } })])).toHaveLength(0);
+  });
+
+  it('replicas are read per job: a sibling database job without replicas still fires', () => {
+    const node = makeNode({
+      id: 'pg',
+      type: 'test-stack/server',
+      displayName: 'PG',
+      jobs: [
+        { name: 'orders-db', type: 'data/database', args: { replicas: 1 } },
+        { name: 'audit-db', type: 'data/database' },
+      ],
+    });
+    const findings = run(databaseBackupRule, [node]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toBe("'PG' job 'Database · audit-db' has no read replica and no backup target.");
+  });
+
+  it("an arrow that reaches another job is not the database job's backup, one that reaches it is", () => {
+    const store = makeNode({ id: 'bucket', type: 'data/object-storage' });
+    const other = makeEdge({ from: { node: 'pg', job: 'embeddings' }, to: { node: 'bucket' } });
+    const own = makeEdge({ from: { node: 'pg', job: 'orders-db' }, to: { node: 'bucket' } });
+    expect(run(databaseBackupRule, [stack(), store], [other])).toHaveLength(1);
+    expect(run(databaseBackupRule, [stack(), store], [own])).toHaveLength(0);
+  });
+
+  it("an arrow from the stack's own backup port to object storage is every job's backup", () => {
+    const store = makeNode({ id: 'bucket', type: 'data/object-storage' });
+    const edge = makeEdge({ from: { node: 'pg', port: 'backup-out' }, to: { node: 'bucket' } });
+    expect(run(databaseBackupRule, [stack(), store], [edge])).toHaveLength(0);
+  });
+
+  it('an arrow into a stack\'s auth job protects a public entry point; one into its database job does not', () => {
+    const gw = makeNode({ id: 'gw', type: 'network/api-gateway' });
+    const toAuth = makeEdge({ from: { node: 'gw' }, to: { node: 'pg', job: 'auth' } });
+    const toDb = makeEdge({ from: { node: 'gw' }, to: { node: 'pg', job: 'orders-db' } });
+    expect(run(publicExposureRule, [gw, stack()], [toAuth])).toHaveLength(0);
+    expect(run(publicExposureRule, [gw, stack()], [toDb])).toHaveLength(1);
+  });
+
+  it("a job's review hints are surfaced, and the stack type's own too", () => {
+    const findings = run(reviewHintsRule, [stack()]);
+    expect(findings.map((f) => f.message)).toContain('Stack hint');
+    expect(findings.some((f) => f.title === 'Test Stack Server')).toBe(true);
+    expect(findings).toContainEqual(
+      expect.objectContaining({
+        title: 'Database',
+        message: 'Verify that replicas > 0 when high-availability is required.',
+      }),
+    );
   });
 });

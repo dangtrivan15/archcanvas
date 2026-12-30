@@ -29,14 +29,19 @@ export function canvasNameOf(filePath: string): string {
   return base.replace(/\.yaml$/, '');
 }
 
-export { edgeKeyOf } from '../../types/edgeKey';
+export { edgeKeyOf, type EndRef } from '../../types/edgeKey';
+import type { EndRef } from '../../types/edgeKey';
 
-/** One end of an edge for people: 'a', or "a (port 'p')". */
-export function endLabelOf(address: string, port: string | undefined): string {
-  return port === undefined ? address : `${address} (port '${port}')`;
+/** One end of an edge for people: 'a', "a (port 'p')", "a (job 'j')" or "a (job 'j', port 'p')". */
+export function endLabelOf(end: EndRef): string {
+  const named = [
+    ...(end.job === undefined ? [] : [`job '${end.job}'`]),
+    ...(end.port === undefined ? [] : [`port '${end.port}'`]),
+  ];
+  return named.length === 0 ? end.node : `${end.node} (${named.join(', ')})`;
 }
 
-/** The edge as findings print it: "main:a → main:b", naming ports only when the edge pins them. */
-export function edgeLabelOf(from: string, fromPort: string | undefined, to: string, toPort: string | undefined): string {
-  return `${endLabelOf(from, fromPort)} → ${endLabelOf(to, toPort)}`;
+/** The edge as findings print it: "main:a → main:b", naming jobs and ports only when the edge pins them. */
+export function edgeLabelOf(from: EndRef, to: EndRef): string {
+  return `${endLabelOf(from)} → ${endLabelOf(to)}`;
 }

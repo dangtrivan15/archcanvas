@@ -8,6 +8,7 @@ import { useCanvasStore } from '@/store/canvasStore';
 import { useDiffStore } from '@/store/diffStore';
 import { NodeIcon } from './NodeIcon';
 import { PortHandles } from './NodeHandles';
+import { JobGroups } from './JobGroups';
 import { StickyNote, Code2, Ellipsis } from 'lucide-react';
 import { DiffTooltip } from './DiffTooltip';
 import { extractNamespace } from '@/core/namespaceColors';
@@ -39,12 +40,14 @@ const openSubsystemLabel = (name: string, count: number) =>
   `Open ${name} (${count} ${count === 1 ? 'node' : 'nodes'} inside)`;
 
 export function NodeRenderer({ data }: NodeRendererProps) {
-  const { node, nodeDef, isRef, diffStatus, keyArgs, badges, childSummary } = data;
+  const { node, nodeDef, isRef, diffStatus, keyArgs, badges, childSummary, jobGroups, jobPorts } = data;
   // Subscribe to selection state directly. Lifting this out of `data` keeps
   // mapCanvasNodes independent of selection — selecting a node only re-renders
   // the affected NodeRenderer(s), never the entire rfNodes array. See the
   // disappearing-node bug for context.
   const isSelected = useCanvasStore((s) => s.selectedNodeIds.has(node.id));
+  // The node a dragged box would become a job of, were it dropped now.
+  const isDropTarget = useCanvasStore((s) => s.jobDropTargetId === node.id);
   // A ref node's canvas is keyed by the node's id. What it shows is the combined canvas when there is one.
   const subsystemName = useShownDisplayName(node.id, isRef);
   // Determine display name
@@ -65,6 +68,18 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   const ports: PortDef[] = nodeDef?.spec.ports ?? [];
   const inboundPorts = ports.filter((p) => p.direction === 'inbound');
   const outboundPorts = ports.filter((p) => p.direction === 'outbound');
+  // One job draws its type's ports as the node's own, in one list per side: the type's own ports
+  // first, then the job's, leaving out a name the type already has. Several jobs draw a group each,
+  // and no default handle.
+  const ownNames = (direction: PortDef['direction']) =>
+    new Set(ports.filter((p) => p.direction === direction).map((p) => p.name));
+  const jobSide = (direction: PortDef['direction']) => {
+    const own = ownNames(direction);
+    return (jobPorts ?? []).filter((p) => p.direction === direction && !own.has(p.name));
+  };
+  const sideInbound = [...inboundPorts, ...jobSide('inbound')];
+  const sideOutbound = [...outboundPorts, ...jobSide('outbound')];
+  const hasGroups = jobGroups !== undefined && jobGroups.length > 0;
 
   // Namespace tinting — only for inline nodes (not RefNodes)
   const namespace = nodeType ? extractNamespace(nodeType) : undefined;
@@ -107,10 +122,9 @@ export function NodeRenderer({ data }: NodeRendererProps) {
     .filter(Boolean)
     .join(' ');
 
-  return (
-    <div className={classNames} data-ns={namespace} style={nodeStyle}>
-      <PortHandles type="target" ports={inboundPorts} />
-
+  // What the node says of itself, above any job groups.
+  const ownSection = (
+    <>
       {/* Header: icon + display name */}
       <div className="arch-node-header">
         <span className="arch-node-header-icon" aria-hidden="true">
@@ -144,6 +158,28 @@ export function NodeRenderer({ data }: NodeRendererProps) {
       {/* Container mini-summary — namespace-grouped child count */}
       {isRef && childSummary && (
         <div className="arch-node-child-summary">{childSummary}</div>
+      )}
+    </>
+  );
+
+  return (
+    <div className={classNames} data-ns={namespace} data-drop-target={isDropTarget ? 'true' : undefined} style={nodeStyle}>
+      {hasGroups ? (
+        // The type's own handles are spaced over this section only, so they sit beside the header, clear
+        // of the groups' handles. Their box lies over the section instead of round it: the header must
+        // have no positioned box round it (it lends the clip-path shapes a layer, nodeShapes.css).
+        <div className="arch-node-own">
+          <div className="arch-node-own-ports" data-testid="own-ports">
+            <PortHandles type="target" ports={sideInbound} defaultHandle={false} />
+            <PortHandles type="source" ports={sideOutbound} defaultHandle={false} />
+          </div>
+          <div className="arch-node-own-body">{ownSection}</div>
+        </div>
+      ) : (
+        <>
+          <PortHandles type="target" ports={sideInbound} />
+          {ownSection}
+        </>
       )}
 
       {/* Corner icons: a "…" at rest; pointed at, selected or focused, the buttons that open
@@ -197,7 +233,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
         </DiffTooltip>
       )}
 
-      <PortHandles type="source" ports={outboundPorts} />
+      {hasGroups ? <JobGroups nodeId={node.id} groups={jobGroups} /> : <PortHandles type="source" ports={sideOutbound} />}
     </div>
   );
 }

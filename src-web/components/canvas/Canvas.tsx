@@ -44,7 +44,7 @@ import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
 import { useSessionView } from './hooks/useSessionView';
 import { useSession, registerCanvasCommands } from '@/session';
-import { deepActiveElement, elementAt, eventOrigin, isFocusLost } from '@/guest/dom';
+import { deepActiveElement, elementAt, elementsAt, eventOrigin, isFocusLost } from '@/guest/dom';
 import { useGuestActive } from '@/guest';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
@@ -58,10 +58,17 @@ import { MULTI_SELECT_KEYS, isMultiSelectClick } from './multiSelect';
 import { badgeKindAt } from '../nodes/badges';
 import { hasNodeType } from '@/types/schema';
 import { getFrameModel } from '@/store/frameModel';
-import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
+import { commitDrop, describeChanges, dropOutcome, movedBy, noteWrite } from '@/store/frameWrites';
+import { mergeAsk, mergeTarget, stackAt, stackDropOf, type StackDrop } from '@/store/mergeDrop';
+import { jobDropAsk } from '@/store/jobDrop';
+import type { JobAsk } from '@/store/jobDialogStore';
+import type { JobDrag } from '@/store/canvasStore';
+import { jobDropTargetOf, useJobDrag } from './hooks/useJobDrag';
+import { JobDragGhost } from './JobDragGhost';
 import { frameMemberIds } from '@/core/frames/model';
 import type { MembershipChange, Point, Size } from '@/core/frames/types';
 import { ZoneMoveDialog } from './ZoneMoveDialog';
+import { JobDialog } from './JobDialog';
 
 const nodeTypes = { archNode: NodeRenderer, archGhostNode: GhostNodeRenderer, [FRAME_NODE_TYPE]: ZoneFrameRenderer };
 const edgeTypes = { archEdge: EdgeRenderer };
@@ -124,9 +131,11 @@ export function Canvas() {
   const prevStoreNodesRef = useRef(storeNodes);
   const frameIdsRef = useRef(idsWhere(storeNodes, isFrameNode));
   const measuredIdsRef = useRef(idsWhere(storeNodes, isMeasuredNode));
-  // Where dropped nodes stay while the zone dialog asks about them; nothing is written until it is answered.
+  // Where dropped nodes stay while the zone or job dialog asks about them; nothing is written until it is answered.
   const heldRef = useRef<ReadonlyMap<string, Point> | null>(null);
   const followRef = useRef<Follow | null>(null);
+  // Where the box being dragged alone could be merged into another node; set as its drag starts.
+  const stackDropRef = useRef<StackDrop | undefined>(undefined);
   // The canvas the last sync's nodes are on: a node of the same id on another canvas is another node.
   const canvasId = useNavigationStore((s) => s.currentCanvasId);
   const syncedCanvasRef = useRef(canvasId);
@@ -184,9 +193,39 @@ export function Canvas() {
   }, []);
 
   /**
-   * Writes a finished drag. A drop that changes zone membership asks first; until it's answered the
-   * nodes stay at `held` (by default where they were dropped) and nothing is written. Anything short
-   * of "Move", or a write that changes nothing, puts them back.
+   * Makes the job edit a gesture asks for, once the job dialog is answered with a name. A refusal
+   * shows in the "Not saved" pill, at once when no name could make the edit. A box dropped to make
+   * it (`held`) stays where it was dropped until then; anything short of the confirm button, or a
+   * refusal, puts it back.
+   */
+  const finishJobEdit = useCallback(
+    async (canvasId: string, ask: JobAsk, held?: ReadonlyMap<string, Point>) => {
+      const putBack = () => {
+        if (held) restore(held);
+      };
+      if ('refused' in ask) {
+        noteWrite(session, ask.refused, false);
+        return putBack();
+      }
+      if (held) heldRef.current = held;
+      const answer = await session.jobDialog.getState().ask(ask.request);
+      if (answer.choice !== 'confirm') return putBack();
+      if (held) heldRef.current = null;
+      const edit = ask.edit(answer.name);
+      const result = session.graph.getState().editJobs(canvasId, edit);
+      noteWrite(session, result, result.ok);
+      if (!result.ok) return putBack();
+      // The merged box is gone, so it can't stay selected.
+      if (edit.kind === 'merge') session.canvas.getState().deselectNodes([edit.boxId]);
+    },
+    [restore, session],
+  );
+
+  /**
+   * Writes a finished drag. A single box dropped on a node that can take it as a job asks to merge
+   * it, whatever zone it lands in. A drop that changes zone membership asks first; until it's
+   * answered the nodes stay at `held` (by default where they were dropped) and nothing is written.
+   * Anything short of "Move", or a write that changes nothing, puts them back.
    */
   const finishDrop = useCallback(
     async (canvasId: string, dragged: ReadonlyMap<string, Point>, held: ReadonlyMap<string, Point> = dragged) => {
@@ -197,6 +236,8 @@ export function Canvas() {
       // A read-only canvas refuses the write anyway, and the refusal puts the nodes back; asking
       // first would only promise a move that can't be made.
       if (!model || !session.canEdit(canvasId).ok) return commit(dragged);
+      const merge = mergeTarget(session, canvasId, model, dragged);
+      if (merge) return finishJobEdit(canvasId, mergeAsk(session, canvasId, merge), held);
       const outcome = dropOutcome(session, canvasId, model, dragged);
       if (outcome.refused) return restore();
       if (outcome.changes.length === 0) return commit(outcome.positions);
@@ -213,7 +254,7 @@ export function Canvas() {
       heldRef.current = null;
       commit(outcome.positions, outcome.changes);
     },
-    [restore, session],
+    [finishJobEdit, restore, session],
   );
 
   // -------------------------------------------------------------------------
@@ -628,7 +669,10 @@ export function Canvas() {
     (_e: React.MouseEvent, node: RFNode<CanvasNodeData>, nodes: RFNode<CanvasNodeData>[]) => {
       onDragStart();
       followRef.current = null;
-      const model = getFrameModel(session, session.navigation.getState().currentCanvasId);
+      const canvasId = session.navigation.getState().currentCanvasId;
+      const model = getFrameModel(session, canvasId);
+      // Worked out once: nothing else moves while one box is dragged.
+      stackDropRef.current = model && nodes.length === 1 ? stackDropOf(session, canvasId, model, node.id) : undefined;
       if (!model) return;
       const dragged = new Set(nodes.map((n) => n.id));
       const stored = new Map(prevStoreNodesRef.current.map((n) => [n.id, n.position]));
@@ -644,11 +688,30 @@ export function Canvas() {
     },
     [onDragStart, session],
   );
+  // While one box is dragged, the node it would be merged into if dropped now is marked.
+  const onNodeDrag = useCallback((_e: React.MouseEvent, node: RFNode<CanvasNodeData>) => {
+    const drop = stackDropRef.current;
+    session.canvas.getState().setJobDropTarget((drop && stackAt(drop, node.position)) ?? null);
+  }, [session]);
   // A drag that moved nothing ends without a position change.
   const onNodeDragStop = useCallback(() => {
     followRef.current = null;
+    stackDropRef.current = undefined;
+    session.canvas.getState().setJobDropTarget(null);
     onDragStop();
-  }, [onDragStop]);
+  }, [onDragStop, session]);
+
+  // A job dragged off its group and let go at `at` (window coordinates): over another node it may
+  // move there, over the empty canvas it may become its own box, placed where it was let go.
+  const finishJobDrop = useCallback((drag: JobDrag, at: Point) => {
+    const root = canvasRootRef.current;
+    const target = root && jobDropTargetOf(elementsAt(root, at.x, at.y), root.querySelector('.react-flow'));
+    if (!target) return;
+    const canvasId = session.navigation.getState().currentCanvasId;
+    const ask = jobDropAsk(session, canvasId, drag, target, reactFlow.screenToFlowPosition(at));
+    if (ask) void finishJobEdit(canvasId, ask);
+  }, [finishJobEdit, reactFlow, session]);
+  useJobDrag(finishJobDrop);
 
   const onMoveEnd = useCallback((_event: unknown, viewport: Viewport) => {
     clearTimeout(moveSettleTimer.current);
@@ -900,7 +963,7 @@ export function Canvas() {
   const handleEdgeDelete = useCallback((edgeData: CanvasEdgeData) => {
     const canvasId = session.navigation.getState().currentCanvasId;
     const { from, to } = edgeData.edge;
-    const label = edgeLabelOf(from.node, from.port, to.node, to.port);
+    const label = edgeLabelOf(from, to);
     setPendingDelete({
       label,
       action: () => {
@@ -961,6 +1024,7 @@ export function Canvas() {
         onMove={onViewportMove}
         onMoveEnd={onMoveEnd}
         onNodeDragStart={onNodeDragStart}
+        onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
         onSelectionDragStart={onDragStart}
         onSelectionDragStop={onDragStop}
@@ -1034,6 +1098,8 @@ export function Canvas() {
       </AlertDialog>
 
       <ZoneMoveDialog />
+      <JobDialog />
+      <JobDragGhost />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   generateNodeId,
   type ClipboardPayload,
 } from '@/core/graph/clipboard';
+import { jobsOf } from '@/core/graph/jobs';
 import { isZoneNode, type Node } from '@/types';
 import { makeCanvas, makeNode, makeRefNode, makeEdge } from './helpers';
 
@@ -186,6 +187,22 @@ describe('deserializeForPaste', () => {
     expect(edges).toHaveLength(1);
     expect(edges[0].from.node).toBe(nodes[0].id);
     expect(edges[0].to.node).toBe(nodes[1].id);
+  });
+
+  it("paste keeps a node's jobs and its arrows' jobs", () => {
+    const jobs = [
+      { type: 'data/database', name: 'database' },
+      { type: 'ai/vector-store', name: 'vector-store' },
+    ];
+    const payload: ClipboardPayload = {
+      nodes: [makeNode({ id: 'n1', jobs }), makeNode({ id: 'n2' })],
+      edges: [makeEdge({ from: { node: 'n1', job: 'database' }, to: { node: 'n2' } })],
+      sourceCanvasId: 'root',
+    };
+
+    const { nodes, edges } = deserializeForPaste(payload);
+    expect(jobsOf(nodes[0])).toEqual(jobs);
+    expect(edges[0].from).toEqual({ node: nodes[0].id, job: 'database' });
   });
 
   it('preserves edge ports during remapping', () => {

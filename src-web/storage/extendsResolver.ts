@@ -382,7 +382,7 @@ function blameFor(layer: Layer) {
     if (remover) return at(remover.project, remover.file);
     const { canvas, edge } = site;
     const writers = layer.writers.get(canvas.filePath) ?? new Map<string, string>();
-    const key = edgeKeyOf(edge.from.node, edge.from.port, edge.to.node, edge.to.port);
+    const key = edgeKeyOf(edge.from, edge.to);
     const project =
       layer.provenance.get(canvasNameOf(canvas.filePath))?.edges.get(key)?.project ?? [...writers.keys()].at(-1) ?? SELF;
     return at(project, writers.get(project) ?? canvas.filePath);

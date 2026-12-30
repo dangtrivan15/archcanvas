@@ -3,6 +3,7 @@ import type { Canvas, Edge, EdgeEndpoint } from '@/types';
 import { isAppend } from '@/types';
 import { edgeKeyOf } from '@/types/edgeKey';
 import type { NodeDefRegistry } from '@/core/registry/core';
+import { parseTypeRef } from '@/core/registry/version';
 import { APPEND_FIELDS, appendTo, canonical, matchEdgeEntry, touchesEdgeEndpoint } from '@/storage/patch';
 import { edgeOrigin, entityOrigin, nodeOrigin, type Combined } from './combined';
 import {
@@ -19,6 +20,8 @@ import {
   type EntityUpdates,
   type InlineNodeUpdates,
 } from './engine';
+import { applyJobEdit, type JobEdit } from './jobEdits';
+import { jobsOf, NO_TYPES } from './jobs';
 import type { EngineResult, EngineWarning } from './types';
 
 /*
@@ -301,14 +304,56 @@ export function patchCheckNewId(ctx: PatchCtx, id: string): EngineResult | null 
     : null;
 }
 
+// --- Jobs ---
+
+/** The existing nodes a job edit changes. */
+function jobEditNodes(edit: JobEdit): string[] {
+  switch (edit.kind) {
+    case 'merge':
+      return [edit.boxId, edit.stackId];
+    case 'move':
+      return [edit.fromId, edit.toId];
+    case 'split':
+    case 'rename':
+      return [edit.nodeId];
+  }
+}
+
+/**
+ * A job edit on nodes this project added, made on their `add: true` entries.
+ * Such a node has only edges the project added, since a base can't name it, so no
+ * base entry changes. A base node's jobs and arrows live in the base, and the edit
+ * is refused. A split's new box is an addition, and its id is checked against the
+ * base's nodes too. With no registry loaded no type implements anything, so a
+ * merge or a move is refused as `JOB_NOT_IMPLEMENTED`. So is a split: without the
+ * node type's own ports it can't tell which arrows reach the job. A rename needs no types.
+ */
+export function patchJobEdit(ctx: PatchCtx, edit: JobEdit): EngineResult {
+  const nodes = ctx.combined.canvas.nodes ?? [];
+  for (const id of jobEditNodes(edit)) {
+    if (!nodes.some((n) => n.id === id)) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: id } };
+    if (nodeOrigin(ctx.combined, id) !== 'added') return { ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: id } };
+  }
+  if (!ctx.registry && edit.kind === 'split') {
+    const split = jobsOf(nodes.find((n) => n.id === edit.nodeId)!).find((j) => j.name === edit.job);
+    if (split) return { ok: false, error: { code: 'JOB_NOT_IMPLEMENTED', nodeId: edit.nodeId, type: parseTypeRef(split.type).typeKey } };
+  }
+  const result = applyJobEdit(ctx.patch, edit, ctx.registry ?? NO_TYPES, { patchFile: true });
+  return result.ok && edit.kind === 'split' ? (patchCheckNewId(ctx, edit.newId) ?? result) : result;
+}
+
 // --- Edges ---
 //
-// An edge is found by its exact ends, ports included, as the engine finds it. A
+// An edge is found by its exact ends, ports and jobs included, as the engine finds it. A
 // patch can hold several entries between the same two nodes (one per base edge
 // with ports, or a removal next to an addition), so edge entries are found the same way.
 
-const keyOf = (e: Pick<Edge, 'from' | 'to'>) => edgeKeyOf(e.from.node, e.from.port, e.to.node, e.to.port);
-const endpoint = (p: EdgeEndpoint): EdgeEndpoint => (p.port === undefined ? { node: p.node } : { node: p.node, port: p.port });
+const keyOf = (e: Pick<Edge, 'from' | 'to'>) => edgeKeyOf(e.from, e.to);
+const endpoint = (p: EdgeEndpoint): EdgeEndpoint => ({
+  node: p.node,
+  ...(p.job === undefined ? {} : { job: p.job }),
+  ...(p.port === undefined ? {} : { port: p.port }),
+});
 const sameEdge = (ref: EdgeRef) => (e: Pick<Edge, 'from' | 'to'>) => keyOf(e) === keyOf(ref);
 
 interface EdgeEntries {
@@ -373,14 +418,14 @@ export function patchUpdateEdge(ctx: PatchCtx, ref: EdgeRef, updates: EdgeUpdate
   const index = edgeEntries(ctx).changes.get(key) ?? -1;
   const entry = index === -1 ? undefined : ctx.patch.edges![index];
   const values = Object.keys(updates).map((k): [string, unknown] => [k, fieldValue(k, baseEdge, after, entry, APPEND_FIELDS.edge)]);
-  // The entry carries the base edge's ports, so it matches that edge exactly.
+  // The entry carries the base edge's jobs and ports, so it matches that edge exactly.
   const fresh = () => ({ from: endpoint(baseEdge.from), to: endpoint(baseEdge.to) });
   return writeEntry(ctx, 'edges', index, fresh, ['from', 'to'], values, checked.warnings);
 }
 
 /**
  * Removes the edge `ref` names, as the engine does: a base edge gets
- * `{ from, to, remove: true }` with its own ports, and an added edge's entry is
+ * `{ from, to, remove: true }` with its own jobs and ports, and an added edge's entry is
  * dropped.
  */
 export function patchRemoveEdge(ctx: PatchCtx, ref: EdgeRef): EngineResult {

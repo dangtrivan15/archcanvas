@@ -353,6 +353,10 @@ A NodeDef defines a **type** of node — its identity, visual appearance, config
 
 When a user drops a "Database" on the canvas, the app looks up the `data/database` NodeDef to know what shape to draw, what properties to show in the panel, and what ports are available for connections.
 
+### Stack Types and Jobs
+
+One real thing often does several jobs, such as a data service that is both a database and a cache. A NodeDef with no `spec.implements` is a **job type**. A NodeDef that lists job types in `spec.implements` (unversioned `namespace/name` entries, the first being the default job) is a **stack type**. A node of a stack type lists what it does in `jobs:`, each job having a `type`, a `name` unique within the node, and its own `args`; an arrow end may name one with `job:`, which is required when the node has two or more jobs (unless the arrow is on one of the stack type's own ports). Review rules and trust checks treat a node as each job it does. A job is deliberately not a contained node: `contains` means placement (where a thing runs), a node sits in only one place, and doing a job is a different relation.
+
 ### NodeDef Structure
 
 ```yaml

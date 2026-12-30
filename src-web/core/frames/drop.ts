@@ -1,6 +1,7 @@
 import type { Box, FrameModel, MembershipChange } from './types';
 
-const centreIn = (b: Box, r: Box): boolean =>
+/** Whether `b`'s centre is inside `r` (edges count). */
+export const centreIn = (b: Box, r: Box): boolean =>
   b.x + b.width / 2 >= r.x &&
   b.x + b.width / 2 <= r.x + r.width &&
   b.y + b.height / 2 >= r.y &&

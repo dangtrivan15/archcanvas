@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseAddress, formatAddress, isUnsafeId, canvasNameOf, edgeKeyOf, edgeLabelOf } from '@/core/overlay';
+import { parseAddress, formatAddress, isUnsafeId, canvasNameOf, edgeKeyOf, edgeLabelOf, endLabelOf } from '@/core/overlay';
 
 describe('parseAddress', () => {
   const table: [string, { canvas: string; node?: string } | null][] = [
@@ -33,18 +33,27 @@ describe('canvasNameOf', () => {
 
 describe('edgeKeyOf', () => {
   it('joins the endpoints with an arrow', () => {
-    expect(edgeKeyOf('main:a', undefined, 'main:b', undefined)).toBe('main:a→main:b');
+    expect(edgeKeyOf({ node: 'main:a' }, { node: 'main:b' })).toBe('main:a→main:b');
   });
 
   it('includes ports, so port-distinct edges get distinct keys', () => {
-    expect(edgeKeyOf('main:a', 'out', 'main:b', 'in')).toBe('main:a#out→main:b#in');
-    expect(edgeKeyOf('main:a', 'http-out', 'main:b', undefined)).not.toBe(edgeKeyOf('main:a', 'grpc-out', 'main:b', undefined));
+    expect(edgeKeyOf({ node: 'main:a', port: 'out' }, { node: 'main:b', port: 'in' })).toBe('main:a#out→main:b#in');
+    expect(edgeKeyOf({ node: 'main:a', port: 'http-out' }, { node: 'main:b' })).not.toBe(edgeKeyOf({ node: 'main:a', port: 'grpc-out' }, { node: 'main:b' }));
   });
 });
 
 describe('edgeLabelOf', () => {
   it('names ports only when the edge pins them', () => {
-    expect(edgeLabelOf('main:a', undefined, 'main:b', undefined)).toBe('main:a → main:b');
-    expect(edgeLabelOf('main:a', 'out', 'main:b', undefined)).toBe("main:a (port 'out') → main:b");
+    expect(edgeLabelOf({ node: 'main:a' }, { node: 'main:b' })).toBe('main:a → main:b');
+    expect(edgeLabelOf({ node: 'main:a', port: 'out' }, { node: 'main:b' })).toBe("main:a (port 'out') → main:b");
+  });
+});
+
+describe('endLabelOf', () => {
+  it('labels name the job', () => {
+    expect(endLabelOf({ node: 'main:pg', job: 'embeddings' })).toBe("main:pg (job 'embeddings')");
+    expect(endLabelOf({ node: 'main:pg', job: 'embeddings', port: 'query-in' })).toBe("main:pg (job 'embeddings', port 'query-in')");
+    expect(endLabelOf({ node: 'main:pg', port: 'p' })).toBe("main:pg (port 'p')");
+    expect(endLabelOf({ node: 'main:pg' })).toBe('main:pg');
   });
 });

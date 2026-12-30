@@ -151,6 +151,36 @@ export async function checkIntegrity(
         }
       }
 
+      // A job belongs to the project that wrote it, entry by entry after an append. Its codeRefs
+      // are checked only when that is self, and a duplicate name only when self wrote one of the jobs.
+      if ('jobs' in node && Array.isArray(node.jobs)) {
+        const jobs = node.jobs;
+        const jobOwners = owners?.get('jobs');
+        const ownsJob = (j: number) => !extending || ownerAt(jobOwners, j) === view.self;
+        const ownsName = (name: string) => jobs.some((other, k) => other.name === name && ownsJob(k));
+        const names = new Set<string>();
+        const reported = new Set<string>();
+        for (const [j, job] of jobs.entries()) {
+          if (names.has(job.name) && !reported.has(job.name) && ownsName(job.name)) {
+            reported.add(job.name);
+            findings.push(
+              integrityFinding(
+                'job-name-duplicate',
+                'error',
+                `Node '${node.id}' has more than one job named '${job.name}' in canvas '${entry.name}'`,
+                here,
+              ),
+            );
+          }
+          names.add(job.name);
+          if (Array.isArray(job.codeRefs)) {
+            for (const ref of job.codeRefs) {
+              await checkPath(ref, 'codeRef', 'coderef-missing', here, ownerAt(jobOwners, j));
+            }
+          }
+        }
+      }
+
       // By id: a nested zone's path ('outer/inner') is not its id. The address check skips a duplicate id.
       const zone = tree.byId.get(node.id);
       if (zone && zone.address === address) {
@@ -197,16 +227,14 @@ export async function checkIntegrity(
     const entry = index.canvases.get(e.canvas);
     if (!entry) continue;
     const { from, to } = e.edge;
-    const key = edgeKeyOf(from.node, from.port, to.node, to.port);
+    const key = edgeKeyOf(from, to);
     const touch = view.provenance.get(e.canvas)?.edges.get(key);
     if (touch ? touch.project !== view.self : extending) continue;
     const label = `Edge '${from.node}' -> '${to.node}' in canvas '${e.canvas}'`;
     const survivor = e.from ?? e.to ?? undefined;
     const edgeKey = edgeKeyOf(
-      e.from ?? formatAddress({ canvas: e.canvas, node: from.node }),
-      from.port,
-      e.to ?? formatAddress({ canvas: e.canvas, node: to.node }),
-      to.port,
+      { ...from, node: e.from ?? formatAddress({ canvas: e.canvas, node: from.node }) },
+      { ...to, node: e.to ?? formatAddress({ canvas: e.canvas, node: to.node }) },
     );
     for (const [side, resolved] of [
       [from.node, e.from],
