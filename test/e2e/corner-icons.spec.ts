@@ -369,20 +369,19 @@ test.describe('Corner icons', { tag: '@view' }, () => {
     expect(await translates(dlq)).toEqual({ notes: '21px', codeRefs: '0px' });
     const transition = await icon(dlq, 'notes').evaluate((el) => getComputedStyle(el).transitionProperty);
     expect(transition).toContain('translate');
+    // Polled, not read after a fixed wait: on a busy machine the slide's last frame can come late.
     await dlq.hover();
-    await page.waitForTimeout(250);
-    expect(await translates(dlq)).toEqual({ notes: '0px', codeRefs: '0px' });
+    await expect.poll(() => translates(dlq)).toEqual({ notes: '0px', codeRefs: '0px' });
     await pointAway(page);
-    await page.waitForTimeout(250);
-    expect(await translates(dlq)).toEqual({ notes: '21px', codeRefs: '0px' });
+    await expect.poll(() => translates(dlq)).toEqual({ notes: '21px', codeRefs: '0px' });
     await expect(icon(dlq, 'notes')).toBeHidden();
   });
 
   test('with reduced motion the icons only fade, in place', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.waitForTimeout(250); // the icons settle from where they waited
     const dlq = nodeOf(page, 'dlq');
-    expect(await translates(dlq)).toEqual({ notes: 'none', codeRefs: 'none' });
+    // The icons settle from where they waited.
+    await expect.poll(() => translates(dlq)).toEqual({ notes: 'none', codeRefs: 'none' });
     await dlq.hover();
     await expect(icon(dlq, 'notes')).toBeVisible();
     expect(await translates(dlq)).toEqual({ notes: 'none', codeRefs: 'none' });
