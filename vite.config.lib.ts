@@ -1,5 +1,5 @@
 // The `@archcanvas/react` package: builds src-web/embed/index.ts into dist-lib/ as an ES module, with the
-// declarations, manifest, README and LICENSE beside it. The peers (react, react-dom, @xyflow/react) stay external.
+// declarations, manifest, README and both license files beside it. The peers (react, react-dom, @xyflow/react) stay external.
 // The three font faces come out inlined as `data:` URLs, on purpose (P6b-R1): the package is one folder a host
 // installs, with no font files for it to serve.
 import { defineConfig } from "vite";

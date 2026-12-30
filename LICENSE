@@ -1,3 +1,15 @@
+ArchCanvas is available under your choice of two licenses:
+
+- the Elastic License 2.0 (ELv2), whose text follows below; or
+- the GNU Affero General Public License, version 3 only (AGPL-3.0-only), whose text is in LICENSE-AGPL.
+
+The choice covers all the source in this repository and everything built from it, including the
+@archcanvas/react package and the archcanvas CLI.
+
+SPDX-License-Identifier: Elastic-2.0 OR AGPL-3.0-only
+
+--------------------------------------------------------------------------------
+
 Elastic License 2.0 (ELv2)
 
 Acceptance

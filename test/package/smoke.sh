@@ -42,7 +42,7 @@ echo "tarball: $TARBALL"
 
 # ─── 2. Contents ─────────────────────────────────────────────────────────
 step "Tarball contents"
-FIXED=$'package/ArchCanvas.d.ts\npackage/LICENSE\npackage/README.md\npackage/contract.d.ts\npackage/index.d.ts\npackage/index.js\npackage/package.json'
+FIXED=$'package/ArchCanvas.d.ts\npackage/LICENSE\npackage/LICENSE-AGPL\npackage/README.md\npackage/contract.d.ts\npackage/index.d.ts\npackage/index.js\npackage/package.json'
 LISTED="$(tar -tzf "$TARBALL" | LC_ALL=C sort)"
 STRAY="$(echo "$LISTED" | grep -vxF -f <(echo "$FIXED") | grep -Ev '^package/chunks/[^/]+\.js$' || true)"
 [[ -z "$STRAY" ]] || fail "unexpected files in the tarball:

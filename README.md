@@ -275,4 +275,7 @@ The codebase follows strict layering — each layer only depends on the one belo
 
 ## License
 
-Licensed under the [Elastic License 2.0 (ELv2)](LICENSE). You're free to use, modify, and self-host ArchCanvas. The main restriction: you may not offer it as a hosted or managed service to third parties.
+Available under your choice of the [Elastic License 2.0 (ELv2)](LICENSE) or the [GNU Affero General Public License, version 3 only](LICENSE-AGPL) (`Elastic-2.0 OR AGPL-3.0-only`). The choice covers everything in this repository, including the `@archcanvas/react` package and the CLI.
+
+- **Under ELv2** you're free to use, modify and self-host ArchCanvas. The main restriction: you may not offer it as a hosted or managed service to third parties.
+- **Under the AGPL** its terms apply. In short: when you distribute ArchCanvas, or let others use a modified version over a network, you must make the complete source of your version available to them under the AGPL.

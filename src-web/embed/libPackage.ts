@@ -26,13 +26,13 @@ export function packageManifest(root: { version: string }): Record<string, unkno
     name: '@archcanvas/react',
     version: root.version,
     description: 'ArchCanvas as a React component: a sized box that shows an ArchCanvas project, in view mode.',
-    license: 'Elastic-2.0',
+    license: 'Elastic-2.0 OR AGPL-3.0-only',
     private: true,
     type: 'module',
     exports: { '.': { types: './index.d.ts', import: './index.js' }, './package.json': './package.json' },
     module: './index.js',
     types: './index.d.ts',
-    files: ['index.js', 'chunks', ...DECLARATION_FILES, 'README.md', 'LICENSE'],
+    files: ['index.js', 'chunks', ...DECLARATION_FILES, 'README.md', 'LICENSE', 'LICENSE-AGPL'],
     peerDependencies: { ...PEERS },
     repository: { type: 'git', url: 'https://github.com/dangtrivan15/archcanvas' },
   };
@@ -104,7 +104,7 @@ function emitEmbedDeclarations(root: string): Map<string, string> {
   return emitted;
 }
 
-/** Build-only: after the bundle is written, puts the declarations, the manifest, the README and the LICENSE beside it. */
+/** Build-only: after the bundle is written, puts the declarations, the manifest, the README and both license files beside it. */
 export function libPackage(opts: { root: string; outDir: string }): Plugin {
   return {
     name: 'archcanvas-lib-package',
@@ -121,7 +121,7 @@ export function libPackage(opts: { root: string; outDir: string }): Plugin {
       for (const [name, text] of closure) writeFileSync(join(opts.outDir, name), text);
       const { version } = JSON.parse(readFileSync(join(opts.root, 'package.json'), 'utf8')) as { version: string };
       writeFileSync(join(opts.outDir, 'package.json'), JSON.stringify(packageManifest({ version }), null, 2) + '\n');
-      copyFileSync(join(opts.root, 'LICENSE'), join(opts.outDir, 'LICENSE'));
+      for (const file of ['LICENSE', 'LICENSE-AGPL']) copyFileSync(join(opts.root, file), join(opts.outDir, file));
       copyFileSync(resolve(opts.root, 'src-web/embed/README.md'), join(opts.outDir, 'README.md'));
     },
   };
