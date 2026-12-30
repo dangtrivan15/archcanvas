@@ -58,3 +58,9 @@
 .zone-frame.diff-removed .zone-frame-label { color: var(--color-destructive); background-color: var(--color-diff-removed-bg); box-shadow: 0 0 0 4px var(--color-diff-removed-bg); border-radius: 4px; }
 .zone-frame.zone-frame-ghost,
 .zone-frame.zone-frame-ghost * { pointer-events: none; }
+
+/* The walk's mark on a removed zone's ghost frame. */
+.zone-frame.diff-walk-focus {
+  outline: 3px solid var(--color-ring);
+  outline-offset: 3px;
+}

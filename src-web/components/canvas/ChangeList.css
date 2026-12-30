@@ -1,0 +1,20 @@
+/* The change list (ChangeList.tsx). */
+
+/* Over the canvas's left edge, below the breadcrumb row, and ending above
+   ReactFlow's controls: they sit bottom-left in a panel with a 15px margin,
+   four 26px buttons tall (zoom in, zoom out, fit view, lock). The list keeps
+   the same 15px gap above them that the Key keeps beside them (CanvasKey.css). */
+.change-list {
+  left: 12px;
+  top: 3.5rem;
+  bottom: calc(15px + 4 * 26px + 15px);
+  width: 16rem;
+}
+
+/* The Key, opened while the list is shown, sits to the list's right instead
+   of over it, so both stay reachable, and narrows rather than run off the
+   canvas's right edge. */
+.change-list ~ .canvas-key {
+  left: calc(12px + 16rem + 15px);
+  max-width: calc(100% - 12px - 16rem - 15px - 15px);
+}

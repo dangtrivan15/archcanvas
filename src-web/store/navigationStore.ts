@@ -26,15 +26,20 @@ export interface NavigationStoreState {
   diveIn(refNodeId: string): void;
   goUp(): void;
   goToRoot(): void;
+  /** Opens the canvas at the end of `path` (canvas ids below the root) with the breadcrumb a dive per id would leave. */
+  openPath(path: string[]): void;
   goToBreadcrumb(index: number): void;
   navigateTo(canvasId: string): void;
   saveViewport(canvasId: string, viewport: Viewport): void;
   getSavedViewport(canvasId: string): Viewport | undefined;
 }
 
+/** What the breadcrumb, and every list that names canvases as it does, calls the root canvas. */
+export const ROOT_DISPLAY_NAME = 'Root';
+
 const ROOT_ENTRY: BreadcrumbEntry = {
   canvasId: ROOT_CANVAS_KEY,
-  displayName: 'Root',
+  displayName: ROOT_DISPLAY_NAME,
 };
 
 /** Where one open project is looking: its canvas, the path down to it and the viewports it remembers. */
@@ -109,6 +114,22 @@ export function createNavigationStore(session: Session): StoreApi<NavigationStor
     goToRoot() {
       leaveCanvas();
       set({ currentCanvasId: ROOT_CANVAS_KEY, breadcrumb: [ROOT_ENTRY], parentCanvasId: null, parentEdges: [] });
+    },
+
+    openPath(path) {
+      leaveCanvas();
+      let breadcrumb: BreadcrumbEntry[] = [ROOT_ENTRY];
+      let parentId: string | null = null;
+      let parentEdges: Edge[] = [];
+      let currentId = ROOT_CANVAS_KEY;
+      for (const id of path) {
+        // Each level's edges are read from the canvas being left, as a dive reads them.
+        parentEdges = viewOf(session, currentId)?.edges ?? [];
+        parentId = currentId;
+        currentId = id;
+        breadcrumb = [...breadcrumb, { canvasId: id, displayName: viewOf(session, id)?.displayName ?? id }];
+      }
+      set({ currentCanvasId: currentId, breadcrumb, parentCanvasId: parentId, parentEdges });
     },
 
     goToBreadcrumb(index) {

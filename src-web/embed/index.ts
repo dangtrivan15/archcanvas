@@ -9,6 +9,7 @@ export type {
   Theme,
   Settings,
   ArchCanvasProps,
+  ChangeNote,
   Severity,
   Finding,
   ErrorCode,

@@ -6,6 +6,7 @@ import type { PortDef } from '@/types/nodeDefSchema';
 import { useShownDisplayName } from '@/store/combinedCanvas';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useDiffStore } from '@/store/diffStore';
+import { useNavigationStore } from '@/store/navigationStore';
 import { NodeIcon } from './NodeIcon';
 import { PortHandles } from './NodeHandles';
 import { JobGroups } from './JobGroups';
@@ -47,6 +48,9 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   const isSelected = useCanvasStore((s) => s.selectedNodeIds.has(node.id));
   // The node a dragged box would become a job of, were it dropped now.
   const isDropTarget = useCanvasStore((s) => s.jobDropTargetId === node.id);
+  // The walk's mark on a removed node's ghost (a live one is selected instead), on the canvas it was set for.
+  const shownCanvasId = useNavigationStore((s) => s.currentCanvasId);
+  const isWalkFocus = useDiffStore((s) => s.walkFocus?.canvasId === shownCanvasId && s.walkFocus.id === node.id);
   // A ref node's canvas is keyed by the node's id. What it shows is the combined canvas when there is one.
   const subsystemName = useShownDisplayName(node.id, isRef);
   // Determine display name
@@ -117,6 +121,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
     badgeCount > 0 ? 'has-badges' : '',
     nodeDef === undefined && !isRef && nodeType ? 'unknown-type' : '',
     diffStatus ? `diff-${diffStatus}` : '',
+    isWalkFocus ? 'diff-walk-focus' : '',
   ]
     .filter(Boolean)
     .join(' ');

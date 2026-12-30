@@ -15,6 +15,7 @@ import { ContextMenu } from "../shared/ContextMenu";
 import type { ContextMenuState } from "../shared/ContextMenu";
 import { CommandPalette } from "../shared/CommandPalette";
 import { DiffFilterBar } from "./DiffFilterBar";
+import { ChangeList } from './ChangeList';
 import { UnavailableCanvas } from "./UnavailableCanvas";
 import { CanvasKey } from "./CanvasKey";
 import { CreateSubsystemDialog } from "@/components/CreateSubsystemDialog";
@@ -35,7 +36,7 @@ import { useUiStore } from "@/store/uiStore";
 import { useToolStore } from "@/store/toolStore";
 import { useFileStore } from "@/store/fileStore";
 import { useProjectWritable } from "@/store/editGate";
-import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter } from "./autoFitAction";
+import { resolveAutoFitAction, baseIsPending, mountedWithContent, shouldRefitForCombined, mountedWithNodesAfter, type AutoFitAction } from "./autoFitAction";
 import { useBaseStore } from "@/store/baseStore";
 import { getCombined, viewOf } from "@/store/combinedCanvas";
 import { computeLayout } from "@/core/layout/elk";
@@ -43,7 +44,7 @@ import { buildLayoutInput, layoutAddedEntries, layoutAddedNodes, layoutGroupsOf 
 import { isBaseOwnedEntry, isPatchCanvas } from "@/storage/patchCanvases";
 import { applyLayout } from "./applyLayout";
 import { useSessionView } from './hooks/useSessionView';
-import { useSession, registerCanvasCommands } from '@/session';
+import { useSession, registerCanvasCommands, type SessionView } from '@/session';
 import { deepActiveElement, elementAt, elementsAt, eventOrigin, isFocusLost } from '@/guest/dom';
 import { useGuestActive } from '@/guest';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
@@ -81,6 +82,18 @@ interface Follow {
   anchorId: string;
   anchorStart: Point;
   origins: Map<string, Point>;
+}
+
+/**
+ * A canvas's arrival fit, waiting for the canvas it was set for (`canvasId`) to be measured: the whole canvas, the
+ * view saved when it was left, or a walk step's element on a canvas with nothing else to frame.
+ */
+type PendingFit = { canvasId: string } & ({ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | { type: 'focus' });
+
+// Outside the component: the session's view is a plain object, which the React lint rules read as a hook's
+// value being modified.
+function clearViewFocus(view: SessionView): void {
+  view.focus = null;
 }
 
 const idsWhere = (nodes: RFNode<CanvasNodeData>[], test: (n: RFNode<CanvasNodeData>) => boolean): ReadonlySet<string> =>
@@ -286,13 +299,31 @@ export function Canvas() {
   const baseStatus = useBaseStore((st) => st.status);
   const prevBaseStatusRef = useRef(baseStatus);
   const hasFittedRef = useRef(false);
-  const pendingFitRef = useRef<{ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | null>(null);
+  const pendingFitRef = useRef<PendingFit | null>(null);
   // The project's own types arrived after this canvas was framed: the fit effect frames it again
   // once the nodes have been measured with them.
   const rearmFit = useCallback(() => {
     hasFittedRef.current = false;
   }, []);
   const { onMoveStart: noteMoveStart, touched: viewportTouched } = useLateTypesRefit(rearmFit);
+
+  /**
+   * Runs an arrival fit. A walk step waiting on `session.view` for this fit's canvas is framed instead, once. One
+   * waiting for another canvas means this canvas has been left for that one, whose own arrival will frame it: this
+   * fit would frame the wrong canvas, so it does nothing. With no walk step waiting, it fits or restores as asked.
+   */
+  const runArrivalFit = useCallback((pending: PendingFit) => {
+    const focus = session.view.focus;
+    if (focus) {
+      if (focus.canvasId !== pending.canvasId) return;
+      clearViewFocus(session.view);
+      focus.fit();
+    } else if (pending.type === 'restoreViewport') {
+      reactFlow.setViewport(pending.viewport, { duration: viewportDuration(300) });
+    } else if (pending.type === 'fitView') {
+      reactFlow.fitView({ duration: viewportDuration(300), padding: 0.1 });
+    }
+  }, [reactFlow, session]);
 
   const onNodesChange = useCallback((changes: NodeChange<RFNode<CanvasNodeData>>[]) => {
     // Worked out here, not in the updater: the drag end below clears the ref before React runs it.
@@ -319,8 +350,8 @@ export function Canvas() {
     if (measured.length > 0) session.nodeSize.getState().record(canvasId, measured);
 
     // When ReactFlow reports dimension changes, nodes have been measured in the
-    // DOM with real width/height. If a fitView/restoreViewport action is pending,
-    // execute it now — this is the earliest safe moment. On a canvas with frames
+    // DOM with real width/height. If an arrival fit is pending, execute it
+    // now — this is the earliest safe moment. On a canvas with frames
     // that is once a frame has been measured: frames are laid out only after
     // their members' sizes, and the fit counts measured nodes only.
     const measuredForFit =
@@ -331,13 +362,7 @@ export function Canvas() {
       // One frame later: in a frame where the canvas itself also resized (a banner above it
       // left), ReactFlow learns the nodes' sizes before the canvas's, and the fit must use
       // the canvas's final size.
-      requestAnimationFrame(() => {
-        if (pending.type === 'restoreViewport') {
-          reactFlow.setViewport(pending.viewport, { duration: viewportDuration(300) });
-        } else {
-          reactFlow.fitView({ duration: viewportDuration(300), padding: 0.1 });
-        }
-      });
+      requestAnimationFrame(() => runArrivalFit(pending));
     }
 
     // A drag is written only when it ends; a multi-node drag ends with one change per node, written
@@ -353,7 +378,7 @@ export function Canvas() {
       // Frame members are held and written where they followed to, not only the dragged nodes.
       void finishDrop(canvasId, drops, along ? new Map([...along, ...drops]) : drops);
     }
-  }, [reactFlow, finishDrop, session]);
+  }, [runArrivalFit, finishDrop, session]);
 
   // ---------------------------------------------------------------------------
   // Selection sync: ReactFlow → Zustand.
@@ -481,19 +506,26 @@ export function Canvas() {
     const realCount = storeNodes.filter(
       (n) => !n.id.startsWith(GHOST_NODE_PREFIX) && n.data.diffStatus !== 'removed',
     ).length;
-    const action = resolveAutoFitAction(
+    let action: AutoFitAction | { type: 'focus' } = resolveAutoFitAction(
       hasFittedRef.current,
       realCount,
       mountedWithNodesRef.current,
       saved,
       autoPlacedCount > 0 && autoPlacedCount === realCount,
     );
+    if (!hasFittedRef.current) {
+      // A walk step's element waiting for another canvas is dropped: that canvas was left before it arrived.
+      // One waiting for this canvas is framed on arrival even when there is nothing else to frame (only ghosts).
+      const focus = session.view.focus;
+      if (focus && focus.canvasId !== canvasId) clearViewFocus(session.view);
+      else if (focus && action.type === 'skip') action = { type: 'focus' };
+    }
 
     if (action.type !== 'skip') {
       hasFittedRef.current = true;
       // Store the pending action — it will be executed when onNodesChange
       // reports 'dimensions' events (confirming real DOM measurements).
-      pendingFitRef.current = action;
+      pendingFitRef.current = { ...action, canvasId };
     }
     // A fit still waiting re-arms the timer: frames are laid out in a later store
     // update than the one that set the fit, which cleared the first timer.
@@ -506,17 +538,11 @@ export function Canvas() {
       if (!pending) return;
       pendingFitRef.current = null;
       // One frame later, as in onNodesChange: the canvas's own size must be current.
-      requestAnimationFrame(() => {
-        if (pending.type === 'restoreViewport') {
-          reactFlow.setViewport(pending.viewport, { duration: viewportDuration(300) });
-        } else {
-          reactFlow.fitView({ duration: viewportDuration(300), padding: 0.1 });
-        }
-      });
+      requestAnimationFrame(() => runArrivalFit(pending));
     }, 500);
 
     return () => clearTimeout(safetyTimer);
-  }, [storeNodes, reactFlow, placementPending, baseWaiting, autoPlacedCount, session]);
+  }, [storeNodes, runArrivalFit, placementPending, baseWaiting, autoPlacedCount, session]);
 
   // ReactFlow holds a fit until a node has been measured: one asked for on an empty canvas would
   // run on the first node added and frame it at 2x. With nothing to frame, a fit does nothing.
@@ -987,6 +1013,7 @@ export function Canvas() {
       <Breadcrumb />
       <UnavailableCanvas />
       <DiffFilterBar />
+      <ChangeList />
       <ReactFlow
         nodes={rfNodes}
         edges={edges}

@@ -22,7 +22,7 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
-function PropertyDiffLine({ prop }: { prop: PropertyDiff }) {
+export function PropertyDiffLine({ prop }: { prop: PropertyDiff }) {
   return (
     <div className="flex items-start gap-1 text-[10px] leading-tight">
       <span className="shrink-0 font-mono">

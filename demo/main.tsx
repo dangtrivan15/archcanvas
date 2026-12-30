@@ -3,7 +3,7 @@
 // demo's, for the embed E2E suite; the package sets no globals.
 //
 // Query flags: ?neutral=1 (none of the host's CSS), ?mode=edit, ?theme=dark, ?files=v1|v2|v3|ext-a|ext-b|ext-a-broken (default v1),
-// ?baseline=<one of the same>, ?box=0 (no box at all: the control for what the box adds to the page), ?in-modal=1 (the
+// ?baseline=<one of the same>, ?notes=walk (the walk's order and why lines for v2 against v1), ?box=0 (no box at all: the control for what the box adds to the page), ?in-modal=1 (the
 // box inside a host modal that closes on Escape), ?in-modal=native (the box inside a host <dialog> opened with
 // showModal(), which the browser closes on Escape), ?in-modal=radix (the box inside a real Radix Dialog of the host's
 // own, from the host's `radix-ui`: a separate module instance from the package's, which bundles its own. It is the
@@ -12,12 +12,12 @@ import { StrictMode, useLayoutEffect, useRef, useState, useSyncExternalStore, ty
 import { createRoot } from 'react-dom/client';
 import { Dialog } from 'radix-ui';
 import { ReactFlow, type Edge, type Node } from '@xyflow/react';
-import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ProjectFile, type Theme } from '@archcanvas/react';
+import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ChangeNote, type ProjectFile, type Theme } from '@archcanvas/react';
 import sheet from '@/index.css?shadow';
 import { derivePalette } from '@/core/theme/derive';
 import { contrast, parseColour } from '@/core/theme/colour';
 import { customPropertyReads } from '@/embed/shadowCss';
-import { DARK, EXT_A, EXT_A_BROKEN, EXT_B, LIGHT, V1, V2, V3 } from './fixtures';
+import { DARK, EXT_A, EXT_A_BROKEN, EXT_B, LIGHT, NOTES_WALK, V1, V2, V3 } from './fixtures';
 
 const FIXTURES = new Map<string, readonly ProjectFile[]>([
   ['v1', V1],
@@ -41,6 +41,13 @@ const mode = query.get('mode') === 'edit' ? 'edit' : 'view';
 const files = fixture(query.get('files') ?? 'v1');
 const baselineName = query.get('baseline');
 const baseline = baselineName === null ? undefined : fixture(baselineName);
+/** The change notes a name stands for; an unknown name throws, so a typo fails loudly. */
+function notesFor(name: string | null): readonly ChangeNote[] | undefined {
+  if (name === null) return undefined;
+  if (name === 'walk') return NOTES_WALK;
+  throw new Error(`The demo has no notes "${name}"; it has walk`);
+}
+const changeNotes = notesFor(query.get('notes'));
 const withBox = query.get('box') !== '0';
 const inModal = query.get('in-modal') === '1';
 const inNativeDialog = query.get('in-modal') === 'native';
@@ -246,6 +253,7 @@ function HostPage() {
               mode={mode}
               files={files}
               baseline={baseline}
+              changeNotes={changeNotes}
               theme={theme}
               settings={{}}
               onEvent={record}

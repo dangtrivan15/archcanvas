@@ -1048,3 +1048,9 @@
 .arch-node-job-label[data-draggable="true"] {
   cursor: grab;
 }
+
+/* The walk's mark on a removed node's ghost: a ring outline, distinct from the diff colours. */
+.arch-node.diff-walk-focus {
+  outline: 3px solid var(--color-ring);
+  outline-offset: 3px;
+}

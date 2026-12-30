@@ -131,7 +131,7 @@ interface Look {
  * mount.
  */
 export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle> }) {
-  const { ref, contractVersion, files, mode, baseline, className, style } = props;
+  const { ref, contractVersion, files, mode, baseline, changeNotes, className, style } = props;
   const hostRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   /** What the handle and the prop updates act on while the box is mounted. */
@@ -230,8 +230,8 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
         controller.dispose();
       };
       setView({ kind: 'live', root, session, guest, send: gate.send, stop, release: gate.release, failure: null });
-      const { contractVersion, files, mode, baseline } = latest.current;
-      void controller.open({ contractVersion, files, mode, baseline });
+      const { contractVersion, files, mode, baseline, changeNotes } = latest.current;
+      void controller.open({ contractVersion, files, mode, baseline, changeNotes });
     } catch (error) {
       currentRoot.current = null;
       live.current = null;
@@ -268,8 +268,8 @@ export function ArchCanvas(props: ArchCanvasProps & { ref?: Ref<ArchCanvasHandle
 
   // The controller compares each prop with the last one itself.
   useEffect(() => {
-    live.current?.update({ contractVersion, files, mode, baseline });
-  }, [contractVersion, files, mode, baseline]);
+    live.current?.update({ contractVersion, files, mode, baseline, changeNotes });
+  }, [contractVersion, files, mode, baseline, changeNotes]);
 
   // Keyed on the theme's JSON, so a host handing a new but equal object each render applies nothing.
   const theme = JSON.stringify(props.theme ?? null);

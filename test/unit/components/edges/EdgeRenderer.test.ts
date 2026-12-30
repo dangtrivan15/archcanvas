@@ -61,6 +61,20 @@ function getMainPath(container: HTMLElement) {
 }
 
 describe('EdgeRenderer', () => {
+  describe('walk focus', () => {
+    const classOf = (id: string) =>
+      renderInSession(React.createElement(EdgeRenderer, { ...defaultProps, id, data: makeData() } as never), session)
+        .container.querySelector(`path#${id}`)?.getAttribute('class') ?? '';
+
+    it("adds diff-walk-focus to the edge walkFocus names, and only while walkFocus's canvas is the one shown", () => {
+      session.diff.getState().setWalkFocus({ canvasId: 'orders', id: 'diff-removed-a-b' });
+      expect(classOf('diff-removed-a-b')).not.toContain('diff-walk-focus');
+      session.diff.getState().setWalkFocus({ canvasId: '__root__', id: 'diff-removed-a-b' });
+      expect(classOf('diff-removed-a-b')).toContain('diff-walk-focus');
+      expect(classOf('edge-1')).not.toContain('diff-walk-focus');
+    });
+  });
+
   describe('callback edges', () => {
     const classOf = (data: CanvasEdgeData) =>
       getMainPath(renderInSession(React.createElement(EdgeRenderer, { ...defaultProps, data } as never), session).container)?.getAttribute('class') ?? '';

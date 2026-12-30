@@ -101,6 +101,28 @@ FONTS="$(cat dist/assets/*.js | grep -o 'data:font/woff2;base64' | wc -l | tr -d
 [[ "$FONTS" -ge 3 ]] || fail "the host build holds $FONTS inlined woff2 fonts, expected at least 3"
 echo "ok: $FONTS inlined woff2 fonts in the host build"
 
+step "vite build, every dependency in one vendor chunk (no chunk may be reachable only by a dynamic import)"
+npx vite build -c vite.config.vendor.ts
+node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+const manifest = JSON.parse(readFileSync('dist-vendor/.vite/manifest.json', 'utf8'));
+const reached = new Set();
+const visit = (key) => {
+  if (reached.has(key) || !manifest[key]) return;
+  reached.add(key);
+  (manifest[key].imports ?? []).forEach(visit);
+};
+Object.keys(manifest).filter((key) => manifest[key].isEntry).forEach(visit);
+const lazy = Object.entries(manifest)
+  .filter(([key, chunk]) => chunk.file.endsWith('.js') && !reached.has(key))
+  .map(([, chunk]) => chunk.file);
+if (lazy.length > 0) {
+  console.error('chunks not reached from the entry by static imports:\n' + lazy.join('\n'));
+  process.exit(1);
+}
+console.log('ok: every chunk is reached from the entry');
+" || fail "the package has a lazy chunk a bundle-everything host cannot place (see the chunks above)"
+
 # ─── 5. Sizes, for the release recap ─────────────────────────────────────
 step "Sizes"
 JS_BYTES="$(cat "$TMP"/unpacked/package/index.js "$TMP"/unpacked/package/chunks/*.js | wc -c | tr -d ' ')"

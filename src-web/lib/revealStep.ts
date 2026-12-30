@@ -1,0 +1,89 @@
+import type { FitViewOptions } from '@xyflow/react';
+import type { Session, ViewFocus } from '@/session';
+import type { DiffStep } from '@/core/diff/steps';
+import { edgeRefKey } from '@/core/graph/engine';
+import { viewportDuration } from '@/lib/motion';
+
+/** The React Flow id of a removed edge's ghost (mapRemovedEdges). */
+const ghostEdgeId = (key: string) => `diff-removed-${key}`;
+
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
+/** The room round the element on each side, as a fraction of the canvas (React Flow's number padding). */
+const FIT_PADDING = 0.3;
+
+/** Px along the canvas's left edge that something drawn over the canvas covers: the fit keeps the element clear of it. */
+export interface RevealInset {
+  left: number;
+}
+
+/**
+ * Takes the canvas to a walk step's element: opens the step's canvas with its full breadcrumb, then
+ * centres the element. A live element is selected; a removed one is a ghost that can't be selected,
+ * so it is marked through `walkFocus` instead (and ghosts are shown if they were hidden). An `inset`
+ * keeps the element out from under what covers the canvas's left edge.
+ *
+ * A step on another canvas is centred by that canvas's own arrival fit, which runs once the canvas is
+ * measured and would otherwise frame the whole canvas over this one: the step is left on `session.view`
+ * for it. A step on the canvas shown is centred now, and left there too, for an arrival fit still to run.
+ */
+export function revealStep(session: Session, step: DiffStep, inset?: RevealInset): void {
+  const nav = session.navigation.getState();
+  const arriving = nav.currentCanvasId !== step.canvasId;
+  const openIds = nav.breadcrumb.slice(1).map((entry) => entry.canvasId);
+  if (!sameIds(openIds, step.path)) nav.openPath(step.path);
+
+  const canvas = session.canvas.getState();
+  const diff = session.diff.getState();
+  const key = step.kind === 'edge' ? edgeRefKey(step.edge) : step.nodeId;
+  let fitIds: () => string[];
+  let ghostsShown = false;
+
+  if (step.status === 'removed') {
+    canvas.clearSelection();
+    if (!diff.filter.showRemoved) {
+      diff.setFilter({ showRemoved: true });
+      ghostsShown = true;
+    }
+    const ghostId = step.kind === 'edge' ? ghostEdgeId(key) : key;
+    diff.setWalkFocus({ canvasId: step.canvasId, id: ghostId });
+    fitIds = () => {
+      if (step.kind === 'node') return [ghostId];
+      const edge = session.view.reactFlow?.getEdge(ghostId);
+      return edge ? [edge.source, edge.target] : [];
+    };
+  } else {
+    if (step.kind === 'node') canvas.selectNodes([step.nodeId]);
+    else canvas.selectEdge(step.edge);
+    diff.setWalkFocus(null);
+    fitIds = () => {
+      if (step.kind === 'node') return [step.nodeId];
+      const edge = session.view.reactFlow?.getEdge(key);
+      return edge ? [edge.source, edge.target] : [];
+    };
+  }
+
+  const padding: FitViewOptions['padding'] = inset
+    ? { top: FIT_PADDING, right: FIT_PADDING, bottom: FIT_PADDING, left: `${inset.left}px` }
+    : FIT_PADDING;
+  const focus: ViewFocus = {
+    canvasId: step.canvasId,
+    fit: () => {
+      const ids = fitIds();
+      if (ids.length === 0) return;
+      session.view.reactFlow?.fitView({ nodes: ids.map((id) => ({ id })), duration: viewportDuration(400), padding });
+    },
+  };
+  // The latest step replaces any focus still waiting, so a fit left by an earlier step never moves the view.
+  session.view.focus = focus;
+  if (arriving) return;
+  // A newly shown ghost is in React Flow only after a render: framed a tick later, unless a later step has replaced it.
+  if (ghostsShown) {
+    setTimeout(() => {
+      if (session.view.focus === focus) focus.fit();
+    }, 0);
+  } else {
+    focus.fit();
+  }
+}

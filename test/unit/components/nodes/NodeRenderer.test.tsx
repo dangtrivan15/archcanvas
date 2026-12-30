@@ -48,13 +48,15 @@ vi.mock('@/store/fileStore', () => {
 });
 
 // Mock diffStore — NodeRenderer uses useDiffStore for SubsystemDiffBadge
+const walkFocusForTest: { focus: { canvasId: string; id: string } | null } = { focus: null };
 vi.mock('@/store/diffStore', () => {
+  const stateOf = () => ({ enabled: false, canvasDiffs: new Map(), nestedCounts: new Map(), walkFocus: walkFocusForTest.focus });
   const hook = (selector?: (s: any) => any) => {
-    const state = { enabled: false, canvasDiffs: new Map(), nestedCounts: new Map() };
+    const state = stateOf();
     if (selector) return selector(state);
     return state;
   };
-  hook.getState = () => ({ enabled: false, canvasDiffs: new Map(), nestedCounts: new Map() });
+  hook.getState = stateOf;
   return { useDiffStore: hook };
 });
 
@@ -137,6 +139,19 @@ describe('NodeRenderer', () => {
     vi.clearAllMocks();
     selectedIdsForTest.clear();
     dropTargetForTest.id = null;
+    walkFocusForTest.focus = null;
+  });
+
+  it("adds diff-walk-focus to the node walkFocus names, and only while walkFocus's canvas is the one shown", () => {
+    const render = (id: string) => renderInSession(
+      <NodeRenderer {...(makeProps({ node: makeInlineNode({ id }), nodeDef: makeNodeDef(), isRef: false }) as Parameters<typeof NodeRenderer>[0])} />, session,
+    ).container.querySelector('.arch-node')!;
+    // The session shows the root: a mark on another canvas never rings a node of the same id here.
+    walkFocusForTest.focus = { canvasId: 'orders', id: 'reports' };
+    expect(render('reports').classList.contains('diff-walk-focus')).toBe(false);
+    walkFocusForTest.focus = { canvasId: '__root__', id: 'reports' };
+    expect(render('reports').classList.contains('diff-walk-focus')).toBe(true);
+    expect(render('other').classList.contains('diff-walk-focus')).toBe(false);
   });
 
   it('renders the displayName for an InlineNode', () => {
