@@ -117,11 +117,11 @@ export function ChangeList() {
     const list = listRef.current;
     const row = chosenAt === null ? null : list?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!list || !row) return;
-    const shown = list.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
     const at = row.getBoundingClientRect();
-    if (at.top < shown.top) list.scrollTop -= shown.top - at.top;
+    if (at.top < box.top) list.scrollTop -= box.top - at.top;
     // A row taller than the list shows its top.
-    else if (at.bottom > shown.bottom) list.scrollTop += Math.min(at.bottom - shown.bottom, at.top - shown.top);
+    else if (at.bottom > box.bottom) list.scrollTop += Math.min(at.bottom - box.bottom, at.top - box.top);
   }, [chosenAt]);
 
   if (!shown) return null;

@@ -86,7 +86,8 @@ interface Follow {
 
 /**
  * A canvas's arrival fit, waiting for the canvas it was set for (`canvasId`) to be measured: the whole canvas, the
- * view saved when it was left, or a walk step's element on a canvas with nothing else to frame.
+ * view saved when it was left, or the target a walk step or a reveal left on `session.view` when the canvas has
+ * nothing else to frame.
  */
 type PendingFit = { canvasId: string } & ({ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | { type: 'focus' });
 
@@ -313,9 +314,10 @@ export function Canvas() {
   const { onMoveStart: noteMoveStart, touched: viewportTouched } = useLateTypesRefit(rearmFit);
 
   /**
-   * Runs an arrival fit. A walk step waiting on `session.view` for this fit's canvas is framed instead, once. One
-   * waiting for another canvas means this canvas has been left for that one, whose own arrival will frame it: this
-   * fit would frame the wrong canvas, so it does nothing. With no walk step waiting, it fits or restores as asked.
+   * Runs an arrival fit. A target a walk step or a reveal left waiting on `session.view` for this fit's canvas is
+   * framed instead, once. One waiting for another canvas means this canvas has been left for that one, whose own
+   * arrival will frame it: this fit would frame the wrong canvas, so it does nothing. With no target waiting, it fits
+   * or restores as asked.
    */
   const runArrivalFit = useCallback((pending: PendingFit) => {
     const focus = session.view.focus;

@@ -15,6 +15,7 @@ const project = {
 
 let session: Session;
 let fitView: ReturnType<typeof vi.fn>;
+let getNode: ReturnType<typeof vi.fn>;
 let command: Mock<(command: CanvasCommand) => void>;
 const NODE_FIT = (id: string) => ({ nodes: [{ id }], duration: expect.any(Number), padding: 0.3 });
 
@@ -23,7 +24,9 @@ beforeEach(async () => {
   session = createTestSession();
   await openInSession(session, project);
   fitView = vi.fn();
-  session.view.reactFlow = { fitView } as never;
+  // React Flow has every node of both canvases, unless a test says otherwise.
+  getNode = vi.fn((id: string) => ({ id }));
+  session.view.reactFlow = { fitView, getNode } as never;
   command = vi.fn<(command: CanvasCommand) => void>();
   registerCanvasCommands(session.view, command);
 });
@@ -43,12 +46,32 @@ describe('revealNode', () => {
     expect(fitView).toHaveBeenCalledWith(NODE_FIT('y'));
   });
 
+  it('a node gone by the time its canvas arrives (new files dropped it): fits the whole canvas, not empty space', () => {
+    revealNode(session, 'a', 'y');
+    getNode.mockReturnValue(undefined);
+    session.view.focus!.fit();
+
+    expect(getNode).toHaveBeenCalledWith('y');
+    expect(fitView).not.toHaveBeenCalled();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(command).toHaveBeenCalledWith({ type: 'fit-view' });
+  });
+
   it('on the canvas shown: selects and fits the node at once, and leaves nothing waiting', () => {
     revealNode(session, ROOT_CANVAS_KEY, 'x');
 
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['x']);
     expect(fitView).toHaveBeenCalledTimes(1);
     expect(fitView).toHaveBeenCalledWith(NODE_FIT('x'));
+    expect(session.view.focus).toBeNull();
+  });
+
+  it("on the canvas shown, replacing a walk step's target keeps it the walk's: the walk starting over drops it", () => {
+    session.view.focus = { canvasId: ROOT_CANVAS_KEY, fit: vi.fn(), walk: true };
+    revealNode(session, ROOT_CANVAS_KEY, 'x');
+    expect(session.view.focus?.walk).toBe(true);
+
+    session.diff.getState().setChangeNotes([{ address: 'main:x', why: 'New' }]);
     expect(session.view.focus).toBeNull();
   });
 

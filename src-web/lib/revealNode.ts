@@ -6,13 +6,15 @@ import { viewportDuration } from '@/lib/motion';
  * waits for the canvas to be measured, frames the target in place of the whole canvas or the view saved for it (a
  * fit made now would be overridden). On the canvas shown the target is framed now; a target still waiting for that
  * canvas's arrival fit is replaced, so that fit frames this one, and one waiting for any other canvas is stale.
+ * A walk step's target replaced this way stays the walk's, so the walk starting over still drops it.
  */
 function centre(session: Session, focus: ViewFocus, arriving: boolean): void {
   if (arriving) {
     session.view.focus = focus;
     return;
   }
-  session.view.focus = session.view.focus?.canvasId === focus.canvasId ? focus : null;
+  const waiting = session.view.focus;
+  session.view.focus = waiting?.canvasId === focus.canvasId ? { ...focus, walk: waiting.walk } : null;
   focus.fit();
 }
 
@@ -32,7 +34,14 @@ export function revealNode(session: Session, canvasId: string, nodeId: string): 
   centre(session, {
     canvasId,
     fit: () => {
-      session.view.reactFlow?.fitView({ nodes: [{ id: nodeId }], duration: viewportDuration(400), padding: 0.3 });
+      const reactFlow = session.view.reactFlow;
+      // A node gone by the time its canvas arrives (new files dropped it) would be a fit of nothing: the most zoom
+      // on the origin. The whole canvas is fitted instead.
+      if (reactFlow?.getNode(nodeId)) {
+        reactFlow.fitView({ nodes: [{ id: nodeId }], duration: viewportDuration(400), padding: 0.3 });
+      } else {
+        sendToCanvas(session, { type: 'fit-view' });
+      }
     },
   }, arriving);
 }

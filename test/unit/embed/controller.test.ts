@@ -959,9 +959,10 @@ describe('the baseline', () => {
 
 describe('reveal', () => {
   const fitView = vi.fn();
+  const getNode = vi.fn((id: string) => ({ id }));
   beforeEach(() => {
     fitView.mockClear();
-    session.view.reactFlow = { fitView } as unknown as Session['view']['reactFlow'];
+    session.view.reactFlow = { fitView, getNode } as unknown as Session['view']['reactFlow'];
   });
 
   it("selects a node on another canvas and leaves the fit to it for that canvas's arrival", async () => {
@@ -1106,7 +1107,9 @@ describe('the rest of the handle', () => {
     expect(mine).toHaveLength(2);
     const port = controller.settingsPort();
     controller.setFiles(handed(withMystery()));
-    // A canvas-only reveal leaves its fit for the canvas's arrival: nothing runs it once the controller is gone.
+    // A canvas-only reveal leaves its fit waiting on session.view for the canvas's arrival, which only a mounted
+    // Canvas runs. In the box the Canvas unmounts before the controller is disposed, and the session's dispose then
+    // clears the focus; no Canvas is mounted here, so this pins only that the controller itself sends no fit later.
     expect(controller.reveal('payments')).toBe(true);
     controller.dispose();
     const sent = events.length;
