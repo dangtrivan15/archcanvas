@@ -27,16 +27,20 @@ export default defineConfig({
     // desktop size and as an iPad. Playwright's WebKit can't route requests from a page a service
     // worker controls, which would bypass the offline registry fixture, so the worker is blocked;
     // offline.spec.ts lets it run where it tests it.
+    // One worker each: four WebKit browsers at once can exhaust a 16 GB machine, and page loads
+    // then time out at 30 s. Chromium's project keeps the four.
     {
       name: "webkit-desktop",
       grep: /@view/,
       testIgnore: COPY_FLOW_SPECS,
+      workers: 1,
       use: { ...devices["Desktop Safari"], serviceWorkers: "block" },
     },
     {
       name: "webkit-ipad",
       grep: /@view/,
       testIgnore: COPY_FLOW_SPECS,
+      workers: 1,
       use: { ...devices["iPad Pro 11"], serviceWorkers: "block" },
     },
     // The copy-flow specs keep their copies in WebKit's private storage, which every persistent
