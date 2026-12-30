@@ -96,4 +96,6 @@ What a host should know before it puts the box on a page.
 
 ## License
 
-Elastic License 2.0 (ELv2).
+Your choice of the Elastic License 2.0 (ELv2) or the GNU Affero General Public License, version 3 only
+(`Elastic-2.0 OR AGPL-3.0-only`): `LICENSE` and `LICENSE-AGPL` hold the two texts. The choice covers the source the package is
+built from too: the [ArchCanvas repository](https://github.com/dangtrivan15/archcanvas), at the release's tag (`v<version>`).
