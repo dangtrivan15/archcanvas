@@ -20,6 +20,12 @@ export interface DiffFilter {
   showModified: boolean;
 }
 
+/** The element the walk is on, by its React Flow id, on the canvas it is drawn on. */
+export interface WalkFocus {
+  canvasId: string;
+  id: string;
+}
+
 /** A "before" copy of the project handed in as files, with the base it was vendored with, when it has one. */
 export interface HandedBaseline {
   canvases: Map<string, Canvas>;
@@ -41,8 +47,11 @@ export interface DiffStoreState {
   steps: DiffStep[];
   /** The host's reasons for changes; survives `clear()` and `disable()`. */
   changeNotes: readonly ChangeNote[];
-  /** The id of the node the walk is on, so a removed node's ghost can be marked; reset with the diff. */
-  walkFocus: string | null;
+  /**
+   * The removed element the walk is on, so its ghost can be marked: marked only while its canvas is shown, and
+   * cleared whenever the walk starts over (new steps or new notes) and with the diff.
+   */
+  walkFocus: WalkFocus | null;
   /** Project-level diff summary */
   projectDiff: ProjectDiff | null;
   /** Filter which diff categories to show */
@@ -72,7 +81,7 @@ export interface DiffStoreState {
   setAvailable: (v: boolean) => void;
   setHanded: (b: HandedBaseline | null) => void;
   setChangeNotes: (notes: readonly ChangeNote[]) => void;
-  setWalkFocus: (id: string | null) => void;
+  setWalkFocus: (focus: WalkFocus | null) => void;
   setFilter: (filter: Partial<DiffFilter>) => void;
   /** Compute diff from raw YAML strings keyed by canvas ID */
   computeFromYaml: (baseYamls: Map<string, string>, ref?: string) => void;
@@ -160,9 +169,9 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
 
     setHanded: (b) => set({ handed: b }),
 
-    setChangeNotes: (notes) => set({ changeNotes: notes }),
+    setChangeNotes: (notes) => set({ changeNotes: notes, walkFocus: null }),
 
-    setWalkFocus: (id) => set({ walkFocus: id }),
+    setWalkFocus: (focus) => set({ walkFocus: focus }),
 
     setFilter: (partial) => {
       set({ filter: { ...get().filter, ...partial } });
@@ -221,6 +230,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
           nestedCounts: nestedCounts(projectDiff, baseCanvases, current),
           currentCanvases: current,
           steps: diffSteps(projectDiff, baseCanvases, current, ROOT_CANVAS_KEY),
+          walkFocus: null,
           projectDiff,
           baseCanvases,
           baselineOwn: ownBaseline,

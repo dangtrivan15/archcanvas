@@ -33,10 +33,15 @@ vi.mock('@/store/canvasStore', () => {
   return { useCanvasStore: hook };
 });
 
-const walkFocus: { id: string | null } = { id: null };
+const walkFocus: { focus: { canvasId: string; id: string } | null } = { focus: null };
 vi.mock('@/store/diffStore', () => {
-  const hook = (selector: (s: { walkFocus: string | null }) => unknown) => selector({ walkFocus: walkFocus.id });
+  const hook = (selector: (s: { walkFocus: { canvasId: string; id: string } | null }) => unknown) => selector({ walkFocus: walkFocus.focus });
   return { useDiffStore: hook };
+});
+const shown = { canvasId: '__root__' };
+vi.mock('@/store/navigationStore', () => {
+  const hook = (selector: (s: { currentCanvasId: string }) => unknown) => selector({ currentCanvasId: shown.canvasId });
+  return { useNavigationStore: hook };
 });
 
 import { ZoneFrameRenderer } from '@/components/nodes/ZoneFrameRenderer';
@@ -49,11 +54,13 @@ function zone(frame: Partial<FrameNodeData> = {}, nodeDef: NodeDef = environment
     frame: { setsTrust: false, width: 300, height: 200, ...frame } };
   return render(<ZoneFrameRenderer {...({ data } as unknown as Parameters<typeof ZoneFrameRenderer>[0])} />).container.firstElementChild as HTMLElement;
 }
-beforeEach(() => { selected.clear(); walkFocus.id = null; });
+beforeEach(() => { selected.clear(); walkFocus.focus = null; shown.canvasId = '__root__'; });
 
 describe('ZoneFrameRenderer', () => {
-  it('adds diff-walk-focus to the zone whose id is walkFocus, and only that one', () => {
-    walkFocus.id = 'prod';
+  it("adds diff-walk-focus to the zone walkFocus names, and only while walkFocus's canvas is the one shown", () => {
+    walkFocus.focus = { canvasId: 'orders', id: 'prod' };
+    expect(zone().classList.contains('diff-walk-focus')).toBe(false);
+    shown.canvasId = 'orders';
     expect(zone().classList.contains('diff-walk-focus')).toBe(true);
     expect(zone({}, environmentZoneDef, { id: 'staging' }).classList.contains('diff-walk-focus')).toBe(false);
   });

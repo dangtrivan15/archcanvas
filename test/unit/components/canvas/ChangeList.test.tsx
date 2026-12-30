@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import type { Canvas } from '@/types';
 import type { Session } from '@/session';
 import { ChangeList } from '@/components/canvas/ChangeList';
 import { revealStep } from '@/lib/revealStep';
+import { useDiffStore } from '@/store/diffStore';
 import { makeCanvas, makeNode, makeRefNode, makeEdge } from '../../../core/graph/helpers';
 import { createTestSession, openInSession, renderInSession } from '../../../helpers/session';
 
@@ -40,6 +42,8 @@ const list = () => screen.getByRole('listbox', { name: 'Changes' });
 const rows = () => within(list()).getAllByRole('option');
 const rowTexts = () => rows().map((r) => r.textContent);
 const chosen = () => rows().map((r) => r.getAttribute('aria-selected'));
+/** The inset the list asks the walk's fit to keep clear: its right edge (0 in happy-dom) plus its gap. */
+const INSET = { left: 15 };
 
 beforeEach(() => {
   vi.mocked(revealStep).mockClear();
@@ -85,14 +89,14 @@ describe('ChangeList', () => {
     ]);
   });
 
-  it('shows the canvas name on a row whose canvas is not the shown one', async () => {
+  it('shows the canvas name on a row whose canvas is not the shown one, as the breadcrumb names it', async () => {
     await setUp();
     renderInSession(<ChangeList />, session);
     expect(rowTexts()[4]).toBe('+Xray' + 'Inner canvas');
     expect(rowTexts()[0]).toBe('~Alpha');
     act(() => session.navigation.getState().openPath(['sub']));
     expect(rowTexts()[4]).toBe('+Xray');
-    expect(rowTexts()[0]).toBe('~Alpha' + 'main');
+    expect(rowTexts()[0]).toBe('~Alpha' + 'Root');
   });
 
   it('next chooses the first step, calls revealStep with it, and shows its why line and field changes', async () => {
@@ -101,7 +105,7 @@ describe('ChangeList', () => {
     renderInSession(<ChangeList />, session);
     fireEvent.click(screen.getByRole('button', { name: 'Next change' }));
     expect(revealStep).toHaveBeenCalledTimes(1);
-    expect(revealStep).toHaveBeenCalledWith(session, session.diff.getState().steps[0]);
+    expect(revealStep).toHaveBeenCalledWith(session, session.diff.getState().steps[0], INSET);
     expect(chosen()).toEqual(['true', 'false', 'false', 'false', 'false']);
     expect(rows()[0].textContent).toContain('Renamed for clarity');
     expect(rows()[0].textContent).toContain('displayName:');
@@ -115,7 +119,7 @@ describe('ChangeList', () => {
     renderInSession(<ChangeList />, session);
     fireEvent.click(rows()[2]);
     expect(chosen()).toEqual(['false', 'false', 'true', 'false', 'false']);
-    expect(revealStep).toHaveBeenCalledWith(session, session.diff.getState().steps[2]);
+    expect(revealStep).toHaveBeenCalledWith(session, session.diff.getState().steps[2], INSET);
     expect((screen.getByRole('button', { name: 'Previous change' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -138,7 +142,7 @@ describe('ChangeList', () => {
     expect(press('ArrowUp').defaultPrevented).toBe(true);
     expect(chosen()).toEqual(['true', 'false', 'false', 'false', 'false']);
     expect(revealStep).toHaveBeenCalledTimes(3);
-    expect(revealStep).toHaveBeenLastCalledWith(session, session.diff.getState().steps[0]);
+    expect(revealStep).toHaveBeenLastCalledWith(session, session.diff.getState().steps[0], INSET);
     expect(document.activeElement).toBe(list());
   });
 
@@ -159,6 +163,25 @@ describe('ChangeList', () => {
     act(() => session.diff.getState().setChangeNotes([{ address: 'main:d', why: 'Dropped' }]));
     expect(chosen().every((c) => c === 'false')).toBe(true);
     expect(rowTexts()[0]).toMatch(/^−Delta/);
+  });
+
+  it('the first render after the notes change already shows no chosen row', async () => {
+    await setUp();
+    const chosenAtCommit: number[] = [];
+    // Renders in the same commit as the list, and reads the DOM that commit left.
+    function Probe() {
+      useDiffStore((s) => s.changeNotes);
+      useLayoutEffect(() => {
+        chosenAtCommit.push(document.querySelectorAll('[role="option"][aria-selected="true"]').length);
+      });
+      return null;
+    }
+    renderInSession(<><ChangeList /><Probe /></>, session);
+    fireEvent.click(rows()[1]);
+    expect(chosen()[1]).toBe('true');
+    chosenAtCommit.length = 0;
+    act(() => session.diff.getState().setChangeNotes([{ address: 'main:d', why: 'Dropped' }]));
+    expect(chosenAtCommit).toEqual([0]);
   });
 
   it('warns once listing notes that match no step', async () => {

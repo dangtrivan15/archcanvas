@@ -34,9 +34,12 @@ export interface NavigationStoreState {
   getSavedViewport(canvasId: string): Viewport | undefined;
 }
 
+/** What the breadcrumb, and every list that names canvases as it does, calls the root canvas. */
+export const ROOT_DISPLAY_NAME = 'Root';
+
 const ROOT_ENTRY: BreadcrumbEntry = {
   canvasId: ROOT_CANVAS_KEY,
-  displayName: 'Root',
+  displayName: ROOT_DISPLAY_NAME,
 };
 
 /** Where one open project is looking: its canvas, the path down to it and the viewports it remembers. */

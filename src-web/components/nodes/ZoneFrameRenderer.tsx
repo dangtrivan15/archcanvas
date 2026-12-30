@@ -3,6 +3,7 @@ import type { Node as RFNode } from '@xyflow/react';
 import type { CanvasNodeData } from '../canvas/types';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useDiffStore } from '@/store/diffStore';
+import { useNavigationStore } from '@/store/navigationStore';
 import { FRAME_RADIUS, FRAME_LABEL_BAND } from '@/core/frames/geometry';
 import { NodeIcon } from './NodeIcon';
 import { PortHandles } from './NodeHandles';
@@ -13,7 +14,9 @@ const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function ZoneFrameRenderer({ data }: NodeProps<RFNode<CanvasNodeData>>) {
   const { node, nodeDef, frame, diffStatus } = data;
   const isSelected = useCanvasStore((s) => s.selectedNodeIds.has(node.id));
-  const isWalkFocus = useDiffStore((s) => s.walkFocus === node.id);
+  // The walk's mark on a removed zone's ghost, on the canvas it was set for.
+  const shownCanvasId = useNavigationStore((s) => s.currentCanvasId);
+  const isWalkFocus = useDiffStore((s) => s.walkFocus?.canvasId === shownCanvasId && s.walkFocus.id === node.id);
   if (!frame) return null;
 
   const name = ('displayName' in node && node.displayName) || node.id;

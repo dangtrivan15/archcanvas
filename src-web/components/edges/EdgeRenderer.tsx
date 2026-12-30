@@ -5,6 +5,7 @@ import type { CanvasEdgeData } from '../canvas/types';
 import { listEntries } from '@/types';
 import { useCanvasStore } from '../../store/canvasStore';
 import { useDiffStore } from '../../store/diffStore';
+import { useNavigationStore } from '../../store/navigationStore';
 import { observe, unobserve } from './offscreenPause';
 
 type EdgeRendererProps = EdgeProps<RFEdge<CanvasEdgeData>>;
@@ -37,7 +38,9 @@ export function EdgeRenderer({
   const diffStatus = data?.diffStatus;
   const highlightedEdgeIds = useCanvasStore((s) => s.highlightedEdgeIds);
   const isHighlighted = highlightedEdgeIds.includes(id);
-  const isWalkFocus = useDiffStore((s) => s.walkFocus === id);
+  // The walk's mark on a removed edge's ghost, on the canvas it was set for.
+  const shownCanvasId = useNavigationStore((s) => s.currentCanvasId);
+  const isWalkFocus = useDiffStore((s) => s.walkFocus?.canvasId === shownCanvasId && s.walkFocus.id === id);
 
   const [isHovered, setIsHovered] = useState(false);
 

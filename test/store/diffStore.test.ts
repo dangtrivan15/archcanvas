@@ -268,15 +268,20 @@ describe('diffStore walk inputs', () => {
     expect(session.diff.getState().changeNotes).toBe(b);
   });
 
-  it('resets walkFocus where canvasDiffs is reset', () => {
+  it('clears walkFocus whenever the walk starts over: new steps, new notes, disable and clear', () => {
+    const mark = { canvasId: ROOT_CANVAS_KEY, id: 'n1' };
     expect(session.diff.getState().walkFocus).toBeNull();
-    session.diff.getState().setWalkFocus('n1');
-    expect(session.diff.getState().walkFocus).toBe('n1');
+    session.diff.getState().setWalkFocus(mark);
+    expect(session.diff.getState().walkFocus).toEqual(mark);
     compute();
-    expect(session.diff.getState().walkFocus).toBe('n1');
+    expect(session.diff.getState().walkFocus).toBeNull();
+    session.diff.getState().setWalkFocus(mark);
+    session.diff.getState().setChangeNotes([{ address: 'main:n1', why: 'New' }]);
+    expect(session.diff.getState().walkFocus).toBeNull();
+    session.diff.getState().setWalkFocus(mark);
     session.diff.getState().disable();
     expect(session.diff.getState().walkFocus).toBeNull();
-    session.diff.getState().setWalkFocus('n1');
+    session.diff.getState().setWalkFocus(mark);
     session.diff.getState().clear();
     expect(session.diff.getState().walkFocus).toBeNull();
   });

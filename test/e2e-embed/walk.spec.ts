@@ -13,12 +13,36 @@ const row = (page: Page, name: string) => options(page).filter({ hasText: name }
 const ofType = async (page: Page, type: ArchCanvasEvent['type']) =>
   (await events(page)).filter((event) => event.type === type);
 
+/**
+ * The chosen node, once the viewport has settled, where the walk's fit puts it: centred in the pane, or as far right
+ * of the centre as keeps it clear of the list (by the fit's gap, inside the tolerance).
+ */
+async function expectCentred(page: Page, id: string): Promise<void> {
+  const TOLERANCE = 30;
+  await settledTransform(page);
+  // Read until it holds: two equal samples can come just before the arrival fit starts to move the view.
+  await expect(async () => {
+    const pane = (await canvas(page).locator('.react-flow__pane').boundingBox())!;
+    const node = (await flowNode(page, id).boundingBox())!;
+    const panel = (await box(page).getByTestId('change-list').boundingBox())!;
+    const listRight = panel.x + panel.width;
+    expect(node.x).toBeGreaterThanOrEqual(listRight);
+    const expectedX = Math.max(pane.x + pane.width / 2, listRight + node.width / 2);
+    expect(Math.abs(node.x + node.width / 2 - expectedX)).toBeLessThanOrEqual(TOLERANCE);
+    expect(Math.abs(node.y + node.height / 2 - (pane.y + pane.height / 2))).toBeLessThanOrEqual(TOLERANCE);
+  }).toPass({ timeout: 5000 });
+}
+
 const NEXT = 'Next change';
 const PREVIOUS = 'Previous change';
 const EVENTS_WHY = 'The queue is renamed so its name says what it carries.';
 const SEARCH_WHY = 'Search is new: the catalog reads from it.';
 
 test('(a) the list shows with its count, the notes first in their order, and no step chosen', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning' && message.text().startsWith('[ChangeList]')) warnings.push(message.text());
+  });
   await openDemo(page, 'files=v2&baseline=v1&notes=walk');
   // V2 against V1: `search` added, `reports` removed, `db` and `events` renamed: four steps. The unmatched note adds none.
   await expect(box(page).getByTestId('change-list')).toContainText('Changes (4)');
@@ -28,9 +52,11 @@ test('(a) the list shows with its count, the notes first in their order, and no 
   await expect(list(page).locator('[aria-selected="true"]')).toHaveCount(0);
   await expect(box(page).getByText(EVENTS_WHY)).toHaveCount(0);
   await expect(box(page).getByRole('button', { name: PREVIOUS })).toBeDisabled();
+  // The unmatched note is named once, and the matched ones never.
+  await expect.poll(() => warnings).toEqual(['[ChangeList] Change notes match no change: main:nowhere']);
 });
 
-test('(b) next opens orders, selects its node, shows the why line and sends the selection', async ({ page }) => {
+test('(b) next opens orders, centres and selects its node, shows the why line and sends the selection', async ({ page }) => {
   await openDemo(page, 'files=v2&baseline=v1&notes=walk');
   await settledTransform(page);
 
@@ -46,9 +72,11 @@ test('(b) next opens orders, selects its node, shows the why line and sends the 
     nodes: ['orders:events'],
     edges: [],
   });
+  // After the canvas's own arrival fit, which would frame all of orders.
+  await expectCentred(page, 'events');
 });
 
-test('(c) next again goes back to the root and its search node', async ({ page }) => {
+test('(c) next again goes back to the root and centres its search node', async ({ page }) => {
   await openDemo(page, 'files=v2&baseline=v1&notes=walk');
   await settledTransform(page);
   const next = box(page).getByRole('button', { name: NEXT });
@@ -64,6 +92,7 @@ test('(c) next again goes back to the root and its search node', async ({ page }
   await expect(box(page).getByText(SEARCH_WHY)).toBeVisible();
   await expect(box(page).getByText(EVENTS_WHY)).toHaveCount(0);
   await expect(box(page).getByRole('button', { name: PREVIOUS })).toBeEnabled();
+  await expectCentred(page, 'search');
 });
 
 test('(d) choosing the removed reports marks its ghost as the walk focus', async ({ page }) => {

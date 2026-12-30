@@ -78,6 +78,12 @@ export function sourceWritable(source: ProjectSource | null): boolean {
   return !source || source.capabilities.write;
 }
 
+/** An element the canvas is to centre, on the canvas `canvasId`: `fit` frames it on the canvas shown. */
+export interface ViewFocus {
+  canvasId: string;
+  fit: () => void;
+}
+
 /**
  * The canvas on screen for a session: registered by the Canvas while it is mounted. A plain object,
  * not a store: nothing renders from it, and readers read it at the moment they act.
@@ -87,6 +93,12 @@ export interface SessionView {
   canvasElement: HTMLElement | null;
   /** Where the Canvas takes commands (fit view, auto layout, open the palette). Null while no canvas is mounted. */
   command: ((command: CanvasCommand) => void) | null;
+  /**
+   * The walk step's element (revealStep), latest step only. An arrival fit of its canvas, which waits for that
+   * canvas to be measured, frames it instead of the whole canvas or its saved view and takes it; an arrival on
+   * any other canvas drops it.
+   */
+  focus: ViewFocus | null;
 }
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
@@ -126,7 +138,7 @@ let lastId = 0;
 export function createSession(): Session {
   const stops: Array<{ stop: () => void }> = [];
   let disposed = false;
-  const view: SessionView = { reactFlow: null, canvasElement: null, command: null };
+  const view: SessionView = { reactFlow: null, canvasElement: null, command: null, focus: null };
 
   const session = {
     id: `session-${++lastId}`,
@@ -175,6 +187,7 @@ export function createSession(): Session {
     view.reactFlow = null;
     view.canvasElement = null;
     view.command = null;
+    view.focus = null;
   });
 
   for (const key of Object.keys(builders) as Array<keyof SessionStores>) {

@@ -2,6 +2,7 @@
 @import "./components/nodes/zoneFrame.css";
 @import "./components/edges/EdgeRenderer.css";
 @import "./components/canvas/CanvasKey.css";
+@import "./components/canvas/ChangeList.css";
 @import "tailwindcss" source(".");
 @import "@xyflow/react/dist/style.css";
 /* shadowCss.ts writes CSS, not class names: Tailwind would read its at-rule names as utilities. */

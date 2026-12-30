@@ -34,6 +34,13 @@ let fitView: ReturnType<typeof vi.fn>;
 let getEdge: ReturnType<typeof vi.fn>;
 const FIT = { duration: expect.any(Number), padding: 0.3 };
 
+/** Runs the fit the step left for its canvas's arrival, as the canvas does once that canvas is measured. */
+function arrive(canvasId: string): void {
+  const focus = session.view.focus;
+  expect(focus?.canvasId).toBe(canvasId);
+  focus!.fit();
+}
+
 beforeEach(async () => {
   vi.useFakeTimers();
   session = createTestSession();
@@ -45,16 +52,17 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 describe('revealStep', () => {
-  it('opens the path, selects a live node, clears walkFocus and fits it after the canvas renders', () => {
-    session.diff.getState().setWalkFocus('stale');
+  it("opens the path, selects a live node, clears walkFocus, and leaves the fit to the new canvas's arrival", () => {
+    session.diff.getState().setWalkFocus({ canvasId: 'a', id: 'stale' });
     revealStep(session, nodeStep());
 
     expect(session.navigation.getState().breadcrumb.map((e) => e.canvasId)).toEqual([ROOT_CANVAS_KEY, 'a']);
     expect(session.navigation.getState().currentCanvasId).toBe('a');
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['y']);
     expect(session.diff.getState().walkFocus).toBeNull();
-    expect(fitView).not.toHaveBeenCalled();
     vi.runAllTimers();
+    expect(fitView).not.toHaveBeenCalled();
+    arrive('a');
     expect(fitView).toHaveBeenCalledTimes(1);
     expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }], ...FIT });
   });
@@ -62,7 +70,23 @@ describe('revealStep', () => {
   it('fits at once when the canvas is already open', () => {
     session.navigation.getState().openPath(['a']);
     revealStep(session, nodeStep());
+    expect(fitView).toHaveBeenCalledTimes(1);
     expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }], ...FIT });
+  });
+
+  it('leaves its focus for an arrival fit of the shown canvas still to run, which frames it again', () => {
+    session.navigation.getState().openPath(['a']);
+    revealStep(session, nodeStep());
+    arrive('a');
+    expect(fitView).toHaveBeenCalledTimes(2);
+    expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'y' }], ...FIT });
+  });
+
+  it('the latest step wins: a second step before the canvas arrives replaces the focus its arrival frames', () => {
+    revealStep(session, nodeStep());
+    revealStep(session, nodeStep({ nodeId: 'z' }));
+    arrive('a');
+    expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'z' }], ...FIT });
   });
 
   it('opens the root for a step with an empty path', () => {
@@ -74,7 +98,7 @@ describe('revealStep', () => {
 
   it('selects a live edge and fits its source and target', () => {
     revealStep(session, edgeStep());
-    vi.runAllTimers();
+    arrive('a');
     expect([...session.canvas.getState().selectedEdgeKeys]).toEqual([edgeRefKey(edge)]);
     expect(session.canvas.getState().selectedNodeIds.size).toBe(0);
     expect(session.diff.getState().walkFocus).toBeNull();
@@ -82,21 +106,21 @@ describe('revealStep', () => {
     expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }, { id: 'z' }], ...FIT });
   });
 
-  it('marks a removed node by its ghost id, with nothing selected', () => {
+  it('marks a removed node by its ghost id on its canvas, with nothing selected', () => {
     session.canvas.getState().selectNodes(['y']);
     revealStep(session, nodeStep({ nodeId: 'reports', status: 'removed' }));
-    vi.runAllTimers();
-    expect(session.diff.getState().walkFocus).toBe('reports');
+    arrive('a');
+    expect(session.diff.getState().walkFocus).toEqual({ canvasId: 'a', id: 'reports' });
     expect(session.canvas.getState().selectedNodeIds.size).toBe(0);
     expect(session.canvas.getState().selectedEdgeKeys.size).toBe(0);
     expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'reports' }], ...FIT });
   });
 
-  it('marks a removed edge by its ghost edge id', () => {
+  it('marks a removed edge by its ghost edge id on its canvas', () => {
     revealStep(session, edgeStep({ status: 'removed' }));
-    vi.runAllTimers();
+    arrive('a');
     const ghost = `diff-removed-${edgeRefKey(edge)}`;
-    expect(session.diff.getState().walkFocus).toBe(ghost);
+    expect(session.diff.getState().walkFocus).toEqual({ canvasId: 'a', id: ghost });
     expect(session.canvas.getState().selectedEdgeKeys.size).toBe(0);
     expect(getEdge).toHaveBeenCalledWith(ghost);
     expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }, { id: 'z' }], ...FIT });
@@ -117,12 +141,36 @@ describe('revealStep', () => {
     expect(fitView).not.toHaveBeenCalled();
     vi.runAllTimers();
     expect(fitView).toHaveBeenCalledTimes(1);
+    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'gone' }], ...FIT });
+  });
+
+  it("a later step stops that tick's fit: a stale timer never moves the view", () => {
+    session.navigation.getState().openPath(['a']);
+    session.diff.getState().setFilter({ showRemoved: false });
+    revealStep(session, nodeStep({ nodeId: 'gone', status: 'removed' }));
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    vi.runAllTimers();
+    expect(fitView).not.toHaveBeenCalled();
+    arrive(ROOT_CANVAS_KEY);
+    expect(fitView).toHaveBeenCalledTimes(1);
+    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'x' }], ...FIT });
+  });
+
+  it('keeps the element clear of a left inset: the fit pads that side by the inset, in px', () => {
+    session.navigation.getState().openPath(['a']);
+    revealStep(session, nodeStep(), { left: 283 });
+    expect(fitView).toHaveBeenCalledWith({
+      nodes: [{ id: 'y' }],
+      duration: expect.any(Number),
+      padding: { top: 0.3, right: 0.3, bottom: 0.3, left: '283px' },
+    });
   });
 
   it('does not fit an edge React Flow does not have', () => {
     getEdge.mockReturnValue(undefined);
     revealStep(session, edgeStep());
     vi.runAllTimers();
+    arrive('a');
     expect(fitView).not.toHaveBeenCalled();
   });
 });

@@ -1,13 +1,14 @@
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useSession, type Session } from '@/session';
 import { useDiffStore } from '@/store/diffStore';
-import { useNavigationStore } from '@/store/navigationStore';
-import { namesById, stepAddress } from '@/store/addresses';
+import { ROOT_DISPLAY_NAME, useNavigationStore } from '@/store/navigationStore';
+import { stepAddress } from '@/store/addresses';
 import { viewOf } from '@/store/combinedCanvas';
-import { withNotes, type DiffStep, type NotedStep } from '@/core/diff/steps';
+import { withNotes, type ChangeNote, type DiffStep, type NotedStep } from '@/core/diff/steps';
 import { edgeLabelOf } from '@/core/overlay/address';
 import { revealStep } from '@/lib/revealStep';
 import { PropertyDiffLine } from '@/components/nodes/DiffTooltip';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import type { Canvas } from '@/types';
 
 const MARKS = { added: '+', removed: '−', modified: '~' } as const;
@@ -17,6 +18,23 @@ const MARK_COLORS = {
   modified: 'text-warning-foreground',
 } as const;
 
+/** The room the walk's fit keeps between the list and the element it centres: the gap the list keeps above the canvas's controls. */
+const FIT_GAP_PX = 15;
+
+interface Row extends NotedStep {
+  name: string;
+  canvas: string;
+}
+
+const NO_ROWS: { rows: Row[]; skipped: readonly ChangeNote[] } = { rows: [], skipped: [] };
+
+/** A step chosen in the list, with the steps and notes it was chosen among: new ones start the walk over. */
+interface Chosen {
+  steps: readonly DiffStep[];
+  notes: readonly ChangeNote[];
+  index: number;
+}
+
 /** What a canvas shows, as the step sees it: a removed element lives only in the baseline. */
 function canvasOf(session: Session, step: DiffStep): Canvas | undefined {
   const { baseCanvases, currentCanvases } = session.diff.getState();
@@ -24,20 +42,21 @@ function canvasOf(session: Session, step: DiffStep): Canvas | undefined {
   return viewOf(session, step.canvasId) ?? currentCanvases.get(step.canvasId);
 }
 
-/** A canvas's display name, else the name its file gives it, else its id. */
-function canvasName(session: Session, names: Map<string, string>, canvasId: string): string {
+/** A canvas's name as the breadcrumb gives it: the root's own name, else the canvas's display name, else its id. */
+function canvasName(session: Session, canvasId: string): string {
+  if (canvasId === ROOT_CANVAS_KEY) return ROOT_DISPLAY_NAME;
   const { baseCanvases, currentCanvases } = session.diff.getState();
   const canvas = viewOf(session, canvasId) ?? currentCanvases.get(canvasId) ?? baseCanvases.get(canvasId);
-  return canvas?.displayName ?? names.get(canvasId) ?? canvasId;
+  return canvas?.displayName ?? canvasId;
 }
 
 /** A row's name: a node's display name or id, a ref node's canvas name, an edge as its ends' names. */
-function stepName(session: Session, names: Map<string, string>, step: DiffStep): string {
+function stepName(session: Session, step: DiffStep): string {
   const nodes = canvasOf(session, step)?.nodes ?? [];
   const nameOf = (id: string): string | undefined => {
     const node = nodes.find((n) => n.id === id);
     if (!node) return undefined;
-    if ('ref' in node && typeof node.ref === 'string') return canvasName(session, names, node.id);
+    if ('ref' in node && typeof node.ref === 'string') return canvasName(session, node.id);
     return ('displayName' in node && node.displayName) || node.id;
   };
   if (step.kind === 'node') return nameOf(step.nodeId) ?? step.nodeId;
@@ -49,8 +68,9 @@ function stepName(session: Session, names: Map<string, string>, step: DiffStep):
 
 /**
  * The walk's list of every change in a handed baseline's diff, over the canvas's left edge. Choosing a
- * step (the buttons, a row, or the arrow keys) opens its canvas and centres it. It is a listbox, so
- * the canvas's bare shortcuts stay off while it has focus, and focus stays in it after a choice.
+ * step (the buttons, a row, or the arrow keys) opens its canvas and centres it clear of the list. It is
+ * a listbox, so the canvas's bare shortcuts stay off while it has focus, and focus stays in it after a
+ * choice.
  */
 export function ChangeList() {
   const session = useSession();
@@ -61,40 +81,50 @@ export function ChangeList() {
   const baseCanvases = useDiffStore((s) => s.baseCanvases);
   const currentCanvases = useDiffStore((s) => s.currentCanvases);
   const shownCanvasId = useNavigationStore((s) => s.currentCanvasId);
-  const [chosen, setChosen] = useState<number | null>(null);
+  const [chosenAt, setChosenAt] = useState<Chosen | null>(null);
   const [folded, setFolded] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
+  const shown = enabled && handed !== null;
+  // Read in this render: a choice made among other steps or notes is no choice, from the first render that has them.
+  const chosen = chosenAt && chosenAt.steps === steps && chosenAt.notes === changeNotes ? chosenAt.index : null;
 
+  // Only a diff against a handed baseline has a walk: until it is shown, and on the website, nothing is matched.
   const { rows, skipped } = useMemo(() => {
-    const names = namesById(session);
+    if (!shown) return NO_ROWS;
     const { steps: noted, skipped } = withNotes(steps, changeNotes, (s) => stepAddress(session, s));
-    const rows = noted.map((n: NotedStep) => ({
+    const rows = noted.map((n): Row => ({
       ...n,
-      name: stepName(session, names, n.step),
-      canvas: canvasName(session, names, n.step.canvasId),
+      name: stepName(session, n.step),
+      canvas: canvasName(session, n.step.canvasId),
     }));
     return { rows, skipped };
     // The canvases are inputs of the names, though only read through the session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, steps, changeNotes, baseCanvases, currentCanvases]);
+  }, [shown, session, steps, changeNotes, baseCanvases, currentCanvases]);
 
-  // A new set of steps or notes starts the walk over.
-  useEffect(() => setChosen(null), [steps, changeNotes]);
-
+  // Once per list of unmatched addresses: a recompute that skips the same notes again says nothing new.
+  const unmatched = skipped.map((n) => n.address).join(', ');
   useEffect(() => {
-    if (skipped.length > 0) {
-      console.warn(`[ChangeList] Change notes match no change: ${skipped.map((n) => n.address).join(', ')}`);
-    }
-  }, [skipped]);
+    if (unmatched) console.warn(`[ChangeList] Change notes match no change: ${unmatched}`);
+  }, [unmatched]);
 
-  if (!enabled || handed === null) return null;
+  // The chosen row, drawn open with its why line, scrolled into the list's view. Found within the list: the box
+  // draws in a shadow root, which the document's own lookups don't reach.
+  useLayoutEffect(() => {
+    if (chosenAt === null) return;
+    listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [chosenAt]);
+
+  if (!shown) return null;
 
   const last = rows.length - 1;
   const rowId = (i: number) => `${idBase}-row-${i}`;
   const choose = (i: number) => {
-    setChosen(i);
-    revealStep(session, rows[i].step);
-    document.getElementById(rowId(i))?.scrollIntoView?.({ block: 'nearest' });
+    setChosenAt({ steps, notes: changeNotes, index: i });
+    const panel = panelRef.current;
+    revealStep(session, rows[i].step, { left: (panel ? panel.offsetLeft + panel.offsetWidth : 0) + FIT_GAP_PX });
   };
   const move = (delta: 1 | -1) => {
     const next = chosen === null ? (delta === 1 ? 0 : -1) : chosen + delta;
@@ -123,8 +153,10 @@ export function ChangeList() {
   const navButton = 'rounded px-1.5 py-0.5 text-muted-foreground transition-colors enabled:hover:bg-accent enabled:hover:text-accent-foreground disabled:opacity-40';
   return (
     <div
+      ref={panelRef}
       data-testid="change-list"
-      className="absolute left-3 top-14 bottom-3 z-20 flex w-64 flex-col rounded-lg border border-border bg-popover/95 text-xs shadow-lg backdrop-blur-sm"
+      // Placed by ChangeList.css: clear of the canvas's controls, and the Key moves aside for it.
+      className="change-list absolute z-20 flex flex-col rounded-lg border border-border bg-popover/95 text-xs shadow-lg backdrop-blur-sm"
     >
       <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
         <span className="mr-auto font-medium text-popover-foreground">{`Changes (${rows.length})`}</span>
@@ -142,6 +174,7 @@ export function ChangeList() {
         <p className="px-3 py-2 text-muted-foreground">No changes</p>
       ) : (
         <div
+          ref={listRef}
           role="listbox"
           aria-label="Changes"
           tabIndex={0}
