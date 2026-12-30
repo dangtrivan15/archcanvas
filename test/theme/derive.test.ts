@@ -116,6 +116,12 @@ const TARGETS: [Token, Token, number][] = [
 const GREY_MUTED_HOST: Palette = { background: '#ffffff', mutedForeground: '#737373' };
 /** A dark host whose canvas is lighter than the built-in tints' depth. */
 const SLATE_HOST: Palette = { background: '#3b4252' };
+/** A dark host whose muted, accent, border and input are white washes, as shadcn's dark tokens are. */
+const TRANSLUCENT_HOST: Palette = {
+  background: '#0a0a0a', foreground: '#fafafa', card: '#171717', popover: '#171717', mutedForeground: '#a1a1a1',
+  muted: 'rgb(255 255 255 / 8%)', accent: 'rgb(255 255 255 / 10%)', accentForeground: '#fafafa',
+  border: 'rgb(255 255 255 / 10%)', input: 'rgb(255 255 255 / 15%)',
+};
 
 const BUILT_IN_THEMES: [string, Theme][] = palettes.flatMap((p) =>
   MODES.map((mode): [string, Theme] => [`${p.name} ${mode}`, { mode, palette: builtinInputs(p, mode) }]));
@@ -125,13 +131,15 @@ const THEMES: [string, Theme][] = [
   ['the corporate blue host', { mode: 'light', palette: CORPORATE_BLUE }],
   ['the grey-muted host', { mode: 'light', palette: GREY_MUTED_HOST }],
   ['the slate host', { mode: 'dark', palette: SLATE_HOST }],
+  ['the translucent host', { mode: 'dark', palette: TRANSLUCENT_HOST }],
 ];
 
 // Surfaces as test/theme/contrast.test.ts paints them: a token, or one colour at an alpha over another.
 type Paint = (t: ThemeTokens) => Rgba;
 const tok = (k: Token): Paint => (t) => rgba(t[k]);
 const over = (fg: Paint, alpha: number, bg: Paint, rounded = false): Paint => (t) => {
-  const c = mixSrgb({ ...bg(t), a: 1 }, { ...fg(t), a: 1 }, alpha);
+  // A translucent colour keeps its own alpha under the utility's, as `color-mix(…, transparent)` paints it.
+  const c = mixSrgb({ ...bg(t), a: 1 }, { ...fg(t), a: 1 }, alpha * fg(t).a);
   return rounded ? rgba(formatColour(c)) : c;
 };
 
@@ -312,6 +320,23 @@ describe('derivePalette (f): a given pair below its target is reported once', ()
     expect(lowContrast).toEqual(expect.arrayContaining([
       'mutedForeground on background', 'mutedForeground on card', 'mutedForeground on muted', 'destructiveForeground on destructive',
     ]));
+  });
+
+  it('checks a translucent surface as it shows over the background, not as its colour alone', () => {
+    // Taken as opaque, each wash would be white, and every text on muted or accent would miss.
+    expect(derivePalette({ mode: 'dark', palette: TRANSLUCENT_HOST }).lowContrast).toEqual([]);
+  });
+
+  it('still reports a translucent surface that misses once laid over the background', () => {
+    const palette = { background: '#ffffff', mutedForeground: '#737373', muted: 'rgb(0 0 0 / 30%)' };
+    expect(contrast(rgba(palette.mutedForeground), painted(rgba(palette.muted), rgba(palette.background)))).toBeLessThan(4.5);
+    expect(derivePalette({ mode: 'light', palette }).lowContrast).toContain('mutedForeground on muted');
+  });
+
+  it("steps status text for a translucent accent's hovered row as it shows, the same as for its solid copy", () => {
+    const flat = formatColour(painted(rgba(TRANSLUCENT_HOST.accent!), rgba(TRANSLUCENT_HOST.background!)));
+    const solid = derivePalette({ mode: 'dark', palette: { ...TRANSLUCENT_HOST, accent: flat } });
+    expect(derivePalette({ mode: 'dark', palette: TRANSLUCENT_HOST }).tokens.warningForeground).toBe(solid.tokens.warningForeground);
   });
 
   it('never reports a computed colour: they are stepped instead', () => {

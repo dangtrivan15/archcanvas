@@ -12,7 +12,10 @@ export interface DerivedPalette {
   tokens: ThemeTokens;
   /** Input fields that aren't a colour ArchCanvas reads, as `'border'` or `'namespaces.data'`. */
   bad: string[];
-  /** Pairs of given colours below their contrast target, as `'mutedForeground on background'`. */
+  /**
+   * Pairs of given colours below their contrast target, as `'mutedForeground on background'`. A translucent surface
+   * is checked as it shows, laid over the background.
+   */
   lowContrast: string[];
 }
 
@@ -68,8 +71,11 @@ const GIVEN_PAIRS: [UiField, UiField, number][] = [
 /** A given text drawn on a computed fill: its target, and the surface it sits on, from the fill. */
 interface TextOn { text: Rgba; min: number; on: (fill: Rgba) => Rgba }
 
-/** `fg` painted at `alpha` over `bg`, as an opacity utility (`bg-foreground/10`) paints it. */
-const over = (fg: Rgba, alpha: number, bg: Rgba) => mixSrgb({ ...bg, a: 1 }, { ...fg, a: 1 }, alpha);
+/**
+ * `fg` painted at `alpha` over `bg`, as an opacity utility (`bg-foreground/10`) paints it. A translucent `fg` keeps
+ * its own alpha under the utility's, so `over(c, 1, bg)` is how a translucent surface shows over `bg`.
+ */
+const over = (fg: Rgba, alpha: number, bg: Rgba) => mixSrgb({ ...bg, a: 1 }, { ...fg, a: 1 }, alpha * fg.a);
 
 /** Each contrast step mixes this much more of the colour it steps toward in. */
 const STEP = 0.02;
@@ -211,7 +217,8 @@ function computeTokens(mode: Mode, ui: Record<UiField, Rgba>, hue: Record<Status
   };
   for (const s of STATUS) {
     t[`${s}Border`] = hue[s];
-    t[`${s}Foreground`] = step(mix(hue[s], mode === 'light' ? BLACK : WHITE, STATUS_INK), TEXT, statusSurfaces[s]);
+    const shown = statusSurfaces[s].map((surface) => over(surface, 1, bg));
+    t[`${s}Foreground`] = step(mix(hue[s], mode === 'light' ? BLACK : WHITE, STATUS_INK), TEXT, shown);
   }
 
   t.nodeBg = ui.card;
@@ -262,7 +269,7 @@ export function derivePalette(theme: Theme): DerivedPalette {
   const colours = computeTokens(theme.mode, ui, hue, nsHue);
   const tokens = Object.fromEntries(Object.entries(colours).map(([k, c]) => [k, formatColour(c)])) as unknown as ThemeTokens;
   const lowContrast = GIVEN_PAIRS
-    .filter(([fg, bg, min]) => contrast(colours[fg], colours[bg]) < min)
+    .filter(([fg, bg, min]) => contrast(colours[fg], over(colours[bg], 1, colours.background)) < min)
     .map(([fg, bg]) => `${fg} on ${bg}`);
   return { tokens, bad, lowContrast };
 }
