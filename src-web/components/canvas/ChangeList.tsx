@@ -110,11 +110,18 @@ export function ChangeList() {
     if (unmatched) console.warn(`[ChangeList] Change notes match no change: ${unmatched}`);
   }, [unmatched]);
 
-  // The chosen row, drawn open with its why line, scrolled into the list's view. Found within the list: the box
-  // draws in a shadow root, which the document's own lookups don't reach.
+  // The chosen row, drawn open with its why line, brought into the list's view by the nearest edge. Only the list
+  // scrolls: scrollIntoView would scroll every scrollable ancestor too, the host page among them. Found within the
+  // list: the box draws in a shadow root, which the document's own lookups don't reach.
   useLayoutEffect(() => {
-    if (chosenAt === null) return;
-    listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    const list = listRef.current;
+    const row = chosenAt === null ? null : list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!list || !row) return;
+    const shown = list.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
+    if (at.top < shown.top) list.scrollTop -= shown.top - at.top;
+    // A row taller than the list shows its top.
+    else if (at.bottom > shown.bottom) list.scrollTop += Math.min(at.bottom - shown.bottom, at.top - shown.top);
   }, [chosenAt]);
 
   if (!shown) return null;

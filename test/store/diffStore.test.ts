@@ -268,6 +268,25 @@ describe('diffStore walk inputs', () => {
     expect(session.diff.getState().changeNotes).toBe(b);
   });
 
+  it("clears the walk's focus waiting on the view whenever the walk starts over, and leaves a reveal's", () => {
+    const walkStep = { canvasId: ROOT_CANVAS_KEY, fit: () => {}, walk: true };
+    const resets = [
+      () => compute(),
+      () => session.diff.getState().setChangeNotes([{ address: 'main:n1', why: 'New' }]),
+      () => session.diff.getState().disable(),
+      () => session.diff.getState().clear(),
+    ];
+    for (const reset of resets) {
+      session.view.focus = walkStep;
+      reset();
+      expect(session.view.focus).toBeNull();
+    }
+    const reveal = { canvasId: ROOT_CANVAS_KEY, fit: () => {} };
+    session.view.focus = reveal;
+    compute();
+    expect(session.view.focus).toBe(reveal);
+  });
+
   it('clears walkFocus whenever the walk starts over: new steps, new notes, disable and clear', () => {
     const mark = { canvasId: ROOT_CANVAS_KEY, id: 'n1' };
     expect(session.diff.getState().walkFocus).toBeNull();

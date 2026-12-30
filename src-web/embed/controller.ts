@@ -10,7 +10,7 @@ import { edgeRefKey } from '@/core/graph/engine';
 import { parseAddress } from '@/core/overlay/address';
 import { projectIssues } from '@/core/overlay/projectIssues';
 import { MAIN_PATH, projectPath } from '@/core/projectFolder';
-import { revealNode } from '@/lib/revealNode';
+import { revealCanvas, revealNode } from '@/lib/revealNode';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySettings, type SettingsPort } from '@/settings/port';
 import { createPinOpener } from '@/storage/pins/opener';
@@ -363,17 +363,7 @@ export function createContractController(
         revealNode(session, canvasId, node);
         return true;
       }
-      const fit = () => {
-        if (!disposed) sendToCanvas(session, { type: 'fit-view' });
-      };
-      const nav = session.navigation.getState();
-      if (canvasId === nav.currentCanvasId) {
-        fit();
-      } else {
-        nav.navigateTo(canvasId);
-        // As `revealNode` does: the canvas draws the new level before it is fitted.
-        setTimeout(fit, 0);
-      }
+      revealCanvas(session, canvasId);
       return true;
     },
 

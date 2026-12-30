@@ -494,8 +494,12 @@ export function Canvas() {
   // The empty-canvas guard is recomputed for the canvas entered too: an empty one must not fit
   // (and so restore an old view) when its first node is added later. So is whether it counts as
   // content only because the base is pending, which decides the guard once the base settles.
+  // A target waiting on the view for another canvas is dropped here, on every arrival, before the fit
+  // effect waits for this canvas's nodes to be placed: that canvas was left before it arrived, and a
+  // return to it must get its own fit or saved view.
   useEffect(() => {
     hasFittedRef.current = false;
+    if (session.view.focus && session.view.focus.canvasId !== canvasId) clearViewFocus(session.view);
     const count = viewOf(session, canvasId)?.nodes?.length ?? 0;
     mountedWithNodesRef.current = mountedWithContent(
       count,
@@ -521,12 +525,9 @@ export function Canvas() {
       saved,
       autoPlacedCount > 0 && autoPlacedCount === realCount,
     );
-    if (!hasFittedRef.current) {
-      // A walk step's element waiting for another canvas is dropped: that canvas was left before it arrived.
-      // One waiting for this canvas is framed on arrival even when there is nothing else to frame (only ghosts).
-      const focus = session.view.focus;
-      if (focus && focus.canvasId !== canvasId) clearViewFocus(session.view);
-      else if (focus && action.type === 'skip') action = { type: 'focus' };
+    // A target waiting for this canvas is framed on arrival even when there is nothing else to frame (only ghosts).
+    if (!hasFittedRef.current && action.type === 'skip' && session.view.focus?.canvasId === canvasId) {
+      action = { type: 'focus' };
     }
 
     if (action.type !== 'skip') {

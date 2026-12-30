@@ -38,6 +38,8 @@ const FIT = { duration: expect.any(Number), padding: 0.3 };
 function arrive(canvasId: string): void {
   const focus = session.view.focus;
   expect(focus?.canvasId).toBe(canvasId);
+  // The walk's own: the walk starting over drops it (diffStore).
+  expect(focus?.walk).toBe(true);
   focus!.fit();
 }
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import type { Canvas } from '@/types';
@@ -182,6 +182,31 @@ describe('ChangeList', () => {
     chosenAtCommit.length = 0;
     act(() => session.diff.getState().setChangeNotes([{ address: 'main:d', why: 'Dropped' }]));
     expect(chosenAtCommit).toEqual([0]);
+  });
+
+  it('scrolls the chosen row into view by scrolling the list alone, never with scrollIntoView', async () => {
+    await setUp();
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    renderInSession(<ChangeList />, session);
+    // The list shows 100 px from y=100; each row is 40 px tall, where the list's scroll puts it.
+    const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 200, x: 0, y: top, width: 200, height }) as DOMRect;
+      if (this === list()) return at(100, 100);
+      const i = rows().indexOf(this as HTMLElement);
+      return i >= 0 ? at(100 + i * 40 - list().scrollTop, 40) : at(0, 0);
+    });
+    onTestFinished(() => {
+      rects.mockRestore();
+      scrollIntoView.mockRestore();
+    });
+
+    fireEvent.click(rows()[4]);
+    expect(list().scrollTop).toBe(100);
+    fireEvent.click(rows()[3]);
+    expect(list().scrollTop).toBe(100);
+    fireEvent.click(rows()[0]);
+    expect(list().scrollTop).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it('warns once listing notes that match no step', async () => {

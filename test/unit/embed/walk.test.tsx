@@ -1,34 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { useMemo } from 'react';
 import { stringify } from 'yaml';
+import { moves } from '../../helpers/viewportMoves';
 
 // Every viewport move the canvas or the walk makes, in order: the walk's fit and the canvas's arrival fit both go
 // through the instance useReactFlow returns (the walk reaches it through session.view).
-const moves: string[] = [];
-vi.mock('@xyflow/react', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@xyflow/react')>();
-  return {
-    ...real,
-    useReactFlow: () => {
-      const rf = real.useReactFlow();
-      return useMemo(
-        () => ({
-          ...rf,
-          fitView: (o?: { nodes?: { id: string }[]; padding?: unknown }) => {
-            moves.push(`fitView nodes=${o?.nodes ? o.nodes.map((n) => n.id).join(',') : 'ALL'} padding=${JSON.stringify(o?.padding)}`);
-            return rf.fitView(o as never);
-          },
-          setViewport: (v: unknown, o?: unknown) => {
-            moves.push(`setViewport ${JSON.stringify(v)}`);
-            return rf.setViewport(v as never, o as never);
-          },
-        }),
-        [rf],
-      );
-    },
-  };
-});
+vi.mock('@xyflow/react', async (importOriginal) =>
+  (await import('../../helpers/viewportMoves')).logViewportMoves(await importOriginal()),
+);
 vi.mock('@/session', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/session')>();
   return { ...real, createSession: vi.fn(real.createSession) };
@@ -51,6 +30,11 @@ const BEFORE: ProjectFile[] = [
 // `web` renamed on the root, `api` renamed inside `orders`.
 const AFTER: ProjectFile[] = [
   { path: 'archcanvas/main.yaml', content: main([svc('web', 'Web'), { id: 'orders', ref: 'orders.yaml' }]) },
+  orders([svc('api', 'New API'), svc('db')]),
+];
+// AFTER with `web` renamed again: a new copy, so new steps.
+const AFTER_AGAIN: ProjectFile[] = [
+  { path: 'archcanvas/main.yaml', content: main([svc('web', 'Web front'), { id: 'orders', ref: 'orders.yaml' }]) },
   orders([svc('api', 'New API'), svc('db')]),
 ];
 // Every node of `orders` removed: the canvas has only the ghosts of the removed ones to show.
@@ -80,15 +64,16 @@ const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms
 async function mount(files: ProjectFile[], changeNotes?: ChangeNote[]) {
   moves.length = 0;
   const events: ArchCanvasEvent[] = [];
-  const result = render(
-    <ArchCanvas contractVersion={1} mode="view" files={files} baseline={BEFORE} changeNotes={changeNotes} onEvent={(e) => void events.push(e)} />,
+  const box = (shown: ProjectFile[]) => (
+    <ArchCanvas contractVersion={1} mode="view" files={shown} baseline={BEFORE} changeNotes={changeNotes} onEvent={(e) => void events.push(e)} />
   );
+  const result = render(box(files));
   const host = result.container.firstElementChild as HTMLElement;
   await waitFor(() => expect(events.map((e) => e.type)).toContain('issues'), { timeout: 5000 });
   const session = vi.mocked(createSession).mock.results.at(-1)!.value as Session;
   const options = () => [...host.shadowRoot!.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
   const row = (text: string) => options().find((o) => o.textContent?.includes(text))!;
-  return { host, session, options, row };
+  return { host, session, options, row, rerender: (shown: ProjectFile[]) => result.rerender(box(shown)) };
 }
 
 /** Waits for the canvas's opening fit, then forgets every move so far: what a test reads is what came after. */
@@ -161,17 +146,65 @@ describe('a walk step on the canvas shown', () => {
   }, 15_000);
 });
 
+describe("a step's focus left on the canvas it was chosen on", () => {
+  it('is dropped by new steps: a re-armed fit afterwards (the late types) frames the whole canvas', async () => {
+    const { row, session, rerender } = await mount(AFTER, NOTES);
+    await afterOpeningFit();
+    act(() => row('Web').click());
+    await waitFor(() => expect(moves).toEqual([`fitView nodes=web padding=${WALK_PADDING}`]), { timeout: 5000 });
+    const before = session.diff.getState().steps;
+    rerender(AFTER_AGAIN);
+    await waitFor(() => expect(session.diff.getState().steps).not.toBe(before), { timeout: 5000 });
+    await wait(100);
+    moves.length = 0;
+
+    // The project's own types arriving after the canvas was framed re-arm its fit (useLateTypesRefit).
+    const { registry } = session.types.getState();
+    act(() => session.types.setState({ status: 'loading' }));
+    act(() => session.types.setState({ status: 'ready', registry: { ...registry! } }));
+    await waitFor(() => expect(moves.length).toBeGreaterThan(0), { timeout: 5000 });
+    await wait(800);
+
+    expect(moves).toEqual(['fitView nodes=ALL padding=0.1']);
+  }, 15_000);
+
+  it("is dropped as soon as that canvas is left, even for one whose fit waits for its nodes to be placed", async () => {
+    const { row, session } = await mount(AFTER, NOTES);
+    await afterOpeningFit();
+    act(() => row('Web').click());
+    await waitFor(() => expect(moves).toEqual([`fitView nodes=web padding=${WALK_PADDING}`]), { timeout: 5000 });
+    moves.length = 0;
+    const saved = { x: 40, y: 50, zoom: 1.5 };
+    act(() => session.navigation.getState().saveViewport('__root__', saved));
+
+    // `orders` is drawn for the first time: its nodes have no positions, so its fit waits while they are placed.
+    act(() => session.navigation.getState().openPath(['orders']));
+    act(() => session.navigation.getState().goToRoot());
+    await waitFor(() => expect(moves.length).toBeGreaterThan(0), { timeout: 5000 });
+    await wait(800);
+
+    expect(moves).toEqual([`setViewport ${JSON.stringify(saved)}`]);
+  }, 15_000);
+});
+
 describe('the chosen row', () => {
-  it('is scrolled into view inside the shadow root once it shows as chosen', async () => {
-    const calls: { el: Element; selected: string | null; options: unknown }[] = [];
-    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, options?: unknown) {
-      calls.push({ el: this, selected: this.getAttribute('aria-selected'), options });
+  it('is scrolled into view inside the shadow root by the list alone: scrollIntoView, which scrolls the host page too, is never called', async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const { host, row } = await mount(AFTER, NOTES);
+    const list = host.shadowRoot!.querySelector<HTMLElement>('[role="listbox"]')!;
+    // The list shows one 40 px row from y=100; the second row sits below it.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = (top: number) => ({ top, bottom: top + 40, left: 0, right: 200, x: 0, y: top, width: 200, height: 40 }) as DOMRect;
+      if (this === list) return at(100);
+      if (this === row('Web')) return at(140 - list.scrollTop);
+      return at(0);
     });
-    const { row } = await mount(AFTER, NOTES);
 
     act(() => row('Web').click());
 
-    expect(calls).toEqual([{ el: row('Web'), selected: 'true', options: { block: 'nearest' } }]);
+    expect(row('Web').getAttribute('aria-selected')).toBe('true');
+    expect(list.scrollTop).toBe(40);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
 
