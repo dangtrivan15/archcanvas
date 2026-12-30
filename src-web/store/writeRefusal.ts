@@ -17,7 +17,7 @@ export function jobRefusalText(error: EngineError): string | undefined {
         case 'zone':
           return "A zone can't become a job.";
         case 'link':
-          return "A box linked to another project can't become a job.";
+          return "A node linked to another project can't become a job.";
         case 'ref':
           return "A subsystem can't become a job.";
         case 'has-jobs':

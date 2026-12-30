@@ -116,7 +116,7 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 
 ### Stack types and jobs
 
-One real thing often does several jobs: a data service that is a database and a cache at once. A **job type** is an ordinary type with no \`implements\` of its own (\`data/database\`, \`data/cache\`). A **stack type** has \`spec.implements\`: a list of unversioned \`namespace/name\` job types it can do. The first entry is the stack's default job. \`archcanvas catalog\` shows \`implements\` on a stack and \`implementedBy\` on a job type; the text line ends with \`  implements: a, b\`.
+One real thing often does several jobs: a data service that is a database and a cache at once. A **job type** is an ordinary type with no \`implements\` of its own (\`data/database\`, \`data/cache\`). A **stack type** has \`spec.implements\`: a list of unversioned \`namespace/name\` job types it can do. The first entry is the stack's default job. A job type works like an interface that stack types implement. A job is what one node does, not a batch run: a scheduled task is the \`compute/cron-job\` type. \`archcanvas catalog\` shows \`implements\` on a stack and \`implementedBy\` on a job type; the text line ends with \`  implements: a, b\`.
 
 ~~~yaml
 nodes:
@@ -153,7 +153,7 @@ edges:
 
 **Jobs are not containment.** \`contains\` means placement, where a thing runs, and a node sits in only one place. One real thing doing several jobs is a different relation, so it is not modelled as nodes inside a node.
 
-You write the YAML directly. In the app, dropping a box onto a stack node makes it one of the stack's jobs (its arrows move along), and dragging a job out splits it back into a box.
+You write the YAML directly. In the app, dropping a node onto a stack node makes it one of the stack's jobs (its arrows move along), and dragging a job out splits it back into its own node.
 
 ## 6. Zones and trust
 

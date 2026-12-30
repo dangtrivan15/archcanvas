@@ -47,8 +47,8 @@ export function splitRequest(session: Session, canvasId: string, nodeId: string,
   const zones = nodes.filter((n) => listEntries((n as { contains?: Appendable<string> }).contains).includes(nodeId));
   return {
     kind: 'split',
-    title: `Make job '${job}' its own box?`,
-    nameLabel: 'Box id',
+    title: `Make job '${job}' its own node?`,
+    nameLabel: 'Node id',
     proposed: proposeNodeId(job, ids),
     taken: ids,
     notes: zones.map((zone) => `Joins zone '${labelOf(nodes, zone.id)}'.`),

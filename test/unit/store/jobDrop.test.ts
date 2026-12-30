@@ -97,8 +97,8 @@ describe('splitRequest', () => {
     }));
     expect(splitRequest(session, ROOT, 'pg', 'vectors')).toEqual({
       kind: 'split',
-      title: "Make job 'vectors' its own box?",
-      nameLabel: 'Box id',
+      title: "Make job 'vectors' its own node?",
+      nameLabel: 'Node id',
       proposed: 'vectors-2',
       taken: ['pg', 'vectors'],
       notes: [],

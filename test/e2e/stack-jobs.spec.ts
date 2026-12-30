@@ -207,11 +207,11 @@ test.describe('merge, draw, split and undo on one stack', () => {
     for (const g of ends.groups) expect(Math.abs(ends.start[1] - g[1])).toBeGreaterThan(8);
   });
 
-  test("a group dragged onto the empty canvas becomes its own box again, in the stack's zone", async () => {
+  test("a group dragged onto the empty canvas becomes its own node again, in the stack's zone", async () => {
     const handle = group(page, 'pg', 'embeddings').getByTestId('job-group-label');
     await drag(page, await middle(handle), emptySpot);
 
-    await expect(jobDialog(page).getByLabel('Box id')).toHaveValue('embeddings');
+    await expect(jobDialog(page).getByLabel('Node id')).toHaveValue('embeddings');
     await expect(jobDialog(page).getByTestId('job-dialog-note')).toHaveText(["Joins zone 'VPC'."]);
     await confirm(page, 'Split');
     await expect(node(page, 'embeddings')).toBeVisible();
