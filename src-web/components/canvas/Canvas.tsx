@@ -15,6 +15,7 @@ import { ContextMenu } from "../shared/ContextMenu";
 import type { ContextMenuState } from "../shared/ContextMenu";
 import { CommandPalette } from "../shared/CommandPalette";
 import { DiffFilterBar } from "./DiffFilterBar";
+import { ChangeList } from './ChangeList';
 import { UnavailableCanvas } from "./UnavailableCanvas";
 import { CanvasKey } from "./CanvasKey";
 import { CreateSubsystemDialog } from "@/components/CreateSubsystemDialog";
@@ -987,6 +988,7 @@ export function Canvas() {
       <Breadcrumb />
       <UnavailableCanvas />
       <DiffFilterBar />
+      <ChangeList />
       <ReactFlow
         nodes={rfNodes}
         edges={edges}
