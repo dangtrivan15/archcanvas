@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Canvas } from '@/types';
+import type { CanvasDiff, NodeDiff } from '@/core/diff/types';
 import { diffProject } from '@/core/diff/engine';
 import { childCanvasIds, nestedCounts } from '@/core/diff/nested';
 import { makeCanvas, makeNode, makeRefNode, makeEdge } from '../graph/helpers';
@@ -84,19 +85,27 @@ describe('nestedCounts', () => {
   it('has no entry with a non-zero total for an empty diff', () => {
     const same = tree(makeCanvas({ nodes: [makeNode({ id: 'n1' })] }));
     const { counts } = maps(same, same);
-    expect([...counts.values()].every((c) => c.added + c.removed + c.modified === 0)).toBe(true);
+    expect(counts.size).toBe(0);
   });
 
   it('never counts an entry whose status is unchanged', () => {
     const canvases = new Map([[ROOT, makeCanvas()]]);
     const diff = diffProject(canvases, canvases);
-    diff.canvases.set(ROOT, {
+    const summary = { nodesAdded: 0, nodesRemoved: 0, nodesModified: 0, edgesAdded: 0, edgesRemoved: 0, edgesModified: 0 };
+    const unchangedOnly: CanvasDiff = {
       canvasId: ROOT,
-      nodes: new Map([['n', { nodeId: 'n', status: 'unchanged', properties: [] }]]),
-      edges: new Map([['e', { edgeKey: 'e', status: 'unchanged', properties: [] }]]),
-      summary: { nodesAdded: 0, nodesRemoved: 0, nodesModified: 0, edgesAdded: 0, edgesRemoved: 0, edgesModified: 0 },
+      nodes: new Map<string, NodeDiff>([['n', { nodeId: 'n', status: 'unchanged' as const, properties: [] }]]),
+      edges: new Map([['e', { edgeKey: 'e', status: 'unchanged' as const, properties: [] }]]),
+      summary,
+    };
+    diff.canvases.set(ROOT, unchangedOnly);
+    expect(nestedCounts(diff, canvases, canvases).size).toBe(0);
+
+    diff.canvases.set(ROOT, {
+      ...unchangedOnly,
+      nodes: new Map([...unchangedOnly.nodes, ['m', { nodeId: 'm', status: 'added' as const, properties: [] }]]),
     });
-    expect(nestedCounts(diff, canvases, canvases).has(ROOT)).toBe(false);
+    expect(nestedCounts(diff, canvases, canvases).get(ROOT)).toEqual({ added: 1, removed: 0, modified: 0 });
   });
 });
 
