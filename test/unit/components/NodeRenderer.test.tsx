@@ -9,11 +9,11 @@ vi.mock('@xyflow/react', () => ({
 // Mock diffStore — SubsystemDiffBadge (rendered inside ref-nodes) uses useDiffStore
 vi.mock('@/store/diffStore', () => {
   const hook = (selector?: (s: any) => any) => {
-    const state = { enabled: false, canvasDiffs: new Map() };
+    const state = { enabled: false, canvasDiffs: new Map(), nestedCounts: new Map() };
     if (selector) return selector(state);
     return state;
   };
-  hook.getState = () => ({ enabled: false, canvasDiffs: new Map() });
+  hook.getState = () => ({ enabled: false, canvasDiffs: new Map(), nestedCounts: new Map() });
   return { useDiffStore: hook };
 });
 

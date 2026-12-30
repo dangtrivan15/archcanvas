@@ -15,19 +15,18 @@ import { extractNamespace } from '@/core/namespaceColors';
 
 type NodeRendererProps = NodeProps<RFNode<CanvasNodeData>>;
 
-/** Compact badge showing child canvas diff summary on RefNode containers */
+/** Compact badge on RefNode containers: changes in the canvas inside and every canvas below it */
 function SubsystemDiffBadge({ canvasId }: { canvasId: string }) {
-  const diff = useDiffStore((s) => s.enabled ? s.canvasDiffs.get(canvasId) : undefined);
-  if (!diff) return null;
+  const counts = useDiffStore((s) => s.enabled ? s.nestedCounts.get(canvasId) : undefined);
+  if (!counts) return null;
 
-  const { nodesAdded, nodesRemoved, nodesModified } = diff.summary;
-  const total = nodesAdded + nodesRemoved + nodesModified;
-  if (total === 0) return null;
+  const { added, removed, modified } = counts;
+  if (added + removed + modified === 0) return null;
 
   const parts: string[] = [];
-  if (nodesAdded > 0) parts.push(`+${nodesAdded}`);
-  if (nodesRemoved > 0) parts.push(`−${nodesRemoved}`);
-  if (nodesModified > 0) parts.push(`~${nodesModified}`);
+  if (added > 0) parts.push(`+${added}`);
+  if (removed > 0) parts.push(`−${removed}`);
+  if (modified > 0) parts.push(`~${modified}`);
 
   return (
     <div className="arch-node-diff-badge diff-badge-modified" style={{ fontSize: '8px' }}>

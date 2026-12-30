@@ -120,6 +120,33 @@ entities: []
     expect(session.diff.getState().getEdgeStatus(ROOT_CANVAS_KEY, 'n1', 'n2')).toBe('added');
   });
 
+  it('holds nested counts after compute and empties them on disable and clear', () => {
+    session.file.getState().updateCanvasData(ROOT_CANVAS_KEY, {
+      project: { name: 'Test' },
+      nodes: [{ id: 'sub', ref: 'sub' }],
+      edges: [],
+      entities: [],
+    });
+    const { project } = session.file.getState();
+    const root = project!.canvases.get(ROOT_CANVAS_KEY)!;
+    const sub = { ...root, filePath: 'sub.yaml', data: makeTestCanvas([{ id: 'inner', type: 'compute/service' }]) };
+    session.file.setState({ project: { ...project!, canvases: new Map(project!.canvases).set('sub', sub) } });
+    const baseCanvases = new Map<string, Canvas>([
+      [ROOT_CANVAS_KEY, makeTestCanvas([{ id: 'sub', ref: 'sub' }])],
+      ['sub', makeTestCanvas()],
+    ]);
+    session.diff.getState().computeFromCanvases(baseCanvases);
+    expect(session.diff.getState().nestedCounts.get('sub')).toEqual({ added: 1, removed: 0, modified: 0 });
+
+    session.diff.getState().disable();
+    expect(session.diff.getState().nestedCounts.size).toBe(0);
+
+    session.diff.getState().computeFromCanvases(baseCanvases);
+    expect(session.diff.getState().nestedCounts.size).toBeGreaterThan(0);
+    session.diff.getState().clear();
+    expect(session.diff.getState().nestedCounts.size).toBe(0);
+  });
+
   it('clear resets all state', () => {
     const baseCanvases = new Map<string, Canvas>([
       [ROOT_CANVAS_KEY, makeTestCanvas()],
