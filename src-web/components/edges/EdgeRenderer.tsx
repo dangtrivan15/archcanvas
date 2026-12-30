@@ -4,6 +4,7 @@ import type { Edge as RFEdge } from '@xyflow/react';
 import type { CanvasEdgeData } from '../canvas/types';
 import { listEntries } from '@/types';
 import { useCanvasStore } from '../../store/canvasStore';
+import { useDiffStore } from '../../store/diffStore';
 import { observe, unobserve } from './offscreenPause';
 
 type EdgeRendererProps = EdgeProps<RFEdge<CanvasEdgeData>>;
@@ -36,6 +37,7 @@ export function EdgeRenderer({
   const diffStatus = data?.diffStatus;
   const highlightedEdgeIds = useCanvasStore((s) => s.highlightedEdgeIds);
   const isHighlighted = highlightedEdgeIds.includes(id);
+  const isWalkFocus = useDiffStore((s) => s.walkFocus === id);
 
   const [isHovered, setIsHovered] = useState(false);
 
@@ -59,6 +61,7 @@ export function EdgeRenderer({
     isHighlighted ? 'edge-highlighted' : '',
     isHovered && !isInherited ? 'edge-hovered' : '',
     diffStatus ? `edge-diff-${diffStatus}` : '',
+    isWalkFocus ? 'diff-walk-focus' : '',
   ].filter(Boolean).join(' ');
 
   const showHalo = isSelected || isHighlighted;

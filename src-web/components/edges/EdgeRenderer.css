@@ -206,3 +206,8 @@
   stroke: var(--color-diff-modified-border);
   stroke-width: 2.5px;
 }
+
+/* The walk's mark on a removed edge's ghost: a ring-colour glow round the line (a path has no outline). */
+.react-flow__edge-path.diff-walk-focus {
+  filter: drop-shadow(0 0 2px var(--color-ring)) drop-shadow(0 0 4px var(--color-ring));
+}

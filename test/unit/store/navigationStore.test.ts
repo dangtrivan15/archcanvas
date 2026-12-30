@@ -3,7 +3,7 @@ import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { serializeCanvas } from '@/storage/yamlCodec';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { memorySource } from '@/platform/projectSource';
-import { createTestSession } from '../../helpers/session';
+import { createTestSession, openInSession } from '../../helpers/session';
 import type { Session } from '@/session';
 
 let session: Session;
@@ -494,5 +494,65 @@ describe('navigationStore', () => {
       expect(nav.parentEdges).toHaveLength(1);
       session.base.getState().reset();
     });
+  });
+});
+
+describe('openPath', () => {
+  const nested = {
+    'archcanvas/main.yaml': {
+      apiVersion: 'archcanvas/v1',
+      project: { name: 'Test' },
+      nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'x', type: 'data/database' }],
+      edges: [{ from: { node: 'a' }, to: { node: 'x' } }],
+    },
+    'archcanvas/a.yaml': {
+      id: 'a',
+      type: 'compute/service',
+      displayName: 'Alpha',
+      nodes: [{ id: 'b', ref: 'b.yaml' }, { id: 'y', type: 'data/database' }],
+      edges: [{ from: { node: 'b' }, to: { node: 'y' } }],
+    },
+    'archcanvas/b.yaml': { id: 'b', type: 'compute/service', displayName: 'Beta' },
+  };
+  const pick = (s: Session) => {
+    const { currentCanvasId, breadcrumb, parentCanvasId, parentEdges } = s.navigation.getState();
+    return { currentCanvasId, breadcrumb, parentCanvasId, parentEdges };
+  };
+
+  it('leaves the state goToRoot then diveIn per id would', async () => {
+    const a = createTestSession();
+    const b = createTestSession();
+    await openInSession(a, nested);
+    await openInSession(b, nested);
+
+    a.navigation.getState().goToRoot();
+    a.navigation.getState().diveIn('a');
+    a.navigation.getState().diveIn('b');
+    b.navigation.getState().openPath(['a', 'b']);
+
+    expect(pick(a).breadcrumb.map((e) => e.displayName)).toEqual(['Root', 'Alpha', 'Beta']);
+    expect(pick(a).parentEdges).toHaveLength(1);
+    expect(pick(b)).toEqual(pick(a));
+  });
+
+  it('goes to the root with an empty path', async () => {
+    const s = createTestSession();
+    await openInSession(s, nested);
+    s.navigation.getState().openPath(['a']);
+    s.navigation.getState().openPath([]);
+    expect(pick(s)).toEqual({
+      currentCanvasId: ROOT_CANVAS_KEY,
+      breadcrumb: [{ canvasId: ROOT_CANVAS_KEY, displayName: 'Root' }],
+      parentCanvasId: null,
+      parentEdges: [],
+    });
+  });
+
+  it('clears the selection like any move to another canvas', async () => {
+    const s = createTestSession();
+    await openInSession(s, nested);
+    s.canvas.getState().selectNodes(['a']);
+    s.navigation.getState().openPath(['a']);
+    expect(s.canvas.getState().selectedNodeIds.size).toBe(0);
   });
 });

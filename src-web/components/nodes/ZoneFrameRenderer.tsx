@@ -2,6 +2,7 @@ import type { NodeProps } from '@xyflow/react';
 import type { Node as RFNode } from '@xyflow/react';
 import type { CanvasNodeData } from '../canvas/types';
 import { useCanvasStore } from '@/store/canvasStore';
+import { useDiffStore } from '@/store/diffStore';
 import { FRAME_RADIUS, FRAME_LABEL_BAND } from '@/core/frames/geometry';
 import { NodeIcon } from './NodeIcon';
 import { PortHandles } from './NodeHandles';
@@ -12,6 +13,7 @@ const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function ZoneFrameRenderer({ data }: NodeProps<RFNode<CanvasNodeData>>) {
   const { node, nodeDef, frame, diffStatus } = data;
   const isSelected = useCanvasStore((s) => s.selectedNodeIds.has(node.id));
+  const isWalkFocus = useDiffStore((s) => s.walkFocus === node.id);
   if (!frame) return null;
 
   const name = ('displayName' in node && node.displayName) || node.id;
@@ -22,6 +24,7 @@ export function ZoneFrameRenderer({ data }: NodeProps<RFNode<CanvasNodeData>>) {
     frame.locked ? 'zone-frame-locked' : '',
     diffStatus ? `diff-${diffStatus}` : '',
     frame.ghost ? 'zone-frame-ghost' : '',
+    isWalkFocus ? 'diff-walk-focus' : '',
   ]
     .filter(Boolean)
     .join(' ');

@@ -33,6 +33,12 @@ vi.mock('@/store/canvasStore', () => {
   return { useCanvasStore: hook };
 });
 
+const walkFocus: { id: string | null } = { id: null };
+vi.mock('@/store/diffStore', () => {
+  const hook = (selector: (s: { walkFocus: string | null }) => unknown) => selector({ walkFocus: walkFocus.id });
+  return { useDiffStore: hook };
+});
+
 import { ZoneFrameRenderer } from '@/components/nodes/ZoneFrameRenderer';
 
 // Vitest compiles imported CSS to an empty module (css.include: [] by default), so the rules are read as text, as motion.test.ts:44 reads index.css.
@@ -43,9 +49,14 @@ function zone(frame: Partial<FrameNodeData> = {}, nodeDef: NodeDef = environment
     frame: { setsTrust: false, width: 300, height: 200, ...frame } };
   return render(<ZoneFrameRenderer {...({ data } as unknown as Parameters<typeof ZoneFrameRenderer>[0])} />).container.firstElementChild as HTMLElement;
 }
-beforeEach(() => selected.clear());
+beforeEach(() => { selected.clear(); walkFocus.id = null; });
 
 describe('ZoneFrameRenderer', () => {
+  it('adds diff-walk-focus to the zone whose id is walkFocus, and only that one', () => {
+    walkFocus.id = 'prod';
+    expect(zone().classList.contains('diff-walk-focus')).toBe(true);
+    expect(zone({}, environmentZoneDef, { id: 'staging' }).classList.contains('diff-walk-focus')).toBe(false);
+  });
   it('draws a zone that sets trust with the heavy line, any other zone with the thin one', () => {
     expect(zone({ setsTrust: true, trust: 'internal' }).className).toBe('zone-frame zone-frame-trust');
     expect(zone().className).toBe('zone-frame zone-frame-group');
