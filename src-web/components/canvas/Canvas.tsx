@@ -86,7 +86,8 @@ interface Follow {
 
 /**
  * A canvas's arrival fit, waiting for the canvas it was set for (`canvasId`) to be measured: the whole canvas, the
- * view saved when it was left, or a walk step's element on a canvas with nothing else to frame.
+ * view saved when it was left, or the target a walk step or a reveal left on `session.view` when the canvas has
+ * nothing else to frame.
  */
 type PendingFit = { canvasId: string } & ({ type: 'fitView' } | { type: 'restoreViewport'; viewport: Viewport } | { type: 'focus' });
 
@@ -313,9 +314,10 @@ export function Canvas() {
   const { onMoveStart: noteMoveStart, touched: viewportTouched } = useLateTypesRefit(rearmFit);
 
   /**
-   * Runs an arrival fit. A walk step waiting on `session.view` for this fit's canvas is framed instead, once. One
-   * waiting for another canvas means this canvas has been left for that one, whose own arrival will frame it: this
-   * fit would frame the wrong canvas, so it does nothing. With no walk step waiting, it fits or restores as asked.
+   * Runs an arrival fit. A target a walk step or a reveal left waiting on `session.view` for this fit's canvas is
+   * framed instead, once. One waiting for another canvas means this canvas has been left for that one, whose own
+   * arrival will frame it: this fit would frame the wrong canvas, so it does nothing. With no target waiting, it fits
+   * or restores as asked.
    */
   const runArrivalFit = useCallback((pending: PendingFit) => {
     const focus = session.view.focus;
@@ -494,8 +496,12 @@ export function Canvas() {
   // The empty-canvas guard is recomputed for the canvas entered too: an empty one must not fit
   // (and so restore an old view) when its first node is added later. So is whether it counts as
   // content only because the base is pending, which decides the guard once the base settles.
+  // A target waiting on the view for another canvas is dropped here, on every arrival, before the fit
+  // effect waits for this canvas's nodes to be placed: that canvas was left before it arrived, and a
+  // return to it must get its own fit or saved view.
   useEffect(() => {
     hasFittedRef.current = false;
+    if (session.view.focus && session.view.focus.canvasId !== canvasId) clearViewFocus(session.view);
     const count = viewOf(session, canvasId)?.nodes?.length ?? 0;
     mountedWithNodesRef.current = mountedWithContent(
       count,
@@ -521,12 +527,9 @@ export function Canvas() {
       saved,
       autoPlacedCount > 0 && autoPlacedCount === realCount,
     );
-    if (!hasFittedRef.current) {
-      // A walk step's element waiting for another canvas is dropped: that canvas was left before it arrived.
-      // One waiting for this canvas is framed on arrival even when there is nothing else to frame (only ghosts).
-      const focus = session.view.focus;
-      if (focus && focus.canvasId !== canvasId) clearViewFocus(session.view);
-      else if (focus && action.type === 'skip') action = { type: 'focus' };
+    // A target waiting for this canvas is framed on arrival even when there is nothing else to frame (only ghosts).
+    if (!hasFittedRef.current && action.type === 'skip' && session.view.focus?.canvasId === canvasId) {
+      action = { type: 'focus' };
     }
 
     if (action.type !== 'skip') {

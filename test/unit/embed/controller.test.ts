@@ -959,33 +959,42 @@ describe('the baseline', () => {
 
 describe('reveal', () => {
   const fitView = vi.fn();
+  const getNode = vi.fn((id: string) => ({ id }));
   beforeEach(() => {
     fitView.mockClear();
-    session.view.reactFlow = { fitView } as unknown as Session['view']['reactFlow'];
+    session.view.reactFlow = { fitView, getNode } as unknown as Session['view']['reactFlow'];
   });
 
-  it('selects a node on another canvas and fits the view to it', async () => {
+  it("selects a node on another canvas and leaves the fit to it for that canvas's arrival", async () => {
     await controller.open(props(handed(shop())));
     await settle();
     events = [];
     expect(controller.reveal('orders:api')).toBe(true);
     expect(nav().currentCanvasId).toBe('orders');
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['api']);
-    await vi.waitFor(() => expect(fitView).toHaveBeenCalledWith(expect.objectContaining({ nodes: [{ id: 'api' }] })));
+    await settle();
+    expect(fitView).not.toHaveBeenCalled();
+    expect(session.view.focus?.canvasId).toBe('orders');
+    session.view.focus!.fit();
+    expect(fitView).toHaveBeenCalledWith(expect.objectContaining({ nodes: [{ id: 'api' }] }));
     expect(events).toEqual([
       { type: 'navigate', canvas: 'orders', path: ['main', 'orders'] },
       { type: 'selection', nodes: ['orders:api'], edges: [] },
     ]);
   });
 
-  it('a canvas-only address shows that canvas and fits it', async () => {
+  it("a canvas-only address shows that canvas, and leaves a whole-canvas fit for that canvas's arrival", async () => {
     await controller.open(props(handed(shop())));
     const command = vi.fn();
     registerCanvasCommands(session.view, command);
     expect(controller.reveal('payments')).toBe(true);
     expect(nav().currentCanvasId).toBe('payments');
     expect(nav().breadcrumb.map((b) => b.canvasId)).toEqual([ROOT_CANVAS_KEY, 'payments']);
-    await vi.waitFor(() => expect(command).toHaveBeenCalledWith({ type: 'fit-view' }));
+    await settle();
+    expect(command).not.toHaveBeenCalled();
+    expect(session.view.focus?.canvasId).toBe('payments');
+    session.view.focus!.fit();
+    expect(command).toHaveBeenCalledWith({ type: 'fit-view' });
     expect(fitView).not.toHaveBeenCalled();
   });
 
@@ -1098,7 +1107,9 @@ describe('the rest of the handle', () => {
     expect(mine).toHaveLength(2);
     const port = controller.settingsPort();
     controller.setFiles(handed(withMystery()));
-    // The fit a canvas-only reveal defers to the next tick lands after the dispose.
+    // A canvas-only reveal leaves its fit waiting on session.view for the canvas's arrival, which only a mounted
+    // Canvas runs. In the box the Canvas unmounts before the controller is disposed, and the session's dispose then
+    // clears the focus; no Canvas is mounted here, so this pins only that the controller itself sends no fit later.
     expect(controller.reveal('payments')).toBe(true);
     controller.dispose();
     const sent = events.length;

@@ -69,6 +69,7 @@ export function revealStep(session: Session, step: DiffStep, inset?: RevealInset
     : FIT_PADDING;
   const focus: ViewFocus = {
     canvasId: step.canvasId,
+    walk: true,
     fit: () => {
       const ids = fitIds();
       if (ids.length === 0) return;

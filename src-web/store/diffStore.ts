@@ -117,6 +117,14 @@ const DEFAULT_OPTIONS: DiffOptions = {
 
 /** The git-diff overlay state of one open project. */
 export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
+  /**
+   * The walk starts over or ends: a step's target still waiting on the view for an arrival fit goes with the step's
+   * mark, or a fit armed later on its canvas would frame an element the list no longer has chosen. A reveal's stays.
+   */
+  function endWalkFocus(): void {
+    if (session.view.focus?.walk) session.view.focus = null;
+  }
+
   return createStore<DiffStoreState>()((set, get) => ({
     enabled: false,
     baseRef: 'HEAD',
@@ -150,6 +158,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
     },
 
     disable: () => {
+      endWalkFocus();
       set({
         enabled: false,
         canvasDiffs: new Map(),
@@ -169,7 +178,10 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
 
     setHanded: (b) => set({ handed: b }),
 
-    setChangeNotes: (notes) => set({ changeNotes: notes, walkFocus: null }),
+    setChangeNotes: (notes) => {
+      endWalkFocus();
+      set({ changeNotes: notes, walkFocus: null });
+    },
 
     setWalkFocus: (focus) => set({ walkFocus: focus }),
 
@@ -223,6 +235,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
         // Compute project-level diff
         const projectDiff = diffProject(baseCanvases, current, DEFAULT_OPTIONS);
 
+        endWalkFocus();
         set({
           enabled: true,
           baseRef: ref,
@@ -255,6 +268,7 @@ export function createDiffStore(session: Session): StoreApi<DiffStoreState> {
     },
 
     clear: () => {
+      endWalkFocus();
       set({
         enabled: false,
         canvasDiffs: new Map(),

@@ -78,10 +78,12 @@ export function sourceWritable(source: ProjectSource | null): boolean {
   return !source || source.capabilities.write;
 }
 
-/** An element the canvas is to centre, on the canvas `canvasId`: `fit` frames it on the canvas shown. */
+/** What the canvas is to centre, on the canvas `canvasId`: `fit` frames it on the canvas shown. */
 export interface ViewFocus {
   canvasId: string;
   fit: () => void;
+  /** Left by a walk step: the walk starting over or ending drops it, as it drops the step's mark. */
+  walk?: boolean;
 }
 
 /**
@@ -94,9 +96,9 @@ export interface SessionView {
   /** Where the Canvas takes commands (fit view, auto layout, open the palette). Null while no canvas is mounted. */
   command: ((command: CanvasCommand) => void) | null;
   /**
-   * The walk step's element (revealStep), latest step only. An arrival fit of its canvas, which waits for that
-   * canvas to be measured, frames it instead of the whole canvas or its saved view and takes it; an arrival on
-   * any other canvas drops it.
+   * The latest target a walk step or a reveal has asked the canvas to centre (revealStep, revealNode, revealCanvas).
+   * An arrival fit of its canvas, which waits for that canvas to be measured, frames it instead of the whole canvas
+   * or its saved view and takes it; an arrival on any other canvas drops it.
    */
   focus: ViewFocus | null;
 }
