@@ -147,6 +147,43 @@ describe('revealStep', () => {
     expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'z' }], ...FIT });
   });
 
+  it('a step waiting for a canvas change is dropped when the walk starts over before it would run', () => {
+    revealStep(session, nodeStep());
+    session.view.framedCanvasId = 'a';
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    // New steps: the list has nothing chosen now.
+    session.diff.setState({ steps: [] });
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['y']);
+  });
+
+  it('a step waiting for a canvas change is dropped when new change notes start the walk over', () => {
+    revealStep(session, nodeStep());
+    session.view.framedCanvasId = 'a';
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    session.diff.getState().setChangeNotes([{ address: 'main:x', why: 'New' }]);
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+  });
+
+  it('a step waiting for a canvas change is dropped when its canvas is gone by the time it would run', () => {
+    showing(['a', 'b']);
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    session.view.framedCanvasId = ROOT_CANVAS_KEY;
+    revealStep(session, nodeStep({ canvasId: 'b', path: ['a', 'b'], nodeId: 'q' }));
+    const { project: p } = session.file.getState();
+    const canvases = new Map(p!.canvases);
+    canvases.delete('b');
+    session.file.setState({ project: { ...p!, canvases } });
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['x']);
+  });
+
   it('opens the root for a step with an empty path', () => {
     showing(['a']);
     revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));

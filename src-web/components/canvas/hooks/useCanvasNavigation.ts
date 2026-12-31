@@ -33,10 +33,14 @@ export function useCanvasNavigation() {
     // Reduced motion (R6): no transitional zoom, and no wait for one.
     const reduced = prefersReducedMotion();
     if (!reduced) leave?.();
+    // The lock is released even if the switch throws: held, it would ignore every navigation after it.
     setTimeout(() => {
-      switchCanvas();
-      restoreOrFitView();
-      finishCanvasChange(session, navTweenMs());
+      try {
+        switchCanvas();
+        restoreOrFitView();
+      } finally {
+        finishCanvasChange(session, navTweenMs());
+      }
     }, reduced ? 0 : leaveMs);
   };
 

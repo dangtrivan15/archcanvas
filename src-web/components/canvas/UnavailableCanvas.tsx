@@ -1,4 +1,5 @@
 import { useSession } from '@/session';
+import { goToCanvas } from '@/lib/canvasChange';
 import { AnimatedBanner } from '@/components/ui/animated-banner';
 import { useFileStore } from '@/store/fileStore';
 import { useCombined } from '@/store/combinedCanvas';
@@ -23,12 +24,17 @@ export function UnavailableCanvas() {
     ? `${ref.path} cannot be loaded: ${asSentence(ref.issue.message)}`
     : "This subsystem's file isn't loaded.";
 
+  // In turn with a canvas change in flight, saving the view it leaves, as a breadcrumb jump does. The way is worked
+  // out as the move is made: the breadcrumb may have changed while it waited.
   function goToParent() {
-    const { breadcrumb, goToBreadcrumb, navigateTo } = session.navigation.getState();
+    const { breadcrumb } = session.navigation.getState();
     const parentId = ref?.parentId ?? breadcrumb[breadcrumb.length - 2]?.canvasId ?? ROOT_CANVAS_KEY;
-    const index = breadcrumb.findIndex((e) => e.canvasId === parentId);
-    if (index >= 0 && index < breadcrumb.length - 1) goToBreadcrumb(index);
-    else navigateTo(parentId);
+    goToCanvas(session, parentId, () => {
+      const nav = session.navigation.getState();
+      const index = nav.breadcrumb.findIndex((e) => e.canvasId === parentId);
+      if (index >= 0 && index < nav.breadcrumb.length - 1) nav.goToBreadcrumb(index);
+      else nav.navigateTo(parentId);
+    });
   }
 
   return (

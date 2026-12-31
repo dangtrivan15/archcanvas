@@ -3,6 +3,7 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import type { Session } from '@/session';
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { createNodeFromType } from '@/lib/createNodeFromType';
+import { finishCanvasChange, startCanvasChange } from '@/lib/canvasChange';
 import { createTestSession, renderInSession } from '../../../helpers/session';
 
 // Plain DOM stand-ins for cmdk, which needs ResizeObserver and scrollIntoView.
@@ -95,5 +96,21 @@ describe('CommandPalette acts on the session in context', () => {
     await act(async () => { b.diff.getState().setHanded({ canvases: new Map() }); });
     expect(find('Toggle Diff Overlay').textContent).toContain('Compare with the baseline');
     expect(find('Toggle Diff Overlay').textContent).not.toContain('git HEAD');
+  });
+
+  it("a scope result moves the provider session in turn with a canvas change in flight, as a reveal does", async () => {
+    renderInSession(<CommandPalette open onClose={vi.fn()} />, a);
+    // A dive still zooming away holds the lock.
+    expect(startCanvasChange(a, () => undefined)).toBe(true);
+
+    await act(async () => { fireEvent.click(find('Root scope')); });
+    expect(a.navigation.getState().currentCanvasId).toBe('a-sub');
+
+    await act(async () => {
+      finishCanvasChange(a, 0);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(a.navigation.getState().currentCanvasId).toBe('__root__');
+    expect(b.navigation.getState().currentCanvasId).toBe('__root__');
   });
 });

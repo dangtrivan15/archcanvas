@@ -182,6 +182,24 @@ describe('a walk step that leaves a canvas', () => {
 });
 
 describe('a walk step and canvases left in quick succession', () => {
+  it('waiting for a breadcrumb jump, is dropped when new files take its canvas away: the box stays where the jump went', async () => {
+    const { host, row, session, rerender } = await mount(AFTER, NOTES);
+    await afterOpeningFit();
+    act(() => session.navigation.getState().openPath(['orders']));
+    await wait(800);
+    moves.length = 0;
+
+    act(() => crumb(host, 'Root').click());
+    act(() => row('New API').click());
+    act(() => rerender([{ path: 'archcanvas/main.yaml', content: main([svc('web', 'Web')]) }]));
+    await wait(1300);
+
+    const nav = session.navigation.getState();
+    expect(nav.currentCanvasId).toBe(ROOT_CANVAS_KEY);
+    expect(session.file.getState().getCanvas(nav.currentCanvasId)).toBeDefined();
+    expect(moves).not.toContain(`fitView nodes=api padding=${WALK_PADDING}`);
+  }, 15_000);
+
   it("chosen on a canvas with nothing to frame, entered before the canvas left had run its fit, is framed", async () => {
     const { row, session } = await mount(EMPTIED);
     await afterOpeningFit();

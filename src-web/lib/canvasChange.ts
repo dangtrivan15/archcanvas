@@ -39,15 +39,15 @@ function lockOf(session: Session): Lock {
  * Starts a canvas change: false, with nothing done, while another holds the lock. Otherwise takes the lock and saves
  * `viewport()`, the view on screen, for the canvas it is a view of (session.view.framedCanvasId). While a canvas's
  * arrival fit is still to run, the view on screen is not of it yet: nothing is saved, and the view saved for it
- * before stands, which is the one that fit would restore.
+ * before stands, which is the one that fit would restore. A null `viewport` saves nothing.
  */
-export function startCanvasChange(session: Session, viewport: () => Viewport | undefined): boolean {
+export function startCanvasChange(session: Session, viewport: (() => Viewport | undefined) | null): boolean {
   const lock = lockOf(session);
   if (lock.held) return false;
   lock.held = true;
   lock.switched = false;
   const shown = session.view.framedCanvasId;
-  const view = shown === null ? undefined : viewport();
+  const view = shown === null || viewport === null ? undefined : viewport();
   if (shown !== null && view) session.navigation.getState().saveViewport(shown, view);
   return true;
 }
@@ -69,28 +69,77 @@ export function finishCanvasChange(session: Session, tweenMs: number): void {
 }
 
 /**
- * Runs a walk step or a reveal in turn with the canvas changes. `move` gives the canvas change it needs as things
- * stand, or null when it stays on the canvas the navigation store names; a waiting one asks again when it runs.
+ * Runs a walk step, a reveal or a plain move in turn with the canvas changes. `move` gives the canvas change it needs
+ * as things stand, or null when it stays on the canvas the navigation store names; a waiting one asks again when it
+ * runs.
  *
- * It runs at once unless a change holds the lock and has yet to switch canvas, or `move` names a change of its own,
- * or another already waits: then it waits for the lock in place of any waiting, so the latest runs. One that stays on
- * the canvas a change has already switched to runs at once: until that canvas is framed, its target is left for the
- * canvas's arrival fit. Its own change saves the view it leaves and holds the lock for an arrival tween, as a dive
- * does, but switches at once, with no zoom away.
+ * It runs at once when the lock is free. While a change holds it, it runs at once only if that change has switched
+ * canvas and it needs no move of its own; otherwise it waits, in place of any already waiting, so the latest runs.
+ * One that runs on a canvas not yet framed leaves its target for that canvas's arrival fit.
+ *
+ * A waiting one runs only if `wanted()` still holds once the lock is free: the walk it was chosen in, or the canvas or
+ * node it names, may be gone by then. Its own change saves the view it leaves and holds the lock for an arrival
+ * tween, as a dive does, but switches at once, with no zoom away. One that waited saves nothing: the canvas it leaves
+ * was reached by the change it waited for, a tween ago at most, and the view there is that change's own, maybe still
+ * moving, not one to come back to.
  */
-export function revealInTurn(session: Session, move: () => (() => void) | null, reveal: () => void): void {
+export function revealInTurn(
+  session: Session,
+  move: () => (() => void) | null,
+  reveal: () => void,
+  wanted: () => boolean = () => true,
+): void {
   const lock = lockOf(session);
   // Only ever run with the lock free: at once when it is, or by the release that frees it.
-  const run = () => {
+  const run = (waited: boolean) => {
     const switchCanvas = move();
     if (switchCanvas) {
-      startCanvasChange(session, () => session.view.reactFlow?.getViewport());
-      switchCanvas();
-      finishCanvasChange(session, navTweenMs());
+      startCanvasChange(session, waited ? null : () => session.view.reactFlow?.getViewport());
+      try {
+        switchCanvas();
+      } finally {
+        finishCanvasChange(session, navTweenMs());
+      }
     }
     reveal();
   };
-  if (lock.waiting === null && !lock.held) run();
+  if (lock.waiting === null && !lock.held) run(false);
   else if (lock.waiting === null && lock.switched && move() === null) reveal();
-  else lock.waiting = run;
+  else
+    lock.waiting = () => {
+      if (wanted()) run(true);
+    };
+}
+
+/**
+ * Drops the walk step, reveal or move waiting for the lock, if any: it was asked for against a view that has been
+ * replaced (the canvas shown is gone from a new copy, and the view has climbed off it).
+ */
+export function dropWaiting(session: Session): void {
+  lockOf(session).waiting = null;
+}
+
+/**
+ * A plain move to `canvasId` from a link or a list (the status bar, the palette, an unavailable canvas's way back), in
+ * turn with the canvas changes as a reveal is: it saves the view it leaves and waits while another change holds the
+ * lock. The canvas arrives as after any move, with the view saved for it or a fit. `go` makes the move (`navigateTo`
+ * by default). On the canvas the navigation store already names, `go` runs with no lock and nothing saved: it changes
+ * only the breadcrumb and the selection.
+ */
+export function goToCanvas(
+  session: Session,
+  canvasId: string,
+  go: () => void = () => session.navigation.getState().navigateTo(canvasId),
+): void {
+  let moved = false;
+  const move = () => {
+    if (canvasId === session.navigation.getState().currentCanvasId) return null;
+    return () => {
+      moved = true;
+      go();
+    };
+  };
+  revealInTurn(session, move, () => {
+    if (!moved) go();
+  });
 }

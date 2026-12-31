@@ -1,11 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { StatusBar } from '@/components/layout/StatusBar';
+import { goToCanvas } from '@/lib/canvasChange';
 import { useRegistryStore } from '@/store/registryStore';
 import { useThemeStore } from '@/store/themeStore';
 import { version } from '../../../../package.json';
 import { createTestSession, renderInSession } from '../../../helpers/session';
 import type { Session } from '@/session';
+
+// A link to another canvas goes through the shared canvas change, tested on its own (canvasChange.test).
+vi.mock('@/lib/canvasChange', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/canvasChange')>()),
+  goToCanvas: vi.fn(),
+}));
+
+// The canvases with a disk conflict or that can't be read: none, unless a test says otherwise.
+const diskSync = vi.hoisted(() => ({ state: { conflicts: new Map(), readOnly: new Map() } }));
+vi.mock('@/store/diskSyncStore', () => ({
+  useDiskSyncStore: (selector: (s: typeof diskSync.state) => unknown) => selector(diskSync.state),
+}));
 
 // Mock motion/react — required for happy-dom test environment
 vi.mock('motion/react', () => ({
@@ -529,5 +542,19 @@ describe('StatusBar version', () => {
   it('shows the version from package.json', () => {
     renderInSession(<StatusBar />, session);
     expect(screen.getByText(`ArchCanvas v${version}`)).toBeTruthy();
+  });
+});
+
+describe('StatusBar links to another canvas', () => {
+  it("'changed on disk' moves through the shared canvas change: in turn with one in flight, saving the view it leaves", () => {
+    diskSync.state = { conflicts: new Map(), readOnly: new Map([['sub', { message: 'Unreadable.' }]]) };
+    renderInSession(<StatusBar />, session);
+
+    fireEvent.click(screen.getByTestId('disk-changes-indicator'));
+    // By identity: a deep compare would read every store of the session.
+    const [given, canvasId] = vi.mocked(goToCanvas).mock.calls.at(-1)!;
+    expect(given).toBe(session);
+    expect(canvasId).toBe('sub');
+    diskSync.state = { conflicts: new Map(), readOnly: new Map() };
   });
 });

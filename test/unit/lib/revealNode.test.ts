@@ -136,12 +136,51 @@ describe('revealNode', () => {
     expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
     // Only the canvas reveal ran: nothing is selected on the root, and its whole-canvas fit waits for the root's arrival.
     expect(session.canvas.getState().selectedNodeIds.size).toBe(0);
-    expect(session.navigation.getState().savedViewports.a).toEqual(SHOWN);
+    // `a` was only just reached, by the reveal before: its view on screen is that reveal's, still settling, not one
+    // to come back to.
+    expect(session.navigation.getState().savedViewports.a).toBeUndefined();
     session.view.focus!.fit();
     expect(command).toHaveBeenCalledWith({ type: 'fit-view' });
     expect(fitView).not.toHaveBeenCalled();
   });
+
+  it('a reveal waiting for a canvas change is dropped when its node is gone by the time it would run', () => {
+    revealNode(session, 'a', 'y');
+    session.view.framedCanvasId = 'a';
+    revealNode(session, ROOT_CANVAS_KEY, 'x');
+    editCanvas(ROOT_CANVAS_KEY, (nodes) => nodes.filter((n) => n.id !== 'x'));
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['y']);
+    expect(session.view.focus?.canvasId).toBe('a');
+  });
+
+  it('a reveal waiting for a canvas change is dropped when its canvas is gone by the time it would run', () => {
+    session.navigation.getState().openPath(['a']);
+    session.view.framedCanvasId = 'a';
+    revealNode(session, ROOT_CANVAS_KEY, 'x');
+    session.view.framedCanvasId = ROOT_CANVAS_KEY;
+    revealCanvas(session, 'a');
+    const { project: p } = session.file.getState();
+    const canvases = new Map(p!.canvases);
+    canvases.delete('a');
+    session.file.setState({ project: { ...p!, canvases } });
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['x']);
+  });
 });
+
+/** Gives the project's `canvasId` the nodes `edit` makes of its own, as new files would. */
+function editCanvas(canvasId: string, edit: (nodes: { id: string }[]) => { id: string }[]): void {
+  const { project: p } = session.file.getState();
+  const canvases = new Map(p!.canvases);
+  const loaded = canvases.get(canvasId)!;
+  canvases.set(canvasId, { ...loaded, data: { ...loaded.data, nodes: edit(loaded.data.nodes ?? []) as never } });
+  session.file.setState({ project: { ...p!, canvases } });
+}
 
 describe('revealCanvas', () => {
   it("on another canvas: opens it, and leaves a whole-canvas fit for that canvas's arrival", () => {

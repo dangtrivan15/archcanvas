@@ -293,7 +293,7 @@ describe('useCanvasNavigation — walk steps and reveals share the lock', () => 
     session.file.setState({ project: null });
   });
 
-  it('a walk step chosen during a breadcrumb jump waits for it, then opens its own canvas, saving the view it leaves', () => {
+  it('a walk step chosen during a breadcrumb jump waits for it, then opens its own canvas, saving nothing for the canvas the jump only just reached', () => {
     const { result } = renderHook(() => useCanvasNavigation(), { wrapper: wrapperFor(session) });
     result.current.goToBreadcrumb(0);
     vi.advanceTimersByTime(100);
@@ -311,7 +311,8 @@ describe('useCanvasNavigation — walk steps and reveals share the lock', () => 
     vi.advanceTimersByTime(300);
     expect(nav().currentCanvasId).toBe('svc');
     expect(nav().savedViewports.svc).toEqual(LEFT);
-    expect(nav().savedViewports[ROOT_CANVAS_KEY]).toEqual(ARRIVED);
+    // The view the root has is the jump's own, maybe still settling: no view to come back to.
+    expect(nav().savedViewports[ROOT_CANVAS_KEY]).toBeUndefined();
     expect(session.view.focus?.canvasId).toBe('svc');
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['n0']);
   });

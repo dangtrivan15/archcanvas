@@ -2,6 +2,7 @@ import type { FitViewOptions } from '@xyflow/react';
 import type { Session, ViewFocus } from '@/session';
 import type { DiffStep } from '@/core/diff/steps';
 import { edgeRefKey } from '@/core/graph/engine';
+import { viewOf } from '@/store/combinedCanvas';
 import { viewportDuration } from '@/lib/motion';
 import { revealInTurn } from '@/lib/canvasChange';
 
@@ -33,13 +34,20 @@ export interface RevealInset {
  *
  * A step on another canvas takes the canvas-change lock as a dive does: it saves the view it leaves,
  * so a return there restores it, and waits while a dive, a breadcrumb jump or another step holds it.
+ * One that waits is dropped if, by the time it would run, the walk has started over or ended (new
+ * steps or notes: the list has it chosen no more) or its canvas is gone.
  */
 export function revealStep(session: Session, step: DiffStep, inset?: RevealInset): void {
   const move = () => {
     const nav = session.navigation.getState();
     return nav.currentCanvasId === step.canvasId ? null : () => nav.openPath(step.path);
   };
-  revealInTurn(session, move, () => showStep(session, step, inset));
+  const { steps, changeNotes } = session.diff.getState();
+  const wanted = () => {
+    const walk = session.diff.getState();
+    return walk.steps === steps && walk.changeNotes === changeNotes && viewOf(session, step.canvasId) !== undefined;
+  };
+  revealInTurn(session, move, () => showStep(session, step, inset), wanted);
 }
 
 function showStep(session: Session, step: DiffStep, inset: RevealInset | undefined): void {

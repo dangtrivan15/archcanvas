@@ -15,6 +15,7 @@ import { useThemeStore } from "@/store/themeStore";
 import type { StatusBarDensity } from "@/core/theme/layoutProfiles";
 import { ExtendsIndicator } from "@/components/layout/ExtendsIndicator";
 import { duration, ease } from "@/lib/motion";
+import { goToCanvas } from "@/lib/canvasChange";
 import { useFeatures } from "@/workbench/features";
 import { version } from '../../../package.json';
 
@@ -74,7 +75,8 @@ export function StatusBar() {
       s.project ? unloadableRefs(s.project).map((r) => r.id).filter((id) => id !== currentCanvasId) : [],
     ),
   );
-  const navigateTo = useNavigationStore((s) => s.navigateTo);
+  // In turn with the canvas changes in flight, saving the view it leaves, as a dive or a reveal does.
+  const goTo = (canvasId: string) => goToCanvas(session, canvasId);
 
   const shown = useCombined(currentCanvasId)?.canvas ?? getCanvas(currentCanvasId)?.data;
   const nodeCount = shown?.nodes?.length ?? 0;
@@ -104,7 +106,7 @@ export function StatusBar() {
         {otherDiskIds.length > 0 && (
           <button
             data-testid="disk-changes-indicator"
-            onClick={() => navigateTo(otherDiskIds[0])}
+            onClick={() => goTo(otherDiskIds[0])}
             className="rounded bg-warning px-1.5 py-0.5 text-warning-foreground font-medium hover:ring-1 hover:ring-inset hover:ring-current pressable cursor-pointer"
           >
             {otherDiskIds.length} {otherDiskIds.length === 1 ? 'file' : 'files'} changed on disk
@@ -113,7 +115,7 @@ export function StatusBar() {
         {unloadableIds.length > 0 && (
           <button
             data-testid="unloadable-files-indicator"
-            onClick={() => navigateTo(unloadableIds[0])}
+            onClick={() => goTo(unloadableIds[0])}
             className="rounded bg-destructive/10 px-1.5 py-0.5 text-destructive font-medium hover:ring-1 hover:ring-inset hover:ring-current pressable cursor-pointer"
           >
             {unloadableIds.length} {unloadableIds.length === 1 ? 'file' : 'files'} can&apos;t be loaded
