@@ -37,9 +37,13 @@
   pointer-events: auto;
 }
 
+/* The bar is at most 9rem tall: its first row, and below it as much of the
+   chosen change's why line and field changes as fits, which scroll past that.
+   The cap is what the Key below keeps clear of. */
 .change-bar-main {
   flex: none;
   margin-top: 3.5rem;
+  max-height: 9rem;
 }
 
 /* At most about 55% of the canvas tall, and less where the canvas has less
@@ -47,4 +51,11 @@
 .change-bar-sheet {
   min-height: 0;
   max-height: 55%;
+}
+
+/* The Key, opened while the bar is shown, stops below the bar at its tallest,
+   with the same 15px gap it keeps beside the controls (CanvasKey.css), rather
+   than run up over it. */
+.change-bar ~ .canvas-key {
+  max-height: calc(100% - 15px - 3.5rem - 9rem - 15px);
 }

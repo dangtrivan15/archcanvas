@@ -9,6 +9,8 @@ import { withNotes, type ChangeNote, type DiffStep, type NotedStep } from '@/cor
 import { edgeLabelOf } from '@/core/overlay/address';
 import { revealStep, type RevealInset } from '@/lib/revealStep';
 import { PropertyDiffLine } from '@/components/nodes/DiffTooltip';
+import { deepActiveElement, useGuest } from '@/guest';
+import { isFormControl } from './hooks/useCanvasKeyboard';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import type { Canvas } from '@/types';
 
@@ -127,6 +129,7 @@ export function ChangeList() {
   const allRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
+  const guest = useGuest();
   const width = useWidthOf(area);
   const compact = width > 0 && width < COMPACT_BELOW_PX;
   const listShown = !compact || sheetOpen;
@@ -168,6 +171,22 @@ export function ChangeList() {
     // A row taller than the list shows its top.
     else if (at.bottom > box.bottom) list.scrollTop += Math.min(at.bottom - box.bottom, at.top - box.top);
   }, [chosenAt, listShown]);
+
+  // While the sheet is open, Escape closes it as one of the box's layers (guest keys): only while it is the topmost,
+  // and never also as the canvas's own Escape or the host page's. Focus in the sheet goes back to ☰, which opened it.
+  // A control of something else keeps its Escape, as it does from the Key.
+  const sheetShown = shown && !folded && compact && sheetOpen;
+  useEffect(() => {
+    if (!sheetShown) return;
+    return guest.keys.pushEscape('panel', () => {
+      const focused = deepActiveElement();
+      const inSheet = !!focused && !!sheetRef.current?.contains(focused);
+      if (isFormControl(focused) && !inSheet) return false;
+      if (inSheet) allRef.current?.focus({ preventScroll: true });
+      setSheetOpen(false);
+      return true;
+    });
+  }, [sheetShown, guest]);
 
   if (!shown) return null;
 
@@ -295,9 +314,9 @@ export function ChangeList() {
         <div
           ref={barRef}
           data-testid="change-bar"
-          className="change-bar-main rounded-lg border border-border bg-popover/95 shadow-lg backdrop-blur-sm"
+          className="change-bar-main flex flex-col rounded-lg border border-border bg-popover/95 shadow-lg backdrop-blur-sm"
         >
-          <div className="flex items-center gap-1 px-1.5 py-1">
+          <div className="flex flex-none items-center gap-1 px-1.5 py-1">
             {previous}
             <span className="shrink-0 tabular-nums text-muted-foreground">{`${chosen === null ? '–' : chosen + 1} / ${rows.length}`}</span>
             {next}
@@ -326,7 +345,8 @@ export function ChangeList() {
             {foldButton}
           </div>
           {current && (current.why || current.step.properties.length > 0) && (
-            <div className="max-h-28 overflow-y-auto border-t border-border px-2.5 py-1.5">{details(current)}</div>
+            // Takes what the bar's cap (ChangeList.css) leaves below the first row, and scrolls on its own past that.
+            <div className="min-h-0 overflow-y-auto border-t border-border px-2.5 py-1.5">{details(current)}</div>
           )}
         </div>
         {sheetOpen && (

@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Canvas } from '@/types';
 import type { Session } from '@/session';
 import { ChangeList } from '@/components/canvas/ChangeList';
+import { CanvasKey } from '@/components/canvas/CanvasKey';
 import { revealStep } from '@/lib/revealStep';
 import { useDiffStore } from '@/store/diffStore';
+import { useUiStore } from '@/store/uiStore';
 import { makeCanvas, makeNode, makeRefNode, makeEdge } from '../../../core/graph/helpers';
 import { createTestSession, openInSession, renderInSession } from '../../../helpers/session';
+import { mountEmbedGuest, renderInGuest } from '../../../helpers/guest';
 
 vi.mock('@/lib/revealStep', () => ({ revealStep: vi.fn() }));
 
@@ -441,6 +446,93 @@ describe('ChangeList', () => {
       fireEvent.click(tab);
       expect(within(bar()).getByText('– / 5')).toBeTruthy();
       expect(button('All changes').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('caps the bar at 9rem, and the Key opened over the canvas stops 15 px below the bar at that height', () => {
+      // Vitest compiles imported CSS to an empty module, so the rules are read as text, as ZoneFrameRenderer.test does.
+      const css = readFileSync(resolve(__dirname, '../../../../src-web/components/canvas/ChangeList.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      const rule = (sel: string) => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+      expect(rule('.change-bar-main')).toMatch(/max-height:\s*9rem;/);
+      // The Key's bottom edge is 15 px up (CanvasKey.css); the bar's top is 3.5rem down.
+      expect(rule('.change-bar ~ .canvas-key')).toMatch(/max-height:\s*calc\(100% - 15px - 3\.5rem - 9rem - 15px\);/);
+    });
+
+    it("the bar's second row scrolls on its own within the bar's cap", async () => {
+      await setUp();
+      session.diff.getState().setChangeNotes([{ address: 'main:a', why: 'Renamed for clarity' }]);
+      show(<ChangeList />, 400);
+      fireEvent.click(button('Next change'));
+      const second = within(bar()).getByText('Renamed for clarity').parentElement!;
+      expect(bar().className).toContain('flex-col');
+      expect(second.className).toContain('min-h-0');
+      expect(second.className).toContain('overflow-y-auto');
+    });
+
+    describe('Escape', () => {
+      const pressEscape = (el: Element) => {
+        const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true });
+        act(() => {
+          el.dispatchEvent(e);
+        });
+        return e;
+      };
+      const initialUi = useUiStore.getState();
+      afterEach(() => useUiStore.setState(initialUi, true));
+
+      it('closes the sheet, marks the key handled, and hands focus back to ☰', async () => {
+        await setUp();
+        show(<ChangeList />, 400);
+        fireEvent.click(button('All changes'));
+        act(() => list().focus());
+        const e = pressEscape(list());
+        expect(screen.queryByRole('listbox')).toBeNull();
+        expect(button('All changes').getAttribute('aria-expanded')).toBe('false');
+        expect(e.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(button('All changes'));
+        expect(bar()).toBeTruthy();
+      });
+
+      it('is left as it is while the sheet is closed', async () => {
+        await setUp();
+        show(<ChangeList />, 400);
+        const all = button('All changes');
+        act(() => all.focus());
+        expect(pressEscape(all).defaultPrevented).toBe(false);
+        fireEvent.click(all);
+        fireEvent.click(all);
+        expect(pressEscape(all).defaultPrevented).toBe(false);
+      });
+
+      it('closes only the topmost layer: the Key opened over the open sheet goes first', async () => {
+        await setUp();
+        show(<><ChangeList /><CanvasKey /></>, 400);
+        fireEvent.click(button('All changes'));
+        act(() => useUiStore.setState({ showCanvasKey: true }));
+        const all = button('All changes');
+        act(() => all.focus());
+        pressEscape(all);
+        expect(useUiStore.getState().showCanvasKey).toBe(false);
+        expect(screen.getByRole('listbox')).toBeTruthy();
+        pressEscape(all);
+        expect(screen.queryByRole('listbox')).toBeNull();
+      });
+
+      it('in an embed, closes the sheet and never reaches the host page', async () => {
+        await setUp();
+        const embed = mountEmbedGuest();
+        Object.defineProperty(embed.app, 'offsetWidth', { configurable: true, get: () => 400 });
+        renderInGuest(<ChangeList />, { session, guest: embed });
+        const heard: string[] = [];
+        const hostListener = (e: KeyboardEvent) => heard.push(e.key);
+        document.addEventListener('keydown', hostListener);
+        onTestFinished(() => document.removeEventListener('keydown', hostListener));
+        fireEvent.click(within(embed.box).getByRole('button', { name: 'All changes' }));
+        const sheetList = within(embed.box).getByRole('listbox', { name: 'Changes' });
+        act(() => sheetList.focus());
+        pressEscape(sheetList);
+        expect(within(embed.box).queryByRole('listbox')).toBeNull();
+        expect(heard).toEqual([]);
+      });
     });
   });
 });
