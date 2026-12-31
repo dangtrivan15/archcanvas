@@ -7,10 +7,10 @@ import { stepAddress } from '@/store/addresses';
 import { viewOf } from '@/store/combinedCanvas';
 import { withNotes, type ChangeNote, type DiffStep, type NotedStep } from '@/core/diff/steps';
 import { edgeLabelOf } from '@/core/overlay/address';
-import { revealStep, type RevealInset } from '@/lib/revealStep';
+import { minRoomPx, revealStep, type RevealInset } from '@/lib/revealStep';
 import { PropertyDiffLine } from '@/components/nodes/DiffTooltip';
-import { deepActiveElement, useGuest } from '@/guest';
-import { isFormControl } from './hooks/useCanvasKeyboard';
+import { deepActiveElement, useGuest, usesEscape } from '@/guest';
+import { isFocusLost } from '@/guest/dom';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import type { Canvas } from '@/types';
 
@@ -29,7 +29,16 @@ const FIT_GAP_PX = 15;
  * beside it: the side list's 16rem, its margins and the fit's gap would leave too little of a narrower canvas to
  * centre a step in.
  */
-export const COMPACT_BELOW_PX = 640;
+const COMPACT_BELOW_PX = 640;
+
+/** The open sheet's height at most, as a share of the canvas's. */
+const SHEET_SHARE = 0.55;
+
+/** The open sheet's height at least: one row, with its list's padding and the sheet's border. */
+const SHEET_MIN_PX = 34;
+
+/** A control of the bar and the one that stands for it in the side list, and back: both open every change. */
+const COUNTERPART: Record<string, string> = { 'All changes': 'Changes', Changes: 'All changes' };
 
 interface Row extends NotedStep {
   name: string;
@@ -78,15 +87,19 @@ function stepName(session: Session, step: DiffStep): string {
 
 /**
  * The width of `area`, the canvas the list is drawn over, kept current as the box resizes. 0 while there is none
- * yet, or it is not laid out (in a host element that is hidden).
+ * yet, or it is not laid out (in a host element that is hidden). `onResize` runs at each resize, before the list is
+ * drawn for the new size.
  */
-function useWidthOf(area: HTMLElement | null): number {
+function useWidthOf(area: HTMLElement | null, onResize: () => void): number {
   const subscribe = useCallback((onChange: () => void) => {
     if (!area) return () => {};
-    const observer = new ResizeObserver(onChange);
+    const observer = new ResizeObserver(() => {
+      onResize();
+      onChange();
+    });
     observer.observe(area);
     return () => observer.disconnect();
-  }, [area]);
+  }, [area, onResize]);
   return useSyncExternalStore(subscribe, () => area?.offsetWidth ?? 0);
 }
 
@@ -116,8 +129,12 @@ export function ChangeList() {
   // The element the list renders in is the canvas it is drawn over, whichever of its forms it shows. Kept from the
   // first commit that draws one, before the browser paints: a narrow canvas never shows the side list first.
   const [area, setArea] = useState<HTMLElement | null>(null);
+  // The form shown now, whichever it is.
+  const rootRef = useRef<HTMLElement | null>(null);
   const placed = useCallback((el: HTMLElement | null) => {
-    if (el?.parentElement) setArea(el.parentElement);
+    if (!el?.parentElement) return;
+    rootRef.current = el;
+    setArea(el.parentElement);
   }, []);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const placePanel = useCallback((el: HTMLDivElement | null) => {
@@ -130,8 +147,45 @@ export function ChangeList() {
   const listRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
   const guest = useGuest();
-  const width = useWidthOf(area);
+
+  /**
+   * The open sheet's height: at most SHEET_SHARE of the canvas, and never so tall that the walk's fit, keeping clear of
+   * it, would have too little canvas left below it (minRoomPx): a step chosen with ↑/↓ in the sheet is centred below
+   * the sheet, never under it. On a canvas too short for that and one row, it keeps one row (SHEET_MIN_PX). Set on the
+   * element as it is laid out, after the bar has drawn the chosen step, and again as the box resizes.
+   */
+  const capSheet = useCallback(() => {
+    const sheet = sheetRef.current;
+    const canvas = rootRef.current?.parentElement;
+    if (!sheet || !canvas) return;
+    const height = canvas.offsetHeight;
+    const room = height - sheet.offsetTop - FIT_GAP_PX - minRoomPx(height);
+    sheet.style.maxHeight = `${Math.max(SHEET_MIN_PX, Math.floor(Math.min(height * SHEET_SHARE, room)))}px`;
+  }, []);
+  useLayoutEffect(capSheet);
+
+  // The walk's control that had focus as the box last resized, by its name: a resize across COMPACT_BELOW_PX draws the
+  // other form, and focus goes to the same control there.
+  const focusAtResize = useRef<string | null>(null);
+  const onResize = useCallback(() => {
+    const focused = deepActiveElement();
+    focusAtResize.current = focused && rootRef.current?.contains(focused) ? focused.getAttribute('aria-label') : null;
+    capSheet();
+  }, [capSheet]);
+  const width = useWidthOf(area, onResize);
   const compact = width > 0 && width < COMPACT_BELOW_PX;
+
+  // The control of the other form that stands for the one focus was on (COUNTERPART), else ▶, rather than let focus
+  // fall to the page. Focus elsewhere stays where it is.
+  useLayoutEffect(() => {
+    const label = focusAtResize.current;
+    focusAtResize.current = null;
+    const root = rootRef.current;
+    if (label === null || !root || !isFocusLost(deepActiveElement(), root)) return;
+    const find = (name: string | undefined) => (name ? root.querySelector<HTMLElement>(`[aria-label="${name}"]`) : null);
+    (find(label) ?? find(COUNTERPART[label]) ?? find('Next change'))?.focus({ preventScroll: true });
+  }, [compact]);
+
   const listShown = !compact || sheetOpen;
   const shown = enabled && handed !== null;
   // Read in this render: a choice made among other steps or notes is no choice, from the first render that has them.
@@ -150,6 +204,10 @@ export function ChangeList() {
     // The canvases are inputs of the names, though only read through the session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, session, steps, changeNotes, baseCanvases, currentCanvases]);
+
+  // The sheet belongs to the bar and to the rows it lists: a canvas grown past the bar, or a walk left with nothing to
+  // list, closes it, and it stays closed when the bar or the rows come back.
+  if (sheetOpen && (!compact || rows.length === 0)) setSheetOpen(false);
 
   // Once per list of unmatched addresses: a recompute that skips the same notes again says nothing new.
   const unmatched = skipped.map((n) => n.address).join(', ');
@@ -174,15 +232,14 @@ export function ChangeList() {
 
   // While the sheet is open, Escape closes it as one of the box's layers (guest keys): only while it is the topmost,
   // and never also as the canvas's own Escape or the host page's. Focus in the sheet goes back to ☰, which opened it.
-  // A control of something else keeps its Escape, as it does from the Key.
+  // A field that has an Escape of its own keeps it (usesEscape), as it does from the Key.
   const sheetShown = shown && !folded && compact && sheetOpen;
   useEffect(() => {
     if (!sheetShown) return;
     return guest.keys.pushEscape('panel', () => {
       const focused = deepActiveElement();
-      const inSheet = !!focused && !!sheetRef.current?.contains(focused);
-      if (isFormControl(focused) && !inSheet) return false;
-      if (inSheet) allRef.current?.focus({ preventScroll: true });
+      if (usesEscape(focused)) return false;
+      if (focused && sheetRef.current?.contains(focused)) allRef.current?.focus({ preventScroll: true });
       setSheetOpen(false);
       return true;
     });
@@ -208,11 +265,15 @@ export function ChangeList() {
   };
   /** Chooses row `i`; `fromSheet`, a row chosen in the sheet, closes the sheet and hands focus to ☰, which opened it. */
   const choose = (i: number, fromSheet = false) => {
-    // Drawn with the step chosen before the inset is measured: the bar's second row is the step's own.
-    flushSync(() => {
+    const pick = () => {
       setChosenAt({ steps, notes: changeNotes, index: i });
       if (fromSheet) setSheetOpen(false);
-    });
+    };
+    // In the bar, drawn with the step chosen before the inset is measured: the bar's second row is the step's own, and
+    // the open sheet is capped below it. The side list's inset doesn't change with the step: one render draws the
+    // choice with what the step changes.
+    if (compact) flushSync(pick);
+    else pick();
     revealStep(session, rows[i].step, coverInset());
     if (fromSheet) allRef.current?.focus({ preventScroll: true });
   };

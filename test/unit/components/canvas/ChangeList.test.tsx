@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -7,14 +7,18 @@ import type { Canvas } from '@/types';
 import type { Session } from '@/session';
 import { ChangeList } from '@/components/canvas/ChangeList';
 import { CanvasKey } from '@/components/canvas/CanvasKey';
-import { revealStep } from '@/lib/revealStep';
+import { minRoomPx, revealStep } from '@/lib/revealStep';
 import { useDiffStore } from '@/store/diffStore';
 import { useUiStore } from '@/store/uiStore';
 import { makeCanvas, makeNode, makeRefNode, makeEdge } from '../../../core/graph/helpers';
 import { createTestSession, openInSession, renderInSession } from '../../../helpers/session';
 import { mountEmbedGuest, renderInGuest } from '../../../helpers/guest';
 
-vi.mock('@/lib/revealStep', () => ({ revealStep: vi.fn() }));
+// The walk's own moves are mocked; the room its fit keeps (minRoomPx) is the real rule, which the sheet's cap follows.
+vi.mock('@/lib/revealStep', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/revealStep')>()),
+  revealStep: vi.fn(),
+}));
 
 const ROOT = '__root__';
 let session: Session;
@@ -72,12 +76,36 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** Renders `ui` over a canvas `width` px wide: the list is drawn over the element it renders in. */
-function show(ui = <ChangeList />, width = 1000) {
+/** Renders `ui` over a canvas `width` × `height` px: the list is drawn over the element it renders in. */
+function show(ui = <ChangeList />, width = 1000, height = 600) {
   areaWidth = width;
   const area = document.body.appendChild(document.createElement('div'));
   Object.defineProperty(area, 'offsetWidth', { configurable: true, get: () => areaWidth });
+  Object.defineProperty(area, 'offsetHeight', { configurable: true, get: () => height });
   return renderInSession(ui, session, { container: area });
+}
+
+/**
+ * The list's and the Key's own stylesheets, in the page for this test. Vitest compiles imported CSS to an empty module,
+ * but happy-dom resolves a `<style>` element's rules for getComputedStyle (selectors, rem to px; not layout).
+ */
+function withSheets(): void {
+  const style = document.createElement('style');
+  style.textContent = ['ChangeList.css', 'CanvasKey.css']
+    .map((file) => readFileSync(resolve(__dirname, '../../../../src-web/components/canvas', file), 'utf8'))
+    .join('\n');
+  document.head.appendChild(style);
+  onTestFinished(() => style.remove());
+}
+
+/** A computed length (`56px`, `calc(100% - 15px - 26px)`) in px, with `100%` standing for `whole` px. */
+function pxAt(value: string, whole = 0): number {
+  const expr = value
+    .replace(/calc\(/g, '(')
+    .replace(/(\d+(?:\.\d+)?)%/g, (_, n: string) => String((Number(n) / 100) * whole))
+    .replace(/(\d+(?:\.\d+)?)px/g, '$1');
+  if (expr === '' || !/^[\d\s.+\-*/()]+$/.test(expr)) throw new Error(`Not a length this reads: "${value}"`);
+  return Function(`return (${expr});`)() as number;
 }
 
 /** The canvas the list is drawn over becomes `width` px wide. */
@@ -90,7 +118,7 @@ const button = (name: string) => screen.getByRole('button', { name }) as HTMLBut
 const bar = () => screen.getByTestId('change-bar');
 
 /** Gives `el` the layout box happy-dom doesn't: what the list measures to keep the walk's fit clear of it. */
-function layOut(el: HTMLElement, box: { offsetLeft?: number; offsetTop?: number; offsetWidth?: number; offsetHeight?: () => number }) {
+function layOut(el: HTMLElement, box: Partial<Record<'offsetLeft' | 'offsetTop' | 'offsetWidth' | 'offsetHeight', number | (() => number)>>) {
   for (const [key, value] of Object.entries(box)) {
     Object.defineProperty(el, key, { configurable: true, get: typeof value === 'function' ? value : () => value });
   }
@@ -448,16 +476,140 @@ describe('ChangeList', () => {
       expect(button('All changes').getAttribute('aria-expanded')).toBe('false');
     });
 
-    it('caps the bar at 9rem; the Key opened over the canvas stops 15 px below the bar at that height, and within its right edge', () => {
-      // Vitest compiles imported CSS to an empty module, so the rules are read as text, as ZoneFrameRenderer.test does.
-      const css = readFileSync(resolve(__dirname, '../../../../src-web/components/canvas/ChangeList.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-      const rule = (sel: string) => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
-      expect(rule('.change-bar-main')).toMatch(/max-height:\s*9rem;/);
-      // The Key's bottom edge is 15 px up (CanvasKey.css); the bar's top is 3.5rem down.
-      expect(rule('.change-bar ~ .canvas-key')).toMatch(/max-height:\s*calc\(100% - 15px - 3\.5rem - 9rem - 15px\);/);
-      // Its left edge is the controls' 15 px margin, their 26 px and a 15 px gap in (CanvasKey.css): it narrows rather
-      // than run off the canvas's right edge, keeping a 15 px margin there, as it does beside the side list.
-      expect(rule('.change-bar ~ .canvas-key')).toMatch(/max-width:\s*calc\(100% - 15px - 26px - 15px - 15px\);/);
+    it('caps the bar, and the Key opened over the canvas stops 15 px below the bar at its cap', async () => {
+      await setUp();
+      withSheets();
+      useUiStore.setState({ showCanvasKey: true });
+      onTestFinished(() => useUiStore.setState({ showCanvasKey: false }));
+      show(<><ChangeList /><CanvasKey /></>, 400);
+      const barStyle = getComputedStyle(bar());
+      const barBottom = pxAt(barStyle.marginTop) + pxAt(barStyle.maxHeight);
+      const key = getComputedStyle(screen.getByTestId('canvas-key'));
+      for (const height of [400, 600, 900]) {
+        const keyTop = height - pxAt(key.bottom, height) - pxAt(key.maxHeight, height);
+        expect(keyTop - barBottom).toBe(15);
+      }
+    });
+
+    it("the Key opened over the canvas never runs past its right edge: beside the bar, folded, and beside the side list", async () => {
+      await setUp();
+      withSheets();
+      useUiStore.setState({ showCanvasKey: true });
+      onTestFinished(() => useUiStore.setState({ showCanvasKey: false }));
+      show(<><ChangeList /><CanvasKey /></>, 300);
+      const right = (width: number) => {
+        const key = getComputedStyle(screen.getByTestId('canvas-key'));
+        return pxAt(key.left, width) + pxAt(key.maxWidth, width);
+      };
+      expect(right(300)).toBe(300 - 15);
+      fireEvent.click(button('Fold the change list'));
+      expect(right(300)).toBe(300 - 15);
+      fireEvent.click(button('Show the change list'));
+      resizeTo(1000);
+      expect(screen.getByTestId('change-list')).toBeTruthy();
+      expect(right(1000)).toBe(1000 - 15);
+    });
+
+    it("stops the open sheet where the walk's fit still keeps its room below it: ↓ in a long list asks for an inset the fit keeps", async () => {
+      await setUp();
+      session.diff.getState().setChangeNotes([{ address: 'main:a', why: 'Renamed for clarity' }]);
+      show(<ChangeList />, 400, 600);
+      // The bar grows by its second row with the first step; the sheet sits 6 px below it, and a long list fills it to
+      // its cap.
+      const el = bar();
+      layOut(el, { offsetTop: 56, offsetHeight: () => (el.textContent?.includes('Renamed for clarity') ? 90 : 34) });
+      fireEvent.click(button('All changes'));
+      const sheet = screen.getByTestId('change-sheet');
+      layOut(sheet, { offsetTop: () => el.offsetTop + el.offsetHeight + 6, offsetHeight: () => parseFloat(sheet.style.maxHeight) || 1000 });
+      act(() => list().focus());
+
+      fireEvent.keyDown(list(), { key: 'ArrowDown' });
+      const top = vi.mocked(revealStep).mock.lastCall![2]!.top!;
+      expect(600 - top).toBeGreaterThanOrEqual(minRoomPx(600));
+      expect(parseFloat(sheet.style.maxHeight)).toBeGreaterThan(0);
+      expect(parseFloat(sheet.style.maxHeight)).toBeLessThanOrEqual(0.55 * 600);
+    });
+
+    it('a resize past 640 px closes the sheet: narrowed again, the bar shows it closed', async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      fireEvent.click(button('All changes'));
+      resizeTo(1000);
+      resizeTo(400);
+      expect(screen.queryByTestId('change-sheet')).toBeNull();
+      expect(button('All changes').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('closes the sheet when the walk is left with nothing to list, and ☰ off says so', async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      fireEvent.click(button('All changes'));
+      act(() => session.diff.setState({ steps: [] }));
+      expect(screen.queryByTestId('change-sheet')).toBeNull();
+      expect(button('All changes').disabled).toBe(true);
+      expect(button('All changes').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('draws the chosen step before it is revealed, so the inset is measured with its second row; the side list draws it once', async () => {
+      await setUp();
+      let countAtReveal = '';
+      vi.mocked(revealStep).mockImplementationOnce(() => {
+        countAtReveal = within(bar()).getByText(/ \/ 5$/).textContent ?? '';
+      });
+      show(<ChangeList />, 400);
+      fireEvent.click(button('Next change'));
+      expect(countAtReveal).toBe('1 / 5');
+
+      cleanup();
+      let chosenAtReveal: (string | null)[] = [];
+      vi.mocked(revealStep).mockImplementationOnce(() => {
+        chosenAtReveal = chosen();
+      });
+      show();
+      fireEvent.click(button('Next change'));
+      // In one render with what the step changes: the side list's inset doesn't depend on the row drawn.
+      expect(chosenAtReveal).toEqual(['false', 'false', 'false', 'false', 'false']);
+      expect(chosen()[0]).toBe('true');
+    });
+
+    describe('a resize across 640 px keeps focus in the walk', () => {
+      it('on the same control in the other layout', async () => {
+        await setUp();
+        show();
+        act(() => button('Next change').focus());
+        resizeTo(400);
+        expect(document.activeElement).toBe(button('Next change'));
+        expect(bar().contains(document.activeElement)).toBe(true);
+        resizeTo(1000);
+        expect(document.activeElement).toBe(button('Next change'));
+        expect(screen.getByTestId('change-list').contains(document.activeElement)).toBe(true);
+      });
+
+      it("from the side list's listbox on ☰, and from ☰ or the sheet's listbox on the side list's", async () => {
+        await setUp();
+        show();
+        act(() => list().focus());
+        resizeTo(400);
+        expect(document.activeElement).toBe(button('All changes'));
+        resizeTo(1000);
+        expect(document.activeElement).toBe(list());
+        resizeTo(400);
+        fireEvent.click(button('All changes'));
+        act(() => list().focus());
+        resizeTo(1000);
+        expect(document.activeElement).toBe(list());
+        expect(screen.getByTestId('change-list').contains(list())).toBe(true);
+      });
+
+      it('and leaves focus that was elsewhere where it is', async () => {
+        await setUp();
+        const outside = document.body.appendChild(document.createElement('button'));
+        onTestFinished(() => outside.remove());
+        show();
+        act(() => outside.focus());
+        resizeTo(400);
+        expect(document.activeElement).toBe(outside);
+      });
     });
 
     it("the bar's second row scrolls on its own within the bar's cap", async () => {
@@ -517,6 +669,19 @@ describe('ChangeList', () => {
         expect(useUiStore.getState().showCanvasKey).toBe(false);
         expect(screen.getByRole('listbox')).toBeTruthy();
         pressEscape(all);
+        expect(screen.queryByRole('listbox')).toBeNull();
+      });
+
+      it("with focus in the sheet's listbox and the Key opened over the sheet, closes the Key first, then the sheet", async () => {
+        await setUp();
+        show(<><ChangeList /><CanvasKey /></>, 400);
+        fireEvent.click(button('All changes'));
+        act(() => useUiStore.setState({ showCanvasKey: true }));
+        act(() => list().focus());
+        expect(pressEscape(list()).defaultPrevented).toBe(true);
+        expect(useUiStore.getState().showCanvasKey).toBe(false);
+        expect(screen.getByRole('listbox')).toBeTruthy();
+        expect(pressEscape(list()).defaultPrevented).toBe(true);
         expect(screen.queryByRole('listbox')).toBeNull();
       });
 

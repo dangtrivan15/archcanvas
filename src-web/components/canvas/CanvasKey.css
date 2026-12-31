@@ -2,11 +2,15 @@
 
 /* ReactFlow's zoom controls sit bottom-left in a panel with a 15px margin, one
    26px button wide. The Key shares their bottom edge and sits to their right,
-   with the same 15px gap. Its height stops short of the breadcrumb at the top. */
+   with the same 15px gap. Its height stops short of the breadcrumb at the top.
+   On a canvas too narrow for its width, it narrows rather than run off the
+   right edge, keeping the same 15px gap there, whether or not the change list
+   is shown. */
 .canvas-key {
   left: calc(15px + 26px + 15px);
   bottom: 15px;
   max-height: calc(100% - 15px - 3.5rem);
+  max-width: calc(100% - 15px - 26px - 15px - 15px);
 }
 
 /* An outline glyph is a real node outline (.arch-node plus its .node-shape-*
