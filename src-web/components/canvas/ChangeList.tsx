@@ -164,12 +164,18 @@ export function ChangeList() {
   }, []);
   useLayoutEffect(capSheet);
 
-  // The walk's control that had focus as the box last resized, by its name: a resize across COMPACT_BELOW_PX draws the
-  // other form, and focus goes to the same control there.
+  // The walk's control that had focus as the box resized across COMPACT_BELOW_PX, by its name ('' for one without):
+  // the resize draws the other form, and focus goes to the same control there. Only a resize that crosses leaves one,
+  // so a name can't outlive its resize and pull focus from the page at a later redraw.
   const focusAtResize = useRef<string | null>(null);
+  // The form drawn now, as of the last commit.
+  const compactDrawn = useRef(false);
   const onResize = useCallback(() => {
+    const width = rootRef.current?.parentElement?.offsetWidth ?? 0;
+    const crosses = (width > 0 && width < COMPACT_BELOW_PX) !== compactDrawn.current;
     const focused = deepActiveElement();
-    focusAtResize.current = focused && rootRef.current?.contains(focused) ? focused.getAttribute('aria-label') : null;
+    const inWalk = !!focused && !!rootRef.current?.contains(focused);
+    focusAtResize.current = crosses && inWalk ? (focused.getAttribute('aria-label') ?? '') : null;
     capSheet();
   }, [capSheet]);
   const width = useWidthOf(area, onResize);
@@ -178,6 +184,7 @@ export function ChangeList() {
   // The control of the other form that stands for the one focus was on (COUNTERPART), else ▶, rather than let focus
   // fall to the page. Focus elsewhere stays where it is.
   useLayoutEffect(() => {
+    compactDrawn.current = compact;
     const label = focusAtResize.current;
     focusAtResize.current = null;
     const root = rootRef.current;

@@ -7,6 +7,7 @@ import type { Canvas } from '@/types';
 import type { Session } from '@/session';
 import { ChangeList } from '@/components/canvas/ChangeList';
 import { CanvasKey } from '@/components/canvas/CanvasKey';
+import { RightPanelOverlay } from '@/components/layout/RightPanel';
 import { minRoomPx, revealStep } from '@/lib/revealStep';
 import { useDiffStore } from '@/store/diffStore';
 import { useUiStore } from '@/store/uiStore';
@@ -601,6 +602,33 @@ describe('ChangeList', () => {
         expect(screen.getByTestId('change-list').contains(list())).toBe(true);
       });
 
+      it('only for a resize that crosses 640 px: one that did not leaves nothing to pull focus from the page later', async () => {
+        await setUp();
+        show();
+        act(() => button('Next change').focus());
+        resizeTo(1000);
+        act(() => (document.activeElement as HTMLElement).blur());
+        expect(document.activeElement).toBe(document.body);
+        // The canvas narrows, and a render reads the new width before the box's observer reports it.
+        areaWidth = 400;
+        act(() => session.diff.getState().setChangeNotes([{ address: 'main:a', why: 'x' }]));
+        expect(bar()).toBeTruthy();
+        expect(document.activeElement).toBe(document.body);
+      });
+
+      it('from a control of the walk without a name, on ▶', async () => {
+        await setUp();
+        session.diff.getState().setChangeNotes([{ address: 'main:a', why: 'Renamed for clarity' }]);
+        show(<ChangeList />, 400);
+        fireEvent.click(button('Next change'));
+        // The bar's second row scrolls on its own: a browser makes a scroller focusable when it overflows.
+        const scroller = within(bar()).getByText('Renamed for clarity').parentElement!;
+        scroller.tabIndex = -1;
+        act(() => scroller.focus());
+        resizeTo(1000);
+        expect(document.activeElement).toBe(button('Next change'));
+      });
+
       it('and leaves focus that was elsewhere where it is', async () => {
         await setUp();
         const outside = document.body.appendChild(document.createElement('button'));
@@ -683,6 +711,31 @@ describe('ChangeList', () => {
         expect(screen.getByRole('listbox')).toBeTruthy();
         expect(pressEscape(list()).defaultPrevented).toBe(true);
         expect(screen.queryByRole('listbox')).toBeNull();
+      });
+
+      it('from a checkbox outside the sheet, closes the sheet: a checkbox has no Escape of its own', async () => {
+        await setUp();
+        show(<ChangeList />, 400);
+        fireEvent.click(button('All changes'));
+        const checkbox = document.body.appendChild(document.createElement('button'));
+        checkbox.setAttribute('role', 'checkbox');
+        onTestFinished(() => checkbox.remove());
+        act(() => checkbox.focus());
+        expect(pressEscape(checkbox).defaultPrevented).toBe(true);
+        expect(screen.queryByRole('listbox')).toBeNull();
+      });
+
+      it('from a checkbox in the details panel over the open sheet, closes the panel and leaves the sheet open', async () => {
+        await setUp();
+        useUiStore.setState({ rightPanelOverlay: true, rightOverlayOpen: true, rightPanelMode: 'details', rightPanelCollapsed: false });
+        show(<><ChangeList /><RightPanelOverlay /></>, 400);
+        fireEvent.click(button('All changes'));
+        const checkbox = screen.getByTestId('details-overlay').appendChild(document.createElement('button'));
+        checkbox.setAttribute('role', 'checkbox');
+        act(() => checkbox.focus());
+        expect(pressEscape(checkbox).defaultPrevented).toBe(true);
+        expect(screen.queryByTestId('details-overlay')).toBeNull();
+        expect(screen.getByRole('listbox')).toBeTruthy();
       });
 
       it('in an embed, closes the sheet and never reaches the host page', async () => {
