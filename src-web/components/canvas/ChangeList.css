@@ -18,3 +18,33 @@
   left: calc(12px + 16rem + 15px);
   max-width: calc(100% - 12px - 16rem - 15px - 15px);
 }
+
+/* Over a canvas narrower than COMPACT_BELOW_PX, the list is one bar across
+   the canvas under the breadcrumb row, at the list's top and with its 12px
+   margins, and the full list opens as a sheet below the bar. The two sit in a
+   column that spans the canvas's height, so the sheet can take a share of it
+   and never runs past the canvas's bottom edge. The column itself passes the
+   pointer through to the canvas around them. */
+.change-bar {
+  left: 12px;
+  right: 12px;
+  top: 0;
+  bottom: 12px;
+  pointer-events: none;
+}
+
+.change-bar > * {
+  pointer-events: auto;
+}
+
+.change-bar-main {
+  flex: none;
+  margin-top: 3.5rem;
+}
+
+/* At most about 55% of the canvas tall, and less where the canvas has less
+   room below the bar. */
+.change-bar-sheet {
+  min-height: 0;
+  max-height: 55%;
+}

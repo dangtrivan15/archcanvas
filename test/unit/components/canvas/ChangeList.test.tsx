@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import type { Canvas } from '@/types';
@@ -45,21 +45,62 @@ const chosen = () => rows().map((r) => r.getAttribute('aria-selected'));
 /** The inset the list asks the walk's fit to keep clear: its right edge (0 in happy-dom) plus its gap. */
 const INSET = { left: 15 };
 
+/** The width of the element the list is drawn over, as the list measures it, and the observers watching it. */
+let areaWidth = 0;
+let resizes: Array<{ onResize: () => void; watching: boolean }> = [];
+
 beforeEach(() => {
   vi.mocked(revealStep).mockClear();
   session = createTestSession();
+  resizes = [];
+  // happy-dom's own observer never calls back: this one calls back when a test resizes the canvas.
+  vi.stubGlobal('ResizeObserver', class {
+    private seen = { onResize: () => {}, watching: false };
+    constructor(onResize: () => void) {
+      this.seen.onResize = onResize;
+      resizes.push(this.seen);
+    }
+    observe() { this.seen.watching = true; }
+    unobserve() {}
+    disconnect() { this.seen.watching = false; }
+  });
 });
+afterEach(() => vi.unstubAllGlobals());
+
+/** Renders `ui` over a canvas `width` px wide: the list is drawn over the element it renders in. */
+function show(ui = <ChangeList />, width = 1000) {
+  areaWidth = width;
+  const area = document.body.appendChild(document.createElement('div'));
+  Object.defineProperty(area, 'offsetWidth', { configurable: true, get: () => areaWidth });
+  return renderInSession(ui, session, { container: area });
+}
+
+/** The canvas the list is drawn over becomes `width` px wide. */
+function resizeTo(width: number): void {
+  areaWidth = width;
+  act(() => resizes.filter((r) => r.watching).forEach((r) => r.onResize()));
+}
+
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const bar = () => screen.getByTestId('change-bar');
+
+/** Gives `el` the layout box happy-dom doesn't: what the list measures to keep the walk's fit clear of it. */
+function layOut(el: HTMLElement, box: { offsetLeft?: number; offsetTop?: number; offsetWidth?: number; offsetHeight?: () => number }) {
+  for (const [key, value] of Object.entries(box)) {
+    Object.defineProperty(el, key, { configurable: true, get: typeof value === 'function' ? value : () => value });
+  }
+}
 
 describe('ChangeList', () => {
   it('renders nothing without a handed baseline', async () => {
     await setUp({ handed: false });
-    const { container } = renderInSession(<ChangeList />, session);
+    const { container } = show();
     expect(container.innerHTML).toBe('');
   });
 
   it('shows "Changes (0)" and "No changes" with previous and next disabled for an equal baseline', async () => {
     await setUp({ equal: true });
-    renderInSession(<ChangeList />, session);
+    show();
     expect(screen.getByText('Changes (0)')).toBeTruthy();
     expect(screen.getByText('No changes')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Previous change' }) as HTMLButtonElement).disabled).toBe(true);
@@ -68,7 +109,7 @@ describe('ChangeList', () => {
 
   it('opens with the count, no row chosen, and previous disabled', async () => {
     await setUp();
-    renderInSession(<ChangeList />, session);
+    show();
     expect(screen.getByText('Changes (5)')).toBeTruthy();
     expect(chosen()).toEqual(['false', 'false', 'false', 'false', 'false']);
     expect((screen.getByRole('button', { name: 'Previous change' }) as HTMLButtonElement).disabled).toBe(true);
@@ -79,7 +120,7 @@ describe('ChangeList', () => {
   it("lists rows in the notes' order, then the rest in the default order", async () => {
     await setUp();
     session.diff.getState().setChangeNotes([{ address: 'sub:x', why: 'Needed' }, { address: 'main:c', why: 'New' }]);
-    renderInSession(<ChangeList />, session);
+    show();
     expect(rowTexts()).toEqual([
       expect.stringMatching(/^\+Xray/),
       expect.stringMatching(/^\+Gamma/),
@@ -91,7 +132,7 @@ describe('ChangeList', () => {
 
   it('shows the canvas name on a row whose canvas is not the shown one, as the breadcrumb names it', async () => {
     await setUp();
-    renderInSession(<ChangeList />, session);
+    show();
     expect(rowTexts()[4]).toBe('+Xray' + 'Inner canvas');
     expect(rowTexts()[0]).toBe('~Alpha');
     act(() => session.navigation.getState().openPath(['sub']));
@@ -102,7 +143,7 @@ describe('ChangeList', () => {
   it('next chooses the first step, calls revealStep with it, and shows its why line and field changes', async () => {
     await setUp();
     session.diff.getState().setChangeNotes([{ address: 'main:a', why: 'Renamed for clarity' }]);
-    renderInSession(<ChangeList />, session);
+    show();
     fireEvent.click(screen.getByRole('button', { name: 'Next change' }));
     expect(revealStep).toHaveBeenCalledTimes(1);
     expect(revealStep).toHaveBeenCalledWith(session, session.diff.getState().steps[0], INSET);
@@ -116,7 +157,7 @@ describe('ChangeList', () => {
 
   it('a click on a row chooses it', async () => {
     await setUp();
-    renderInSession(<ChangeList />, session);
+    show();
     fireEvent.click(rows()[2]);
     expect(chosen()).toEqual(['false', 'false', 'true', 'false', 'false']);
     expect(revealStep).toHaveBeenCalledWith(session, session.diff.getState().steps[2], INSET);
@@ -125,7 +166,7 @@ describe('ChangeList', () => {
 
   it('down and up move the chosen step, preventDefault, and keep focus in the list', async () => {
     await setUp();
-    renderInSession(<ChangeList />, session);
+    show();
     act(() => list().focus());
     const press = (key: string) => {
       const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
@@ -148,7 +189,7 @@ describe('ChangeList', () => {
 
   it('disables next at the last step', async () => {
     await setUp();
-    renderInSession(<ChangeList />, session);
+    show();
     fireEvent.click(rows()[4]);
     expect((screen.getByRole('button', { name: 'Next change' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Previous change' }));
@@ -157,7 +198,7 @@ describe('ChangeList', () => {
 
   it('resets to no step when the steps change', async () => {
     await setUp();
-    renderInSession(<ChangeList />, session);
+    show();
     fireEvent.click(rows()[1]);
     expect(chosen()[1]).toBe('true');
     act(() => session.diff.getState().setChangeNotes([{ address: 'main:d', why: 'Dropped' }]));
@@ -176,7 +217,7 @@ describe('ChangeList', () => {
       });
       return null;
     }
-    renderInSession(<><ChangeList /><Probe /></>, session);
+    show(<><ChangeList /><Probe /></>);
     fireEvent.click(rows()[1]);
     expect(chosen()[1]).toBe('true');
     chosenAtCommit.length = 0;
@@ -187,7 +228,7 @@ describe('ChangeList', () => {
   it('scrolls the chosen row into view by scrolling the list alone, never with scrollIntoView', async () => {
     await setUp();
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
-    renderInSession(<ChangeList />, session);
+    show();
     // The list shows 100 px from y=100; each row is 40 px tall, where the list's scroll puts it.
     const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const at = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 200, x: 0, y: top, width: 200, height }) as DOMRect;
@@ -213,7 +254,7 @@ describe('ChangeList', () => {
     await setUp();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     session.diff.getState().setChangeNotes([{ address: 'main:ghost', why: 'x' }, { address: 'main:a', why: 'y' }]);
-    renderInSession(<ChangeList />, session);
+    show();
     fireEvent.click(screen.getByRole('button', { name: 'Next change' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next change' }));
     expect(warn).toHaveBeenCalledTimes(1);
@@ -224,12 +265,182 @@ describe('ChangeList', () => {
 
   it('folds to a tab with the count, and unfolds from it', async () => {
     await setUp();
-    renderInSession(<ChangeList />, session);
+    show();
     fireEvent.click(screen.getByRole('button', { name: 'Fold the change list' }));
     expect(screen.queryByRole('listbox')).toBeNull();
     const tab = screen.getByRole('button', { name: 'Show the change list' });
     expect(tab.textContent).toContain('5');
     fireEvent.click(tab);
     expect(rows()).toHaveLength(5);
+  });
+
+  it('measures the canvas it is drawn over: one not laid out yet (no width) shows the side list', async () => {
+    await setUp();
+    show(<ChangeList />, 0);
+    expect(screen.getByTestId('change-list')).toBeTruthy();
+    expect(screen.queryByTestId('change-bar')).toBeNull();
+  });
+
+  it("from 640 px shows the side list as before, and follows the canvas's width as the box resizes", async () => {
+    await setUp();
+    show(<ChangeList />, 640);
+    expect(screen.getByTestId('change-list')).toBeTruthy();
+    expect(screen.getByText('Changes (5)')).toBeTruthy();
+    expect(rows()).toHaveLength(5);
+    expect(screen.queryByTestId('change-bar')).toBeNull();
+    resizeTo(639);
+    expect(screen.queryByTestId('change-list')).toBeNull();
+    expect(bar()).toBeTruthy();
+    resizeTo(640);
+    expect(screen.getByTestId('change-list')).toBeTruthy();
+    expect(screen.queryByTestId('change-bar')).toBeNull();
+  });
+
+  it("asks the walk's fit, in the side list, to keep the step clear of the list's right edge", async () => {
+    await setUp();
+    show();
+    layOut(screen.getByTestId('change-list'), { offsetLeft: 12, offsetWidth: 256 });
+    fireEvent.click(button('Next change'));
+    expect(revealStep).toHaveBeenLastCalledWith(session, session.diff.getState().steps[0], { left: 12 + 256 + 15 });
+  });
+
+  describe('in a canvas narrower than 640 px', () => {
+    it('shows one bar instead of the side list, with no step chosen and the total counted', async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      expect(screen.queryByTestId('change-list')).toBeNull();
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(within(bar()).getByText('– / 5')).toBeTruthy();
+      expect(button('Previous change').disabled).toBe(true);
+      expect(button('Next change').disabled).toBe(false);
+      expect(button('All changes').getAttribute('aria-expanded')).toBe('false');
+      expect(button('Fold the change list')).toBeTruthy();
+      expect(revealStep).not.toHaveBeenCalled();
+    });
+
+    it('counts "– / 0" with previous, next and the full list off for an equal baseline', async () => {
+      await setUp({ equal: true });
+      show(<ChangeList />, 400);
+      expect(within(bar()).getByText('– / 0')).toBeTruthy();
+      expect(within(bar()).getByText('No changes')).toBeTruthy();
+      expect(button('Previous change').disabled).toBe(true);
+      expect(button('Next change').disabled).toBe(true);
+      expect(button('All changes').disabled).toBe(true);
+    });
+
+    it('previous and next move the step, reveal it, and the bar counts and names it', async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      fireEvent.click(button('Next change'));
+      expect(within(bar()).getByText('1 / 5')).toBeTruthy();
+      expect(bar().textContent).toContain('~Alpha');
+      expect(revealStep).toHaveBeenLastCalledWith(session, session.diff.getState().steps[0], { top: 15 });
+      fireEvent.click(button('Next change'));
+      expect(within(bar()).getByText('2 / 5')).toBeTruthy();
+      expect(bar().textContent).toContain('+Gamma');
+      expect(revealStep).toHaveBeenLastCalledWith(session, session.diff.getState().steps[1], { top: 15 });
+      fireEvent.click(button('Previous change'));
+      expect(within(bar()).getByText('1 / 5')).toBeTruthy();
+      expect(button('Previous change').disabled).toBe(true);
+      expect(revealStep).toHaveBeenCalledTimes(3);
+    });
+
+    it("names a step's canvas when it is not the canvas shown, as the rows do, with each name in full as its title", async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      for (let i = 0; i < 5; i++) fireEvent.click(button('Next change'));
+      expect(within(bar()).getByText('5 / 5')).toBeTruthy();
+      expect(button('Next change').disabled).toBe(true);
+      expect(within(bar()).getByTitle('Xray').textContent).toBe('Xray');
+      expect(within(bar()).getByTitle('Inner canvas').textContent).toBe('Inner canvas');
+      act(() => session.navigation.getState().openPath(['sub']));
+      expect(within(bar()).queryByTitle('Inner canvas')).toBeNull();
+    });
+
+    it("shows the chosen step's why line, clamped to two lines, and its field changes", async () => {
+      await setUp();
+      session.diff.getState().setChangeNotes([{ address: 'main:a', why: 'Renamed for clarity' }]);
+      show(<ChangeList />, 400);
+      expect(bar().textContent).not.toContain('Renamed for clarity');
+      fireEvent.click(button('Next change'));
+      expect(within(bar()).getByText('Renamed for clarity').className).toContain('line-clamp-2');
+      expect(bar().textContent).toContain('displayName:');
+      expect(bar().textContent).toContain('Alfa');
+    });
+
+    it('☰ opens the full list as a sheet; choosing a row closes it, reveals the step and hands focus back to ☰', async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      const all = button('All changes');
+      fireEvent.click(all);
+      expect(all.getAttribute('aria-expanded')).toBe('true');
+      expect(rows()).toHaveLength(5);
+      expect(chosen()).toEqual(['false', 'false', 'false', 'false', 'false']);
+      expect(revealStep).not.toHaveBeenCalled();
+
+      act(() => list().focus());
+      fireEvent.click(rows()[2]);
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(all.getAttribute('aria-expanded')).toBe('false');
+      expect(within(bar()).getByText('3 / 5')).toBeTruthy();
+      expect(revealStep).toHaveBeenLastCalledWith(session, session.diff.getState().steps[2], { top: 15 });
+      expect(document.activeElement).toBe(all);
+
+      // ☰ toggles it.
+      fireEvent.click(all);
+      expect(chosen()).toEqual(['false', 'false', 'true', 'false', 'false']);
+      fireEvent.click(all);
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+
+    it('down and up in the sheet move the step and keep the sheet open, with focus in it', async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      fireEvent.click(button('All changes'));
+      act(() => list().focus());
+      fireEvent.keyDown(list(), { key: 'ArrowDown' });
+      fireEvent.keyDown(list(), { key: 'ArrowDown' });
+      expect(chosen()).toEqual(['false', 'true', 'false', 'false', 'false']);
+      expect(within(bar()).getByText('2 / 5')).toBeTruthy();
+      fireEvent.keyDown(list(), { key: 'ArrowUp' });
+      expect(chosen()).toEqual(['true', 'false', 'false', 'false', 'false']);
+      expect(document.activeElement).toBe(list());
+      expect(revealStep).toHaveBeenCalledTimes(3);
+    });
+
+    it("asks the walk's fit for a top inset below the bar, as the chosen step draws it", async () => {
+      await setUp();
+      session.diff.getState().setChangeNotes([{ address: 'main:a', why: 'Renamed for clarity' }]);
+      show(<ChangeList />, 400);
+      // The bar grows by its second row once a step is chosen: the inset is measured with that row drawn.
+      const el = bar();
+      layOut(el, { offsetTop: 56, offsetHeight: () => (el.textContent?.includes('Renamed for clarity') ? 90 : 34) });
+      fireEvent.click(button('Next change'));
+      expect(revealStep).toHaveBeenLastCalledWith(session, session.diff.getState().steps[0], { top: 56 + 90 + 15 });
+    });
+
+    it('with the sheet open, asks for a top inset below the sheet', async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      fireEvent.click(button('All changes'));
+      layOut(screen.getByTestId('change-sheet'), { offsetTop: 96, offsetHeight: () => 200 });
+      act(() => list().focus());
+      fireEvent.keyDown(list(), { key: 'ArrowDown' });
+      expect(revealStep).toHaveBeenLastCalledWith(session, session.diff.getState().steps[0], { top: 96 + 200 + 15 });
+    });
+
+    it('folds to the same tab as the side list, and the tab brings the bar back', async () => {
+      await setUp();
+      show(<ChangeList />, 400);
+      fireEvent.click(button('All changes'));
+      fireEvent.click(button('Fold the change list'));
+      expect(screen.queryByTestId('change-bar')).toBeNull();
+      expect(screen.queryByRole('listbox')).toBeNull();
+      const tab = button('Show the change list');
+      expect(tab.textContent).toBe('5');
+      fireEvent.click(tab);
+      expect(within(bar()).getByText('– / 5')).toBeTruthy();
+      expect(button('All changes').getAttribute('aria-expanded')).toBe('false');
+    });
   });
 });
