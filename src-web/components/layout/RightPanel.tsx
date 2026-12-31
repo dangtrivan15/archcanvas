@@ -55,9 +55,9 @@ function takeWalkSelection(view: SessionView): string | null {
  * selection is cleared, its close button is tapped or Escape is pressed in it. Closed, it leaves the
  * canvas free to pan.
  *
- * A walk step's selection leaves it as it is: the change list already shows the step's why line and
- * field changes, and the panel would cover the canvas the step is centred in. A tap on the element
- * still opens it (Canvas), and so does any other selection.
+ * A walk step closes it (revealStep), and its selection doesn't open it again: the change list already
+ * shows the step's why line and field changes, and the panel would cover the canvas the step is centred
+ * in. A tap on the element still opens it (Canvas), and so does any other selection.
  */
 export function RightPanelOverlay() {
   const { view } = useSession();

@@ -177,10 +177,26 @@ describe("a walk step's selection", () => {
     expect(overlay()).toBeNull();
   });
 
-  it('leaves the panel open when it was', () => {
+  it('closes the panel when it was open: open, it would hide the step', () => {
     select('r');
-    walk(nodeStep('q'));
     expect(overlay()).not.toBeNull();
+    walk(nodeStep('q'));
+    expect(overlay()).toBeNull();
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['q']);
+  });
+
+  it('closes it when the step selects what is selected already', () => {
+    select('q');
+    expect(overlay()).not.toBeNull();
+    walk(nodeStep('q'));
+    expect(overlay()).toBeNull();
+  });
+
+  it('closes it whatever it shows, on a removed step too', () => {
+    act(() => useUiStore.setState({ rightPanelMode: 'validation', rightOverlayOpen: true }));
+    expect(overlay()).not.toBeNull();
+    walk({ ...nodeStep('gone'), status: 'removed' });
+    expect(overlay()).toBeNull();
   });
 
   it('is the walk’s only until the selection next changes: an ordinary selection opens the panel, even of what the walk selected', () => {

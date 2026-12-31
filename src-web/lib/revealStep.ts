@@ -4,6 +4,7 @@ import type { DiffStep } from '@/core/diff/steps';
 import { edgeRefKey } from '@/core/graph/engine';
 import { viewOf } from '@/store/combinedCanvas';
 import { selectionKeyOf } from '@/store/canvasStore';
+import { useUiStore } from '@/store/uiStore';
 import { viewportDuration } from '@/lib/motion';
 import { revealInTurn } from '@/lib/canvasChange';
 
@@ -55,10 +56,12 @@ function fitPadding(session: Session, inset: RevealInset | undefined): FitViewOp
 /**
  * Takes the canvas to a walk step's element: opens the step's canvas with its full breadcrumb, then
  * centres the element. A live element is selected; a removed one is a ghost that can't be selected,
- * so it is marked through `walkFocus` instead (and ghosts are shown if they were hidden). The live
- * selection is recorded as the walk's (session.view.walkSelection), so the details panel over the
- * canvas does not open for it. An `inset` keeps the element out from under what covers the canvas's
- * left or top edge, where that leaves the canvas room.
+ * so it is marked through `walkFocus` instead (and ghosts are shown if they were hidden). Below the
+ * breakpoint, the details panel over the canvas closes at each step, whatever it shows: the change list
+ * already shows the step's why line and field changes, and the panel would hide the step. The live
+ * selection is recorded as the walk's (session.view.walkSelection), so the panel does not open again
+ * for it. A tap on the element opens it (Canvas). An `inset` keeps the element out from under what
+ * covers the canvas's left or top edge, where that leaves the canvas room.
  *
  * A step on a canvas the view has not been framed for (session.view.framedCanvasId: the canvas just
  * opened, or the one shown while its own fit is still to run) is centred by that canvas's arrival fit,
@@ -91,6 +94,9 @@ function showStep(session: Session, step: DiffStep, inset: RevealInset | undefin
   // becomes the step's, so no view is saved and the lock is not taken.
   if (!sameIds(openIds, step.path)) nav.openPath(step.path);
   const arriving = session.view.framedCanvasId !== step.canvasId;
+  // Closed here, not where the panel watches the selection: a step to what is selected already changes no selection.
+  const ui = useUiStore.getState();
+  if (ui.rightPanelOverlay && ui.rightOverlayOpen) ui.setRightOverlayOpen(false);
 
   const canvas = session.canvas.getState();
   const diff = session.diff.getState();
