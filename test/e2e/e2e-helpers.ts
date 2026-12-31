@@ -46,15 +46,35 @@ export async function gotoApp(page: Page, path: string = '/'): Promise<void> {
  * waits for its nodes to be measured, up to half a second. Holding still then
  * is not settled: the canvas marks it with `data-fit-pending`, so this waits
  * for that mark to go first.
+ *
+ * A tween moves only when the browser draws a frame, and WebKit in CI has
+ * drawn none for most of a second while timers and scripts still ran: the
+ * tween held still part-way through, and a fit asked for in that time had not
+ * started. So the view counts as still only when it is the same after 250 ms
+ * and at least three frames. A fit asked for just before the check moves on
+ * the second frame (ReactFlow starts it on one frame and its tween steps on
+ * the next), and the third is margin for the order frame callbacks run in.
  */
 export async function waitForViewportToSettle(page: Page): Promise<void> {
   await page.waitForFunction(() => !document.querySelector('[data-fit-pending]'), undefined, { timeout: 10_000 });
-  const transform = () =>
-    page.evaluate(() => getComputedStyle(document.querySelector('.react-flow__viewport')!).transform);
+  const heldStill = () =>
+    page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const transform = () => getComputedStyle(document.querySelector('.react-flow__viewport')!).transform;
+          const before = transform();
+          const start = performance.now();
+          let frames = 0;
+          const onFrame = () => {
+            frames += 1;
+            if (frames < 3 || performance.now() - start < 250) requestAnimationFrame(onFrame);
+            else resolve(transform() === before);
+          };
+          requestAnimationFrame(onFrame);
+        }),
+    );
   for (let tries = 0; tries < 40; tries++) {
-    const before = await transform();
-    await page.waitForTimeout(250);
-    if (before === (await transform())) return;
+    if (await heldStill()) return;
   }
   throw new Error('canvas viewport kept moving');
 }
