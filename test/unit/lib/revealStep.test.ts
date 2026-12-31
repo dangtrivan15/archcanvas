@@ -376,6 +376,33 @@ describe('revealStep', () => {
     expect(session.view.walkSelection).toBeNull();
   });
 
+  it("records the walk's selection before it selects: anything that hears the selection change finds it recorded", () => {
+    showing(['a']);
+    const heard: (string | null)[] = [];
+    const stop = session.canvas.subscribe((state, prev) => {
+      if (state.selectedNodeIds !== prev.selectedNodeIds || state.selectedEdgeKeys !== prev.selectedEdgeKeys) {
+        heard.push(session.view.walkSelection);
+      }
+    });
+    revealStep(session, nodeStep());
+    revealStep(session, edgeStep());
+    stop();
+    expect(heard).toEqual(['n:y', `e:${edgeRefKey(edge)}`]);
+  });
+
+  it("the walk's record holds while its selection does: the same selection made again keeps it, any other ends it", () => {
+    showing(['a']);
+    revealStep(session, nodeStep());
+    // React Flow reporting the selection back.
+    session.canvas.getState().selectNodes(['y']);
+    expect(session.view.walkSelection).toBe('n:y');
+    session.canvas.getState().selectNodes(['z']);
+    expect(session.view.walkSelection).toBeNull();
+    // The walk's element selected again by hand is no walk step.
+    session.canvas.getState().selectNodes(['y']);
+    expect(session.view.walkSelection).toBeNull();
+  });
+
   it('does not fit an edge React Flow does not have', () => {
     getEdge.mockReturnValue(undefined);
     revealStep(session, edgeStep());

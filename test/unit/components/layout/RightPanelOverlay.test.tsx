@@ -208,7 +208,17 @@ describe("a walk step's selection", () => {
     expect(overlay()).not.toBeNull();
   });
 
-  it('made while the panel was not shown (a box at least as wide as the breakpoint), is not the walk’s once it shows', () => {
+  it('made while the panel was not shown (a box at least as wide as the breakpoint), keeps it closed as the box narrows', () => {
+    shown.unmount();
+    walk(nodeStep('q'));
+    renderInSession(<RightPanelOverlay />, session);
+    expect(overlay()).toBeNull();
+    // Another selection opens it, as any does.
+    select('r');
+    expect(overlay()).not.toBeNull();
+  });
+
+  it('made while the panel was not shown, is the walk’s no more once the selection changed there', () => {
     shown.unmount();
     walk(nodeStep('q'));
     select('r');

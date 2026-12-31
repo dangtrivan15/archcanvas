@@ -118,9 +118,9 @@ export interface SessionView {
    */
   awaitingBase: boolean;
   /**
-   * The selection the latest walk step made, as its selectionKeyOf key. The details panel over the canvas
-   * (RightPanelOverlay) does not open for it, as the change list already shows the step. The panel takes it as it
-   * next sees the selection: only the change it was made with is the walk's.
+   * The selection the latest walk step made, as its selectionKeyOf key, recorded before the step selects it. The
+   * details panel over the canvas (RightPanelOverlay) does not open for it, as the change list already shows the step.
+   * It holds while that is the selection: the canvas store drops it at any other.
    */
   walkSelection: string | null;
 }

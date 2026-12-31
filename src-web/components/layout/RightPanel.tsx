@@ -40,16 +40,6 @@ export function RightPanel() {
 }
 
 /**
- * The selection the latest walk step made, taken once (session.view.walkSelection). Outside the component: the
- * session's view is a plain object, which the React lint rules read as a hook's value being modified.
- */
-function takeWalkSelection(view: SessionView): string | null {
-  const selection = view.walkSelection;
-  view.walkSelection = null;
-  return selection;
-}
-
-/**
  * The details panel over the canvas, below OVERLAY_BREAKPOINT_PX. It opens when something is
  * selected, as the panel beside the canvas shows it, except in focus mode, and goes when the
  * selection is cleared, its close button is tapped or Escape is pressed in it. Closed, it leaves the
@@ -67,17 +57,17 @@ export function RightPanelOverlay() {
 
   useLayoutEffect(() => {
     const ui = useUiStore.getState();
-    // Taken at every selection this panel sees: a walk's selection it did not see (the panel was not shown, or the
-    // walk selected what was selected already) is no walk's by the next change.
-    const walked = takeWalkSelection(view);
+    // The walk's own selection, which the change list shows: it is the walk's while it is the selection (canvasStore).
+    const walked = selection !== '' && selection === view.walkSelection;
     if (shownFor.current === null) {
       // The window just became narrower than the breakpoint, or a project opened in a narrow one:
-      // open if asked to already, or if the panel beside the canvas would be open and showing something.
-      const showing = selection !== '' || ui.rightPanelMode !== 'details';
+      // open if asked to already, or if the panel beside the canvas would be open and showing something
+      // other than a walk step.
+      const showing = (selection !== '' && !walked) || ui.rightPanelMode !== 'details';
       ui.setRightOverlayOpen(ui.rightOverlayOpen || (!ui.rightPanelCollapsed && showing));
     } else if (selection !== shownFor.current) {
       if (selection !== '') {
-        if (!ui.focusMode && selection !== walked) ui.setRightOverlayOpen(true);
+        if (!ui.focusMode && !walked) ui.setRightOverlayOpen(true);
       } else if (ui.rightPanelMode === 'details') ui.setRightOverlayOpen(false);
     }
     shownFor.current = selection;

@@ -35,13 +35,22 @@ const MIN_ROOM_SHARE = 1 / 3;
 const MIN_ROOM_PX = 120;
 
 /**
+ * The least room, in px, an inset may leave beside it on a canvas `length` px long along the inset's axis. What covers
+ * the canvas and may grow (the change list's sheet) stops short of it, so its inset is always kept.
+ */
+export const minRoomPx = (length: number): number => Math.max(length * MIN_ROOM_SHARE, MIN_ROOM_PX);
+
+/**
  * The fit's padding: FIT_PADDING on each side, but an inset's px on a side it covers, where it leaves room. Judged by
  * the canvas's size as the fit runs. A canvas not laid out yet has no size to judge by, and keeps the inset as given.
+ * A dropped inset leaves the element centred in the whole canvas, which may be under the cover. The change list's sheet
+ * stops short of the room this keeps, so only a canvas too short for the bar, or for the bar and one row of the sheet
+ * (ChangeList), drops one.
  */
 function fitPadding(session: Session, inset: RevealInset | undefined): FitViewOptions['padding'] {
   const canvas = session.view.canvasElement;
   const kept = (px: number | undefined, length: number) =>
-    px !== undefined && (length === 0 || length - px >= Math.max(length * MIN_ROOM_SHARE, MIN_ROOM_PX)) ? px : undefined;
+    px !== undefined && (length === 0 || length - px >= minRoomPx(length)) ? px : undefined;
   const left = kept(inset?.left, canvas?.offsetWidth ?? 0);
   const top = kept(inset?.top, canvas?.offsetHeight ?? 0);
   if (left === undefined && top === undefined) return FIT_PADDING;
@@ -118,10 +127,13 @@ function showStep(session: Session, step: DiffStep, inset: RevealInset | undefin
       return edge ? [edge.source, edge.target] : [];
     };
   } else {
+    // Recorded before the selection is made: whatever hears the selection change, at once or in the render it sets
+    // off, finds it the walk's.
+    const nodes = step.kind === 'node' ? [step.nodeId] : [];
+    const edges = step.kind === 'edge' ? [key] : [];
+    session.view.walkSelection = selectionKeyOf({ selectedNodeIds: new Set(nodes), selectedEdgeKeys: new Set(edges) });
     if (step.kind === 'node') canvas.selectNodes([step.nodeId]);
     else canvas.selectEdge(step.edge);
-    // In the same task as the selection: the panel reads it when React next renders, which is after this returns.
-    session.view.walkSelection = selectionKeyOf(session.canvas.getState());
     diff.setWalkFocus(null);
     fitIds = () => {
       if (step.kind === 'node') return [step.nodeId];
