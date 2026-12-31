@@ -720,6 +720,45 @@ describe('the state events', () => {
 });
 
 describe('issues', () => {
+  /** The root with one node that names the given code and decision paths. */
+  const withPaths = (codeRefs: string[], decisions: string[]): Record<string, string> => ({
+    ...shop(),
+    [M]: main(
+      [svc('web', { codeRefs, ...(decisions.length ? { contains: ['db'] } : {}), enforcedBy: decisions.map((decision) => ({ kind: 'adr', decision })) }), svc('db'), svc('cache'), { id: 'orders', ref: 'orders.yaml' }],
+      [edge('web', 'db'), edge('web', 'cache')],
+    ),
+  });
+  const ruleIds = (type: 'coderef-missing' | 'decision-missing' | 'coderef-outside-root') =>
+    ofType('issues').flatMap((e) => e.findings).filter((f) => f.id === type);
+
+  it('does not check a code path outside archcanvas/ for existence, since the box never holds it', async () => {
+    await controller.open(props(handed(withPaths(['src/missing.ts'], []))));
+    await settle();
+    expect(ofType('issues')).toHaveLength(1);
+    expect(ruleIds('coderef-missing')).toEqual([]);
+  });
+
+  it('still checks a code path inside archcanvas/', async () => {
+    await controller.open(props(handed(withPaths(['archcanvas/missing.md'], []))));
+    await settle();
+    expect(ruleIds('coderef-missing')).toHaveLength(1);
+  });
+
+  it('still reports an absolute code path as outside the root', async () => {
+    await controller.open(props(handed(withPaths(['/abs/x.ts'], []))));
+    await settle();
+    expect(ruleIds('coderef-outside-root')).toHaveLength(1);
+    expect(ruleIds('coderef-missing')).toEqual([]);
+  });
+
+  it('checks a decision path inside archcanvas/ and not one outside it', async () => {
+    await controller.open(props(handed(withPaths([], ['docs/decisions/x.md', 'archcanvas/decisions/y.md']))));
+    await settle();
+    const missing = ruleIds('decision-missing');
+    expect(missing).toHaveLength(1);
+    expect(missing[0].message).toContain('archcanvas/decisions/y.md');
+  });
+
   it('a reload with unchanged findings sends no issues, and changed findings send one', async () => {
     await controller.open(props(handed(shop())));
     await settle();
