@@ -17,7 +17,7 @@ import type { EngineError, EngineResult } from './types';
 export type JobEdit =
   | { kind: 'merge'; boxId: string; stackId: string; name: string }
   | { kind: 'move'; fromId: string; job: string; toId: string; name: string }
-  | { kind: 'split'; nodeId: string; job: string; newId: string; position?: Position }
+  | { kind: 'split'; nodeId: string; job: string; newId: string; position?: Position; zoneId?: string | null }
   | { kind: 'rename'; nodeId: string; job: string; name: string };
 
 const typeKeyOf = (type: string): string => parseTypeRef(type).typeKey;
@@ -347,8 +347,8 @@ function applyMove(canvas: Canvas, edit: Extract<JobEdit, { kind: 'move' }>, reg
 /**
  * Splits job `job` of `nodeId` off into a new box `newId`: `{ id, type, …the
  * job's content fields, position }`. Each end that reached the job moves to the
- * box and drops `job`, keeping its port. The box joins every zone whose
- * `contains` lists `nodeId`, since the job ran there. In a patch file it's `add: true`.
+ * box and drops `job`, keeping its port. A release names its destination zone or null for
+ * open canvas. Without a destination a split keeps the source membership. In a patch file it's `add: true`.
  */
 function applySplit(
   canvas: Canvas,
@@ -356,7 +356,10 @@ function applySplit(
   registry: Resolver,
   opts: { patchFile?: boolean },
 ): EngineResult {
-  const { nodeId, job, newId, position } = edit;
+  const { nodeId, job, newId, position, zoneId } = edit;
+  if (zoneId != null && !opts.patchFile && !nodeIn(canvas, zoneId)) {
+    return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: zoneId } };
+  }
   const node = nodeIn(canvas, nodeId);
   if (!node) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId } };
   const split = findJob(node, job);
@@ -379,9 +382,22 @@ function applySplit(
 
   return edited(canvas, (draft) => {
     writeJobs(draftNode(draft, nodeId), jobList(node).filter((j) => j !== split));
-    for (const n of draft.nodes ?? []) {
-      const members = listEntries((n as { contains?: Appendable<string> }).contains);
-      if (members.includes(nodeId) && !members.includes(newId)) members.push(newId);
+    if (zoneId === undefined) {
+      for (const n of draft.nodes ?? []) {
+        const members = listEntries((n as { contains?: Appendable<string> }).contains);
+        if (members.includes(nodeId) && !members.includes(newId)) members.push(newId);
+      }
+    } else if (zoneId !== null) {
+      const zone = draftNode(draft, zoneId);
+      if (!zone) {
+        // Only a patch can land in a zone declared outside the edited file.
+        draft.nodes!.push({ id: zoneId, contains: { append: [newId] } } as unknown as Node);
+      } else if (zone.contains == null) {
+        Object.assign(zone, { contains: opts.patchFile && !zone.add ? { append: [newId] } : [newId] });
+      } else {
+        const members = listEntries(zone.contains as Appendable<string>);
+        if (!members.includes(newId)) members.push(newId);
+      }
     }
     draft.nodes!.push(box);
     writeEdges(draft, canvas, edges);

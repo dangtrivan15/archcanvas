@@ -69,8 +69,8 @@ function finding(partial: Omit<ValidationFinding, 'canvasId' | 'source'> & { sou
 // ---------------------------------------------------------------------------
 
 /**
- * Database with no read replica and no edge to an object-storage backup
- * target. The database-like check only falls back to the `persistence` tag
+ * A server backup covers all its database jobs. An arrow from an individual
+ * job covers only that job. The database-like check only falls back to the `persistence` tag
  * (unique to data/database among builtins) — NOT `storage`, which
  * data/object-storage also carries and would otherwise misclassify the
  * backup target itself as needing a backup. No built-in NodeDef carries a
@@ -80,17 +80,14 @@ function finding(partial: Omit<ValidationFinding, 'canvasId' | 'source'> & { sou
  */
 export const databaseBackupRule: ValidationRule = {
   id: 'db-no-backup',
-  description: 'Flags databases with no read replica and no backup/object-storage target.',
+  description: 'Flags databases with no backup/object-storage target.',
   evaluate(ctx) {
     const findings: ValidationFinding[] = [];
     for (const node of ctx.inlineNodes) {
       const name = node.displayName ?? node.id;
-      for (const { def, args, job } of ctx.roles(node)) {
+      for (const { def, job } of ctx.roles(node)) {
         const isDatabaseLike = nsName(def) === 'data/database' || hasTag(def, 'persistence');
         if (!isDatabaseLike) continue;
-
-        const replicas = Number(args.replicas ?? 0);
-        if (replicas >= 1) continue;
 
         const hasBackupTarget = neighborsOfType(
           ctx,
@@ -108,10 +105,10 @@ export const databaseBackupRule: ValidationRule = {
           severity: 'warning',
           title: node.displayName ?? def.metadata.displayName,
           message: job
-            ? `'${name}' job '${jobLabel(job, ctx.registry)}' has no read replica and no backup target.`
-            : `'${name}' has no read replica and no backup target.`,
+            ? `'${name}' job '${jobLabel(job, ctx.registry)}' has no backup target.`
+            : `'${name}' has no backup target.`,
           nodeId: node.id,
-          suggestion: 'Add a read replica (replicas ≥ 1) or connect it to a backup target.',
+          suggestion: 'Connect it to an object storage backup target.',
         }, ctx));
       }
     }

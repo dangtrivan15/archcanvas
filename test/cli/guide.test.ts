@@ -46,7 +46,7 @@ describe('guide', () => {
     const thrown = sourcesUnder('src-cli').flatMap((text) => [...text.matchAll(/new CliError\('([a-z-]+)'/g)].map((m) => m[1]));
     const codes = new Set([...thrown, 'internal', 'base-unreachable', 'base-unloadable', 'extends-cycle']);
     expect(codes).toEqual(
-      new Set(['usage', 'internal', 'project-not-found', 'project-unloadable', 'base-unreachable', 'base-unloadable', 'extends-cycle', 'canvas-unknown', 'address-invalid', 'address-unknown']),
+      new Set(['usage', 'internal', 'registry', 'community-opt-in', 'project-not-found', 'project-unloadable', 'base-unreachable', 'base-unloadable', 'extends-cycle', 'canvas-unknown', 'address-invalid', 'address-unknown']),
     );
     for (const code of codes) expect(GUIDE_MARKDOWN).toContain(`\`${code}\``);
   });

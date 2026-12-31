@@ -516,3 +516,63 @@ describe('archcanvas migrate', () => {
     });
   });
 });
+
+describe('migrate --postgres-stack', () => {
+  const main = 'archcanvas/main.yaml';
+  const original = `${MARKER}
+nodes:
+  - { id: db, type: data/database, args: { engine: MySQL, replicas: 2, version: '8', typo: true } }
+  - { id: vectors, type: ai/vector-store, args: { engine: Pinecone, dimensions: 32, metric: typo } }
+  - { id: cache, type: data/cache, args: { engine: Redis } }
+edges:
+  - { from: { node: db, port: replication-out }, to: { node: cache }, label: copy }
+`;
+  const args = ['migrate', '--postgres-stack', '--json'];
+  it('previews, applies only retired bindings, then becomes a no-op', async () => {
+    const root = project({ [main]: original });
+    const preview = cliIo(root);
+    expect(await run(args, preview)).toBe(1);
+    expect(JSON.parse(preview.out.join('')).result.pending).toHaveLength(5);
+    expect(read(root, main)).toBe(original);
+    const apply = cliIo(root);
+    expect(await run([...args, '--write'], apply)).toBe(0);
+    expect(JSON.parse(apply.out.join('')).result.applied).toHaveLength(5);
+    const data = parseYaml(root).data;
+    expect(data.nodes.map((n: { args: object }) => n.args)).toEqual([{ typo: true }, { dimensions: 32, metric: 'typo' }, { engine: 'Redis' }]);
+    expect(data.edges).toEqual([{ from: { node: 'db' }, to: { node: 'cache' }, label: 'copy' }]);
+    const after = read(root, main);
+    expect(await run([...args, '--write'], cliIo(root))).toBe(0);
+    expect(read(root, main)).toBe(after);
+  });
+
+  it.each(['# preserve me\n', 'extra: 9007199254740993\n'])('skips unsafe YAML %s', async (extra) => {
+    const root = project({ [main]: original + extra });
+    const io = cliIo(root);
+    expect(await run([...args, '--write'], io)).toBe(1);
+    expect(JSON.parse(io.out.join('')).result.skipped.length).toBeGreaterThan(0);
+    expect(read(root, main)).toBe(original + extra);
+  });
+
+  it('leaves read-only files untouched even when the parent directory is writable', async () => {
+    const root = project({ [main]: original });
+    chmodSync(join(root, main), 0o444);
+    const io = cliIo(root);
+    expect(await run([...args, '--write'], io)).toBe(1);
+    expect(JSON.parse(io.out.join('')).result.skipped).toHaveLength(5);
+    expect(read(root, main)).toBe(original);
+  });
+
+  it('edits a local argument while reporting inherited values and leaving the base intact', async () => {
+    const base = `${MARKER}\nnodes:\n  - { id: db, type: data/database, args: { engine: MySQL } }\n`;
+    const own = `${MARKER}\nextends: app\nprojects: { app: ${pinYaml('temp', 'base')} }\nnodes:\n  - { id: db, args: { version: '8', typo: true } }\n`;
+    const dir = project({ ['base/' + main]: base, ['ext/' + main]: own });
+    const io = cliIo(join(dir, 'ext'), folderGitHub({ temp: dir }));
+    expect(await run([...args, '--write'], io)).toBe(1);
+    const result = JSON.parse(io.out.join('')).result;
+    expect(result.applied).toMatchObject([{ field: 'args.version' }]);
+    expect(result.skipped).toMatchObject([{ field: 'args.engine', reason: expect.stringContaining('Inherited') }]);
+    expect(read(dir, 'base/' + main)).toBe(base);
+    expect(read(dir, 'ext/' + main)).not.toContain('version:');
+    expect(read(dir, 'ext/' + main)).toContain('typo: true');
+  });
+});

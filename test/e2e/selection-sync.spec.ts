@@ -206,7 +206,7 @@ nodes:
 type: compute/service
 displayName: Payments
 nodes:
-  - { id: ledger, type: data/database, displayName: Ledger DB, args: { engine: PostgreSQL, replicas: 0 }, position: { x: 0, y: 0 } }
+  - { id: ledger, type: data/database, displayName: Ledger DB, position: { x: 0, y: 0 } }
 `;
     await open(page, { 'archcanvas/main.yaml': ROOT, 'archcanvas/pay.yaml': PAY });
     await page.evaluate(() => {

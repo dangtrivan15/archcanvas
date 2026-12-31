@@ -136,10 +136,10 @@ nodes:
   - id: svc-user-service
     ref: svc-user-service.yaml       # separate file (subsystem canvas)
   - id: db-postgres                    # inline leaf node
-    type: data/database
+    type: postgres/server
     displayName: PostgreSQL
+    jobs: [{ name: orders, type: data/database }]
     args:
-      engine: PostgreSQL
       version: "16"
   - id: mq-kafka                      # inline leaf node
     type: messaging/message-queue
@@ -163,7 +163,7 @@ edges:
     protocol: Kafka
     label: publish order events
     entities: [Order]
-  - from: { node: svc-order-service, port: http-out }
+  - from: { node: svc-order-service }
     to: { node: db-postgres, port: query-in }
     protocol: SQL
     label: persist orders
@@ -231,13 +231,12 @@ Leaf nodes have no `nodes`, `entities`, or `edges` sections — just their ident
 
 ```yaml
 - id: db-postgres
-  type: data/database
+  type: postgres/server
   displayName: PostgreSQL
+  jobs: [{ name: orders, type: data/database }]
   args:
-    engine: PostgreSQL
     version: "16"
-    storageGB: 100
-    replication: primary-replica
+    maxConnections: 100
   codeRefs: [src/db/migrations/]
 ```
 
@@ -354,6 +353,8 @@ A NodeDef defines a **type** of node — its identity, visual appearance, config
 When a user drops a "Database" on the canvas, the app looks up the `data/database` NodeDef to know what shape to draw, what properties to show in the panel, and what ports are available for connections.
 
 ### Stack Types and Jobs
+
+Install the PostgreSQL server used in the examples with `archcanvas install postgres/server`. The server starts with a database job when added from the palette. A connection drawn from its backup port belongs to the server even when it has just one job. To model a separate connection pooler, install `postgres/pgbouncer`. Both types receive official updates after installation.
 
 One real thing often does several jobs, such as a data service that is both a database and a cache. A NodeDef with no `spec.implements` is a **job type**. A NodeDef that lists job types in `spec.implements` (unversioned `namespace/name` entries, the first being the default job) is a **stack type**. A node of a stack type lists what it does in `jobs:`, each job having a `type`, a `name` unique within the node, and its own `args`; an arrow end may name one with `job:`, which is required when the node has two or more jobs (unless the arrow is on one of the stack type's own ports). Review rules and trust checks treat a node as each job it does. A job is deliberately not a contained node: `contains` means placement (where a thing runs), a node sits in only one place, and doing a job is a different relation.
 

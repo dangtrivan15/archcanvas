@@ -54,7 +54,6 @@ export const frontendSpaTemplate: ArchTemplate = {
         type: 'data/database',
         displayName: 'Database',
         description: 'Application data store',
-        args: { engine: 'PostgreSQL' },
         position: { x: 350, y: 600 },
       },
       {

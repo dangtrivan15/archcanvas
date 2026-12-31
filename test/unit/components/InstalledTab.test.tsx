@@ -244,6 +244,21 @@ describe('InstalledTab — community-installed with update affordances', () => {
     };
   });
 
+  it('lists opt-in official types separately from built-ins with an uninstall action', () => {
+    registryState = {
+      ...registryState,
+      registry: { list: () => [makeRemoteDef('postgres', 'server')] },
+      lockfile: { entries: { 'postgres/server': { source: 'remote-official', version: '1.0.0' } } },
+      remoteInstalledCount: 0,
+      remoteInstalledKeys: new Set<string>(),
+    };
+    renderInSession(<InstalledTab />, session);
+    expect(screen.getByText('Registry Types (1)')).toBeTruthy();
+    expect(screen.getByText('Official')).toBeTruthy();
+    expect(screen.getByTestId('uninstall-btn-postgres/server')).toBeTruthy();
+    expect(screen.getByText('Built-in Types (0)')).toBeTruthy();
+  });
+
   it('shows community-installed section header', () => {
     renderInSession(<InstalledTab />, session);
     expect(screen.getByText('Community-Installed (1)')).toBeTruthy();

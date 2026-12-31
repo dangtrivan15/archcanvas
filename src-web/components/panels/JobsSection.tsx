@@ -1,10 +1,16 @@
 import { useState } from 'react';
-import type { InlineNode, NodeJob, PropertyValue } from '@/types';
+import { hasNodeType, type InlineNode, type NodeJob, type PropertyValue } from '@/types';
+import { useCombined } from '@/store/combinedCanvas';
+import { useFileStore } from '@/store/fileStore';
+import { mergeAsk } from '@/store/mergeDrop';
+import { confirmJobEdit, moveAsk, panelSplitAsk } from '@/store/jobDrop';
+import { mergeRefusal } from '@/core/graph/jobEdits';
+import { parseTypeRef } from '@/core/registry/version';
 import { useSession } from '@/session';
 import { useRegistryStore } from '@/store/registryStore';
 import { useProjectWritable } from '@/store/editGate';
 import { baseJobsRefusal } from '@/store/graphStore';
-import { jobLabel, jobsOf, NO_TYPES } from '@/core/graph/jobs';
+import { implementsOf, jobLabel, jobsOf, NO_TYPES } from '@/core/graph/jobs';
 import { ArgsForm, controlClass } from './ArgsForm';
 import { ReadOnlyValue } from './ReadOnlyValue';
 import { refusalText } from './refusalText';
@@ -78,6 +84,7 @@ function JobBlock({ node, job, canvasId, label, nameFixed }: BlockProps) {
   return (
     <section data-testid="job-block" className="space-y-2">
       <h4 className="text-xs font-semibold text-foreground">{label}</h4>
+      {writable && !nameFixed && <JobActions node={node} job={job} canvasId={canvasId} />}
       {refusal && (
         <p role="alert" className="text-xs text-destructive">
           {refusal}
@@ -159,6 +166,53 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     <div className="text-xs">
       <span className="block font-medium text-foreground mb-0.5">{label}</span>
       {children}
+    </div>
+  );
+}
+
+/** Native selection keeps every eligible destination reachable by keyboard, even with one job. */
+export function JobActions({ node, canvasId, job }: Props & { job?: NodeJob }) {
+  const session = useSession();
+  const registry = useRegistryStore((s) => s.registry);
+  const own = useFileStore((s) => s.getCanvas(canvasId)?.data);
+  const canvas = useCombined(canvasId)?.canvas ?? own;
+  if (!registry || !canvas || !session.canEdit(canvasId).ok || baseJobsRefusal(session, canvasId, [node.id])) return null;
+
+  const type = parseTypeRef(job?.type ?? node.type).typeKey;
+  const targets = (canvas.nodes ?? []).filter((n) =>
+    n.id !== node.id && hasNodeType(n) && implementsOf(registry.resolve(n.type)).includes(type) &&
+    !baseJobsRefusal(session, canvasId, [n.id]) && (job || !mergeRefusal(canvas, node.id, n.id, registry)));
+  if (!job && !targets.length) return null;
+
+  const move = (id: string) => {
+    const ask = job
+      ? moveAsk(session, canvasId, node.id, job.name, id)
+      : mergeAsk(session, canvasId, { boxId: node.id, stackId: id });
+    if (ask) void confirmJobEdit(session, canvasId, ask);
+  };
+  const split = () => {
+    if (!job) return;
+    const ask = panelSplitAsk(session, canvasId, node.id, job.name);
+    if (ask) void confirmJobEdit(session, canvasId, ask);
+  };
+  const label = job ? 'Move to…' : 'Make it a job of…';
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      {job && <button type="button" className="rounded border px-2 py-1 hover:bg-accent" onClick={split}>Make its own node</button>}
+      <select
+        className="max-w-full rounded border bg-background px-2 py-1 disabled:opacity-50"
+        aria-label={job ? `${label} (${job.name})` : label}
+        value=""
+        disabled={!targets.length}
+        onChange={(e) => move(e.target.value)}
+      >
+        <option value="" disabled>{label}</option>
+        {targets.map((target) => (
+          <option key={target.id} value={target.id}>
+            {'displayName' in target && target.displayName ? `${target.displayName} (${target.id})` : target.id}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

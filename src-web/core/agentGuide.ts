@@ -8,7 +8,9 @@ const MIGRATE_GUIDE = `- \`migrate\`: a one-time move for a project that still h
 
 export const GUIDE_MARKDOWN = `# ArchCanvas format guide for AI agents
 
-ArchCanvas keeps a software architecture as YAML files under \`archcanvas/\`. You edit those files directly. The \`archcanvas\` CLI checks your work and describes what exists. It never edits your design files, except that \`update\` moves a pin's \`rev\` in \`main.yaml\` and \`fmt\` rewrites them in the form the app saves${MIGRATE_EDITS}; downloaded projects go to \`archcanvas/vendor/\`.
+ArchCanvas keeps a software architecture as YAML files under \`archcanvas/\`. You edit those files directly. The \`archcanvas\` CLI checks your work and describes what exists. The following commands edit design files. \`update\` moves a pin's \`rev\` in \`main.yaml\` and \`fmt\` rewrites them in the form the app saves${MIGRATE_EDITS}; downloaded projects go to \`archcanvas/vendor/\`.
+
+Use \`archcanvas install\` to add a registry type. Only \`archcanvas migrate --postgres-stack --write\` applies the optional cleanup of retired database fields.
 
 The loop: edit YAML, run \`archcanvas fmt\` and \`archcanvas validate\`, fix findings, repeat. Run \`archcanvas catalog\` before choosing node types.
 
@@ -114,24 +116,27 @@ Run \`archcanvas catalog\` (add \`--json\` for args, ports and protocols). Forma
 - Built-in outlines say the job. A box (\`rectangle\`) runs code, a cylinder keeps data, a pipe carries messages, a stadium is where requests come in, and a container holds other nodes. Custom types may use any outline the format allows, \`pipe\` included.
 - An outline never says where a thing runs or whose it is. That goes in zones. Put services you call but do not run inside a \`zone/vendor\` (section 6).
 
+Find official types with \`archcanvas search postgres\` or \`archcanvas search --implements data/database\`. Install one with \`archcanvas install postgres/server\` and run \`archcanvas catalog\` again. Both registry commands require \`--include-community\` for community types. Installation writes the requested definition and its lockfile entry. Missing job types are listed with suggested commands. The app keeps installed official types current. Community updates are manual.
+
 ### Stack types and jobs
 
-One real thing often does several jobs: a data service that is a database and a cache at once. A **job type** is an ordinary type with no \`implements\` of its own (\`data/database\`, \`data/cache\`). A **stack type** has \`spec.implements\`: a list of unversioned \`namespace/name\` job types it can do. The first entry is the stack's default job. A job type works like an interface that stack types implement. A job is what one node does, not a batch run: a scheduled task is the \`compute/cron-job\` type. \`archcanvas catalog\` shows \`implements\` on a stack and \`implementedBy\` on a job type; the text line ends with \`  implements: a, b\`.
+One real thing often does several jobs: one PostgreSQL server can be a database and a vector store. A **job type** is an ordinary type with no \`implements\` of its own (\`data/database\`, \`ai/vector-store\`). A **stack type** has \`spec.implements\`: a list of unversioned \`namespace/name\` job types it can do. The first entry is the stack's default job. A job type works like an interface that stack types implement. A job is what one node does, not a batch run: a scheduled task is the \`compute/cron-job\` type. \`archcanvas catalog\` shows \`implements\` on a stack and \`implementedBy\` on a job type; the text line ends with \`  implements: a, b\`.
 
 ~~~yaml
 nodes:
   - id: data-main
-    type: acme/data-platform       # a stack type whose implements lists data/database, data/cache
+    type: postgres/server
+    args: { version: "17.4", extensions: vector }
     jobs:
-      - { type: data/database, name: main-db, args: { engine: MySQL, replicas: 2 } }
-      - { type: data/cache, name: hot-cache, args: { engine: Valkey } }
+      - { type: data/database, name: main-db }
+      - { type: ai/vector-store, name: embeddings, args: { dimensions: 1536 } }
   - id: api
     type: compute/service
 edges:
   - from: { node: api }
     to: { node: data-main, job: main-db }          # the arrow is to the database job
   - from: { node: api }
-    to: { node: data-main, port: cache-in, job: hot-cache }   # a port must be one of that job type's ports
+    to: { node: data-main, port: query-in, job: embeddings }   # a port must be one of that job type's ports
 ~~~
 
 **When an arrow names its job.**
@@ -149,7 +154,7 @@ edges:
 - \`edge-job-unknown\` (warning): an arrow's \`job\` names no job on that node. It also fires when the node has no jobs, or is a ref node.
 - \`invalid-arg\`, \`unknown-port\` and \`invalid-port-direction\` keep their ids and name the job when the args or the arrow belong to one.
 
-**Rules and trust see jobs.** A node counts as each job it does: a database job without replicas gives \`db-no-backup\` naming the job. An arrow is guarded by the trust-enforcer job it reaches, not the whole node, so a stack doing a database job and an auth-provider job does not guard arrows into its database.
+**Rules and trust see jobs.** A node counts as each job it does: a database job without a backup target gives \`db-no-backup\` naming the job. An arrow is guarded by the trust-enforcer job it reaches, not the whole node, so a stack doing a database job and an auth-provider job does not guard arrows into its database.
 
 **Jobs are not containment.** \`contains\` means placement, where a thing runs, and a node sits in only one place. One real thing doing several jobs is a different relation, so it is not modelled as nodes inside a node.
 
@@ -524,6 +529,8 @@ nodes:
 ~~~
 archcanvas validate [--require-projects] [--fail-on error|critical|warning] [--min-severity error|critical|warning|info]
 archcanvas catalog
+archcanvas search [query] [--implements namespace/name] [--include-community]
+archcanvas install namespace/name [--include-community]
 archcanvas guide
 archcanvas zones
 archcanvas crossings [--unenforced]
@@ -531,24 +538,27 @@ archcanvas placement <address>
 archcanvas resolve [--canvas <name>]
 archcanvas update <name>
 archcanvas fmt
-archcanvas migrate
+archcanvas migrate [--postgres-stack [--write]]
 archcanvas version
 
 Global: --root <dir>  --json  --help
 ~~~
 
-Every command except \`guide\`, \`update\`, \`fmt\` and \`version\` reads the resolved view (section 7). \`fmt\` reads only this project's own files, so it needs no network; it exits \`1\` when it left a file (comments, or a file that does not load), else \`0\`. With \`--json\`, each returns this \`result\`:
+Every command except \`search\`, \`guide\`, \`update\`, \`fmt\` and \`version\` reads the resolved view (section 7). \`fmt\` reads only this project's own files, so it needs no network; it exits \`1\` when it left a file (comments, or a file that does not load), else \`0\`. With \`--json\`, each returns this \`result\`:
 - \`validate\`: \`{ findings, summary }\`, as shown below.
 - \`catalog\`: \`{ types: [{ key, version, displayName, description, tags, args, ports, source, ai?, implements?, implementedBy? }] }\`. \`implements\` is on a stack type: the job types it can do, its default job first. \`implementedBy\` is on a job type: the stack types that can do it.
+- \`search\`: \`{ types: [{ key, version, description, isOfficial }] }\`. Works outside a project.
+- \`install\`: \`{ key, version, isOfficial, missingJobs: [{ key, command }] }\`. Downloads the latest version and leaves existing authored definitions intact.
 - \`zones\`: \`{ extends, trustLevels, zones: [{ path, trust?, type?, address }] }\`. \`extends\` lists the base names, outermost first.
 - \`crossings\`: \`{ crossings: [{ from, to, fromPort?, toPort?, fromJob?, toJob?, protocol?, callback?, fromZone?, toZone?, fromTrustZone?, toTrustZone?, direction, enforcedBy, enforced }] }\`. \`fromJob\` and \`toJob\` are the \`job\` each end names, as written; \`callback\` is \`true\` on an edge marked so. Each \`enforcedBy\` entry has a \`source\` and a \`kind\`. The source is \`zone\` (with the \`zone\` path), \`edge\`, or \`node\` (with the enforcing \`node\` and its \`type\`; when the arrow reaches one of the node's jobs, that job's \`type\` and its name as \`job\`). Entries written by a base also carry \`project\`. \`--unenforced\` keeps only the unenforced crossings.
 - \`placement <address>\`: \`{ address, zone?, trustZone?, trust?, via }\`, where \`via\` is \`contained\`, \`inherited:<ref address>\`, \`unplaced\` or \`conflict\`. It accepts any node address in the resolved view, or a subsystem's canvas name. Without \`--json\` it prints a header row, \`ADDRESS  ZONE  TRUST-ZONE  TRUST  VIA\`, then one row, with \`-\` for an absent value.
 - \`resolve\`: \`{ canvas, content, pathOrigins: [{ address, field, index?, project }] }\`. \`pathOrigins\` has one entry per path value a base wrote, sorted by \`address\`, then \`field\`, then \`index\`. Entity \`codeRefs\` are not listed: an entity has no address. \`index\` is the entry's position in a list field (\`codeRefs\`, \`enforcedBy\`, or \`jobs\`, since a job's own \`codeRefs\` resolve in the folder of the project that wrote the job); a \`decision\` has none. \`address\` is a node address, an edge key, or the canvas name for canvas-level \`codeRefs\`. An edge key is \`main:a→main:b\`; an end that names a job carries \`[<job>]\` after the node, then \`#<port>\` when it names a port, as in \`main:api→main:pg[orders-db]#query-in\`. \`content\` keeps \`apiVersion\` as written in the file (\`archcanvas/v1\` for the root). Without \`--json\` it prints the canvas as YAML, after those origins as comment lines. With no \`--canvas\` it prints the root, \`main\`. The name may carry \`.yaml\`, and canvas names are the base's.
 - \`fmt\`: \`{ formatted, unchanged, left: [{ file, reason, lines?, message? }] }\`. \`formatted\` lists the files it rewrote and \`unchanged\` counts the ones already in form. \`reason\` is \`comments\` (with \`lines\`), \`would-change\` (YAML the canonical form would change), or \`unloadable\` (with the load error as \`message\`).
 
-- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`fmt\`${MIGRATE_ALSO}, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
+- \`update <name>\`: moves the \`projects:\` entry \`<name>\` of this project's \`main.yaml\` to the latest commit of its repository's default branch, then downloads that commit. Besides \`install\`, \`fmt\`${MIGRATE_ALSO}, it is the only command that writes a project file, and it rewrites \`main.yaml\` only when the \`rev\` changes (it adds \`rev\` to an entry that has none). Result: \`{ name, from?, to, branch, changed }\`; \`from\` is absent when the entry had no \`rev\`. Text: \`<name>: <from> → <to> (<branch>)\`, \`<name> is already at the latest commit on <branch> (<to>)\`, or \`<name>: pinned to <to> (<branch>)\`.
 
 ${MIGRATE_GUIDE}
+- \`migrate --postgres-stack\` previews obsolete database engine, version and replica values, vector-store engine values and database replication port references. Add \`--write\` to discard them, keeping arrows intact. No technology is chosen. This runs independently of the layout migration. Result is \`{ pending, applied, skipped }\`. Pending or skipped edits give exit code 1.
 
 Exit codes and output:
 - The query commands exit \`0\` or \`2\` only.
@@ -573,6 +583,8 @@ Exit codes and output:
   - \`canvas-unknown\`: \`resolve --canvas\` names no canvas in the resolved view;
   - \`address-invalid\`, \`address-unknown\`: \`placement\` got a malformed address, or one that names no node;
   - \`pin-invalid\`, \`pin-unreachable\`: \`update\` got a name that \`projects:\` does not declare or an entry that is not a valid pin, or could not reach the repository or write \`main.yaml\` or the copy;
+  - \`registry\`: lookup or installation failed. Check the registry response and local files.
+  - \`community-opt-in\`: the requested definition lacks verified official status. Review it before allowing \`--include-community\`.
   - \`internal\`: an unexpected failure inside the CLI.
 - Findings of severity \`error\` fail \`validate\` (exit \`1\`) under the default \`--fail-on error\`; lower severities fail only if you lower the threshold.
 - \`--min-severity\` (default \`info\`) hides findings below that severity from the \`findings\` list, in JSON and text. It is a display floor only: \`summary\` and the exit code still count every finding. Use \`--min-severity warning\` to hide info-level hints.

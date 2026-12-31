@@ -6,7 +6,7 @@ export const vectorStoreDef: NodeDef = {
   metadata: {
     name: 'vector-store',
     namespace: 'ai',
-    version: '1.0.0',
+    version: '2.0.0',
     displayName: 'Vector Store',
     description:
       'Vector database for storing and querying high-dimensional embeddings',
@@ -16,12 +16,6 @@ export const vectorStoreDef: NodeDef = {
   },
   spec: {
     args: [
-      {
-        name: 'engine',
-        type: 'enum',
-        options: ['Pinecone', 'Weaviate', 'Qdrant', 'ChromaDB', 'pgvector'],
-        required: true,
-      },
       {
         name: 'dimensions',
         type: 'number',
@@ -38,17 +32,17 @@ export const vectorStoreDef: NodeDef = {
       {
         name: 'embed-in',
         direction: 'inbound',
-        protocol: ['HTTP', 'gRPC'],
+        protocol: ['HTTP', 'gRPC', 'SQL'],
       },
       {
         name: 'query-in',
         direction: 'inbound',
-        protocol: ['HTTP', 'gRPC'],
+        protocol: ['HTTP', 'gRPC', 'SQL'],
       },
       {
         name: 'query-out',
         direction: 'outbound',
-        protocol: ['HTTP', 'gRPC'],
+        protocol: ['HTTP', 'gRPC', 'SQL'],
       },
     ],
     ai: {
@@ -57,7 +51,7 @@ export const vectorStoreDef: NodeDef = {
       reviewHints: [
         'Confirm that the dimensions value matches the output size of the upstream embedding model',
         "Verify the chosen distance metric aligns with the embedding model's training objective",
-        "Check that the engine's index type and scaling configuration meet latency requirements",
+        "Check that the index type and scaling configuration meet latency requirements",
       ],
     },
   },

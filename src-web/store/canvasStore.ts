@@ -194,8 +194,8 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       const fromEndpoint = fromOverride ?? draftEdge?.from ?? { node: '' };
       // Always clear draftEdge regardless of outcome
       set({ draftEdge: null });
-      // Drawing picks no ports, so a second edge between the same nodes and jobs, even one already
-      // joined by a ported edge, would be written under the first one, where nobody can see it.
+      // Stack-owned handles save ports. A new portless edge between the same nodes
+      // and jobs would overlap the existing edge even when that one names ports.
       const key = edgeRefKey({ from: fromEndpoint, to });
       const unported = fromEndpoint.port === undefined && to.port === undefined;
       const joined = (viewOf(session, canvasId)?.edges ?? []).some((e) => edgeRefKey(e) === key

@@ -54,7 +54,6 @@ export const microservicesTemplate: ArchTemplate = {
         type: 'data/database',
         displayName: 'Users DB',
         description: 'User data store',
-        args: { engine: 'PostgreSQL' },
         position: { x: 100, y: 400 },
       },
       {
@@ -62,7 +61,6 @@ export const microservicesTemplate: ArchTemplate = {
         type: 'data/database',
         displayName: 'Orders DB',
         description: 'Order data store',
-        args: { engine: 'PostgreSQL' },
         position: { x: 700, y: 400 },
       },
       {

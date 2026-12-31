@@ -62,14 +62,14 @@ describe('databaseBackupRule', () => {
     expect(findings[0]).toMatchObject({ ruleId: 'db-no-backup', severity: 'warning', nodeId: 'db-a' });
   });
 
-  it('does not flag a database with replicas >= 1', () => {
+  it('ignores an obsolete replica count when checking backups', () => {
     const canvas = makeCanvas({
       nodes: [makeNode({ id: 'db-a', type: 'data/database', args: { replicas: 1 } })],
       edges: [],
     });
     const registry = registryWith(['data/database', databaseDef]);
     const ctx = buildRuleContext(canvas, registry, '__root__');
-    expect(databaseBackupRule.evaluate(ctx)).toHaveLength(0);
+    expect(databaseBackupRule.evaluate(ctx)).toHaveLength(1);
   });
 
   it('does not flag a database with a backup (object-storage) edge', () => {
@@ -327,15 +327,15 @@ describe('rules count a node\'s jobs', () => {
   it("a stack's database job without replicas gives db-no-backup naming the job", () => {
     const findings = run(databaseBackupRule, [stack()]);
     expect(findings).toHaveLength(1);
-    expect(findings[0].message).toBe("'PG' job 'Database · orders-db' has no read replica and no backup target.");
+    expect(findings[0].message).toBe("'PG' job 'Database · orders-db' has no backup target.");
     expect(findings[0].nodeId).toBe('pg');
   });
 
-  it('a database job with replicas: 1 in its args gives none', () => {
-    expect(run(databaseBackupRule, [stack({ args: { replicas: 1 } })])).toHaveLength(0);
+  it('an obsolete job replica count cannot suppress backup warnings', () => {
+    expect(run(databaseBackupRule, [stack({ args: { replicas: 1 } })])).toHaveLength(1);
   });
 
-  it('replicas are read per job: a sibling database job without replicas still fires', () => {
+  it('each database job needs a backup', () => {
     const node = makeNode({
       id: 'pg',
       type: 'test-stack/server',
@@ -346,8 +346,8 @@ describe('rules count a node\'s jobs', () => {
       ],
     });
     const findings = run(databaseBackupRule, [node]);
-    expect(findings).toHaveLength(1);
-    expect(findings[0].message).toBe("'PG' job 'Database · audit-db' has no read replica and no backup target.");
+    expect(findings).toHaveLength(2);
+    expect(findings[1].message).toBe("'PG' job 'Database · audit-db' has no backup target.");
   });
 
   it("an arrow that reaches another job is not the database job's backup, one that reaches it is", () => {
@@ -379,7 +379,7 @@ describe('rules count a node\'s jobs', () => {
     expect(findings).toContainEqual(
       expect.objectContaining({
         title: 'Database',
-        message: 'Verify that replicas > 0 when high-availability is required.',
+        message: 'Verify that backups can be restored.',
       }),
     );
   });

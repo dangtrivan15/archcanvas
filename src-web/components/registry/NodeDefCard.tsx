@@ -10,7 +10,8 @@ interface NodeDefCardProps {
 export function NodeDefCard({ item, onSelect }: NodeDefCardProps) {
   const installedVersions = useRegistryStore((s) => s.remoteInstalledVersions);
   const key = `${item.namespace}/${item.name}`;
-  const installedVer = installedVersions.get(key);
+  const entry = useRegistryStore(s => s.lockfile?.entries[key]);
+  const installedVer = entry?.source === 'remote-official' ? entry.version : installedVersions.get(key);
   const setTag = useCommunityBrowserStore((s) => s.setTag);
 
   return (
@@ -30,6 +31,7 @@ export function NodeDefCard({ item, onSelect }: NodeDefCardProps) {
           <p className="mt-0.5 text-muted-foreground truncate">{item.description}</p>
         )}
         <div className="mt-1 flex items-center gap-2 text-muted-foreground">
+          {item.isOfficial && <span>Official</span>}
           <span>{item.downloadCount} downloads</span>
           <span>v{item.latestVer}</span>
         </div>

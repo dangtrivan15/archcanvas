@@ -6,14 +6,13 @@ import type { LockfileData } from '@/core/registry/lockfile';
 vi.mock('@/core/registry/remoteRegistry', () => ({
   browseRegistry: vi.fn(),
   checkUpdatesRemote: vi.fn(),
-  fetchNodeDefDetail: vi.fn(),
 }));
 
 vi.mock('@/core/registry/installer', () => ({
   downloadAndInstallNodeDef: vi.fn(),
 }));
 
-import { browseRegistry, checkUpdatesRemote, fetchNodeDefDetail } from '@/core/registry/remoteRegistry';
+import { browseRegistry, checkUpdatesRemote } from '@/core/registry/remoteRegistry';
 import { downloadAndInstallNodeDef } from '@/core/registry/installer';
 
 const OFFICIAL_NAMESPACES = [
@@ -22,19 +21,7 @@ const OFFICIAL_NAMESPACES = [
 ];
 
 function makeSummary(namespace: string, name: string) {
-  return { namespace, name, latestVer: '1.0.0', tags: [], downloadCount: 0 };
-}
-
-function makeDetail(namespace: string, name: string, latestVer = '1.0.0') {
-  return {
-    nodedef: makeSummary(namespace, name),
-    version: {
-      nodedefId: `${namespace}/${name}`,
-      version: latestVer,
-      blob: {},
-      publishedAt: '2026-01-01T00:00:00Z',
-    },
-  };
+  return { namespace, name, isOfficial: true, latestVer: '1.0.0', tags: [], downloadCount: 0 };
 }
 
 beforeEach(() => {
@@ -92,10 +79,10 @@ describe('syncOfficialNodeDefs', () => {
       await syncOfficialNodeDefs(fs, null);
 
       expect(downloadAndInstallNodeDef).toHaveBeenCalledWith(
-        fs, computeSummary, 'remote-official',
+        fs, computeSummary, 'remote-official', undefined,
       );
       expect(downloadAndInstallNodeDef).toHaveBeenCalledWith(
-        fs, dataSummary, 'remote-official',
+        fs, dataSummary, 'remote-official', undefined,
       );
     });
 
@@ -202,32 +189,57 @@ describe('syncOfficialNodeDefs', () => {
       );
     });
 
-    it('does not call browseRegistry or fetchNodeDefDetail when there are no changed entries', async () => {
+    it('does not call browseRegistry or the installer when there are no changed entries', async () => {
       vi.mocked(checkUpdatesRemote).mockResolvedValue([]);
 
       const fs = new InMemoryFileSystem();
       await syncOfficialNodeDefs(fs, lockfileWithOfficials);
 
       expect(browseRegistry).not.toHaveBeenCalled();
-      expect(fetchNodeDefDetail).not.toHaveBeenCalled();
+      expect(downloadAndInstallNodeDef).not.toHaveBeenCalled();
     });
 
-    it('downloads only changed entries via fetchNodeDefDetail', async () => {
-      const detail = makeDetail('compute', 'service', '2.0.0');
-
+    it('downloads the changed version once and forwards cancellation', async () => {
       vi.mocked(checkUpdatesRemote).mockResolvedValue([
         { namespace: 'compute', name: 'service', latestVersion: '2.0.0' },
+        { namespace: 'data', name: 'database', latestVersion: '0.9.0' },
+        { namespace: 'other', name: 'thing', latestVersion: '2.0.0' },
       ]);
-      vi.mocked(fetchNodeDefDetail).mockResolvedValue(detail);
-
       const fs = new InMemoryFileSystem();
-      await syncOfficialNodeDefs(fs, lockfileWithOfficials);
-
-      expect(fetchNodeDefDetail).toHaveBeenCalledTimes(1);
-      expect(fetchNodeDefDetail).toHaveBeenCalledWith('compute', 'service', '2.0.0', undefined);
+      const { signal } = new AbortController();
+      expect(await syncOfficialNodeDefs(fs, lockfileWithOfficials, signal)).toBe(true);
+      expect(checkUpdatesRemote).toHaveBeenCalledWith(expect.anything(), signal);
+      expect(downloadAndInstallNodeDef).toHaveBeenCalledTimes(1);
       expect(downloadAndInstallNodeDef).toHaveBeenCalledWith(
-        fs, detail.nodedef, 'remote-official',
+        fs, { namespace: 'compute', name: 'service', latestVer: '2.0.0' }, 'remote-official', signal,
       );
+    });
+
+    it('hydrates built-ins even when a stack was installed first, and checks the stack separately', async () => {
+      vi.mocked(browseRegistry).mockResolvedValue({ items: [], total: 0 });
+      vi.mocked(checkUpdatesRemote).mockResolvedValue([]);
+      await syncOfficialNodeDefs(new InMemoryFileSystem(), {
+        ...lockfileWithOfficials, entries: { 'postgres/server': { version: '1.0.0', source: 'remote-official' } },
+      });
+      expect(browseRegistry).toHaveBeenCalledTimes(10);
+      expect(browseRegistry).not.toHaveBeenCalledWith({ namespace: 'postgres' }, undefined);
+      expect(checkUpdatesRemote).toHaveBeenCalledWith([{ namespace: 'postgres', name: 'server' }], undefined);
+    });
+
+    it('filters unverified types even inside the built-in namespaces', async () => {
+      vi.mocked(browseRegistry).mockImplementation(async ({ namespace }) => ({
+        items: [{ ...makeSummary(namespace!, 'extra'), isOfficial: false }], total: 1,
+      }));
+      expect(await syncOfficialNodeDefs(new InMemoryFileSystem(), null)).toBe(false);
+      expect(downloadAndInstallNodeDef).not.toHaveBeenCalled();
+    });
+
+    it('splits updates into batches of at most 50', async () => {
+      vi.mocked(checkUpdatesRemote).mockResolvedValue([]);
+      const entries = Object.fromEntries(Array.from({ length: 51 }, (_, i) =>
+        [`data/job${i}`, { source: 'remote-official' as const, version: '1.0.0' }]));
+      await syncOfficialNodeDefs(new InMemoryFileSystem(), { ...lockfileWithOfficials, entries });
+      expect(vi.mocked(checkUpdatesRemote).mock.calls.map(([batch]) => batch.length)).toEqual([50, 1]);
     });
 
     it('skips download if latestVersion matches installed version', async () => {
@@ -239,25 +251,7 @@ describe('syncOfficialNodeDefs', () => {
       const fs = new InMemoryFileSystem();
       await syncOfficialNodeDefs(fs, lockfileWithOfficials);
 
-      expect(fetchNodeDefDetail).not.toHaveBeenCalled();
       expect(downloadAndInstallNodeDef).not.toHaveBeenCalled();
-    });
-
-    it('passes signal to checkUpdatesRemote and fetchNodeDefDetail', async () => {
-      const detail = makeDetail('compute', 'service', '2.0.0');
-      vi.mocked(checkUpdatesRemote).mockResolvedValue([
-        { namespace: 'compute', name: 'service', latestVersion: '2.0.0' },
-      ]);
-      vi.mocked(fetchNodeDefDetail).mockResolvedValue(detail);
-
-      const controller = new AbortController();
-      const fs = new InMemoryFileSystem();
-      await syncOfficialNodeDefs(fs, lockfileWithOfficials, controller.signal);
-
-      expect(checkUpdatesRemote).toHaveBeenCalledWith(expect.anything(), controller.signal);
-      expect(fetchNodeDefDetail).toHaveBeenCalledWith(
-        expect.anything(), expect.anything(), '2.0.0', controller.signal,
-      );
     });
 
     it('returns false when no downloads occurred (Branch B, no changes)', async () => {
@@ -269,85 +263,14 @@ describe('syncOfficialNodeDefs', () => {
       expect(result).toBe(false);
     });
 
-    it('returns true when at least one download occurred (Branch B)', async () => {
-      const detail = makeDetail('compute', 'service', '2.0.0');
-      vi.mocked(checkUpdatesRemote).mockResolvedValue([
-        { namespace: 'compute', name: 'service', latestVersion: '2.0.0' },
-      ]);
-      vi.mocked(fetchNodeDefDetail).mockResolvedValue(detail);
-      vi.mocked(downloadAndInstallNodeDef).mockResolvedValue(undefined);
-
-      const fs = new InMemoryFileSystem();
-      const result = await syncOfficialNodeDefs(fs, lockfileWithOfficials);
-
-      expect(result).toBe(true);
-    });
-
-    it('continues processing other entries when downloadAndInstallNodeDef throws for one entry', async () => {
-      const detail1 = makeDetail('compute', 'service', '2.0.0');
-      const detail2 = makeDetail('data', 'database', '3.0.0');
-
-      const lockfileMultiple: LockfileData = {
-        lockfileVersion: 1,
-        resolvedAt: '2026-01-01T00:00:00Z',
-        entries: {
-          'compute/service': { version: '1.0.0', source: 'remote-official' },
-          'data/database': { version: '2.0.0', source: 'remote-official' },
-        },
-      };
-
+    it('continues processing other entries when a download fails', async () => {
       vi.mocked(checkUpdatesRemote).mockResolvedValue([
         { namespace: 'compute', name: 'service', latestVersion: '2.0.0' },
         { namespace: 'data', name: 'database', latestVersion: '3.0.0' },
       ]);
-      vi.mocked(fetchNodeDefDetail).mockImplementation(async (ns) => {
-        if (ns === 'compute') return detail1;
-        return detail2;
-      });
-      vi.mocked(downloadAndInstallNodeDef).mockImplementation(async (_fs, summary) => {
-        if (summary.namespace === 'compute') throw new Error('Install failed');
-      });
-
-      const fs = new InMemoryFileSystem();
-      const result = await syncOfficialNodeDefs(fs, lockfileMultiple);
-
-      expect(result).toBe(true); // data/database was downloaded successfully even though compute failed
-      // Both entries should have been attempted
-      expect(fetchNodeDefDetail).toHaveBeenCalledTimes(2);
+      vi.mocked(downloadAndInstallNodeDef).mockRejectedValueOnce(new Error('Install failed'));
+      expect(await syncOfficialNodeDefs(new InMemoryFileSystem(), lockfileWithOfficials)).toBe(true);
       expect(downloadAndInstallNodeDef).toHaveBeenCalledTimes(2);
-    });
-
-    it('continues processing other entries when fetchNodeDefDetail throws for one entry', async () => {
-      const detail2 = makeDetail('data', 'database', '3.0.0');
-
-      const lockfileMultiple: LockfileData = {
-        lockfileVersion: 1,
-        resolvedAt: '2026-01-01T00:00:00Z',
-        entries: {
-          'compute/service': { version: '1.0.0', source: 'remote-official' },
-          'data/database': { version: '2.0.0', source: 'remote-official' },
-        },
-      };
-
-      vi.mocked(checkUpdatesRemote).mockResolvedValue([
-        { namespace: 'compute', name: 'service', latestVersion: '2.0.0' },
-        { namespace: 'data', name: 'database', latestVersion: '3.0.0' },
-      ]);
-      vi.mocked(fetchNodeDefDetail).mockImplementation(async (ns) => {
-        if (ns === 'compute') throw new Error('Detail fetch failed');
-        return detail2;
-      });
-      vi.mocked(downloadAndInstallNodeDef).mockResolvedValue(undefined);
-
-      const fs = new InMemoryFileSystem();
-      await expect(syncOfficialNodeDefs(fs, lockfileMultiple)).resolves.not.toThrow();
-
-      // fetchNodeDefDetail was called for both; downloadAndInstallNodeDef only for the successful one
-      expect(fetchNodeDefDetail).toHaveBeenCalledTimes(2);
-      expect(downloadAndInstallNodeDef).toHaveBeenCalledTimes(1);
-      expect(downloadAndInstallNodeDef).toHaveBeenCalledWith(
-        expect.anything(), detail2.nodedef, 'remote-official',
-      );
     });
   });
 

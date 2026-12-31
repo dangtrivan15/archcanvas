@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import type { Node as RFNode } from '@xyflow/react';
 import type { CanvasNodeData } from '../canvas/types';
@@ -9,6 +9,7 @@ import { useDiffStore } from '@/store/diffStore';
 import { useNavigationStore } from '@/store/navigationStore';
 import { NodeIcon } from './NodeIcon';
 import { PortHandles } from './NodeHandles';
+import { alignJobHandles } from './jobOutline';
 import { JobGroups } from './JobGroups';
 import { StickyNote, Code2, Ellipsis } from 'lucide-react';
 import { DiffTooltip } from './DiffTooltip';
@@ -83,6 +84,10 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   const sideInbound = [...inboundPorts, ...jobSide('inbound')];
   const sideOutbound = [...outboundPorts, ...jobSide('outbound')];
   const hasGroups = jobGroups !== undefined && jobGroups.length > 0;
+
+  const alignHandles = useCallback((root: HTMLDivElement | null) => {
+    if (root && jobGroups?.length) return alignJobHandles(root, shape);
+  }, [jobGroups, shape]);
 
   // Namespace tinting — only for inline nodes (not RefNodes)
   const namespace = nodeType ? extractNamespace(nodeType) : undefined;
@@ -167,7 +172,7 @@ export function NodeRenderer({ data }: NodeRendererProps) {
   );
 
   return (
-    <div className={classNames} data-ns={namespace} data-drop-target={isDropTarget ? 'true' : undefined} style={nodeStyle}>
+    <div ref={hasGroups ? alignHandles : undefined} className={classNames} data-ns={namespace} data-drop-target={isDropTarget ? 'true' : undefined} style={nodeStyle}>
       {hasGroups ? (
         // The type's own handles are spaced over this section only, so they sit beside the header, clear
         // of the groups' handles. Their box lies over the section instead of round it: the header must

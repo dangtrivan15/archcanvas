@@ -551,9 +551,9 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
             fresh.map((s) => ({
               id: `community:${s.namespace}/${s.name}`,
               title: s.displayName ?? s.name,
-              subtitle: `[community] ${s.namespace}/${s.name} v${s.latestVer}`,
+              subtitle: `[${s.isOfficial ? 'official' : 'community'}] ${s.namespace}/${s.name} v${s.latestVer}`,
               icon: Package,
-              category: 'Community',
+              category: s.isOfficial ? 'Official' : 'Community',
             }))
           );
           setRemoteLoading(false);
@@ -606,11 +606,11 @@ export function CommandPalette({ open, onClose, initialInput = '', mode = 'defau
       results: [offlineRow],
     });
   }
-  if (activeRemoteResults.length > 0) {
-    allGroups.push({
-      provider: { category: 'Community', search: () => activeRemoteResults, onSelect: () => {} },
-      results: activeRemoteResults,
-    });
+  for (const category of ['Official', 'Community']) {
+    const results = activeRemoteResults.filter(result => result.category === category);
+    if (results.length > 0) {
+      allGroups.push({ provider: { category, search: () => results, onSelect: () => {} }, results });
+    }
   }
 
   const handleSelect = useCallback(

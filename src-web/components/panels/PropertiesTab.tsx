@@ -7,7 +7,7 @@ import { useSession } from '@/session';
 import { useProjectWritable } from '@/store/editGate';
 import { ReadOnlyValue } from './ReadOnlyValue';
 import { ArgsForm, controlClass } from './ArgsForm';
-import { JobsSection } from './JobsSection';
+import { JobActions, JobsSection } from './JobsSection';
 
 
 interface Props {
@@ -74,6 +74,7 @@ export function PropertiesTab({ node, nodeDef, canvasId }: Props) {
           {refusal}
         </p>
       )}
+      {writable && !jobs && <JobActions node={node} canvasId={canvasId} />}
       <ArgsForm specArgs={specArgs} args={args} writable={writable} onChange={updateArg} />
       {specArgs.length === 0 && (
         <p className="text-xs text-muted-foreground">No configurable properties</p>

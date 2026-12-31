@@ -3,6 +3,7 @@ import type { Session } from '@/session';
 import { sessionStore } from '@/session/storeHook';
 import { validateArchitecture, integrityFinding } from '@/core/validation';
 import type { ValidationReport } from '@/core/validation';
+import { reviewCleanup } from './postgresCleanup';
 import { viewOf } from './combinedCanvas';
 import { projectPath } from '@/core/projectFolder';
 
@@ -10,6 +11,7 @@ export type ValidationStatus = 'idle' | 'running' | 'done';
 
 export interface ValidationStoreState {
   report: ValidationReport | null;
+  cleanup?: ReturnType<typeof reviewCleanup>;
   status: ValidationStatus;
   runValidation: (canvasId?: string) => ValidationReport;
   clear: () => void;
@@ -40,29 +42,41 @@ export function createValidationStore(session: Session): StoreApi<ValidationStor
 
       if (!canvas || !registry) {
         const report = emptyReport(resolvedCanvasId);
-        set({ report, status: 'done' });
+        set({ report, status: 'done', cleanup: undefined });
         return report;
       }
 
       const base = validateArchitecture(canvas, registry, { canvasId: resolvedCanvasId });
       // Project-level: the same finding the CLI reports, shown with whichever canvas is open.
-      const outdated = session.types.getState().loadWarnings.map((w) =>
+      const integrity = session.types.getState().loadWarnings.map((w) =>
         integrityFinding('nodedef-copy-outdated', 'warning', w.message, {
           canvasId: resolvedCanvasId,
           file: projectPath(`nodedefs/${w.file}`),
         }),
       );
+      const cleanup = reviewCleanup(session, resolvedCanvasId);
+      if (cleanup) {
+        for (const item of [...cleanup.pending, ...cleanup.skipped]) {
+          const port = item.edge !== undefined;
+          const where = item.job ? ` job '${item.job}'` : '';
+          const message = port ? `Unknown port '${item.value}' on ${item.edge}.` : `Unknown argument '${item.field.slice(5)}' on '${item.node}'${where}.`;
+          integrity.push(integrityFinding(port ? 'unknown-port' : 'invalid-arg', 'warning', message, {
+            canvasId: resolvedCanvasId, file: item.file, nodeId: item.node, edgeKey: item.edge,
+            suggestion: item.reason ? `Skipped ${item.file} — ${item.reason}` : undefined,
+          }));
+        }
+      }
       const summary = { ...base.summary };
-      for (const f of outdated) {
+      for (const f of integrity) {
         summary[f.severity]++;
         summary.total++;
       }
-      const report = { ...base, findings: [...base.findings, ...outdated], summary };
-      set({ report, status: 'done' });
+      const report = { ...base, findings: [...base.findings, ...integrity], summary };
+      set({ report, status: 'done', cleanup });
       return report;
     },
 
-    clear: () => set({ report: null, status: 'idle' }),
+    clear: () => set({ report: null, status: 'idle', cleanup: undefined }),
   }));
 }
 

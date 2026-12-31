@@ -1,6 +1,6 @@
 import { hasNodeType, type EdgeEndpoint, type Node } from '@/types';
 import type { PortDef } from '@/types/nodeDefSchema';
-import { jobsOf, type Resolver } from '@/core/graph/jobs';
+import { isStackType, jobsOf, type Resolver } from '@/core/graph/jobs';
 
 /** One job's group on a node: its label and the ports its type declares, by direction. */
 export interface JobGroupData {
@@ -29,12 +29,7 @@ export function jobOfHandle(handleId: string | null | undefined): string | undef
   return cut > 0 ? rest.slice(0, cut) : undefined;
 }
 
-/**
- * The end an arrow drawn on `handleId` of `node` saves. Only a node with several jobs draws a group per
- * job, and no node-level handle: there a dot of its type's own port saves that port, the one way to say
- * the arrow is the type's own, and a group's dot saves its job. Own ports are matched first, so one named
- * like a group's handle is still the type's. Any other end saves only the node.
- */
+/** Preserve an explicit stack port even before a second job makes the distinction visible. */
 export function drawnEnd(
   node: Node | undefined,
   nodeId: string,
@@ -42,10 +37,13 @@ export function drawnEnd(
   side: 'source' | 'target',
   registry: Resolver,
 ): EdgeEndpoint {
-  if (!node || jobsOf(node).length < 2 || handleId == null) return { node: nodeId };
+  if (!node || handleId == null) return { node: nodeId };
   const direction = side === 'source' ? 'outbound' : 'inbound';
-  const own = hasNodeType(node) ? (registry.resolve(node.type)?.spec.ports ?? []) : [];
+  const def = hasNodeType(node) ? registry.resolve(node.type) : undefined;
+  const grouped = jobsOf(node).length >= 2;
+  if (!grouped && !isStackType(def)) return { node: nodeId };
+  const own = def?.spec.ports ?? [];
   if (own.some((p) => p.direction === direction && p.name === handleId)) return { node: nodeId, port: handleId };
-  const job = jobOfHandle(handleId);
+  const job = grouped && jobOfHandle(handleId);
   return job ? { node: nodeId, job } : { node: nodeId };
 }

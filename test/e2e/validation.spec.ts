@@ -7,7 +7,7 @@ test.describe('Architecture Validation', { tag: '@view' }, () => {
     await gotoApp(page);
 
     // Build a rule-tripping canvas directly via the exposed window stores:
-    // a lone database (no replicas, no backup) → orphan + no-backup, and a
+    // a lone database (no backup) → orphan + no-backup, and a
     // client→service edge with no WAF/auth in front → public-no-waf-auth (critical).
     await page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -16,7 +16,6 @@ test.describe('Architecture Validation', { tag: '@view' }, () => {
         id: 'db-orphan',
         type: 'data/database',
         displayName: 'Orphan DB',
-        args: { engine: 'PostgreSQL', replicas: 0 },
       });
       graphStore.getState().addNode('__root__', {
         id: 'web-a',
@@ -103,7 +102,7 @@ test.describe('Validation feedback', () => {
     await expect(ranAt).not.toHaveText(firstRun);
     await expect(page.getByTestId('validation-indicator')).toHaveCount(0);
 
-    // A lone database (no replicas, no backup) raises a warning; auto-validate shows the chip.
+    // A lone database (no backup) raises a warning; auto-validate shows the chip.
     await page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const graphStore = (window as any).__archcanvas_graphStore__;
@@ -111,7 +110,6 @@ test.describe('Validation feedback', () => {
         id: 'db-orphan',
         type: 'data/database',
         displayName: 'Orphan DB',
-        args: { engine: 'PostgreSQL', replicas: 0 },
       });
     });
     await expect(page.getByTestId('validation-indicator')).toBeVisible();

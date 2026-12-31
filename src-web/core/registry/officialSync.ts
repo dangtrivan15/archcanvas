@@ -1,78 +1,65 @@
-// ---------------------------------------------------------------------------
-// Official NodeDef sync — downloads registry-hosted official NodeDefs
-// and stamps them with source:'remote-official' in the lockfile.
-// ---------------------------------------------------------------------------
-
 import type { FileSystem } from '@/platform/fileSystem';
 import type { LockfileData } from './lockfile';
 import { downloadAndInstallNodeDef } from './installer';
-import { browseRegistry, checkUpdatesRemote, fetchNodeDefDetail } from './remoteRegistry';
+import { browseRegistry, checkUpdatesRemote } from './remoteRegistry';
+import { compareSemVer } from './version';
 
 const OFFICIAL_NAMESPACES = [
   'compute', 'data', 'messaging', 'network', 'client',
   'integration', 'security', 'observability', 'ai', 'zone',
-] as const;
+];
+const UPDATE_BATCH = 50;
 
-/**
- * Sync official NodeDefs from the registry to local disk.
- *
- * Branch A (no remote-official entries in lockfile): fetches all 10 namespaces.
- * Branch B (remote-official entries exist): delta-checks and downloads only updates.
- *
- * All network errors are swallowed — offline/network-down is silent.
- * Returns true if any downloads happened, false if nothing changed.
- * Caller should call reloadProjectLocal only if this returns true.
- */
+/** Hydrate the built-ins once. Official extras only join update checks after explicit installation. */
 export async function syncOfficialNodeDefs(
   fs: FileSystem,
   lockfile: LockfileData | null,
   signal?: AbortSignal,
 ): Promise<boolean> {
   let anyDownloaded = false;
-  try {
-    const officialEntries = lockfile
-      ? Object.entries(lockfile.entries)
-          .filter(([key, e]) => e.source === 'remote-official' && key.split('/').length === 2)
-          .map(([key]) => {
-            const [namespace, name] = key.split('/');
-            return { namespace: namespace!, name: name! };
-          })
-      : [];
+  const entries = Object.entries(lockfile?.entries ?? {}).flatMap(([key, entry]) => {
+    const [namespace, name, extra] = key.split('/');
+    return entry.source === 'remote-official' && namespace && name && extra === undefined
+      ? [{ namespace, name }] : [];
+  });
 
-    if (officialEntries.length === 0) {
-      // Branch A: first-time hydration — fetch all 10 namespaces
-      for (const namespace of OFFICIAL_NAMESPACES) {
-        try {
-          const { items } = await browseRegistry({ namespace }, signal);
-          for (const summary of items) {
-            try {
-              await downloadAndInstallNodeDef(fs, summary, 'remote-official');
-              anyDownloaded = true;
-            } catch {
-              // Per-item errors are swallowed — continue with remaining items
-            }
+  if (!entries.some(entry => OFFICIAL_NAMESPACES.includes(entry.namespace))) {
+    for (const namespace of OFFICIAL_NAMESPACES) {
+      if (signal?.aborted) return anyDownloaded;
+      try {
+        const { items } = await browseRegistry({ namespace }, signal);
+        for (const summary of items) {
+          if (summary.namespace !== namespace || !summary.isOfficial) continue;
+          const prior = lockfile?.entries[`${namespace}/${summary.name}`];
+          if (prior && prior.source !== 'builtin') continue;
+          try {
+            await downloadAndInstallNodeDef(fs, summary, 'remote-official', signal);
+            anyDownloaded = true;
+          } catch {
+            // One unavailable or conflicting definition must not stop the others.
           }
-        } catch {
-          // Per-namespace errors are swallowed — continue with remaining namespaces
         }
-      }
-    } else {
-      // Branch B: delta update — check only what changed
-      const changed = await checkUpdatesRemote(officialEntries, signal);
-      for (const update of changed) {
-        try {
-          const installedVersion = lockfile?.entries[`${update.namespace}/${update.name}`]?.version;
-          if (installedVersion && update.latestVersion === installedVersion) continue; // already up-to-date
-          const detail = await fetchNodeDefDetail(update.namespace, update.name, update.latestVersion, signal);
-          await downloadAndInstallNodeDef(fs, detail.nodedef, 'remote-official');
-          anyDownloaded = true;
-        } catch {
-          // Per-entry errors are swallowed
-        }
+      } catch {
+        // Offline or unavailable namespace. Preserve installed copies.
       }
     }
-  } catch {
-    // Top-level catch — swallow all errors (offline/network-down is silent)
+  }
+
+  for (let offset = 0; offset < entries.length; offset += UPDATE_BATCH) {
+    if (signal?.aborted) break;
+    const batch = entries.slice(offset, offset + UPDATE_BATCH);
+    const updates = await checkUpdatesRemote(batch, signal).catch(() => []);
+    for (const { namespace, name, latestVersion } of updates) {
+      const installed = lockfile?.entries[`${namespace}/${name}`];
+      if (installed?.source !== 'remote-official' || installed.version === latestVersion ||
+          (compareSemVer(latestVersion, installed.version) ?? 1) <= 0) continue;
+      try {
+        await downloadAndInstallNodeDef(fs, { namespace, name, latestVer: latestVersion }, 'remote-official', signal);
+        anyDownloaded = true;
+      } catch {
+        // Keep local copies available when a download fails.
+      }
+    }
   }
   return anyDownloaded;
 }

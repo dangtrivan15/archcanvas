@@ -334,6 +334,9 @@ export function patchJobEdit(ctx: PatchCtx, edit: JobEdit): EngineResult {
     if (!nodes.some((n) => n.id === id)) return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: id } };
     if (nodeOrigin(ctx.combined, id) !== 'added') return { ok: false, error: { code: 'BASE_NODE_JOBS', nodeId: id } };
   }
+  if (edit.kind === 'split' && edit.zoneId != null && !nodes.some((n) => n.id === edit.zoneId)) {
+    return { ok: false, error: { code: 'NODE_NOT_FOUND', nodeId: edit.zoneId } };
+  }
   if (!ctx.registry && edit.kind === 'split') {
     const split = jobsOf(nodes.find((n) => n.id === edit.nodeId)!).find((j) => j.name === edit.job);
     if (split) return { ok: false, error: { code: 'JOB_NOT_IMPLEMENTED', nodeId: edit.nodeId, type: parseTypeRef(split.type).typeKey } };

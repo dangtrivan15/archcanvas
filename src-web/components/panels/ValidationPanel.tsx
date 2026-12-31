@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { describeRetirement } from '@/core/graph/postgresCleanup';
+import { acceptCleanup } from '@/store/postgresCleanup';
 import { AlertTriangle, Info, OctagonX, RefreshCw, ShieldCheck } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { duration, ease } from '@/lib/motion';
@@ -88,6 +91,39 @@ function CombinedViewSection() {
   );
 }
 
+function CleanupReview() {
+  const session = useSession();
+  const cleanup = useValidationStore((s) => s.cleanup);
+  const [reviewing, setReviewing] = useState(false);
+  const [error, setError] = useState<string>();
+  if (!cleanup?.pending.length) return null;
+  const button = 'rounded border border-border px-2 py-1 hover:bg-accent';
+  return (
+    <section className="space-y-2 border-b border-border p-3 text-xs" aria-label="Retired database fields">
+      <p>Retired database and vector store fields ({cleanup.pending.length})</p>
+      {reviewing ? (
+        <>
+          <p>This discards the listed values without choosing a technology. Arrows are kept.</p>
+          <ul className="space-y-1 break-words">
+            {cleanup.pending.map((item, index) => <li key={index}>{describeRetirement(item)}</li>)}
+          </ul>
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button className={button} onClick={() => setReviewing(false)}>Cancel</button>
+            <button className={button} onClick={async () => {
+              const problem = await acceptCleanup(session, cleanup);
+              if (problem) setError(problem);
+              else setReviewing(false);
+            }}>Remove retired fields</button>
+          </div>
+        </>
+      ) : (
+        <button className={button} onClick={() => { setError(undefined); setReviewing(true); }}>Review removals</button>
+      )}
+    </section>
+  );
+}
+
 export function ValidationPanel() {
   const session = useSession();
   const report = useValidationStore((s) => s.report);
@@ -128,6 +164,7 @@ export function ValidationPanel() {
         </div>
       </div>
       <div className="flex-1 overflow-y-auto">
+        <CleanupReview key={ranAt} />
         {!hasFindings && combinedCount === 0 ? (
           <div className="flex flex-col items-center gap-2 p-6 text-center text-xs text-muted-foreground">
             <ShieldCheck className="size-8 text-success-foreground" />

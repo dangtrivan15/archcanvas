@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useUiStore } from '@/store/uiStore';
 import { useRegistryStore } from '@/store/registryStore';
+import { missingJobInstalls } from '@/core/registry/installer';
 import { installRemoteNodeDef } from '@/shell/registryService';
 import { useSession } from '@/session';
 import { useFileStore } from '@/store/fileStore';
@@ -22,11 +23,12 @@ export function InstallNodeDefDialog() {
   const fs = useFileStore((s) => s.fs);
   const session = useSession();
   const builtinKeys = useRegistryStore((s) => s.builtinKeys);
+  const [missingJobs, setMissingJobs] = useState<ReturnType<typeof missingJobInstalls>>([]);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const blocked = useRegistryActionBlock();
 
-  const collidesWithBuiltin = !!summary && builtinKeys.has(`${summary.namespace}/${summary.name}`);
+  const collidesWithBuiltin = !!summary && !summary.isOfficial && builtinKeys.has(`${summary.namespace}/${summary.name}`);
 
   // Keep a ref to the last non-null summary so the dialog content remains
   // visible during the close animation (Radix animates open→false before
@@ -40,6 +42,7 @@ export function InstallNodeDefDialog() {
   // previous session are never shown on a fresh open.
   useEffect(() => {
     if (open) {
+      setMissingJobs([]);
       setError(null);
       setInstalling(false);
     }
@@ -51,7 +54,12 @@ export function InstallNodeDefDialog() {
     setError(null);
     try {
       await installRemoteNodeDef(session, fs, displaySummary);
-      close();
+      const types = session.types.getState();
+      const key = `${displaySummary.namespace}/${displaySummary.name}`;
+      const def = types.resolve(key);
+      const missing = def ? missingJobInstalls(def, types, types.lockfile?.entries[key]?.source === 'remote-official') : [];
+      if (missing.length) setMissingJobs(missing);
+      else close();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Install failed');
     } finally {
@@ -59,15 +67,35 @@ export function InstallNodeDefDialog() {
     }
   }
 
+  if (missingJobs.length) {
+    return (
+      <Dialog open={open} onOpenChange={v => !v && close()}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Installed with missing job types</DialogTitle>
+            <DialogDescription>
+              Install these job types from the registry or run the commands below.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-60 overflow-auto text-sm">
+            {missingJobs.map(job => <li key={job.key}><code>{job.command}</code></li>)}
+          </ul>
+          <DialogFooter><Button size="sm" onClick={close}>Done</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Install Community NodeDef</DialogTitle>
+          <DialogTitle>{displaySummary?.isOfficial ? 'Install Official NodeDef' : 'Install Community NodeDef'}</DialogTitle>
           <DialogDescription>
             This definition will be downloaded from{' '}
             <span className="font-mono text-xs">registry.archcanvas.dev</span> and saved to{' '}
             <span className="font-mono text-xs">archcanvas/nodedefs/</span>.
+            {displaySummary?.isOfficial && ' The app will automatically check for updates.'}
           </DialogDescription>
         </DialogHeader>
 

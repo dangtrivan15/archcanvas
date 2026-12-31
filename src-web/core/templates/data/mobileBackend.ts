@@ -54,7 +54,6 @@ export const mobileBackendTemplate: ArchTemplate = {
         type: 'data/database',
         displayName: 'Database',
         description: 'Core application data',
-        args: { engine: 'PostgreSQL' },
         position: { x: 350, y: 500 },
       },
       {

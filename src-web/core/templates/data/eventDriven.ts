@@ -70,7 +70,6 @@ export const eventDrivenTemplate: ArchTemplate = {
         type: 'data/database',
         displayName: 'Event Store',
         description: 'Append-only event log',
-        args: { engine: 'PostgreSQL' },
         position: { x: 150, y: 350 },
       },
       {
@@ -78,7 +77,6 @@ export const eventDrivenTemplate: ArchTemplate = {
         type: 'data/database',
         displayName: 'Read Model DB',
         description: 'Optimized read projections',
-        args: { engine: 'MongoDB' },
         position: { x: 550, y: 350 },
       },
       {

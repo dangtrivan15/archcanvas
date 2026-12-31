@@ -123,11 +123,11 @@ describe("onConnect from a type's own port on a node with several jobs saves the
     expect(validateEdge(canvas().edges![0], canvas(), registry)).toEqual([]);
   });
 
-  it('a one-job node, or one with none, saves no port from the same dot', async () => {
+  it('a stack with one job or none still saves its own port', async () => {
     for (const jobs of [[TWO[0]], []]) {
       const { result, canvas } = await setup(jobs);
       result.current.onConnect({ source: 'pg', sourceHandle: 'backup-out', target: 'svc', targetHandle: 'http-in' });
-      expect(canvas().edges).toEqual([{ from: { node: 'pg' }, to: { node: 'svc' } }]);
+      expect(canvas().edges).toEqual([{ from: { node: 'pg', port: 'backup-out' }, to: { node: 'svc' } }]);
     }
   });
 
