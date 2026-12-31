@@ -117,6 +117,12 @@ export interface SessionView {
    * again on the combined canvas.
    */
   awaitingBase: boolean;
+  /**
+   * The selection the latest walk step made, as its selectionKeyOf key, recorded before the step selects it. The
+   * details panel over the canvas (RightPanelOverlay) does not open for it, as the change list already shows the step.
+   * It holds while that is the selection: the canvas store drops it at any other.
+   */
+  walkSelection: string | null;
 }
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
@@ -163,6 +169,7 @@ export function createSession(): Session {
     focus: null,
     framedCanvasId: null,
     awaitingBase: false,
+    walkSelection: null,
   };
 
   const session = {
@@ -215,6 +222,7 @@ export function createSession(): Session {
     view.focus = null;
     view.framedCanvasId = null;
     view.awaitingBase = false;
+    view.walkSelection = null;
   });
 
   for (const key of Object.keys(builders) as Array<keyof SessionStores>) {

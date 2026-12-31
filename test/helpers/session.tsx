@@ -66,6 +66,8 @@ function seeded(files: ProjectFiles, name?: string): InMemoryFileSystem {
 export interface RenderOptions {
   /** What the workbench shows beyond itself. The website's, unless a test is of the embed: pass `{}`. */
   features?: WorkbenchFeatures;
+  /** The element to render into, for a test that gives it a size: a new div in the body otherwise. */
+  container?: HTMLElement;
 }
 
 /** A wrapper for `render` / `renderHook` that puts `session` and `features` in context. */
@@ -78,8 +80,8 @@ export function wrapperFor(session: Session, features: WorkbenchFeatures = websi
 }
 
 /** Renders `ui` under `session`. The session is required: a default would be a second session the test never set up. */
-export function renderInSession(ui: ReactElement, session: Session, { features }: RenderOptions = {}): RenderResult {
-  return render(ui, { wrapper: wrapperFor(session, features) });
+export function renderInSession(ui: ReactElement, session: Session, { features, container }: RenderOptions = {}): RenderResult {
+  return render(ui, { wrapper: wrapperFor(session, features), container });
 }
 
 /**

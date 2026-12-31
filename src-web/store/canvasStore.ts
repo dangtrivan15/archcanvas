@@ -131,6 +131,10 @@ export interface CanvasStoreState {
   endJobDrag(): void;
 }
 
+/** The selection, as one key that changes only when what is selected does: `n:<node id>` and `e:<edge key>`, sorted. */
+export const selectionKeyOf = (s: Pick<CanvasStoreState, 'selectedNodeIds' | 'selectedEdgeKeys'>): string =>
+  [...[...s.selectedNodeIds].map((id) => `n:${id}`), ...[...s.selectedEdgeKeys].map((key) => `e:${key}`)].sort().join('\n');
+
 /** The selection, draft edge and highlights of one open project, and its canvas edit actions. */
 export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> {
   let watching = false;
@@ -340,6 +344,16 @@ export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> 
       if (get().jobDrag !== null) set({ jobDrag: null });
     },
   }));
+
+  // The walk's record of the selection it made (session.view.walkSelection) holds only while that is the selection:
+  // any other selection ends it, whether or not the details panel is there to see it. The same selection made again
+  // (React Flow reporting it back) keeps it.
+  store.subscribe((state, prev) => {
+    const walked = session.view.walkSelection;
+    if (walked === null) return;
+    if (state.selectedNodeIds === prev.selectedNodeIds && state.selectedEdgeKeys === prev.selectedEdgeKeys) return;
+    if (selectionKeyOf(state) !== walked) session.view.walkSelection = null;
+  });
   return store;
 }
 

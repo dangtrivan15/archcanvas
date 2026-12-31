@@ -163,3 +163,62 @@ test('(g) a step that leaves the root saves its view: going back by the breadcru
   await expect(breadcrumb(page)).not.toContainText('Orders');
   expect(await settledTransform(page)).toBe(left);
 });
+
+test.describe('in a box 400 px wide', () => {
+  // The demo's box spans the page, inside the body's 8 px margins; tall enough that the whole box is in the window.
+  test.use({ viewport: { width: 416, height: 1200 } });
+
+  test('(h) the list is one bar under the breadcrumb, and a step is centred in the canvas below it with the details panel closed', async ({ page }) => {
+    // A box short enough that a step centred in the whole pane would sit under the bar: only the fit's top inset
+    // keeps it below.
+    await openDemo(page, 'files=v2&baseline=v1&notes=walk&box-height=400');
+    await settledTransform(page);
+    const bar = box(page).getByTestId('change-bar');
+    const details = box(page).getByTestId('details-overlay');
+    await expect(bar).toContainText('– / 4');
+    await expect(box(page).getByTestId('change-list')).toHaveCount(0);
+    await expect(list(page)).toHaveCount(0);
+
+    await bar.getByRole('button', { name: NEXT }).click();
+
+    await expect(breadcrumb(page)).toContainText('Orders');
+    await expect(bar).toContainText('1 / 4');
+    await expect(bar.getByText(EVENTS_WHY)).toBeVisible();
+    await expect(flowNode(page, 'events').locator('.arch-node')).toHaveClass(/selected/);
+    await settledTransform(page);
+    await expect(async () => {
+      const pane = (await canvas(page).locator('.react-flow__pane').boundingBox())!;
+      const below = (await bar.boundingBox())!;
+      const node = (await flowNode(page, 'events').boundingBox())!;
+      // The fit's top inset: the bar's bottom edge and its 15 px gap (ChangeList FIT_GAP_PX), within a pixel or two.
+      const clear = below.y + below.height + 15;
+      // Centred in the whole pane, the node would start above that line: the case is one the inset decides.
+      expect(pane.y + pane.height / 2 - node.height / 2).toBeLessThan(clear - 5);
+      expect(node.y).toBeGreaterThanOrEqual(clear - 2);
+      expect(node.y + node.height).toBeLessThanOrEqual(pane.y + pane.height);
+      expect(node.x).toBeGreaterThanOrEqual(pane.x);
+      expect(node.x + node.width).toBeLessThanOrEqual(pane.x + pane.width);
+    }).toPass({ timeout: 5000 });
+    await expect(details).toHaveCount(0);
+
+    // A tap on the step's node opens the details panel, as it does for any node.
+    await flowNode(page, 'events').click();
+    await expect(details).toBeVisible();
+  });
+
+  test('(i) ☰ opens the full list as a sheet, and a row chosen there closes it', async ({ page }) => {
+    await openDemo(page, 'files=v2&baseline=v1&notes=walk');
+    await settledTransform(page);
+    const all = box(page).getByRole('button', { name: 'All changes' });
+
+    await all.click();
+    await expect(all).toHaveAttribute('aria-expanded', 'true');
+    await expect(options(page)).toHaveCount(4);
+    await row(page, 'Product Search').click();
+
+    await expect(list(page)).toHaveCount(0);
+    await expect(all).toHaveAttribute('aria-expanded', 'false');
+    await expect(box(page).getByTestId('change-bar')).toContainText('2 / 4');
+    await expect(flowNode(page, 'search').locator('.arch-node')).toHaveClass(/selected/);
+  });
+});

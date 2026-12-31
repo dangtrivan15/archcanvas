@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { useCanvasStore } from '@/store/canvasStore';
+import { selectionKeyOf, useCanvasStore } from '@/store/canvasStore';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useCombined } from '@/store/combinedCanvas';
@@ -17,7 +17,7 @@ import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
 import { useSession, type SessionView } from '@/session';
-import { isFormControl } from '@/components/canvas/hooks/useCanvasKeyboard';
+import { usesEscape } from '@/guest';
 import { useFeatures } from '@/workbench/features';
 import { OVERLAY_SLIDE_EASING, OVERLAY_SLIDE_MS, overlayPassThroughMs } from '@/lib/overlayTiming';
 
@@ -39,35 +39,39 @@ export function RightPanel() {
   return <RightPanelContent />;
 }
 
-/** The selection, as a key that changes only when what is selected does. */
-const selectionKey = (s: { selectedNodeIds: Set<string>; selectedEdgeKeys: Set<string> }) =>
-  [...[...s.selectedNodeIds].map((id) => `n:${id}`), ...[...s.selectedEdgeKeys].map((key) => `e:${key}`)].sort().join('\n');
-
 /**
  * The details panel over the canvas, below OVERLAY_BREAKPOINT_PX. It opens when something is
  * selected, as the panel beside the canvas shows it, except in focus mode, and goes when the
  * selection is cleared, its close button is tapped or Escape is pressed in it. Closed, it leaves the
  * canvas free to pan.
+ *
+ * A walk step closes it (revealStep), and its selection doesn't open it again: the change list already
+ * shows the step's why line and field changes, and the panel would cover the canvas the step is centred
+ * in. A tap on the element still opens it (Canvas), and so does any other selection.
  */
 export function RightPanelOverlay() {
+  const { view } = useSession();
   const open = useUiStore((s) => s.rightOverlayOpen);
-  const selection = useCanvasStore(selectionKey);
+  const selection = useCanvasStore(selectionKeyOf);
   const shownFor = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     const ui = useUiStore.getState();
+    // The walk's own selection, which the change list shows: it is the walk's while it is the selection (canvasStore).
+    const walked = selection !== '' && selection === view.walkSelection;
     if (shownFor.current === null) {
       // The window just became narrower than the breakpoint, or a project opened in a narrow one:
-      // open if asked to already, or if the panel beside the canvas would be open and showing something.
-      const showing = selection !== '' || ui.rightPanelMode !== 'details';
+      // open if asked to already, or if the panel beside the canvas would be open and showing something
+      // other than a walk step.
+      const showing = (selection !== '' && !walked) || ui.rightPanelMode !== 'details';
       ui.setRightOverlayOpen(ui.rightOverlayOpen || (!ui.rightPanelCollapsed && showing));
     } else if (selection !== shownFor.current) {
       if (selection !== '') {
-        if (!ui.focusMode) ui.setRightOverlayOpen(true);
+        if (!ui.focusMode && !walked) ui.setRightOverlayOpen(true);
       } else if (ui.rightPanelMode === 'details') ui.setRightOverlayOpen(false);
     }
     shownFor.current = selection;
-  }, [selection]);
+  }, [selection, view]);
 
   return open ? <DetailsOverlay /> : null;
 }
@@ -99,8 +103,10 @@ function DetailsOverlay() {
       data-settling={settling || undefined}
       style={{ animationDuration: `${OVERLAY_SLIDE_MS}ms`, animationTimingFunction: OVERLAY_SLIDE_EASING }}
       onKeyDown={(e) => {
-        // An Escape a menu or a field in the panel took is theirs.
-        if (e.key !== 'Escape' || e.defaultPrevented || isFormControl(e.target as Element)) return;
+        // An Escape a menu in the panel took is theirs, and so is one typed in a field that uses it itself
+        // (usesEscape). From anything else in the panel, a checkbox among them, it closes the panel: the topmost layer,
+        // over the Key or the change list's sheet.
+        if (e.key !== 'Escape' || e.defaultPrevented || usesEscape(e.target as Element)) return;
         e.preventDefault();
         closeOverlay(view);
       }}

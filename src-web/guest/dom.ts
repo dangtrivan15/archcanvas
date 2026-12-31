@@ -44,3 +44,11 @@ export function isTextEntry(el: Element | null): boolean {
     (el instanceof HTMLElement && el.contentEditable === 'true')
   );
 }
+
+/**
+ * The focused `el` has an Escape of its own: a text entry, a select or a combobox. A layer drawn over the canvas (the
+ * Key, the change list's sheet) leaves Escape to it, and takes it from anything else: a listbox, a button, a checkbox.
+ */
+export function usesEscape(el: Element | null): boolean {
+  return isTextEntry(el) || el instanceof HTMLSelectElement || !!el?.closest('[role="combobox"]');
+}

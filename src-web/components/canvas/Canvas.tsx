@@ -49,6 +49,7 @@ import { deepActiveElement, elementAt, elementsAt, eventOrigin, isFocusLost } fr
 import { useGuestActive } from '@/guest';
 import { GHOST_NODE_PREFIX } from "./hooks/useCanvasRenderer";
 import { edgeLabelOf } from '@/core/overlay/address';
+import { edgeRefKey } from '@/core/graph/engine';
 import { viewportDuration } from '@/lib/motion';
 import { zoomAroundPoint } from './zoomAroundPoint';
 import { paneDoubleTap } from './paneDoubleTap';
@@ -905,6 +906,17 @@ export function Canvas() {
     if (hasNodeType((node.data as CanvasNodeData).node)) ui.setDetailPanelTab(badge);
   }, [onNodeClick, diveIn, session]);
 
+  // Below the breakpoint, the edge still selected brings back the details its user closed, as a node does: a click on
+  // the edge a walk step selected opens them too.
+  const onEdgeClickOrDetails = useCallback((event: React.MouseEvent, rfEdge: RFEdge<CanvasEdgeData>) => {
+    onEdgeClick(event, rfEdge);
+    const edge = rfEdge.data?.edge;
+    const ui = useUiStore.getState();
+    if (edge && ui.rightPanelOverlay && !ui.focusMode && session.canvas.getState().selectedEdgeKeys.has(edgeRefKey(edge))) {
+      ui.setRightOverlayOpen(true);
+    }
+  }, [onEdgeClick, session]);
+
   // A double-click, or a double-tap, on a node with children dives into it.
   const diveIntoRef = useCallback((node: RFNode<CanvasNodeData>) => {
     if ((node.data as CanvasNodeData).isRef) diveIn(node.id, node.position);
@@ -1175,7 +1187,7 @@ export function Canvas() {
         onSelectionDragStop={onDragStop}
         onNodeClick={onNodeClickOrBadge}
         onNodeDoubleClick={onNodeDoubleClick}
-        onEdgeClick={onEdgeClick}
+        onEdgeClick={onEdgeClickOrDetails}
         onConnect={onConnect}
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}

@@ -18,3 +18,44 @@
   left: calc(12px + 16rem + 15px);
   max-width: calc(100% - 12px - 16rem - 15px - 15px);
 }
+
+/* Over a canvas narrower than COMPACT_BELOW_PX, the list is one bar across
+   the canvas under the breadcrumb row, at the list's top and with its 12px
+   margins, and the full list opens as a sheet below the bar. The two sit in a
+   column that spans the canvas's height, so the sheet can take a share of it
+   and never runs past the canvas's bottom edge. The column itself passes the
+   pointer through to the canvas around them. */
+.change-bar {
+  left: 12px;
+  right: 12px;
+  top: 0;
+  bottom: 12px;
+  pointer-events: none;
+}
+
+.change-bar > * {
+  pointer-events: auto;
+}
+
+/* The bar is at most 9rem tall: its first row, and below it as much of the
+   chosen change's why line and field changes as fits, which scroll past that.
+   The cap is what the Key below keeps clear of. */
+.change-bar-main {
+  flex: none;
+  margin-top: 3.5rem;
+  max-height: 9rem;
+}
+
+/* The sheet's height at most is set on it as it is laid out (ChangeList.tsx,
+   capSheet): about 55% of the canvas, and short enough that the walk's fit
+   keeps a step below it. It shrinks, too, rather than run past the column. */
+.change-bar-sheet {
+  min-height: 0;
+}
+
+/* The Key, opened while the bar is shown, stops below the bar at its tallest,
+   with the same 15px gap it keeps beside the controls (CanvasKey.css), rather
+   than run up over it. */
+.change-bar ~ .canvas-key {
+  max-height: calc(100% - 15px - 3.5rem - 9rem - 15px);
+}

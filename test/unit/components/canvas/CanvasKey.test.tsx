@@ -128,6 +128,40 @@ describe('CanvasKey', () => {
       expect(toggle).not.toHaveBeenCalled();
     });
 
+    /** A focusable element, in the page, with these attributes. */
+    const control = (tag: string, attributes: Record<string, string>) => {
+      const el = document.createElement(tag);
+      for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+      document.body.appendChild(el);
+      return el;
+    };
+
+    it.each([
+      ['a listbox', () => control('div', { role: 'listbox', tabindex: '0' })],
+      ['a checkbox', () => control('button', { role: 'checkbox' })],
+    ])('from %s, which has no Escape of its own, closes the Key', (_name, make) => {
+      const toggle = renderOpen();
+      const el = make();
+      el.focus();
+      const event = pressEscape(el);
+      el.remove();
+      expect(toggle).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it.each([
+      ['a select', () => control('select', {})],
+      ['a combobox', () => control('div', { role: 'combobox', tabindex: '0' })],
+    ])('from %s, which uses Escape itself, leaves the Key open', (_name, make) => {
+      const toggle = renderOpen();
+      const el = make();
+      el.focus();
+      const event = pressEscape(el);
+      el.remove();
+      expect(toggle).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    });
+
     it('typed in a text field leaves the Key open', () => {
       const toggle = renderOpen();
       const input = document.createElement('input');
