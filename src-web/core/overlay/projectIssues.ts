@@ -28,9 +28,14 @@ export function loadErrorCode(e: ProjectLoadError): string {
 
 /**
  * The findings `archcanvas validate --json` prints for the project in `fs`, with `open` opening its
- * `projects:` pins. A project that cannot load gives one error finding whose id is the CLI's error code.
+ * `projects:` pins. With `existsUnder`, a code or decision path outside that folder is not checked
+ * for existence (see `validateProject`). A project that cannot load gives one error finding whose id is the CLI's error code.
  */
-export async function projectIssues(fs: FileSystem, open: ProjectOpener): Promise<ProjectIssues> {
+export async function projectIssues(
+  fs: FileSystem,
+  open: ProjectOpener,
+  opts: { existsUnder?: string } = {},
+): Promise<ProjectIssues> {
   let view;
   try {
     view = await loadResolvedProject(fs, open);
@@ -51,6 +56,7 @@ export async function projectIssues(fs: FileSystem, open: ProjectOpener): Promis
     nodeDefIssues,
     nodeDefWarnings,
     baseNodeDefProblems,
+    existsUnder: opts.existsUnder,
   });
   return { findings: findings.map(toCliFinding), summary };
 }

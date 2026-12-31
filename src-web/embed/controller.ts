@@ -9,7 +9,7 @@ import { startSessionWatchers } from '@/session/watchers';
 import { edgeRefKey } from '@/core/graph/engine';
 import { parseAddress } from '@/core/overlay/address';
 import { projectIssues } from '@/core/overlay/projectIssues';
-import { MAIN_PATH, projectPath } from '@/core/projectFolder';
+import { MAIN_PATH, PROJECT_FOLDER, projectPath } from '@/core/projectFolder';
 import { revealCanvas, revealNode } from '@/lib/revealNode';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySettings, type SettingsPort } from '@/settings/port';
@@ -200,7 +200,11 @@ export function createContractController(
     sendChanged(selectionEvent(session));
   }
 
-  /** The findings `archcanvas validate --json` prints for `files`, the copy the session just loaded or failed to, sent when they changed. */
+  /**
+   * The findings `archcanvas validate --json` prints for `files`, the copy the session just loaded or failed to,
+   * sent when they changed. A code or decision path outside `archcanvas/` is not checked for existence: the box
+   * holds only that folder, so it could never tell.
+   */
   async function sendIssues(files: HeldFiles): Promise<void> {
     const run = ++issuesRun;
     // A folder of the run's own: a copy handed while it runs replaces `mem`, never these files.
@@ -208,7 +212,7 @@ export function createContractController(
     fresh.replaceAll(files);
     const opener = createPinOpener(fresh, { fetch: NO_NETWORK, tokenFor: async () => undefined, mayDownload: false });
     try {
-      const { findings, summary } = await projectIssues(fresh, opener);
+      const { findings, summary } = await projectIssues(fresh, opener, { existsUnder: PROJECT_FOLDER });
       // Dropped once a newer copy's run has started: these findings are no longer what is shown.
       if (run === issuesRun) sendChanged({ type: 'issues', findings, summary });
     } catch (err) {

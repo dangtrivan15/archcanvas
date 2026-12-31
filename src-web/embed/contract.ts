@@ -56,6 +56,7 @@ export type ErrorCode = 'contract-version' | 'one-per-page' | 'mode-unsupported'
 export type ArchCanvasEvent =
   | { type: 'ready'; contractVersion: 1; version: string }
   | { type: 'error'; code: ErrorCode; message: string; fatal: boolean }
+  /** The findings of `archcanvas validate --json`, except that a code or decision path outside `archcanvas/` is not checked for existence: the box never holds those files. */
   | { type: 'issues'; findings: Finding[]; summary: Record<Severity, number> & { total: number } }
   /** 'orders:api'; 'main:web→main:gw' */
   | { type: 'selection'; nodes: string[]; edges: string[] }

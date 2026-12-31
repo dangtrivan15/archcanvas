@@ -56,12 +56,15 @@ async function pathFinding(
  * everything is `self`'s. A path is checked in the opened project's own folder,
  * and in an extending project only when `self` wrote it, entry by entry for
  * lists a patch appended to. Findings carry the canvas file; `validateProject`
- * maps it to the file to fix.
+ * maps it to the file to fix. With `existsUnder`, only a path inside that folder is
+ * asked of the file system: one outside it is taken as present, since the file
+ * system was never given it. A path outside the root is reported either way.
  */
 export async function checkIntegrity(
   view: ResolvedView,
   index: ProjectIndex,
   tree: ZoneTree,
+  existsUnder?: string,
 ): Promise<ValidationFinding[]> {
   const findings: ValidationFinding[] = [];
   const extending = view.chain.length > 1;
@@ -82,6 +85,7 @@ export async function checkIntegrity(
   ): Promise<void> {
     if (extending && owner !== view.self) return;
     const f = await pathFinding(path, kind, missingRule, loc, async (n) => {
+      if (existsUnder !== undefined && n !== existsUnder && !n.startsWith(`${existsUnder}/`)) return true;
       try {
         return await own.fs.exists(n);
       } catch (err) {

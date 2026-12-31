@@ -163,6 +163,12 @@ export async function validateProject(
      * every other check, since they read files too. The app's file system can't see links.
      */
     skippedLinks?: () => readonly string[];
+    /**
+     * The folder the project's file system holds files for, as a path from its root. A code or
+     * decision path outside it is not checked for existence, because the file system was never
+     * given it. Without it every path is checked.
+     */
+    existsUnder?: string;
   },
 ): Promise<ProjectValidation> {
   const { view, index } = model;
@@ -270,7 +276,7 @@ export async function validateProject(
   }
 
   // 4. Integrity, already scoped to what self touched.
-  all.push(...(await checkIntegrity(view, index, model.tree)));
+  all.push(...(await checkIntegrity(view, index, model.tree, opts.existsUnder)));
 
   // 5. replace-incompatible (spec rule 3).
   all.push(...replaceIncompatible(model, opts.registry));
