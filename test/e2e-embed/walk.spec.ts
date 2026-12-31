@@ -142,7 +142,7 @@ test('(f) v3 against v2 lists the removed orders subsystem as one step, and its 
 
 test('(g) a step that leaves the root saves its view: going back by the breadcrumb restores it, not a fresh fit', async ({ page }) => {
   await openDemo(page, 'files=v2&baseline=v1&notes=walk');
-  await settledTransform(page);
+  const opened = await settledTransform(page);
   // The root panned away from its opening fit: a fresh fit on the way back would not land here.
   await box(page).getByRole('button', { name: /^Pan/ }).click();
   const pane = (await canvas(page).locator('.react-flow__pane').boundingBox())!;
@@ -152,6 +152,8 @@ test('(g) a step that leaves the root saves its view: going back by the breadcru
   await page.mouse.move(from.x - 150, from.y - 90, { steps: 8 });
   await page.mouse.up();
   const left = await settledTransform(page);
+  // Had the drag not panned, the fresh fit the root gets without the saved view would pass for it.
+  expect(left).not.toBe(opened);
 
   await box(page).getByRole('button', { name: NEXT }).click();
   await expect(breadcrumb(page)).toContainText('Orders');
