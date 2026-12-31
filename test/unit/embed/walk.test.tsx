@@ -16,6 +16,7 @@ vi.mock('@/session', async (importOriginal) => {
 import { ArchCanvas, type ArchCanvasEvent, type ChangeNote, type ProjectFile } from '@/embed';
 import { createSession, type Session } from '@/session';
 import { useUiStore } from '@/store/uiStore';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 
 /** The walk in the real box, behind its shadow root: what a step moves, what it scrolls, and what it warns of. */
 
@@ -118,18 +119,65 @@ describe('a walk step that opens another canvas', () => {
     expect(moves).toEqual([`fitView nodes=api padding=${WALK_PADDING}`]);
   }, 15_000);
 
-  it("is taken once: the canvas opened next arrives with its own fit, as without a walk", async () => {
+  it("is taken once: the canvas opened next arrives as without a walk, restoring the view the step left it with", async () => {
     const { row, session } = await mount(AFTER, NOTES);
     await afterOpeningFit();
     act(() => row('New API').click());
     await waitFor(() => expect(moves).toEqual([`fitView nodes=api padding=${WALK_PADDING}`]), { timeout: 5000 });
+    const left = session.navigation.getState().savedViewports[ROOT_CANVAS_KEY];
+    expect(left).toBeDefined();
     moves.length = 0;
 
     act(() => session.navigation.getState().goToRoot());
     await waitFor(() => expect(moves.length).toBeGreaterThan(0), { timeout: 5000 });
     await wait(800);
 
-    expect(moves).toEqual(['fitView nodes=ALL padding=0.1']);
+    expect(moves).toEqual([`setViewport ${JSON.stringify(left)}`]);
+  }, 15_000);
+});
+
+/** The breadcrumb's button for `name`, inside the box's shadow root. */
+const crumb = (host: HTMLElement, name: string) =>
+  [...host.shadowRoot!.querySelectorAll<HTMLElement>('[data-testid="breadcrumb"] button')].find((b) => b.textContent === name)!;
+
+describe('a walk step that leaves a canvas', () => {
+  it('saves the view that canvas had, as a dive does: going back by its breadcrumb restores it', async () => {
+    const { host, row, session } = await mount(AFTER, NOTES);
+    await afterOpeningFit();
+    const left = { x: 12, y: 34, zoom: 1.25 };
+    act(() => void session.view.reactFlow!.setViewport(left));
+
+    act(() => row('New API').click());
+    await waitFor(() => expect(moves).toContain(`fitView nodes=api padding=${WALK_PADDING}`), { timeout: 5000 });
+    expect(session.navigation.getState().savedViewports[ROOT_CANVAS_KEY]).toEqual(left);
+    // Past the step's hold on navigation, which ignores a breadcrumb jump as a dive's does.
+    await wait(400);
+    moves.length = 0;
+
+    act(() => crumb(host, 'Root').click());
+    await waitFor(() => expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY), { timeout: 5000 });
+    // Past the root's arrival fit, which restores the view saved for it.
+    await wait(800);
+
+    expect(moves.at(-1)).toBe(`setViewport ${JSON.stringify(left)}`);
+  }, 15_000);
+
+  it("chosen during a breadcrumb jump, waits for that jump, then opens its own canvas and ends on its element's fit", async () => {
+    const { host, row, session } = await mount(AFTER, NOTES);
+    await afterOpeningFit();
+    act(() => session.navigation.getState().openPath(['orders']));
+    await wait(800);
+    moves.length = 0;
+
+    // The jump zooms out of `orders` before it switches to the root; the step, on `orders`, comes during that zoom.
+    act(() => crumb(host, 'Root').click());
+    act(() => row('New API').click());
+    const STEP_FIT = `fitView nodes=api padding=${WALK_PADDING}`;
+    await waitFor(() => expect(moves).toContain(STEP_FIT), { timeout: 5000 });
+    await wait(800);
+
+    expect(session.navigation.getState().currentCanvasId).toBe('orders');
+    expect(moves.at(-1)).toBe(STEP_FIT);
   }, 15_000);
 });
 

@@ -3,6 +3,7 @@ import type { Session, ViewFocus } from '@/session';
 import type { DiffStep } from '@/core/diff/steps';
 import { edgeRefKey } from '@/core/graph/engine';
 import { viewportDuration } from '@/lib/motion';
+import { revealInTurn } from '@/lib/canvasChange';
 
 /** The React Flow id of a removed edge's ghost (mapRemovedEdges). */
 const ghostEdgeId = (key: string) => `diff-removed-${key}`;
@@ -29,10 +30,23 @@ export interface RevealInset {
  * which runs once the canvas is measured and would otherwise frame the whole canvas over this one: the
  * step is left on `session.view` for it. A step on the canvas framed is centred now, and left there
  * too, for a fit still to come there (one re-armed by the project's own types arriving).
+ *
+ * A step on another canvas takes the canvas-change lock as a dive does: it saves the view it leaves,
+ * so a return there restores it, and waits while a dive, a breadcrumb jump or another step holds it.
  */
 export function revealStep(session: Session, step: DiffStep, inset?: RevealInset): void {
+  const move = () => {
+    const nav = session.navigation.getState();
+    return nav.currentCanvasId === step.canvasId ? null : () => nav.openPath(step.path);
+  };
+  revealInTurn(session, move, () => showStep(session, step, inset));
+}
+
+function showStep(session: Session, step: DiffStep, inset: RevealInset | undefined): void {
   const nav = session.navigation.getState();
   const openIds = nav.breadcrumb.slice(1).map((entry) => entry.canvasId);
+  // The step's canvas shown by another path (a reveal's short breadcrumb): the canvas stays, and only the breadcrumb
+  // becomes the step's, so no view is saved and the lock is not taken.
   if (!sameIds(openIds, step.path)) nav.openPath(step.path);
   const arriving = session.view.framedCanvasId !== step.canvasId;
 

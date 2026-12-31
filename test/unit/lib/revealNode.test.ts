@@ -18,6 +18,8 @@ let fitView: ReturnType<typeof vi.fn>;
 let getNode: ReturnType<typeof vi.fn>;
 let command: Mock<(command: CanvasCommand) => void>;
 const NODE_FIT = (id: string) => ({ nodes: [{ id }], duration: expect.any(Number), padding: 0.3 });
+/** The view on screen when a reveal leaves the canvas shown. */
+const SHOWN = { x: 5, y: 6, zoom: 0.8 };
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -26,7 +28,7 @@ beforeEach(async () => {
   fitView = vi.fn();
   // React Flow has every node of both canvases, unless a test says otherwise.
   getNode = vi.fn((id: string) => ({ id }));
-  session.view.reactFlow = { fitView, getNode } as never;
+  session.view.reactFlow = { fitView, getNode, getViewport: () => SHOWN } as never;
   // The root is on screen and its arrival fit has run, as the canvas leaves it.
   session.view.framedCanvasId = ROOT_CANVAS_KEY;
   command = vi.fn<(command: CanvasCommand) => void>();
@@ -110,6 +112,35 @@ describe('revealNode', () => {
     expect(fitView).toHaveBeenCalledWith(NODE_FIT('x'));
   });
 
+  it('on another canvas: saves the view of the canvas left, so a return there restores it', () => {
+    revealNode(session, 'a', 'y');
+    expect(session.navigation.getState().savedViewports[ROOT_CANVAS_KEY]).toEqual(SHOWN);
+  });
+
+  it('on another canvas, while that canvas is still to be framed: saves nothing, as there is no view of it yet', () => {
+    session.view.framedCanvasId = null;
+    revealNode(session, 'a', 'y');
+    expect(session.navigation.getState().savedViewports).toEqual({});
+  });
+
+  it("a reveal on another canvas while an earlier reveal's canvas change is in flight waits for it, and only the latest waiting runs", () => {
+    revealNode(session, 'a', 'y');
+    // The canvas has arrived, as it does long before the move's hold ends.
+    session.view.framedCanvasId = 'a';
+    revealNode(session, ROOT_CANVAS_KEY, 'x');
+    revealCanvas(session, ROOT_CANVAS_KEY);
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['y']);
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+    // Only the canvas reveal ran: nothing is selected on the root, and its whole-canvas fit waits for the root's arrival.
+    expect(session.canvas.getState().selectedNodeIds.size).toBe(0);
+    expect(session.navigation.getState().savedViewports.a).toEqual(SHOWN);
+    session.view.focus!.fit();
+    expect(command).toHaveBeenCalledWith({ type: 'fit-view' });
+    expect(fitView).not.toHaveBeenCalled();
+  });
 });
 
 describe('revealCanvas', () => {

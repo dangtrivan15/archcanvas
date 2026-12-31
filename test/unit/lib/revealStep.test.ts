@@ -17,8 +17,9 @@ const project = {
     id: 'a',
     type: 'compute/service',
     displayName: 'Alpha',
-    nodes: [{ id: 'y', type: 'data/database' }, { id: 'z', type: 'data/database' }],
+    nodes: [{ id: 'y', type: 'data/database' }, { id: 'z', type: 'data/database' }, { id: 'b', ref: 'b.yaml' }],
   },
+  'archcanvas/b.yaml': { id: 'b', type: 'compute/service', nodes: [{ id: 'q', type: 'data/database' }] },
 };
 
 const edge: Edge = { from: { node: 'y' }, to: { node: 'z' } };
@@ -33,6 +34,8 @@ let session: Session;
 let fitView: ReturnType<typeof vi.fn>;
 let getEdge: ReturnType<typeof vi.fn>;
 const FIT = { duration: expect.any(Number), padding: 0.3 };
+/** The view on screen when a step leaves the canvas shown. */
+const SHOWN = { x: 5, y: 6, zoom: 0.8 };
 
 /** Runs the fit the step left for its canvas's arrival, as the canvas does once that canvas is measured. */
 function arrive(canvasId: string): void {
@@ -55,7 +58,7 @@ beforeEach(async () => {
   await openInSession(session, project);
   fitView = vi.fn();
   getEdge = vi.fn((id: string) => (id === edgeRefKey(edge) || id === `diff-removed-${edgeRefKey(edge)}` ? { source: 'y', target: 'z' } : undefined));
-  session.view.reactFlow = { fitView, getEdge } as never;
+  session.view.reactFlow = { fitView, getEdge, getViewport: () => SHOWN } as never;
   session.view.framedCanvasId = ROOT_CANVAS_KEY;
 });
 afterEach(() => vi.useRealTimers());
@@ -109,6 +112,39 @@ describe('revealStep', () => {
     arrive('a');
     expect(fitView).toHaveBeenCalledTimes(1);
     expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'z' }], ...FIT });
+  });
+
+  it('a step that leaves a canvas saves the view it had, so a return there restores it, as after a dive', () => {
+    revealStep(session, nodeStep());
+    expect(session.navigation.getState().savedViewports[ROOT_CANVAS_KEY]).toEqual(SHOWN);
+  });
+
+  it("a step on the canvas shown that only gives it its full breadcrumb is no canvas change: it saves nothing and holds nothing up", () => {
+    // `b` shown from a reveal's short breadcrumb (root, b), which the step's full path replaces.
+    session.navigation.getState().navigateTo('b');
+    session.view.framedCanvasId = 'b';
+    revealStep(session, nodeStep({ canvasId: 'b', path: ['a', 'b'], nodeId: 'q' }));
+    expect(session.navigation.getState().breadcrumb.map((e) => e.canvasId)).toEqual([ROOT_CANVAS_KEY, 'a', 'b']);
+    expect(session.navigation.getState().savedViewports).toEqual({});
+
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+  });
+
+  it('a step to another canvas while a canvas change is in flight waits for it, and of several waiting only the latest runs', () => {
+    revealStep(session, nodeStep());
+    session.view.framedCanvasId = 'a';
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    // Back on `a`: it stays on the canvas the navigation names, but a step waits ahead of it.
+    revealStep(session, nodeStep({ nodeId: 'z' }));
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['y']);
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['z']);
+    expect(fitView).toHaveBeenCalledTimes(1);
+    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'z' }], ...FIT });
   });
 
   it('opens the root for a step with an empty path', () => {

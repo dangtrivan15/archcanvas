@@ -1,32 +1,18 @@
 import { useReactFlow } from '@xyflow/react';
 import { useSession } from '@/session';
 import { viewOf } from '@/store/combinedCanvas';
-import { prefersReducedMotion, viewportDuration } from '@/lib/motion';
+import { prefersReducedMotion } from '@/lib/motion';
+import { finishCanvasChange, NAV_TWEEN_MS, navTweenMs, startCanvasChange } from '@/lib/canvasChange';
 import { DEFAULT_VIEWPORT, resolveArrivalAction } from '../autoFitAction';
 
-/** Length of each viewport tween: the zoom away from the canvas being left, and the restore on arrival. */
-const NAV_TWEEN_MS = 300;
-
-/** The tween length right now: 0 under reduced motion (rule R6), so the restore and the lock's wait are instant. */
-const navTweenMs = () => viewportDuration(NAV_TWEEN_MS);
-
 /**
- * One navigation at a time, shared by every component that navigates (the canvas and the breadcrumb).
- * A navigation saves the viewport it leaves; one started while a tween is still moving the viewport
- * would save a half-zoomed frame, so it is ignored until the arrival tween has finished.
- * Released by timers, not by xyflow's promises: an interrupted tween never resolves its promise.
+ * The canvas's and the breadcrumb's navigation. Each takes the session's one canvas-change lock (lib/canvasChange),
+ * which a walk step and a reveal share: it saves the view it leaves, and a navigation started while another holds the
+ * lock is ignored.
  */
-let navigationInFlight = false;
-
 export function useCanvasNavigation() {
   const reactFlow = useReactFlow();
   const session = useSession();
-
-  const saveCurrentViewport = () => {
-    const canvasId = session.navigation.getState().currentCanvasId;
-    const viewport = reactFlow.getViewport();
-    session.navigation.getState().saveViewport(canvasId, viewport);
-  };
 
   const restoreOrFitView = () => {
     const canvasId = session.navigation.getState().currentCanvasId;
@@ -41,20 +27,16 @@ export function useCanvasNavigation() {
     else reactFlow.fitView({ duration });
   };
 
-  /** Saves the view, runs `leave` for `leaveMs`, switches canvas, then restores; ignored while another runs. */
+  /** Saves the view, runs `leave` for `leaveMs`, switches canvas, then restores; ignored while another holds the lock. */
   const navigate = (leave: (() => void) | null, leaveMs: number, switchCanvas: () => void) => {
-    if (navigationInFlight) return;
-    navigationInFlight = true;
-    saveCurrentViewport();
+    if (!startCanvasChange(session, () => reactFlow.getViewport())) return;
     // Reduced motion (R6): no transitional zoom, and no wait for one.
     const reduced = prefersReducedMotion();
     if (!reduced) leave?.();
     setTimeout(() => {
       switchCanvas();
       restoreOrFitView();
-      setTimeout(() => {
-        navigationInFlight = false;
-      }, navTweenMs());
+      finishCanvasChange(session, navTweenMs());
     }, reduced ? 0 : leaveMs);
   };
 
