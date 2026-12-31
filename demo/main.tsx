@@ -3,7 +3,7 @@
 // demo's, for the embed E2E suite; the package sets no globals.
 //
 // Query flags: ?neutral=1 (none of the host's CSS), ?mode=edit, ?theme=dark, ?files=v1|v2|v3|ext-a|ext-b|ext-a-broken (default v1),
-// ?baseline=<one of the same>, ?notes=walk (the walk's order and why lines for v2 against v1), ?box=0 (no box at all: the control for what the box adds to the page), ?in-modal=1 (the
+// ?baseline=<one of the same>, ?notes=walk (the walk's order and why lines for v2 against v1), ?box=0 (no box at all: the control for what the box adds to the page), ?box-height=<px> (default 640), ?in-modal=1 (the
 // box inside a host modal that closes on Escape), ?in-modal=native (the box inside a host <dialog> opened with
 // showModal(), which the browser closes on Escape), ?in-modal=radix (the box inside a real Radix Dialog of the host's
 // own, from the host's `radix-ui`: a separate module instance from the package's, which bundles its own. It is the
@@ -242,7 +242,7 @@ function HostPage() {
       <HostModal open={modalOpen}>
         <div
           id="box"
-          style={{ height: 640 }}
+          style={{ height: Number(query.get('box-height')) || 640 }}
           onClick={() => demo.hostReact.clicks++}
           onKeyDown={(e) => demo.hostReact.keys.push(e.key)}
         >

@@ -169,7 +169,9 @@ test.describe('in a box 400 px wide', () => {
   test.use({ viewport: { width: 416, height: 1200 } });
 
   test('(h) the list is one bar under the breadcrumb, and a step is centred in the canvas below it with the details panel closed', async ({ page }) => {
-    await openDemo(page, 'files=v2&baseline=v1&notes=walk');
+    // A box short enough that a step centred in the whole pane would sit under the bar: only the fit's top inset
+    // keeps it below.
+    await openDemo(page, 'files=v2&baseline=v1&notes=walk&box-height=400');
     await settledTransform(page);
     const bar = box(page).getByTestId('change-bar');
     const details = box(page).getByTestId('details-overlay');
@@ -188,7 +190,11 @@ test.describe('in a box 400 px wide', () => {
       const pane = (await canvas(page).locator('.react-flow__pane').boundingBox())!;
       const below = (await bar.boundingBox())!;
       const node = (await flowNode(page, 'events').boundingBox())!;
-      expect(node.y).toBeGreaterThanOrEqual(below.y + below.height);
+      // The fit's top inset: the bar's bottom edge and its 15 px gap (ChangeList FIT_GAP_PX), within a pixel or two.
+      const clear = below.y + below.height + 15;
+      // Centred in the whole pane, the node would start above that line: the case is one the inset decides.
+      expect(pane.y + pane.height / 2 - node.height / 2).toBeLessThan(clear - 5);
+      expect(node.y).toBeGreaterThanOrEqual(clear - 2);
       expect(node.y + node.height).toBeLessThanOrEqual(pane.y + pane.height);
       expect(node.x).toBeGreaterThanOrEqual(pane.x);
       expect(node.x + node.width).toBeLessThanOrEqual(pane.x + pane.width);
