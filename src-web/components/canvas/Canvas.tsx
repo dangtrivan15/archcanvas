@@ -97,6 +97,10 @@ function clearViewFocus(view: SessionView): void {
   view.focus = null;
 }
 
+function setFramedCanvas(view: SessionView, canvasId: string | null): void {
+  view.framedCanvasId = canvasId;
+}
+
 const idsWhere = (nodes: RFNode<CanvasNodeData>[], test: (n: RFNode<CanvasNodeData>) => boolean): ReadonlySet<string> =>
   new Set(nodes.filter(test).map((n) => n.id));
 const isFrameNode = (n: RFNode<CanvasNodeData>) => n.type === FRAME_NODE_TYPE;
@@ -306,11 +310,31 @@ export function Canvas() {
   // the canvas carries `data-fit-pending`: holding still is not the final view yet. Tests that read
   // the view wait for it to go (waitForViewportToSettle).
   const pendingFitRef = useRef<PendingFit | null>(null);
+  // What `data-fit-pending` says, kept where the code can read it: from when an arrival fit is set until it has run
+  // with none other waiting. Still true in the frame between a fit taken from `pendingFitRef` and its run.
+  const fitMarkedRef = useRef(false);
+  // The canvas the arrival code last ran for (the canvasId effect below): the canvas React Flow shows.
+  const arrivedCanvasRef = useRef<string | null>(null);
+  // Whether the fit effect has decided what the canvas shown gets since it arrived or its fit was re-armed: until
+  // then it waits for nodes to be placed or for a base, and a fit is still to come.
+  const fitDecidedRef = useRef(false);
+  /**
+   * Publishes the canvas shown as framed once its arrival fit has been decided and no fit is marked as waiting, and
+   * as not framed otherwise (session.view.framedCanvasId). A reveal on a canvas not framed leaves its target for the
+   * fit to come; one made at once would be framed over by it.
+   */
+  const publishFramed = useCallback(() => {
+    const framed = fitDecidedRef.current && !fitMarkedRef.current ? arrivedCanvasRef.current : null;
+    setFramedCanvas(session.view, framed);
+  }, [session]);
   // The project's own types arrived after this canvas was framed: the fit effect frames it again
-  // once the nodes have been measured with them.
+  // once the nodes have been measured with them, and until then the canvas is not framed. The types
+  // come with a new registry, which maps every node again, so the fit effect always runs after this.
   const rearmFit = useCallback(() => {
     hasFittedRef.current = false;
-  }, []);
+    fitDecidedRef.current = false;
+    publishFramed();
+  }, [publishFramed]);
   const { onMoveStart: noteMoveStart, touched: viewportTouched } = useLateTypesRefit(rearmFit);
 
   /**
@@ -331,6 +355,15 @@ export function Canvas() {
       reactFlow.fitView({ duration: viewportDuration(300), padding: 0.1 });
     }
   }, [reactFlow, session]);
+
+  /** Runs an arrival fit that was due a frame ago, and drops the pending mark once no other fit waits. */
+  const finishArrivalFit = useCallback((pending: PendingFit) => {
+    runArrivalFit(pending);
+    if (pendingFitRef.current) return;
+    fitMarkedRef.current = false;
+    canvasRootRef.current?.removeAttribute('data-fit-pending');
+    publishFramed();
+  }, [runArrivalFit, publishFramed]);
 
   const onNodesChange = useCallback((changes: NodeChange<RFNode<CanvasNodeData>>[]) => {
     // Worked out here, not in the updater: the drag end below clears the ref before React runs it.
@@ -369,10 +402,7 @@ export function Canvas() {
       // One frame later: in a frame where the canvas itself also resized (a banner above it
       // left), ReactFlow learns the nodes' sizes before the canvas's, and the fit must use
       // the canvas's final size.
-      requestAnimationFrame(() => {
-        runArrivalFit(pending);
-        if (!pendingFitRef.current) canvasRootRef.current?.removeAttribute('data-fit-pending');
-      });
+      requestAnimationFrame(() => finishArrivalFit(pending));
     }
 
     // A drag is written only when it ends; a multi-node drag ends with one change per node, written
@@ -388,7 +418,7 @@ export function Canvas() {
       // Frame members are held and written where they followed to, not only the dragged nodes.
       void finishDrop(canvasId, drops, along ? new Map([...along, ...drops]) : drops);
     }
-  }, [runArrivalFit, finishDrop, session]);
+  }, [finishArrivalFit, finishDrop, session]);
 
   // ---------------------------------------------------------------------------
   // Selection sync: ReactFlow → Zustand.
@@ -477,8 +507,11 @@ export function Canvas() {
     const saved = nav.getSavedViewport(nav.currentCanvasId);
     if (shouldRefitForCombined(prev, baseStatus, saved)) {
       // The combined canvas has arrived over the fallback view the first fit framed. One the base
-      // left empty counts as mounted empty: its first node added must not fit.
+      // left empty counts as mounted empty: its first node added must not fit. Not framed until
+      // that fit is decided, which may wait for the combined canvas's nodes to be placed.
       hasFittedRef.current = false;
+      fitDecidedRef.current = false;
+      publishFramed();
       mountedWithNodesRef.current = (viewOf(session, session.navigation.getState().currentCanvasId)?.nodes?.length ?? 0) > 0;
       countedOnlyForBaseRef.current = false;
       return;
@@ -489,7 +522,7 @@ export function Canvas() {
       baseStatus,
     );
     if (baseStatus !== 'idle' && baseStatus !== 'loading') countedOnlyForBaseRef.current = false;
-  }, [baseStatus, session]);
+  }, [baseStatus, publishFramed, session]);
 
   // Entering or leaving a subsystem is a new canvas to frame. The navigation's own fit runs before the
   // frames exist, so this one, which waits for them to be measured, sets the final view.
@@ -499,8 +532,13 @@ export function Canvas() {
   // A target waiting on the view for another canvas is dropped here, on every arrival, before the fit
   // effect waits for this canvas's nodes to be placed: that canvas was left before it arrived, and a
   // return to it must get its own fit or saved view.
+  // The canvas entered is not framed until the fit effect has decided its arrival and that fit has run;
+  // with no canvas mounted, none is.
   useEffect(() => {
     hasFittedRef.current = false;
+    arrivedCanvasRef.current = canvasId;
+    fitDecidedRef.current = false;
+    publishFramed();
     if (session.view.focus && session.view.focus.canvasId !== canvasId) clearViewFocus(session.view);
     const count = viewOf(session, canvasId)?.nodes?.length ?? 0;
     mountedWithNodesRef.current = mountedWithContent(
@@ -509,7 +547,8 @@ export function Canvas() {
       session.base.getState().status,
     );
     countedOnlyForBaseRef.current = mountedWithNodesRef.current && count === 0;
-  }, [canvasId, session]);
+    return () => setFramedCanvas(session.view, null);
+  }, [canvasId, publishFramed, session]);
 
   useEffect(() => {
     const canvasId = session.navigation.getState().currentCanvasId;
@@ -537,8 +576,13 @@ export function Canvas() {
       // Store the pending action — it will be executed when onNodesChange
       // reports 'dimensions' events (confirming real DOM measurements).
       pendingFitRef.current = { ...action, canvasId };
+      fitMarkedRef.current = true;
       canvasRootRef.current?.setAttribute('data-fit-pending', '');
     }
+    // The arrival is decided: a fit now waits, and the canvas is framed once it has run, or there is nothing
+    // to frame (a skip), and the canvas is framed as it is.
+    fitDecidedRef.current = true;
+    publishFramed();
     // A fit still waiting re-arms the timer: frames are laid out in a later store
     // update than the one that set the fit, which cleared the first timer.
     if (!pendingFitRef.current) return;
@@ -550,14 +594,11 @@ export function Canvas() {
       if (!pending) return;
       pendingFitRef.current = null;
       // One frame later, as in onNodesChange: the canvas's own size must be current.
-      requestAnimationFrame(() => {
-        runArrivalFit(pending);
-        if (!pendingFitRef.current) canvasRootRef.current?.removeAttribute('data-fit-pending');
-      });
+      requestAnimationFrame(() => finishArrivalFit(pending));
     }, 500);
 
     return () => clearTimeout(safetyTimer);
-  }, [storeNodes, runArrivalFit, placementPending, baseWaiting, autoPlacedCount, session]);
+  }, [storeNodes, finishArrivalFit, publishFramed, placementPending, baseWaiting, autoPlacedCount, session]);
 
   // ReactFlow holds a fit until a node has been measured: one asked for on an empty canvas would
   // run on the first node added and frame it at 2x. With nothing to frame, a fit does nothing.

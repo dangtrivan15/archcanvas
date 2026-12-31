@@ -101,6 +101,14 @@ export interface SessionView {
    * or its saved view and takes it; an arrival on any other canvas drops it.
    */
   focus: ViewFocus | null;
+  /**
+   * The canvas the view is framed for: the canvas React Flow shows, once its arrival fit has run or has found
+   * nothing to frame. Null while no canvas is mounted, and from the render that shows a canvas (or re-arms its fit)
+   * until that fit has run. The navigation store can name another canvas before React has drawn it, so this, not
+   * the store, says what the view on screen is of. A target for any canvas but this one is left in `focus` for that
+   * canvas's arrival fit, and only this canvas's view is saved as a navigation leaves it.
+   */
+  framedCanvasId: string | null;
 }
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
@@ -140,7 +148,7 @@ let lastId = 0;
 export function createSession(): Session {
   const stops: Array<{ stop: () => void }> = [];
   let disposed = false;
-  const view: SessionView = { reactFlow: null, canvasElement: null, command: null, focus: null };
+  const view: SessionView = { reactFlow: null, canvasElement: null, command: null, focus: null, framedCanvasId: null };
 
   const session = {
     id: `session-${++lastId}`,
@@ -190,6 +198,7 @@ export function createSession(): Session {
     view.canvasElement = null;
     view.command = null;
     view.focus = null;
+    view.framedCanvasId = null;
   });
 
   for (const key of Object.keys(builders) as Array<keyof SessionStores>) {

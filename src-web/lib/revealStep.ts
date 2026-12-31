@@ -24,15 +24,17 @@ export interface RevealInset {
  * so it is marked through `walkFocus` instead (and ghosts are shown if they were hidden). An `inset`
  * keeps the element out from under what covers the canvas's left edge.
  *
- * A step on another canvas is centred by that canvas's own arrival fit, which runs once the canvas is
- * measured and would otherwise frame the whole canvas over this one: the step is left on `session.view`
- * for it. A step on the canvas shown is centred now, and left there too, for an arrival fit still to run.
+ * A step on a canvas the view has not been framed for (session.view.framedCanvasId: the canvas just
+ * opened, or the one shown while its own fit is still to run) is centred by that canvas's arrival fit,
+ * which runs once the canvas is measured and would otherwise frame the whole canvas over this one: the
+ * step is left on `session.view` for it. A step on the canvas framed is centred now, and left there
+ * too, for a fit still to come there (one re-armed by the project's own types arriving).
  */
 export function revealStep(session: Session, step: DiffStep, inset?: RevealInset): void {
   const nav = session.navigation.getState();
-  const arriving = nav.currentCanvasId !== step.canvasId;
   const openIds = nav.breadcrumb.slice(1).map((entry) => entry.canvasId);
   if (!sameIds(openIds, step.path)) nav.openPath(step.path);
+  const arriving = session.view.framedCanvasId !== step.canvasId;
 
   const canvas = session.canvas.getState();
   const diff = session.diff.getState();

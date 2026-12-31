@@ -10,7 +10,7 @@ const project = {
     project: { name: 'Test' },
     nodes: [{ id: 'a', ref: 'a.yaml' }, { id: 'x', type: 'data/database' }],
   },
-  'archcanvas/a.yaml': { id: 'a', type: 'compute/service', nodes: [{ id: 'y', type: 'data/database' }] },
+  'archcanvas/a.yaml': { id: 'a', type: 'compute/service', nodes: [{ id: 'y', type: 'data/database' }, { id: 'w', type: 'data/database' }] },
 };
 
 let session: Session;
@@ -27,6 +27,8 @@ beforeEach(async () => {
   // React Flow has every node of both canvases, unless a test says otherwise.
   getNode = vi.fn((id: string) => ({ id }));
   session.view.reactFlow = { fitView, getNode } as never;
+  // The root is on screen and its arrival fit has run, as the canvas leaves it.
+  session.view.framedCanvasId = ROOT_CANVAS_KEY;
   command = vi.fn<(command: CanvasCommand) => void>();
   registerCanvasCommands(session.view, command);
 });
@@ -85,6 +87,29 @@ describe('revealNode', () => {
     expect(fitView).toHaveBeenCalledTimes(2);
     expect(fitView).toHaveBeenLastCalledWith(NODE_FIT('x'));
   });
+
+  it("two reveals on another canvas in one tick: the second's target waits for that canvas's arrival too, and nothing is fitted on the canvas still shown", () => {
+    revealNode(session, 'a', 'y');
+    revealNode(session, 'a', 'w');
+
+    expect(fitView).not.toHaveBeenCalled();
+    expect(command).not.toHaveBeenCalled();
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['w']);
+    session.view.focus!.fit();
+    expect(fitView).toHaveBeenCalledTimes(1);
+    expect(fitView).toHaveBeenCalledWith(NODE_FIT('w'));
+  });
+
+  it("on the canvas shown before its arrival fit has run: leaves the fit to that arrival, which would frame the whole canvas over one made now", () => {
+    session.view.framedCanvasId = null;
+    revealNode(session, ROOT_CANVAS_KEY, 'x');
+
+    expect(fitView).not.toHaveBeenCalled();
+    expect(session.view.focus?.canvasId).toBe(ROOT_CANVAS_KEY);
+    session.view.focus!.fit();
+    expect(fitView).toHaveBeenCalledWith(NODE_FIT('x'));
+  });
+
 });
 
 describe('revealCanvas', () => {

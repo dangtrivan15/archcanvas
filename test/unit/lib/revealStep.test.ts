@@ -43,6 +43,12 @@ function arrive(canvasId: string): void {
   focus!.fit();
 }
 
+/** The canvas at the end of `path` is on screen and its arrival fit has run, as the canvas leaves it. */
+function showing(path: string[]): void {
+  session.navigation.getState().openPath(path);
+  session.view.framedCanvasId = path.at(-1) ?? ROOT_CANVAS_KEY;
+}
+
 beforeEach(async () => {
   vi.useFakeTimers();
   session = createTestSession();
@@ -50,6 +56,7 @@ beforeEach(async () => {
   fitView = vi.fn();
   getEdge = vi.fn((id: string) => (id === edgeRefKey(edge) || id === `diff-removed-${edgeRefKey(edge)}` ? { source: 'y', target: 'z' } : undefined));
   session.view.reactFlow = { fitView, getEdge } as never;
+  session.view.framedCanvasId = ROOT_CANVAS_KEY;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -70,29 +77,42 @@ describe('revealStep', () => {
   });
 
   it('fits at once when the canvas is already open', () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     revealStep(session, nodeStep());
     expect(fitView).toHaveBeenCalledTimes(1);
     expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }], ...FIT });
   });
 
-  it('leaves its focus for an arrival fit of the shown canvas still to run, which frames it again', () => {
-    session.navigation.getState().openPath(['a']);
+  it('leaves its focus on the canvas shown for an arrival fit still to come there (a re-armed one), which frames it again', () => {
+    showing(['a']);
     revealStep(session, nodeStep());
     arrive('a');
     expect(fitView).toHaveBeenCalledTimes(2);
     expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'y' }], ...FIT });
   });
 
-  it('the latest step wins: a second step before the canvas arrives replaces the focus its arrival frames', () => {
+  it("on the canvas shown before its arrival fit has run: fits nothing now, and leaves the step to that arrival", () => {
+    showing(['a']);
+    session.view.framedCanvasId = null;
+    revealStep(session, nodeStep());
+    vi.runAllTimers();
+    expect(fitView).not.toHaveBeenCalled();
+    arrive('a');
+    expect(fitView).toHaveBeenCalledTimes(1);
+    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }], ...FIT });
+  });
+
+  it('the latest step wins: a second step in the same tick, before the canvas arrives, replaces the focus its arrival frames and fits nothing now', () => {
     revealStep(session, nodeStep());
     revealStep(session, nodeStep({ nodeId: 'z' }));
+    expect(fitView).not.toHaveBeenCalled();
     arrive('a');
+    expect(fitView).toHaveBeenCalledTimes(1);
     expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'z' }], ...FIT });
   });
 
   it('opens the root for a step with an empty path', () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
     expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['x']);
@@ -137,7 +157,7 @@ describe('revealStep', () => {
   });
 
   it('fits a removed node after a tick when it turned the ghosts on', () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     session.diff.getState().setFilter({ showRemoved: false });
     revealStep(session, nodeStep({ nodeId: 'gone', status: 'removed' }));
     expect(fitView).not.toHaveBeenCalled();
@@ -147,7 +167,7 @@ describe('revealStep', () => {
   });
 
   it("a later step stops that tick's fit: a stale timer never moves the view", () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     session.diff.getState().setFilter({ showRemoved: false });
     revealStep(session, nodeStep({ nodeId: 'gone', status: 'removed' }));
     revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
@@ -159,7 +179,7 @@ describe('revealStep', () => {
   });
 
   it('keeps the element clear of a left inset: the fit pads that side by the inset, in px', () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     revealStep(session, nodeStep(), { left: 283 });
     expect(fitView).toHaveBeenCalledWith({
       nodes: [{ id: 'y' }],
