@@ -17,6 +17,7 @@ import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useUiStore } from '@/store/uiStore';
 import { RightPanelOverlay } from '@/components/layout/RightPanel';
 import { Canvas } from '@/components/canvas/Canvas';
+import { CanvasKey } from '@/components/canvas/CanvasKey';
 import { revealStep } from '@/lib/revealStep';
 import { edgeRefKey } from '@/core/graph/engine';
 import type { DiffStep } from '@/core/diff/steps';
@@ -150,6 +151,48 @@ describe('the details panel over the canvas', () => {
     close.addEventListener('keydown', (e) => e.preventDefault());
     fireEvent.keyDown(close, { key: 'Escape' });
     expect(overlay()).not.toBeNull();
+  });
+
+  describe('Escape from a field in it, with the Key open under it', () => {
+    /** A focusable element inside the open panel, with these attributes. */
+    const fieldInPanel = (tag: string, attributes: Record<string, string>) => {
+      const el = document.createElement(tag);
+      for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+      overlay()!.appendChild(el);
+      return el;
+    };
+    const pressEscape = (el: Element) => {
+      const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      act(() => {
+        el.dispatchEvent(e);
+      });
+      return e;
+    };
+    beforeEach(() => {
+      act(() => useUiStore.setState({ showCanvasKey: true }));
+      renderInSession(<CanvasKey />, session);
+      select('q');
+    });
+    afterEach(() => useUiStore.setState({ showCanvasKey: false }));
+
+    it('from a checkbox, which has no Escape of its own, closes the panel, the topmost layer, and then the Key', () => {
+      const checkbox = fieldInPanel('button', { role: 'checkbox' });
+      act(() => checkbox.focus());
+      expect(pressEscape(checkbox).defaultPrevented).toBe(true);
+      expect(overlay()).toBeNull();
+      expect(useUiStore.getState().showCanvasKey).toBe(true);
+      expect(document.activeElement).toBe(canvas);
+      pressEscape(canvas);
+      expect(useUiStore.getState().showCanvasKey).toBe(false);
+    });
+
+    it('typed in a text field, leaves the panel and the Key open', () => {
+      const field = fieldInPanel('input', { type: 'text' });
+      act(() => field.focus());
+      expect(pressEscape(field).defaultPrevented).toBe(false);
+      expect(overlay()).not.toBeNull();
+      expect(useUiStore.getState().showCanvasKey).toBe(true);
+    });
   });
 
   it('stays closed in focus mode when something is selected', () => {

@@ -17,7 +17,7 @@ import { EdgeDetailPanel } from '@/components/panels/EdgeDetailPanel';
 import { EntityPanel } from '@/components/panels/EntityPanel';
 import { ValidationPanel } from '@/components/panels/ValidationPanel';
 import { useSession, type SessionView } from '@/session';
-import { isFormControl } from '@/components/canvas/hooks/useCanvasKeyboard';
+import { usesEscape } from '@/guest';
 import { useFeatures } from '@/workbench/features';
 import { OVERLAY_SLIDE_EASING, OVERLAY_SLIDE_MS, overlayPassThroughMs } from '@/lib/overlayTiming';
 
@@ -103,8 +103,10 @@ function DetailsOverlay() {
       data-settling={settling || undefined}
       style={{ animationDuration: `${OVERLAY_SLIDE_MS}ms`, animationTimingFunction: OVERLAY_SLIDE_EASING }}
       onKeyDown={(e) => {
-        // An Escape a menu or a field in the panel took is theirs.
-        if (e.key !== 'Escape' || e.defaultPrevented || isFormControl(e.target as Element)) return;
+        // An Escape a menu in the panel took is theirs, and so is one typed in a field that uses it itself
+        // (usesEscape). From anything else in the panel, a checkbox among them, it closes the panel: the topmost layer,
+        // over the Key or the change list's sheet.
+        if (e.key !== 'Escape' || e.defaultPrevented || usesEscape(e.target as Element)) return;
         e.preventDefault();
         closeOverlay(view);
       }}
