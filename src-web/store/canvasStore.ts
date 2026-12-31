@@ -131,6 +131,10 @@ export interface CanvasStoreState {
   endJobDrag(): void;
 }
 
+/** The selection, as one key that changes only when what is selected does: `n:<node id>` and `e:<edge key>`, sorted. */
+export const selectionKeyOf = (s: Pick<CanvasStoreState, 'selectedNodeIds' | 'selectedEdgeKeys'>): string =>
+  [...[...s.selectedNodeIds].map((id) => `n:${id}`), ...[...s.selectedEdgeKeys].map((key) => `e:${key}`)].sort().join('\n');
+
 /** The selection, draft edge and highlights of one open project, and its canvas edit actions. */
 export function createCanvasStore(session: Session): StoreApi<CanvasStoreState> {
   let watching = false;

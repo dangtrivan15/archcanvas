@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { revealStep } from '@/lib/revealStep';
 import { edgeRefKey } from '@/core/graph/engine';
+import { selectionKeyOf } from '@/store/canvasStore';
 import type { DiffStep } from '@/core/diff/steps';
 import type { Edge } from '@/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -44,6 +45,11 @@ function arrive(canvasId: string): void {
   // The walk's own: the walk starting over drops it (diffStore).
   expect(focus?.walk).toBe(true);
   focus!.fit();
+}
+
+/** The canvas element's size, as the fit reads it. */
+function canvasOfSize(width: number, height: number): void {
+  session.view.canvasElement = { offsetWidth: width, offsetHeight: height } as HTMLElement;
 }
 
 /** The canvas at the end of `path` is on screen and its arrival fit has run, as the canvas leaves it. */
@@ -259,6 +265,75 @@ describe('revealStep', () => {
       duration: expect.any(Number),
       padding: { top: 0.3, right: 0.3, bottom: 0.3, left: '283px' },
     });
+  });
+
+  it('keeps the element clear of a top inset: the fit pads the top by the inset, in px', () => {
+    showing(['a']);
+    canvasOfSize(400, 600);
+    revealStep(session, nodeStep(), { top: 150 });
+    expect(fitView).toHaveBeenCalledWith({
+      nodes: [{ id: 'y' }],
+      duration: expect.any(Number),
+      padding: { top: '150px', right: 0.3, bottom: 0.3, left: 0.3 },
+    });
+  });
+
+  it('keeps an inset that leaves a third of the canvas beside it, and at least 120 px', () => {
+    showing(['a']);
+    canvasOfSize(900, 300);
+    revealStep(session, nodeStep(), { left: 600, top: 180 });
+    expect(fitView).toHaveBeenLastCalledWith(expect.objectContaining({ padding: { top: '180px', right: 0.3, bottom: 0.3, left: '600px' } }));
+  });
+
+  it('drops an inset that would leave too little canvas beside it, and centres the step in the whole canvas', () => {
+    showing(['a']);
+    // The side list's inset on a 296 px canvas: the step would be centred past the canvas's right edge.
+    canvasOfSize(296, 600);
+    revealStep(session, nodeStep(), { left: 283 });
+    expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'y' }], ...FIT });
+    // Less than a third of the canvas left.
+    canvasOfSize(900, 300);
+    revealStep(session, nodeStep(), { left: 601 });
+    expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'y' }], ...FIT });
+    // A third, but under 120 px.
+    revealStep(session, nodeStep(), { top: 181 });
+    expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'y' }], ...FIT });
+  });
+
+  it('drops only the side that leaves too little room', () => {
+    showing(['a']);
+    canvasOfSize(900, 300);
+    revealStep(session, nodeStep(), { left: 283, top: 200 });
+    expect(fitView).toHaveBeenLastCalledWith(expect.objectContaining({ padding: { top: 0.3, right: 0.3, bottom: 0.3, left: '283px' } }));
+  });
+
+  it("judges the room by the canvas's size when the fit runs: an arrival fit after a resize", () => {
+    canvasOfSize(900, 600);
+    revealStep(session, nodeStep(), { left: 283 });
+    canvasOfSize(296, 600);
+    arrive('a');
+    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }], ...FIT });
+  });
+
+  it('keeps the inset as given on a canvas not laid out yet, which has no size to judge by', () => {
+    showing(['a']);
+    canvasOfSize(0, 0);
+    revealStep(session, nodeStep(), { top: 150 });
+    expect(fitView).toHaveBeenLastCalledWith(expect.objectContaining({ padding: { top: '150px', right: 0.3, bottom: 0.3, left: 0.3 } }));
+  });
+
+  it("records the selection a live step makes as the walk's, and a removed step none", () => {
+    revealStep(session, nodeStep());
+    expect(session.view.walkSelection).toBe(selectionKeyOf(session.canvas.getState()));
+    expect(session.view.walkSelection).toBe('n:y');
+    revealStep(session, edgeStep());
+    vi.runAllTimers();
+    expect(session.view.walkSelection).toBe(`e:${edgeRefKey(edge)}`);
+
+    session.view.walkSelection = null;
+    revealStep(session, nodeStep({ nodeId: 'gone', status: 'removed' }));
+    vi.runAllTimers();
+    expect(session.view.walkSelection).toBeNull();
   });
 
   it('does not fit an edge React Flow does not have', () => {

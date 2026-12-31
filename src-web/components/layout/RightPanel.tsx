@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { useCanvasStore } from '@/store/canvasStore';
+import { selectionKeyOf, useCanvasStore } from '@/store/canvasStore';
 import { useFileStore } from '@/store/fileStore';
 import { useRegistryStore } from '@/store/registryStore';
 import { useCombined } from '@/store/combinedCanvas';
@@ -39,23 +39,37 @@ export function RightPanel() {
   return <RightPanelContent />;
 }
 
-/** The selection, as a key that changes only when what is selected does. */
-const selectionKey = (s: { selectedNodeIds: Set<string>; selectedEdgeKeys: Set<string> }) =>
-  [...[...s.selectedNodeIds].map((id) => `n:${id}`), ...[...s.selectedEdgeKeys].map((key) => `e:${key}`)].sort().join('\n');
+/**
+ * The selection the latest walk step made, taken once (session.view.walkSelection). Outside the component: the
+ * session's view is a plain object, which the React lint rules read as a hook's value being modified.
+ */
+function takeWalkSelection(view: SessionView): string | null {
+  const selection = view.walkSelection;
+  view.walkSelection = null;
+  return selection;
+}
 
 /**
  * The details panel over the canvas, below OVERLAY_BREAKPOINT_PX. It opens when something is
  * selected, as the panel beside the canvas shows it, except in focus mode, and goes when the
  * selection is cleared, its close button is tapped or Escape is pressed in it. Closed, it leaves the
  * canvas free to pan.
+ *
+ * A walk step's selection leaves it as it is: the change list already shows the step's why line and
+ * field changes, and the panel would cover the canvas the step is centred in. A tap on the element
+ * still opens it (Canvas), and so does any other selection.
  */
 export function RightPanelOverlay() {
+  const { view } = useSession();
   const open = useUiStore((s) => s.rightOverlayOpen);
-  const selection = useCanvasStore(selectionKey);
+  const selection = useCanvasStore(selectionKeyOf);
   const shownFor = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     const ui = useUiStore.getState();
+    // Taken at every selection this panel sees: a walk's selection it did not see (the panel was not shown, or the
+    // walk selected what was selected already) is no walk's by the next change.
+    const walked = takeWalkSelection(view);
     if (shownFor.current === null) {
       // The window just became narrower than the breakpoint, or a project opened in a narrow one:
       // open if asked to already, or if the panel beside the canvas would be open and showing something.
@@ -63,11 +77,11 @@ export function RightPanelOverlay() {
       ui.setRightOverlayOpen(ui.rightOverlayOpen || (!ui.rightPanelCollapsed && showing));
     } else if (selection !== shownFor.current) {
       if (selection !== '') {
-        if (!ui.focusMode) ui.setRightOverlayOpen(true);
+        if (!ui.focusMode && selection !== walked) ui.setRightOverlayOpen(true);
       } else if (ui.rightPanelMode === 'details') ui.setRightOverlayOpen(false);
     }
     shownFor.current = selection;
-  }, [selection]);
+  }, [selection, view]);
 
   return open ? <DetailsOverlay /> : null;
 }

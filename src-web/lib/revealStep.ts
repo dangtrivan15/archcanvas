@@ -3,6 +3,7 @@ import type { Session, ViewFocus } from '@/session';
 import type { DiffStep } from '@/core/diff/steps';
 import { edgeRefKey } from '@/core/graph/engine';
 import { viewOf } from '@/store/combinedCanvas';
+import { selectionKeyOf } from '@/store/canvasStore';
 import { viewportDuration } from '@/lib/motion';
 import { revealInTurn } from '@/lib/canvasChange';
 
@@ -15,16 +16,49 @@ const sameIds = (a: readonly string[], b: readonly string[]) =>
 /** The room round the element on each side, as a fraction of the canvas (React Flow's number padding). */
 const FIT_PADDING = 0.3;
 
-/** Px along the canvas's left edge that something drawn over the canvas covers: the fit keeps the element clear of it. */
+/**
+ * Px in from the canvas's left and top edges that something drawn over the canvas covers: the change list beside the
+ * canvas covers its left edge, the change bar across a narrow canvas its top. The fit keeps the element clear of each.
+ */
 export interface RevealInset {
-  left: number;
+  left?: number;
+  top?: number;
+}
+
+/**
+ * The least canvas an inset may leave beside it, along its own axis: a third of the canvas, and never under
+ * MIN_ROOM_PX. Kept clear of an inset that leaves less, the element would be squeezed into what is left, or pushed past
+ * the canvas's far edge: such an inset is dropped, and the element is centred in the whole canvas.
+ */
+const MIN_ROOM_SHARE = 1 / 3;
+const MIN_ROOM_PX = 120;
+
+/**
+ * The fit's padding: FIT_PADDING on each side, but an inset's px on a side it covers, where it leaves room. Judged by
+ * the canvas's size as the fit runs. A canvas not laid out yet has no size to judge by, and keeps the inset as given.
+ */
+function fitPadding(session: Session, inset: RevealInset | undefined): FitViewOptions['padding'] {
+  const canvas = session.view.canvasElement;
+  const kept = (px: number | undefined, length: number) =>
+    px !== undefined && (length === 0 || length - px >= Math.max(length * MIN_ROOM_SHARE, MIN_ROOM_PX)) ? px : undefined;
+  const left = kept(inset?.left, canvas?.offsetWidth ?? 0);
+  const top = kept(inset?.top, canvas?.offsetHeight ?? 0);
+  if (left === undefined && top === undefined) return FIT_PADDING;
+  return {
+    top: top === undefined ? FIT_PADDING : `${top}px`,
+    right: FIT_PADDING,
+    bottom: FIT_PADDING,
+    left: left === undefined ? FIT_PADDING : `${left}px`,
+  };
 }
 
 /**
  * Takes the canvas to a walk step's element: opens the step's canvas with its full breadcrumb, then
  * centres the element. A live element is selected; a removed one is a ghost that can't be selected,
- * so it is marked through `walkFocus` instead (and ghosts are shown if they were hidden). An `inset`
- * keeps the element out from under what covers the canvas's left edge.
+ * so it is marked through `walkFocus` instead (and ghosts are shown if they were hidden). The live
+ * selection is recorded as the walk's (session.view.walkSelection), so the details panel over the
+ * canvas does not open for it. An `inset` keeps the element out from under what covers the canvas's
+ * left or top edge, where that leaves the canvas room.
  *
  * A step on a canvas the view has not been framed for (session.view.framedCanvasId: the canvas just
  * opened, or the one shown while its own fit is still to run) is centred by that canvas's arrival fit,
@@ -80,6 +114,8 @@ function showStep(session: Session, step: DiffStep, inset: RevealInset | undefin
   } else {
     if (step.kind === 'node') canvas.selectNodes([step.nodeId]);
     else canvas.selectEdge(step.edge);
+    // In the same task as the selection: the panel reads it when React next renders, which is after this returns.
+    session.view.walkSelection = selectionKeyOf(session.canvas.getState());
     diff.setWalkFocus(null);
     fitIds = () => {
       if (step.kind === 'node') return [step.nodeId];
@@ -88,15 +124,13 @@ function showStep(session: Session, step: DiffStep, inset: RevealInset | undefin
     };
   }
 
-  const padding: FitViewOptions['padding'] = inset
-    ? { top: FIT_PADDING, right: FIT_PADDING, bottom: FIT_PADDING, left: `${inset.left}px` }
-    : FIT_PADDING;
   const focus: ViewFocus = {
     canvasId: step.canvasId,
     walk: true,
     fit: () => {
       const ids = fitIds();
       if (ids.length === 0) return;
+      const padding = fitPadding(session, inset);
       session.view.reactFlow?.fitView({ nodes: ids.map((id) => ({ id })), duration: viewportDuration(400), padding });
     },
   };

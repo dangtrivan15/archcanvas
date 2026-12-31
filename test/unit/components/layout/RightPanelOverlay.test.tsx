@@ -1,14 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, type RenderResult } from '@testing-library/react';
+import { ReactFlowProvider } from '@xyflow/react';
+import type { ReactNode } from 'react';
+
+// The props the real Canvas hands ReactFlow, so a test can tap a node or an edge through the canvas's own handlers.
+const flowProps = vi.hoisted(() => ({ last: undefined as Record<string, unknown> | undefined }));
+vi.mock('@xyflow/react', async (importActual) => ({
+  ...(await importActual<typeof import('@xyflow/react')>()),
+  ReactFlow: (props: Record<string, unknown> & { children?: ReactNode }) => {
+    flowProps.last = props;
+    return null;
+  },
+}));
+
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 import { useUiStore } from '@/store/uiStore';
 import { RightPanelOverlay } from '@/components/layout/RightPanel';
+import { Canvas } from '@/components/canvas/Canvas';
+import { revealStep } from '@/lib/revealStep';
+import { edgeRefKey } from '@/core/graph/engine';
+import type { DiffStep } from '@/core/diff/steps';
+import type { Edge } from '@/types';
 import { OVERLAY_SLIDE_EASING, OVERLAY_SLIDE_MS, noteCanvasPointer, overlayPassThroughMs } from '@/lib/overlayTiming';
-import { createTestSession, renderInSession } from '../../../helpers/session';
+import { createTestSession, openInSession, renderInSession } from '../../../helpers/session';
 import type { Session } from '@/session';
 
 let session: Session;
 let canvas: HTMLElement;
+let shown: RenderResult;
 beforeEach(() => {
   session = createTestSession();
 });
@@ -38,7 +57,7 @@ beforeEach(() => {
     focusMode: false,
   });
   session.canvas.setState({ selectedNodeIds: new Set(), selectedEdgeKeys: new Set() });
-  renderInSession(
+  shown = renderInSession(
     <>
       <RightPanelOverlay />
     </>, session
@@ -137,5 +156,89 @@ describe('the details panel over the canvas', () => {
     act(() => useUiStore.setState({ focusMode: true }));
     select('q');
     expect(overlay()).toBeNull();
+  });
+});
+
+describe("a walk step's selection", () => {
+  const EDGE: Edge = { from: { node: 'q' }, to: { node: 'r' } };
+  const nodeStep = (nodeId: string): DiffStep => ({
+    kind: 'node', canvasId: ROOT_CANVAS_KEY, path: [], nodeId, status: 'modified', subsystem: false, properties: [],
+  });
+  const edgeStep: DiffStep = { kind: 'edge', canvasId: ROOT_CANVAS_KEY, path: [], edge: EDGE, status: 'added', properties: [] };
+  const walk = (step: DiffStep) => act(() => revealStep(session, step));
+  const close = () => act(() => useUiStore.getState().setRightOverlayOpen(false));
+
+  it('leaves the details panel closed below the breakpoint: the change list shows the step', () => {
+    walk(nodeStep('q'));
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['q']);
+    expect(overlay()).toBeNull();
+    walk(edgeStep);
+    expect([...session.canvas.getState().selectedEdgeKeys]).toEqual([edgeRefKey(EDGE)]);
+    expect(overlay()).toBeNull();
+  });
+
+  it('leaves the panel open when it was', () => {
+    select('r');
+    walk(nodeStep('q'));
+    expect(overlay()).not.toBeNull();
+  });
+
+  it('is the walk’s only until the selection next changes: an ordinary selection opens the panel, even of what the walk selected', () => {
+    walk(nodeStep('q'));
+    select('r');
+    expect(overlay()).not.toBeNull();
+    close();
+    select('q');
+    expect(overlay()).not.toBeNull();
+  });
+
+  it('made while the panel was not shown (a box at least as wide as the breakpoint), is not the walk’s once it shows', () => {
+    shown.unmount();
+    walk(nodeStep('q'));
+    select('r');
+    renderInSession(<RightPanelOverlay />, session);
+    // Shown afresh with something selected, it opens as it always has.
+    expect(overlay()).not.toBeNull();
+    close();
+    select('q');
+    expect(overlay()).not.toBeNull();
+  });
+
+  describe('a tap on what it selected opens the panel', () => {
+    const tap = { detail: 1, shiftKey: false, metaKey: false, ctrlKey: false } as const;
+
+    beforeEach(async () => {
+      await openInSession(session, {
+        'archcanvas/main.yaml': {
+          apiVersion: 'archcanvas/v1',
+          project: { name: 'Walk' },
+          nodes: [
+            { id: 'q', type: 'compute/service', position: { x: 0, y: 0 } },
+            { id: 'r', type: 'compute/service', position: { x: 300, y: 0 } },
+          ],
+          edges: [EDGE],
+        },
+      });
+      flowProps.last = undefined;
+      renderInSession(<ReactFlowProvider><Canvas /></ReactFlowProvider>, session);
+      expect(flowProps.last).toBeDefined();
+    });
+
+    it('a node', () => {
+      walk(nodeStep('q'));
+      expect(overlay()).toBeNull();
+      const onNodeClick = flowProps.last!.onNodeClick as (e: unknown, node: unknown) => void;
+      act(() => onNodeClick({ ...tap, target: document.body }, { id: 'q', position: { x: 0, y: 0 }, data: {} }));
+      expect(overlay()).not.toBeNull();
+    });
+
+    it('an edge', () => {
+      walk(edgeStep);
+      expect(overlay()).toBeNull();
+      const onEdgeClick = flowProps.last!.onEdgeClick as (e: unknown, edge: unknown) => void;
+      act(() => onEdgeClick({ ...tap, target: document.body }, { id: edgeRefKey(EDGE), data: { edge: EDGE } }));
+      expect([...session.canvas.getState().selectedEdgeKeys]).toEqual([edgeRefKey(EDGE)]);
+      expect(overlay()).not.toBeNull();
+    });
   });
 });
