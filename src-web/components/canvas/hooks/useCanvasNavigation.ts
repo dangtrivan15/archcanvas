@@ -7,8 +7,9 @@ import { DEFAULT_VIEWPORT, resolveArrivalAction } from '../autoFitAction';
 
 /**
  * The canvas's and the breadcrumb's navigation. Each takes the session's one canvas-change lock (lib/canvasChange),
- * which a walk step and a reveal share: it saves the view it leaves, and a navigation started while another holds the
- * lock is ignored.
+ * which a walk step, a reveal and a plain move from a link or a list (the status bar, the palette, an unavailable
+ * canvas's way back) share: it saves the view it leaves, and a navigation started while another holds the lock is
+ * ignored, where those others wait for it.
  */
 export function useCanvasNavigation() {
   const reactFlow = useReactFlow();

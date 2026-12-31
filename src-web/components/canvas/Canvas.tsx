@@ -603,8 +603,17 @@ export function Canvas() {
     // Wait until positionless nodes are placed, or the fit would frame a partial picture. While only the
     // base is pending, which may never come, the canvas counts as framed as the view stands (as before
     // the base, no fit is made): a reveal there is framed now, and again by the fit that follows the base.
+    // A fit still waiting when the base goes back to loading (a new load) is dropped with its mark, or the
+    // canvas would not count as framed until a base that may never come: the fit after the base is decided
+    // afresh, as the base arriving re-arms it.
     if (placementPending || baseWaiting) {
       awaitingBaseRef.current = baseWaiting && !placementPending;
+      if (awaitingBaseRef.current && pendingFitRef.current) {
+        pendingFitRef.current = null;
+        fitMarkedRef.current = false;
+        canvasRootRef.current?.removeAttribute('data-fit-pending');
+        hasFittedRef.current = false;
+      }
       publishFramed();
       return;
     }

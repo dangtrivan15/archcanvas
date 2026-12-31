@@ -23,6 +23,7 @@ vi.mock('@/session', async (importOriginal) => {
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ProjectFile } from '@/embed';
 import { createSession, type Session } from '@/session';
 import { revealNode } from '@/lib/revealNode';
+import { goToCanvas } from '@/lib/canvasChange';
 import { useUiStore } from '@/store/uiStore';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -288,5 +289,39 @@ describe('an extending project', () => {
     await wait(800);
 
     expect(moves).toEqual([WEB_FIT]);
+  }, 15_000);
+
+  it('a fit still waiting when a new load sends the base back to loading is dropped: a reveal while that base hangs is framed', async () => {
+    baseOpener.open = () => Promise.reject(new Error('The base is not there.'));
+    const session = await mountWaiting(EXTENDING);
+    expect(session.base.getState().status).toBe('failed');
+    // The opening fit is set and waits for its 500 ms safety timer when a new load restarts the base, which hangs.
+    baseOpener.open = () => new Promise(() => {});
+    act(() => void session.base.getState().load());
+    expect(session.base.getState().status).toBe('loading');
+    await wait(1500);
+    moves.length = 0;
+
+    act(() => revealNode(session, ROOT_CANVAS_KEY, 'web'));
+    await wait(1500);
+
+    expect(moves).toEqual([WEB_FIT]);
+  }, 15_000);
+
+  it('a canvas change while the base still loads saves no view: back after the base, the root is fitted to the combined canvas', async () => {
+    const { session, arrive } = await mountLoading();
+    // The view as it stands before the base: no fit of the root has framed it, so it is no view to come back to.
+    act(() => goToCanvas(session, 'orders'));
+    await wait(800);
+    expect(session.navigation.getState().savedViewports[ROOT_CANVAS_KEY]).toBeUndefined();
+
+    arrive();
+    await waitFor(() => expect(session.base.getState().status).toBe('ready'), { timeout: 5000 });
+    await wait(800);
+    moves.length = 0;
+    act(() => goToCanvas(session, ROOT_CANVAS_KEY));
+    await wait(1200);
+
+    expect(moves).toEqual(['fitView nodes=ALL padding=0.1']);
   }, 15_000);
 });

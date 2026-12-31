@@ -78,7 +78,40 @@ describe('goToCanvas: a plain move from a link or a list', () => {
     expect(session.canvas.getState().selectedNodeIds.size).toBe(0);
     expect(session.view.focus).toBeNull();
   });
+
+  it('waiting, is dropped when new files take its canvas away, file and ref both: it would open a canvas no longer there', () => {
+    const dive = diveLeaving();
+    goToCanvas(session, 'a');
+    dropFromProject('a', { ref: true });
+
+    dive.switched();
+    vi.advanceTimersByTime(0);
+    expect(nav().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+  });
+
+  it("waiting, still goes to a canvas only a ref names, whose file can't be loaded, as the status bar's link means to", () => {
+    dropFromProject('a', { ref: false });
+    const dive = diveLeaving();
+    goToCanvas(session, 'a');
+
+    dive.switched();
+    vi.advanceTimersByTime(0);
+    expect(nav().currentCanvasId).toBe('a');
+  });
 });
+
+/** The project as new files would leave it without `canvasId`'s file, and with `ref`, without the root's ref to it too. */
+function dropFromProject(canvasId: string, { ref }: { ref: boolean }): void {
+  const p = session.file.getState().project!;
+  const canvases = new Map(p.canvases);
+  canvases.delete(canvasId);
+  if (ref) {
+    const root = canvases.get(ROOT_CANVAS_KEY)!;
+    const nodes = (root.data.nodes ?? []).filter((n) => n.id !== canvasId);
+    canvases.set(ROOT_CANVAS_KEY, { ...root, data: { ...root.data, nodes } });
+  }
+  session.file.setState({ project: { ...p, canvases } });
+}
 
 describe('dropWaiting', () => {
   it('drops the move or reveal waiting for the lock: nothing runs when it is released', () => {
