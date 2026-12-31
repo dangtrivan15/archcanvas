@@ -2,8 +2,7 @@ import { useEffect, useId, type ReactNode } from 'react';
 import { Cloud, CloudCog } from 'lucide-react';
 import { useUiStore } from '@/store/uiStore';
 import { BUILT_IN_NAMESPACES } from '@/core/namespaceColors';
-import { deepActiveElement, useGuest } from '@/guest';
-import { isFormControl } from './hooks/useCanvasKeyboard';
+import { deepActiveElement, useGuest, usesEscape } from '@/guest';
 
 /** The built-in outlines, each with the job it stands for. */
 const OUTLINES = [
@@ -72,11 +71,12 @@ export function CanvasKey() {
 
   // While open, Escape closes the Key instead of reaching the canvas's own Escape
   // (useCanvasKeyboard: clear the selection, or go up), unless a menu drawn over it takes it first.
-  // A focused form control keeps its Escape, exactly where the canvas would leave it too.
+  // A focused field that has an Escape of its own (usesEscape) keeps it; from a listbox, a button or a
+  // checkbox, the Key takes it, so an Escape there is never lost.
   useEffect(() => {
     if (!show) return;
     return guest.keys.pushEscape('panel', () => {
-      if (isFormControl(deepActiveElement())) return false;
+      if (usesEscape(deepActiveElement())) return false;
       useUiStore.getState().toggleCanvasKey();
       return true;
     });
