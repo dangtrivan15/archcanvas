@@ -10,6 +10,9 @@ const reactFlow = vi.hoisted(() => ({
 vi.mock('@xyflow/react', () => ({ useReactFlow: () => reactFlow }));
 
 import { useCanvasNavigation } from '@/components/canvas/hooks/useCanvasNavigation';
+import { revealStep } from '@/lib/revealStep';
+import { revealNode } from '@/lib/revealNode';
+import type { DiffStep } from '@/core/diff/steps';
 import { createTestSession, wrapperFor } from '../../../helpers/session';
 import type { Session } from '@/session';
 
@@ -48,10 +51,12 @@ describe('useCanvasNavigation — one navigation at a time', () => {
       parentEdges: [],
       savedViewports: {},
     });
+    // `svc` is on screen and its arrival fit has run: the view a navigation saves is its view.
+    session.view.framedCanvasId = 'svc';
   });
 
   afterEach(() => {
-    vi.runAllTimers(); // releases the shared lock before the next test
+    vi.runAllTimers(); // releases the lock before the session goes
     vi.useRealTimers();
   });
 
@@ -130,10 +135,11 @@ describe('useCanvasNavigation — reduced motion', () => {
       parentEdges: [],
       savedViewports: {},
     });
+    session.view.framedCanvasId = 'svc';
   });
 
   afterEach(() => {
-    vi.runAllTimers(); // releases the shared lock before the next test
+    vi.runAllTimers(); // releases the lock before the session goes
     vi.useRealTimers();
     vi.restoreAllMocks();
     session.file.setState({ project: null });
@@ -209,7 +215,7 @@ describe('useCanvasNavigation — the view on arrival', () => {
   });
 
   afterEach(() => {
-    vi.runAllTimers(); // releases the shared lock before the next test
+    vi.runAllTimers(); // releases the lock before the session goes
     vi.useRealTimers();
     session.file.setState({ project: null });
     session.base.setState({ status: 'idle' });
@@ -251,5 +257,86 @@ describe('useCanvasNavigation — the view on arrival', () => {
     diveIntoSvc();
     expect(reactFlow.fitView).not.toHaveBeenCalled();
     expect(reactFlow.setViewport).toHaveBeenCalledWith(saved, { duration: 300 });
+  });
+});
+
+describe('useCanvasNavigation — walk steps and reveals share the lock', () => {
+  /** The view on screen once the canvas arrived at has been framed. */
+  const ARRIVED = { x: 30, y: 40, zoom: 1.2 };
+  const svcStep: DiffStep = { kind: 'node', canvasId: 'svc', path: ['svc'], nodeId: 'n0', status: 'modified', subsystem: false, properties: [] };
+  const nav = () => session.navigation.getState();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    reactFlow.getViewport.mockReset().mockReturnValue(LEFT);
+    reactFlow.setViewport.mockReset().mockResolvedValue(true);
+    reactFlow.fitView.mockReset().mockResolvedValue(true);
+    setProject(2);
+    session.navigation.setState({
+      currentCanvasId: 'svc',
+      breadcrumb: [
+        { canvasId: ROOT_CANVAS_KEY, displayName: 'Root' },
+        { canvasId: 'svc', displayName: 'Svc' },
+      ],
+      parentCanvasId: ROOT_CANVAS_KEY,
+      parentEdges: [],
+      savedViewports: {},
+    });
+    session.view.framedCanvasId = 'svc';
+    // What a walk step and a reveal reach the canvas through: the instance the hook has too.
+    session.view.reactFlow = reactFlow as never;
+  });
+
+  afterEach(() => {
+    vi.runAllTimers(); // releases the lock before the session goes
+    vi.useRealTimers();
+    session.file.setState({ project: null });
+  });
+
+  it('a walk step chosen during a breadcrumb jump waits for it, then opens its own canvas, saving nothing for the canvas the jump only just reached', () => {
+    const { result } = renderHook(() => useCanvasNavigation(), { wrapper: wrapperFor(session) });
+    result.current.goToBreadcrumb(0);
+    vi.advanceTimersByTime(100);
+    // On `svc`, the canvas the jump is leaving: it would be lost once the jump switches.
+    revealStep(session, svcStep);
+    expect(session.view.focus).toBeNull();
+
+    vi.advanceTimersByTime(200);
+    expect(nav().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+    // The root arrives and is framed, as the canvas does a frame or so after the switch.
+    session.view.framedCanvasId = ROOT_CANVAS_KEY;
+    reactFlow.getViewport.mockReturnValue(ARRIVED);
+
+    // The jump's hold ends once its arrival tween has run, 600 ms in: the step runs then.
+    vi.advanceTimersByTime(300);
+    expect(nav().currentCanvasId).toBe('svc');
+    expect(nav().savedViewports.svc).toEqual(LEFT);
+    // The view the root has is the jump's own, maybe still settling: no view to come back to.
+    expect(nav().savedViewports[ROOT_CANVAS_KEY]).toBeUndefined();
+    expect(session.view.focus?.canvasId).toBe('svc');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['n0']);
+  });
+
+  it("a breadcrumb jump during a walk step's canvas change is ignored, as one during a dive is", () => {
+    nav().goToRoot();
+    session.view.framedCanvasId = ROOT_CANVAS_KEY;
+    const { result } = renderHook(() => useCanvasNavigation(), { wrapper: wrapperFor(session) });
+    revealStep(session, svcStep);
+    expect(nav().currentCanvasId).toBe('svc');
+
+    result.current.goToBreadcrumb(0);
+    vi.runAllTimers();
+    expect(nav().currentCanvasId).toBe('svc');
+  });
+
+  it("the Validation panel's reveal on another canvas saves the view it leaves, and a dive during its change is ignored", () => {
+    const { result } = renderHook(() => useCanvasNavigation(), { wrapper: wrapperFor(session) });
+    revealNode(session, ROOT_CANVAS_KEY, 'api');
+    expect(nav().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+    expect(nav().savedViewports.svc).toEqual(LEFT);
+
+    result.current.diveIn('svc');
+    vi.runAllTimers();
+    expect(nav().currentCanvasId).toBe(ROOT_CANVAS_KEY);
   });
 });

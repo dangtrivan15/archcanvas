@@ -101,6 +101,22 @@ export interface SessionView {
    * or its saved view and takes it; an arrival on any other canvas drops it.
    */
   focus: ViewFocus | null;
+  /**
+   * The canvas the view is framed for: the canvas React Flow shows, once its arrival fit has run or has found
+   * nothing to frame, or while that fit waits only for an extending project's base (`awaitingBase`). Null while no
+   * canvas is mounted, and from the commit that shows another canvas, or the moment its fit is re-armed, until that
+   * fit has run. Until that commit it still names the canvas left: the navigation store can name another canvas
+   * before React has drawn it, so this, not the store, says what the view on screen is of. A target for any canvas
+   * but this one is left in `focus` for that canvas's arrival fit, and only this canvas's view is saved as a
+   * navigation leaves it.
+   */
+  framedCanvasId: string | null;
+  /**
+   * The canvas framed waits for an extending project's base, which may never come: it counts as framed as the view
+   * stands, and its own fit follows the base. A target framed there is also kept in `focus`, so that fit frames it
+   * again on the combined canvas.
+   */
+  awaitingBase: boolean;
 }
 
 /** Everything one open project holds: its stores, and the cleanups for what it started. */
@@ -140,7 +156,14 @@ let lastId = 0;
 export function createSession(): Session {
   const stops: Array<{ stop: () => void }> = [];
   let disposed = false;
-  const view: SessionView = { reactFlow: null, canvasElement: null, command: null, focus: null };
+  const view: SessionView = {
+    reactFlow: null,
+    canvasElement: null,
+    command: null,
+    focus: null,
+    framedCanvasId: null,
+    awaitingBase: false,
+  };
 
   const session = {
     id: `session-${++lastId}`,
@@ -190,6 +213,8 @@ export function createSession(): Session {
     view.canvasElement = null;
     view.command = null;
     view.focus = null;
+    view.framedCanvasId = null;
+    view.awaitingBase = false;
   });
 
   for (const key of Object.keys(builders) as Array<keyof SessionStores>) {

@@ -48,6 +48,7 @@ import { popupParent, useGuest, type Guest } from '@/guest';
 import { useFeatures, type WorkbenchFeatures } from '@/workbench/features';
 import { BoxModalHold } from '@/guest/BoxModalHold';
 import { createNodeFromType } from '@/lib/createNodeFromType';
+import { goToCanvas } from '@/lib/canvasChange';
 import { searchRegistry, type RemoteNodeDefSummary } from '@/core/registry/remoteRegistry';
 import { ownPins, updatePinnedProject, viewBaseOnGitHub } from '@/lib/baseCommands';
 
@@ -339,11 +340,11 @@ function entityProvider(session: Session): PaletteProvider {
       const project = session.file.getState().project;
       if (!project) return;
 
-      // Find the first canvas that defines this entity and navigate there
+      // Find the first canvas that defines this entity and navigate there, in turn with a canvas change in flight
       const allEntities = listAllEntities(project);
       const entity = allEntities.find((e) => e.name === entityName);
       if (entity && entity.definedIn.length > 0) {
-        session.navigation.getState().navigateTo(entity.definedIn[0]);
+        goToCanvas(session, entity.definedIn[0]);
       }
 
       // Switch to entities panel
@@ -384,7 +385,7 @@ function scopeProvider(session: Session): PaletteProvider {
 
     onSelect(result: PaletteResult) {
       const canvasId = result.id.replace(/^scope:/, '');
-      session.navigation.getState().navigateTo(canvasId);
+      goToCanvas(session, canvasId);
     },
   };
 }

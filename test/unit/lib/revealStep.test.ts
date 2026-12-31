@@ -17,8 +17,9 @@ const project = {
     id: 'a',
     type: 'compute/service',
     displayName: 'Alpha',
-    nodes: [{ id: 'y', type: 'data/database' }, { id: 'z', type: 'data/database' }],
+    nodes: [{ id: 'y', type: 'data/database' }, { id: 'z', type: 'data/database' }, { id: 'b', ref: 'b.yaml' }],
   },
+  'archcanvas/b.yaml': { id: 'b', type: 'compute/service', nodes: [{ id: 'q', type: 'data/database' }] },
 };
 
 const edge: Edge = { from: { node: 'y' }, to: { node: 'z' } };
@@ -33,6 +34,8 @@ let session: Session;
 let fitView: ReturnType<typeof vi.fn>;
 let getEdge: ReturnType<typeof vi.fn>;
 const FIT = { duration: expect.any(Number), padding: 0.3 };
+/** The view on screen when a step leaves the canvas shown. */
+const SHOWN = { x: 5, y: 6, zoom: 0.8 };
 
 /** Runs the fit the step left for its canvas's arrival, as the canvas does once that canvas is measured. */
 function arrive(canvasId: string): void {
@@ -43,13 +46,20 @@ function arrive(canvasId: string): void {
   focus!.fit();
 }
 
+/** The canvas at the end of `path` is on screen and its arrival fit has run, as the canvas leaves it. */
+function showing(path: string[]): void {
+  session.navigation.getState().openPath(path);
+  session.view.framedCanvasId = path.at(-1) ?? ROOT_CANVAS_KEY;
+}
+
 beforeEach(async () => {
   vi.useFakeTimers();
   session = createTestSession();
   await openInSession(session, project);
   fitView = vi.fn();
   getEdge = vi.fn((id: string) => (id === edgeRefKey(edge) || id === `diff-removed-${edgeRefKey(edge)}` ? { source: 'y', target: 'z' } : undefined));
-  session.view.reactFlow = { fitView, getEdge } as never;
+  session.view.reactFlow = { fitView, getEdge, getViewport: () => SHOWN } as never;
+  session.view.framedCanvasId = ROOT_CANVAS_KEY;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -70,29 +80,112 @@ describe('revealStep', () => {
   });
 
   it('fits at once when the canvas is already open', () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     revealStep(session, nodeStep());
     expect(fitView).toHaveBeenCalledTimes(1);
     expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }], ...FIT });
   });
 
-  it('leaves its focus for an arrival fit of the shown canvas still to run, which frames it again', () => {
-    session.navigation.getState().openPath(['a']);
+  it('leaves its focus on the canvas shown for an arrival fit still to come there (a re-armed one), which frames it again', () => {
+    showing(['a']);
     revealStep(session, nodeStep());
     arrive('a');
     expect(fitView).toHaveBeenCalledTimes(2);
     expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'y' }], ...FIT });
   });
 
-  it('the latest step wins: a second step before the canvas arrives replaces the focus its arrival frames', () => {
+  it("on the canvas shown before its arrival fit has run: fits nothing now, and leaves the step to that arrival", () => {
+    showing(['a']);
+    session.view.framedCanvasId = null;
+    revealStep(session, nodeStep());
+    vi.runAllTimers();
+    expect(fitView).not.toHaveBeenCalled();
+    arrive('a');
+    expect(fitView).toHaveBeenCalledTimes(1);
+    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'y' }], ...FIT });
+  });
+
+  it('the latest step wins: a second step in the same tick, before the canvas arrives, replaces the focus its arrival frames and fits nothing now', () => {
     revealStep(session, nodeStep());
     revealStep(session, nodeStep({ nodeId: 'z' }));
+    expect(fitView).not.toHaveBeenCalled();
     arrive('a');
+    expect(fitView).toHaveBeenCalledTimes(1);
     expect(fitView).toHaveBeenLastCalledWith({ nodes: [{ id: 'z' }], ...FIT });
   });
 
+  it('a step that leaves a canvas saves the view it had, so a return there restores it, as after a dive', () => {
+    revealStep(session, nodeStep());
+    expect(session.navigation.getState().savedViewports[ROOT_CANVAS_KEY]).toEqual(SHOWN);
+  });
+
+  it("a step on the canvas shown that only gives it its full breadcrumb is no canvas change: it saves nothing and holds nothing up", () => {
+    // `b` shown from a reveal's short breadcrumb (root, b), which the step's full path replaces.
+    session.navigation.getState().navigateTo('b');
+    session.view.framedCanvasId = 'b';
+    revealStep(session, nodeStep({ canvasId: 'b', path: ['a', 'b'], nodeId: 'q' }));
+    expect(session.navigation.getState().breadcrumb.map((e) => e.canvasId)).toEqual([ROOT_CANVAS_KEY, 'a', 'b']);
+    expect(session.navigation.getState().savedViewports).toEqual({});
+
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+  });
+
+  it('a step to another canvas while a canvas change is in flight waits for it, and of several waiting only the latest runs', () => {
+    revealStep(session, nodeStep());
+    session.view.framedCanvasId = 'a';
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    // Back on `a`: it stays on the canvas the navigation names, but a step waits ahead of it.
+    revealStep(session, nodeStep({ nodeId: 'z' }));
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['y']);
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['z']);
+    expect(fitView).toHaveBeenCalledTimes(1);
+    expect(fitView).toHaveBeenCalledWith({ nodes: [{ id: 'z' }], ...FIT });
+  });
+
+  it('a step waiting for a canvas change is dropped when the walk starts over before it would run', () => {
+    revealStep(session, nodeStep());
+    session.view.framedCanvasId = 'a';
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    // New steps: the list has nothing chosen now.
+    session.diff.setState({ steps: [] });
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['y']);
+  });
+
+  it('a step waiting for a canvas change is dropped when new change notes start the walk over', () => {
+    revealStep(session, nodeStep());
+    session.view.framedCanvasId = 'a';
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    session.diff.getState().setChangeNotes([{ address: 'main:x', why: 'New' }]);
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe('a');
+  });
+
+  it('a step waiting for a canvas change is dropped when its canvas is gone by the time it would run', () => {
+    showing(['a', 'b']);
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
+    session.view.framedCanvasId = ROOT_CANVAS_KEY;
+    revealStep(session, nodeStep({ canvasId: 'b', path: ['a', 'b'], nodeId: 'q' }));
+    const { project: p } = session.file.getState();
+    const canvases = new Map(p!.canvases);
+    canvases.delete('b');
+    session.file.setState({ project: { ...p!, canvases } });
+
+    vi.advanceTimersByTime(300);
+    expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
+    expect([...session.canvas.getState().selectedNodeIds]).toEqual(['x']);
+  });
+
   it('opens the root for a step with an empty path', () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
     expect(session.navigation.getState().breadcrumb).toHaveLength(1);
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['x']);
@@ -137,7 +230,7 @@ describe('revealStep', () => {
   });
 
   it('fits a removed node after a tick when it turned the ghosts on', () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     session.diff.getState().setFilter({ showRemoved: false });
     revealStep(session, nodeStep({ nodeId: 'gone', status: 'removed' }));
     expect(fitView).not.toHaveBeenCalled();
@@ -147,7 +240,7 @@ describe('revealStep', () => {
   });
 
   it("a later step stops that tick's fit: a stale timer never moves the view", () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     session.diff.getState().setFilter({ showRemoved: false });
     revealStep(session, nodeStep({ nodeId: 'gone', status: 'removed' }));
     revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }));
@@ -159,7 +252,7 @@ describe('revealStep', () => {
   });
 
   it('keeps the element clear of a left inset: the fit pads that side by the inset, in px', () => {
-    session.navigation.getState().openPath(['a']);
+    showing(['a']);
     revealStep(session, nodeStep(), { left: 283 });
     expect(fitView).toHaveBeenCalledWith({
       nodes: [{ id: 'y' }],

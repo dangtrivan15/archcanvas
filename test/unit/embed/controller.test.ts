@@ -5,6 +5,7 @@ import { CONTRACT_VERSION, type ArchCanvasEvent, type ProjectFile } from '@/embe
 import { projectIssues } from '@/core/overlay/projectIssues';
 import { setHandedBaseline } from '@/session/handedBaseline';
 import { registerCanvasCommands } from '@/session/canvasCommands';
+import { finishCanvasChange, startCanvasChange } from '@/lib/canvasChange';
 import { MAX_FILES } from '@/storage/pins/github';
 import { ensurePin } from '@/storage/pins/ensurePin';
 import { parsePin } from '@/storage/pins/pin';
@@ -1061,6 +1062,27 @@ describe('reveal', () => {
     expect(nav().currentCanvasId).toBe(ROOT_CANVAS_KEY);
     expect(events).toEqual([]);
     expect(controller.reveal('orders')).toBe(true);
+  });
+
+  it('a climb off a canvas new files removed drops a reveal still waiting for a canvas change: the climb stands', async () => {
+    await controller.open(props(handed(shop())));
+    await settle();
+    nav().diveIn('orders');
+    nav().diveIn('payments');
+    // A dive still zooming away holds the lock: the reveal waits for it.
+    expect(startCanvasChange(session, () => undefined)).toBe(true);
+    expect(controller.reveal('main:web')).toBe(true);
+    expect(nav().currentCanvasId).toBe('payments');
+
+    const { [P]: _gone, ...rest } = shop();
+    controller.setFiles(handed({ ...rest, [O]: canvasFile('orders', [svc('api')]) }));
+    await settle();
+    expect(nav().currentCanvasId).toBe('orders');
+    finishCanvasChange(session, 0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(nav().currentCanvasId).toBe('orders');
+    expect(session.canvas.getState().selectedNodeIds.size).toBe(0);
   });
 
   it('gives false before ready, even once the project is loaded', async () => {

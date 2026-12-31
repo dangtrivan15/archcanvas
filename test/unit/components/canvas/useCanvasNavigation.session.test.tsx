@@ -42,6 +42,8 @@ describe('useCanvasNavigation acts on the session in context', () => {
     const b = createTestSession();
     inSvc(a);
     inSvc(b);
+    a.view.framedCanvasId = 'svc';
+    b.view.framedCanvasId = 'svc';
 
     const { result } = renderHook(() => useCanvasNavigation(), { wrapper: wrapperFor(b) });
     result.current.goToRoot();

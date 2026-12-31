@@ -11,6 +11,7 @@ import { parseAddress } from '@/core/overlay/address';
 import { projectIssues } from '@/core/overlay/projectIssues';
 import { MAIN_PATH, PROJECT_FOLDER, projectPath } from '@/core/projectFolder';
 import { revealCanvas, revealNode } from '@/lib/revealNode';
+import { dropWaiting } from '@/lib/canvasChange';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import { memorySettings, type SettingsPort } from '@/settings/port';
 import { createPinOpener } from '@/storage/pins/opener';
@@ -287,6 +288,10 @@ export function createContractController(
   function repairView(): void {
     const nav = session.navigation.getState();
     if (!viewOf(session, nav.currentCanvasId)) {
+      // The canvas shown is gone from the new copy: the climb off it can't wait for a canvas change in flight, and it
+      // saves no view for a canvas that no longer exists. A step or reveal waiting for that change was asked for
+      // against a view the climb replaces, so it would undo the climb: it is dropped.
+      dropWaiting(session);
       let deepest = nav.breadcrumb.length - 1;
       while (deepest >= 0 && !viewOf(session, nav.breadcrumb[deepest].canvasId)) deepest--;
       if (deepest >= 0) nav.goToBreadcrumb(deepest);

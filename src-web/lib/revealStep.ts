@@ -2,7 +2,9 @@ import type { FitViewOptions } from '@xyflow/react';
 import type { Session, ViewFocus } from '@/session';
 import type { DiffStep } from '@/core/diff/steps';
 import { edgeRefKey } from '@/core/graph/engine';
+import { viewOf } from '@/store/combinedCanvas';
 import { viewportDuration } from '@/lib/motion';
+import { revealInTurn } from '@/lib/canvasChange';
 
 /** The React Flow id of a removed edge's ghost (mapRemovedEdges). */
 const ghostEdgeId = (key: string) => `diff-removed-${key}`;
@@ -24,15 +26,37 @@ export interface RevealInset {
  * so it is marked through `walkFocus` instead (and ghosts are shown if they were hidden). An `inset`
  * keeps the element out from under what covers the canvas's left edge.
  *
- * A step on another canvas is centred by that canvas's own arrival fit, which runs once the canvas is
- * measured and would otherwise frame the whole canvas over this one: the step is left on `session.view`
- * for it. A step on the canvas shown is centred now, and left there too, for an arrival fit still to run.
+ * A step on a canvas the view has not been framed for (session.view.framedCanvasId: the canvas just
+ * opened, or the one shown while its own fit is still to run) is centred by that canvas's arrival fit,
+ * which runs once the canvas is measured and would otherwise frame the whole canvas over this one: the
+ * step is left on `session.view` for it. A step on the canvas framed is centred now, and left there
+ * too, for a fit still to come there (one re-armed by the project's own types arriving).
+ *
+ * A step on another canvas takes the canvas-change lock as a dive does: it saves the view it leaves,
+ * so a return there restores it, and waits while a dive, a breadcrumb jump or another step holds it.
+ * One that waits is dropped if, by the time it would run, the walk has started over or ended (new
+ * steps or notes: the list has it chosen no more) or its canvas is gone.
  */
 export function revealStep(session: Session, step: DiffStep, inset?: RevealInset): void {
+  const move = () => {
+    const nav = session.navigation.getState();
+    return nav.currentCanvasId === step.canvasId ? null : () => nav.openPath(step.path);
+  };
+  const { steps, changeNotes } = session.diff.getState();
+  const wanted = () => {
+    const walk = session.diff.getState();
+    return walk.steps === steps && walk.changeNotes === changeNotes && viewOf(session, step.canvasId) !== undefined;
+  };
+  revealInTurn(session, move, () => showStep(session, step, inset), wanted);
+}
+
+function showStep(session: Session, step: DiffStep, inset: RevealInset | undefined): void {
   const nav = session.navigation.getState();
-  const arriving = nav.currentCanvasId !== step.canvasId;
   const openIds = nav.breadcrumb.slice(1).map((entry) => entry.canvasId);
+  // The step's canvas shown by another path (a reveal's short breadcrumb): the canvas stays, and only the breadcrumb
+  // becomes the step's, so no view is saved and the lock is not taken.
   if (!sameIds(openIds, step.path)) nav.openPath(step.path);
+  const arriving = session.view.framedCanvasId !== step.canvasId;
 
   const canvas = session.canvas.getState();
   const diff = session.diff.getState();
