@@ -55,7 +55,9 @@
 
 /* The Key, opened while the bar is shown, stops below the bar at its tallest,
    with the same 15px gap it keeps beside the controls (CanvasKey.css), rather
-   than run up over it. */
+   than run up over it, and narrows rather than run off the canvas's right
+   edge, keeping that gap there too. */
 .change-bar ~ .canvas-key {
   max-height: calc(100% - 15px - 3.5rem - 9rem - 15px);
+  max-width: calc(100% - 15px - 26px - 15px - 15px);
 }

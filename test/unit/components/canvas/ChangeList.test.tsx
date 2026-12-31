@@ -448,13 +448,16 @@ describe('ChangeList', () => {
       expect(button('All changes').getAttribute('aria-expanded')).toBe('false');
     });
 
-    it('caps the bar at 9rem, and the Key opened over the canvas stops 15 px below the bar at that height', () => {
+    it('caps the bar at 9rem; the Key opened over the canvas stops 15 px below the bar at that height, and within its right edge', () => {
       // Vitest compiles imported CSS to an empty module, so the rules are read as text, as ZoneFrameRenderer.test does.
       const css = readFileSync(resolve(__dirname, '../../../../src-web/components/canvas/ChangeList.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
       const rule = (sel: string) => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
       expect(rule('.change-bar-main')).toMatch(/max-height:\s*9rem;/);
       // The Key's bottom edge is 15 px up (CanvasKey.css); the bar's top is 3.5rem down.
       expect(rule('.change-bar ~ .canvas-key')).toMatch(/max-height:\s*calc\(100% - 15px - 3\.5rem - 9rem - 15px\);/);
+      // Its left edge is the controls' 15 px margin, their 26 px and a 15 px gap in (CanvasKey.css): it narrows rather
+      // than run off the canvas's right edge, keeping a 15 px margin there, as it does beside the side list.
+      expect(rule('.change-bar ~ .canvas-key')).toMatch(/max-width:\s*calc\(100% - 15px - 26px - 15px - 15px\);/);
     });
 
     it("the bar's second row scrolls on its own within the bar's cap", async () => {
