@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { revealStep } from '@/lib/revealStep';
 import { edgeRefKey } from '@/core/graph/engine';
 import { selectionKeyOf } from '@/store/canvasStore';
+import { useUiStore } from '@/store/uiStore';
 import type { DiffStep } from '@/core/diff/steps';
 import type { Edge } from '@/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
@@ -67,7 +68,11 @@ beforeEach(async () => {
   session.view.reactFlow = { fitView, getEdge, getViewport: () => SHOWN } as never;
   session.view.framedCanvasId = ROOT_CANVAS_KEY;
 });
-afterEach(() => vi.useRealTimers());
+const initialUi = useUiStore.getState();
+afterEach(() => {
+  vi.useRealTimers();
+  useUiStore.setState(initialUi, true);
+});
 
 describe('revealStep', () => {
   it("opens the path, selects a live node, clears walkFocus, and leaves the fit to the new canvas's arrival", () => {
@@ -188,6 +193,41 @@ describe('revealStep', () => {
     vi.advanceTimersByTime(300);
     expect(session.navigation.getState().currentCanvasId).toBe(ROOT_CANVAS_KEY);
     expect([...session.canvas.getState().selectedNodeIds]).toEqual(['x']);
+  });
+
+  it('a step that waited for a canvas change closes the details panel over the canvas as it runs, and keeps clear of its inset', () => {
+    useUiStore.setState({ rightPanelOverlay: true, rightOverlayOpen: false });
+    canvasOfSize(400, 600);
+    revealStep(session, nodeStep());
+    session.view.framedCanvasId = 'a';
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }), { top: 150 });
+    // Opened by a tap while the step waits: the step closes it only when it runs.
+    useUiStore.getState().setRightOverlayOpen(true);
+    vi.advanceTimersByTime(299);
+    expect(useUiStore.getState().rightOverlayOpen).toBe(true);
+
+    vi.advanceTimersByTime(1);
+    expect(useUiStore.getState().rightOverlayOpen).toBe(false);
+    expect(session.view.walkSelection).toBe('n:x');
+    arrive(ROOT_CANVAS_KEY);
+    expect(fitView).toHaveBeenLastCalledWith({
+      nodes: [{ id: 'x' }],
+      duration: expect.any(Number),
+      padding: { top: '150px', right: 0.3, bottom: 0.3, left: 0.3 },
+    });
+  });
+
+  it('a waiting step dropped as no longer wanted leaves the details panel and the walk’s selection as they are', () => {
+    useUiStore.setState({ rightPanelOverlay: true, rightOverlayOpen: false });
+    revealStep(session, nodeStep());
+    session.view.framedCanvasId = 'a';
+    revealStep(session, nodeStep({ canvasId: ROOT_CANVAS_KEY, path: [], nodeId: 'x' }), { top: 150 });
+    useUiStore.getState().setRightOverlayOpen(true);
+    session.diff.setState({ steps: [] });
+
+    vi.advanceTimersByTime(300);
+    expect(useUiStore.getState().rightOverlayOpen).toBe(true);
+    expect(session.view.walkSelection).toBe('n:y');
   });
 
   it('opens the root for a step with an empty path', () => {
