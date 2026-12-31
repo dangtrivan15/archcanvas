@@ -318,7 +318,7 @@ describe('jobs on the canvas', () => {
       ['embeddings', 'Vector Store · embeddings'],
     ]);
     expect(groups[0].inbound.map((p) => p.name)).toEqual(['query-in']);
-    expect(groups[0].outbound.map((p) => p.name)).toEqual(['replication-out']);
+    expect(groups[0].outbound.map((p) => p.name)).toEqual([]);
     expect(groups[1].inbound.map((p) => p.name)).toEqual(['embed-in', 'query-in']);
     expect(groups[1].outbound.map((p) => p.name)).toEqual(['query-out']);
     expect(node.data.jobPorts).toBeUndefined();
@@ -335,13 +335,13 @@ describe('jobs on the canvas', () => {
       nodes: [twoJobs, client],
       edges: [
         { from: { node: 'cli' }, to: { node: 'srv', job: 'embeddings', port: 'query-in' } },
-        { from: { node: 'srv', job: 'orders-db', port: 'replication-out' }, to: { node: 'cli' } },
+        { from: { node: 'srv', job: 'embeddings', port: 'query-out' }, to: { node: 'cli' } },
         { from: { node: 'srv', port: 'backup-out' }, to: { node: 'cli' } },
       ],
     } as any);
     const edges = mapCanvasEdges({ canvas, selectedEdgeKeys: new Set(), resolve });
     expect(edges[0].targetHandle).toBe('job:embeddings#query-in');
-    expect(edges[1].sourceHandle).toBe('job:orders-db#replication-out');
+    expect(edges[1].sourceHandle).toBe('job:embeddings#query-out');
     expect(edges[2].sourceHandle).toBe('backup-out');
   });
 

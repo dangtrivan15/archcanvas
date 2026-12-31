@@ -322,8 +322,8 @@ describe('jobs', () => {
   const job = (type: string, name: string, args?: Record<string, string>): NodeJob => ({ type, name, ...(args ? { args } : {}) });
   const stack = (jobs: NodeJob[]): Node => ({ id: 'pg', type: 'test-stack/server', jobs });
   const twoJobs = stack([
-    job('data/database', 'orders-db', { engine: 'PostgreSQL' }),
-    job('ai/vector-store', 'embeddings', { engine: 'pgvector' }),
+    job('data/database', 'orders-db'),
+    job('ai/vector-store', 'embeddings'),
   ]);
   const canvasOf = (...nodes: Node[]) => makeCanvas({ nodes: [...nodes, makeNode({ id: 'svc' })] });
 
@@ -333,7 +333,7 @@ describe('jobs', () => {
   });
 
   it('any job on a type with no implements is not allowed', () => {
-    const w = validateNode(makeNode({ id: 'svc', jobs: [job('data/database', 'db', { engine: 'PostgreSQL' })] }), reg);
+    const w = validateNode(makeNode({ id: 'svc', jobs: [job('data/database', 'db')] }), reg);
     expect(w).toEqual([{ code: 'JOB_TYPE_NOT_ALLOWED', nodeId: 'svc', job: 'db', type: 'data/database', reason: 'not-implemented' }]);
   });
 
@@ -352,14 +352,14 @@ describe('jobs', () => {
   });
 
   it("a job's args are checked against its type, naming the job", () => {
-    const w = validateNode(stack([job('data/database', 'orders-db', { engine: 'PostgreSQL', colour: 'red' })]), reg);
+    const w = validateNode(stack([job('data/database', 'orders-db', { colour: 'red' })]), reg);
     expect(w).toContainEqual({ code: 'INVALID_ARG', nodeId: 'pg', job: 'orders-db', arg: 'colour', reason: 'unknown argument' });
   });
 
   it('a job missing a required arg and a bad enum value are reported with the job', () => {
-    const w = validateNode(stack([job('data/database', 'a'), job('ai/vector-store', 'b', { engine: 'Nope' })]), reg);
-    expect(w).toContainEqual({ code: 'INVALID_ARG', nodeId: 'pg', job: 'a', arg: 'engine', reason: 'required argument missing' });
-    expect(w).toContainEqual(expect.objectContaining({ code: 'INVALID_ARG', job: 'b', arg: 'engine' }));
+    const w = validateNode(stack([job('security/auth-provider', 'a'), job('ai/vector-store', 'b', { metric: 'Nope' })]), reg);
+    expect(w).toContainEqual({ code: 'INVALID_ARG', nodeId: 'pg', job: 'a', arg: 'protocol', reason: 'required argument missing' });
+    expect(w).toContainEqual(expect.objectContaining({ code: 'INVALID_ARG', job: 'b', arg: 'metric' }));
   });
 
   it('an arrow with no job on a node with two jobs gives EDGE_JOB_MISSING; an own-port arrow does not', () => {
@@ -396,14 +396,14 @@ describe('jobs', () => {
     expect(validateEdge(e, canvasOf(twoJobs), reg)).toEqual([
       { code: 'UNKNOWN_PORT', nodeId: 'pg', job: 'embeddings', port: 'replication-out' },
     ]);
-    const wrongDir = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db', port: 'replication-out' } });
+    const wrongDir = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings', port: 'query-out' } });
     expect(validateEdge(wrongDir, canvasOf(twoJobs), reg)).toEqual([
-      { code: 'INVALID_PORT_DIRECTION', nodeId: 'pg', job: 'orders-db', port: 'replication-out', expected: 'inbound' },
+      { code: 'INVALID_PORT_DIRECTION', nodeId: 'pg', job: 'embeddings', port: 'query-out', expected: 'inbound' },
     ]);
   });
 
   it('a one-job node takes a port of its job without a job on the arrow', () => {
-    const one = stack([job('data/database', 'orders-db', { engine: 'PostgreSQL' })]);
+    const one = stack([job('data/database', 'orders-db')]);
     const e = makeEdge({ from: { node: 'svc' }, to: { node: 'pg', port: 'query-in' } });
     expect(validateEdge(e, canvasOf(one), reg)).toEqual([]);
   });

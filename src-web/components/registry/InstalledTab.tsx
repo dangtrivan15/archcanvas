@@ -72,10 +72,13 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
   const nodeDefKey = (def: { metadata: { namespace: string; name: string } }) =>
     `${def.metadata.namespace}/${def.metadata.name}`;
 
+  const isExtra = (key: string) =>
+    lockfile?.entries[key]?.source === 'remote-official' && !builtinKeys.has(key);
+
   // Group defs by source
   const builtinDefs = allDefs.filter(d => {
     const key = nodeDefKey(d);
-    return !projectLocalKeys.has(key) && !remoteInstalledKeys.has(key);
+    return !projectLocalKeys.has(key) && !remoteInstalledKeys.has(key) && !isExtra(key);
   });
   const projectLocalDefs = allDefs.filter(d => {
     const key = nodeDefKey(d);
@@ -83,7 +86,7 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
   });
   const remoteInstalledDefs = allDefs.filter(d => {
     const key = nodeDefKey(d);
-    return remoteInstalledKeys.has(key);
+    return remoteInstalledKeys.has(key) || isExtra(key);
   });
 
   return (
@@ -203,11 +206,11 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
         </div>
       )}
 
-      {/* Community-Installed types */}
+      {/* Explicitly installed types */}
       {remoteInstalledDefs.length > 0 && (
         <div className="space-y-1">
           <p className="text-sm font-medium text-card-foreground">
-            Community-Installed ({remoteInstalledDefs.length})
+            {remoteInstalledDefs.some(def => isExtra(nodeDefKey(def))) ? 'Registry Types' : 'Community-Installed'} ({remoteInstalledDefs.length})
           </p>
           <div className="space-y-0.5">
             {remoteInstalledDefs.map(def => {
@@ -225,6 +228,7 @@ export function InstalledTab({ checkingForUpdates = false }: { checkingForUpdate
                     <span className="text-muted-foreground">{def.metadata.displayName}</span>
                   </div>
                   <div className="flex items-center gap-2">
+                    {isExtra(key) && <span className="text-muted-foreground">Official</span>}
                     {hasUpdate && (
                       <span className="text-warning-foreground font-mono">
                         v{entry?.version} → v{latestVer}

@@ -2,6 +2,7 @@ import { findCommand, parseArgs, type FlagSpec, type ParsedArgs } from './args';
 import { CliError, EXIT, envelope } from './output';
 import { findRoot } from './project';
 import { validateCommand } from './commands/validate';
+import { installCommand, searchCommand } from './commands/registry';
 import { catalogCommand } from './commands/catalog';
 import { guideCommand } from './commands/guide';
 import { zonesCommand } from './commands/zones';
@@ -17,7 +18,7 @@ export interface CliIo {
   stdout(s: string): void;
   stderr(s: string): void;
   cwd: string;
-  /** Every GitHub request a pinned project needs; the global `fetch` when absent. */
+  /** Registry requests and GitHub requests for pinned projects; the global `fetch` when absent. */
   fetch?: typeof fetch;
   /** Where `GH_TOKEN` and `GITHUB_TOKEN` are read; `process.env` when absent. */
   env?: Record<string, string | undefined>;
@@ -64,6 +65,8 @@ export const COMMANDS: CommandSpec[] = [
   versionCommand,
   validateCommand,
   catalogCommand,
+  searchCommand,
+  installCommand,
   guideCommand,
   zonesCommand,
   crossingsCommand,

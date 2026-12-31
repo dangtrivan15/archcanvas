@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { enablePatches } from 'immer';
 import type { Canvas } from '@/types';
 import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
-import { jobDropAsk, moveRequest, splitRequest } from '@/store/jobDrop';
+import { jobDropAsk, moveRequest, panelSplitAsk, splitRequest } from '@/store/jobDrop';
 import type { JobAsk } from '@/store/jobDialogStore';
 import type { Session } from '@/session';
 import { createTestSession } from '../../helpers/session';
@@ -140,13 +140,51 @@ describe('jobDropAsk', () => {
   it('over the empty canvas, asks to split the job off into a box where it was let go', () => {
     open(CANVAS);
     const ask = asked(jobDropAsk(session, ROOT, drag('pg', 'vectors'), PANE, { x: 40, y: 60 }));
-    expect(ask.request).toEqual(splitRequest(session, ROOT, 'pg', 'vectors'));
+    expect(ask.request.notes).toEqual(['Outside all zones.']);
     const edit = ask.edit('embeddings');
-    expect(edit).toEqual({ kind: 'split', nodeId: 'pg', job: 'vectors', newId: 'embeddings', position: { x: 40, y: 60 } });
+    expect(edit).toEqual({ kind: 'split', nodeId: 'pg', job: 'vectors', newId: 'embeddings', zoneId: null, position: { x: 40, y: 60 } });
 
     expect(session.graph.getState().editJobs(ROOT, edit).ok).toBe(true);
     const box = session.file.getState().getCanvas(ROOT)!.data.nodes!.find((n) => n.id === 'embeddings');
     expect(box).toMatchObject({ type: 'ai/vector-store', position: { x: 40, y: 60 } });
+  });
+
+  it('previews and joins the zone at the release point, including an empty frame', () => {
+    open(c({ nodes: [
+      stack('pg', [DB('db')], { position: { x: 0, y: 0 } }),
+      { id: 'source', type: 'zone/network', contains: ['pg'] },
+      { id: 'dest', type: 'zone/network', position: { x: 400, y: 100 } },
+    ] }));
+    const ask = asked(jobDropAsk(session, ROOT, drag('pg', 'db'), PANE, { x: 630, y: 120 }));
+    expect(ask.request.notes).toEqual(["Joins zone 'dest'."]);
+    expect(session.graph.getState().editJobs(ROOT, ask.edit('db')).ok).toBe(true);
+    expect(session.file.getState().getCanvas(ROOT)!.data.nodes).toMatchObject([
+      { id: 'pg' }, { id: 'source', contains: ['pg'] }, { id: 'dest', contains: ['db'] }, { id: 'db' },
+    ]);
+  });
+
+  it('a panel split keeps the zone and skips a spot occupied by a sibling', () => {
+    open(c({ nodes: [
+      stack('pg', [DB('db')], { position: { x: 0, y: 100 } }),
+      { id: 'zone', type: 'zone/network', contains: ['pg', 'sibling'] },
+      { id: 'sibling', type: 'compute/service', position: { x: 150, y: 100 } },
+    ] }));
+    const ask = asked(panelSplitAsk(session, ROOT, 'pg', 'db'));
+    expect(ask.request.notes).toEqual(["Joins zone 'zone'."]);
+    expect(ask.edit('db')).toMatchObject({ zoneId: 'zone', position: { x: 302, y: 100 } });
+  });
+
+  it('a split into an inherited zone appends the new node without replacing base membership', () => {
+    const base = c({ nodes: [
+      { id: 'zone', type: 'zone/network', contains: ['svc'] },
+      { id: 'svc', type: 'compute/service', position: { x: 100, y: 100 } },
+    ] });
+    openExtending(base, c({ nodes: [{ ...stack('mine', [DB('db')]), add: true }] }));
+    const ask = asked(jobDropAsk(session, ROOT, drag('mine', 'db'), PANE, { x: 95, y: 100 }));
+    expect(ask.request.notes).toEqual(["Joins zone 'zone'."]);
+    expect(session.graph.getState().editJobs(ROOT, ask.edit('db')).ok).toBe(true);
+    expect(session.file.getState().getCanvas(ROOT)!.data.nodes).toContainEqual({ id: 'zone', contains: { append: ['db'] } });
+    expect(base.nodes![0].contains).toEqual(['svc']);
   });
 
   it('does nothing over its own node, over a node that cannot do the job, or for a job the node no longer has', () => {

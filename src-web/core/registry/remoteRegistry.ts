@@ -11,7 +11,8 @@ const RemoteNodeDefSummarySchema = z.object({
   name: z.string(),
   latestVer: z.string(),
   displayName: z.string().optional(),
-  description: z.string().optional(),
+  description: z.string().nullable().transform(value => value ?? undefined).optional(),
+  isOfficial: z.boolean().optional(),
   tags: z.array(z.string()).default([]),
   downloadCount: z.number().default(0),
 });
@@ -121,10 +122,12 @@ export async function searchRegistry(
  * Browse the community registry with optional filters.
  */
 export async function browseRegistry(
-  opts: { q?: string; namespace?: string; tag?: string; sort?: SortOption; page?: number; pageSize?: number },
+  opts: { q?: string; implements?: string; namespace?: string; tag?: string; sort?: SortOption; page?: number; pageSize?: number },
   signal?: AbortSignal,
+  request: typeof fetch = fetch,
 ): Promise<{ items: RemoteNodeDefSummary[]; total: number }> {
   const params = new URLSearchParams();
+  if (opts.implements) params.set('implements', opts.implements);
   if (opts.q) params.set('q', opts.q);
   if (opts.namespace) params.set('namespace', opts.namespace);
   if (opts.tag) params.set('tag', opts.tag);
@@ -133,7 +136,7 @@ export async function browseRegistry(
   if (opts.pageSize !== undefined) params.set('pageSize', String(opts.pageSize));
   const qs = params.toString();
   const url = `${REGISTRY_BASE_URL}/api/v1/nodedefs${qs ? '?' + qs : ''}`;
-  const resp = await fetch(url, { signal });
+  const resp = await request(url, { signal });
   if (!resp.ok) throw new Error(`Registry browse failed: ${resp.status}`);
   const data = (await resp.json()) as unknown;
   const parsed = BrowseResultSchema.safeParse(data);
@@ -185,13 +188,14 @@ export async function fetchNodeDefDetail(
   name: string,
   version?: string,
   signal?: AbortSignal,
+  request: typeof fetch = fetch,
 ): Promise<RemoteNodeDefDetail> {
   const base = `${REGISTRY_BASE_URL}/api/v1/nodedefs/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   const params = new URLSearchParams();
   if (version) params.set('version', version);
   const qs = params.toString();
   const url = qs ? `${base}?${qs}` : base;
-  const resp = await fetch(url, { signal });
+  const resp = await request(url, { signal });
   if (!resp.ok) throw new Error(`Failed to fetch NodeDef detail: ${resp.status}`);
   const data = (await resp.json()) as unknown;
   const parsed = RemoteNodeDefDetailSchema.safeParse(data);
@@ -217,6 +221,10 @@ export async function fetchNodeDefYaml(
   signal?: AbortSignal,
 ): Promise<string> {
   const detail = await fetchNodeDefDetail(namespace, name, version, signal);
+  return nodeDefYaml(detail);
+}
+
+export function nodeDefYaml(detail: RemoteNodeDefDetail): string {
   return stringify(detail.version.blob, {
     indent: 2,
     lineWidth: 0,

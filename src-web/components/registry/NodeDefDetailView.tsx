@@ -41,7 +41,7 @@ export function NodeDefDetailView() {
   const versionHistoryError = useCommunityBrowserStore((s) => s.versionHistoryError);
   const openInstallNodeDefDialog = useUiStore((s) => s.openInstallNodeDefDialog);
   const username = useAuthStore((s) => s.username);
-  const remoteInstalledKeys = useRegistryStore((s) => s.remoteInstalledKeys);
+  const lockfile = useRegistryStore((s) => s.lockfile);
   const remoteInstalledVersions = useRegistryStore((s) => s.remoteInstalledVersions);
   const builtinKeys = useRegistryStore((s) => s.builtinKeys);
   const fs = useFileStore((s) => s.fs);
@@ -68,8 +68,9 @@ export function NodeDefDetailView() {
   const isOwner = username !== null && username === nodedef.namespace;
 
   const key = `${nodedef.namespace}/${nodedef.name}`;
-  const isInstalled = remoteInstalledKeys.has(key);
-  const installedVersion = remoteInstalledVersions.get(key);
+  const entry = lockfile?.entries[key];
+  const installedVersion = entry?.source === 'remote-official' ? entry.version : remoteInstalledVersions.get(key);
+  const isInstalled = installedVersion !== undefined;
   const viewedVersion = selectedVersion ?? selectedDetail.version.version;
   const collidesWithBuiltin = builtinKeys.has(key);
 
@@ -135,6 +136,7 @@ export function NodeDefDetailView() {
 
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
         <span>v{selectedDetail.version.version}</span>
+        {nodedef.isOfficial && <span>Official</span>}
         <span>{nodedef.downloadCount} downloads</span>
       </div>
 
@@ -165,7 +167,7 @@ export function NodeDefDetailView() {
         >
           {installLabel}
         </button>
-        {isInstalled && (
+        {isInstalled && !(collidesWithBuiltin && entry?.source === 'remote-official') && (
           <button
             onClick={() => setUninstallOpen(true)}
             className="inline-flex items-center gap-1 rounded border border-border bg-background px-3 py-1.5 text-xs font-medium text-card-foreground hover:bg-accent/50 transition-colors"

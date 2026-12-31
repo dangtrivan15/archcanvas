@@ -4,15 +4,15 @@ import { resolveIcon } from './iconMap';
 const ICON_NAME = /^[A-Za-z][A-Za-z0-9-]+$/;
 
 interface NodeIconProps {
-  /** A NodeDef's `metadata.icon`: a Lucide icon name or a literal glyph such as an emoji. */
+  /** A NodeDef's `metadata.icon`: a bundled icon name or a literal glyph such as an emoji. */
   icon: string | undefined;
   /** Shown when there is no icon, or when it names an icon this build doesn't bundle. */
   fallback: string;
-  /** Applied to the Lucide icon. */
+  /** Applied to the named icon. */
   className?: string;
 }
 
-/** Renders a NodeDef icon: the bundled Lucide icon, the glyph itself, or `fallback` — never an icon's name as text. */
+/** Renders a NodeDef icon: the bundled icon, the glyph itself, or `fallback` — never an icon's name as text. */
 export function NodeIcon({ icon, fallback, className }: NodeIconProps) {
   const Icon = resolveIcon(icon);
   // resolveIcon looks the component up in a static map; nothing is created here.

@@ -207,12 +207,12 @@ test.describe('merge, draw, split and undo on one stack', () => {
     for (const g of ends.groups) expect(Math.abs(ends.start[1] - g[1])).toBeGreaterThan(8);
   });
 
-  test("a group dragged onto the empty canvas becomes its own node again, in the stack's zone", async () => {
+  test("a group dragged onto the empty canvas becomes its own node outside the stack's zone", async () => {
     const handle = group(page, 'pg', 'embeddings').getByTestId('job-group-label');
     await drag(page, await middle(handle), emptySpot);
 
     await expect(jobDialog(page).getByLabel('Node id')).toHaveValue('embeddings');
-    await expect(jobDialog(page).getByTestId('job-dialog-note')).toHaveText(["Joins zone 'VPC'."]);
+    await expect(jobDialog(page).getByTestId('job-dialog-note')).toHaveText(["Outside all zones."]);
     await confirm(page, 'Split');
     await expect(node(page, 'embeddings')).toBeVisible();
     await expect(groups(page, 'pg')).toHaveCount(0);
@@ -224,7 +224,7 @@ test.describe('merge, draw, split and undo on one stack', () => {
       { from: { node: 'svc' }, to: { node: 'embeddings' } },
     ]);
     expect(jobNames(s, 'pg')).toEqual(['orders-db']);
-    expect(entry(s, 'vpc')?.contains).toEqual(['pg', 'embeddings']);
+    expect(entry(s, 'vpc')?.contains).toEqual(['pg']);
   });
 
   test('Undo takes the split back in one step', async () => {
@@ -255,3 +255,63 @@ test("a box dropped on a stack from the base asks nothing, says why, and goes ba
   await expect.poll(() => translate(page, 'orders-db')).toEqual(start);
   expect(await dirtyCount(page)).toBe(0);
 });
+
+test('a sole job can be split by keyboard beside its source, then merged and moved from the panel', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+  const main = PROJECT.replace('edges:', '  - { id: pg2, type: test-stack/server, position: { x: 390, y: 400 } }\nedges:');
+  await openMemoryProject(page, { [STACK_FILE]: stringify(STACK_TYPE), [MAIN]: main });
+  await drawnWithType(page, 'pg');
+  await waitForViewportToSettle(page);
+  await node(page, 'pg').click();
+  const split = page.getByRole('button', { name: 'Make its own node' });
+  await split.press('Enter');
+  await expect(jobDialog(page).getByTestId('job-dialog-note')).toHaveText(["Joins zone 'VPC'."]);
+  await page.keyboard.press('Escape');
+  await expect(jobDialog(page)).toHaveCount(0);
+  await expect(node(page, 'database')).toHaveCount(0);
+  await split.press('Enter');
+  await jobDialog(page).getByLabel('Node id').press('Enter');
+  await expect(jobDialog(page)).toHaveCount(0);
+  await expect(node(page, 'database')).toBeVisible();
+  expect(entry(await saved(page), 'vpc')?.contains).toEqual(['pg', 'database']);
+  await node(page, 'database').click();
+  await page.getByRole('combobox', { name: 'Make it a job of…' }).selectOption('pg');
+  await confirm(page, 'Merge');
+  await node(page, 'pg').click();
+  await page.getByRole('combobox', { name: 'Move to… (database)' }).selectOption('pg2');
+  await confirm(page, 'Move');
+  expect(jobNames(await saved(page), 'pg2')).toEqual(['database']);
+});
+
+for (const shape of ['cylinder', 'hexagon', 'cloud'] as const) {
+  test(`${shape} places every job handle on its outline`, async ({ page }) => {
+    await page.goto('/');
+    await page.waitForFunction(() => !!(window as unknown as Record<string, unknown>).__archcanvas_fileStore__);
+    const main = PROJECT.replace('name: database }]', 'name: database }, { type: ai/vector-store, name: vectors }]');
+    const type = { ...STACK_TYPE, metadata: { ...STACK_TYPE.metadata, shape, icon: 'PostgreSQL' } };
+    await openMemoryProject(page, { [STACK_FILE]: stringify(type), [MAIN]: main });
+    await drawnWithType(page, 'pg');
+    await waitForViewportToSettle(page);
+    const server = node(page, 'pg').locator('.arch-node');
+    await expect(server.locator('.arch-node-header img')).toBeVisible();
+    const gaps = await server.evaluate((root, shape) => {
+      const r = root.getBoundingClientRect();
+      const scale = r.width / (root as HTMLElement).offsetWidth;
+      return Array.from(root.querySelectorAll('.react-flow__handle'), (handle) => {
+        const b = handle.getBoundingClientRect();
+        const y = (b.top + b.height / 2 - r.top) / scale;
+        const h = r.height / scale;
+        const x = b.left + b.width / 2;
+        const inset = Math.min(x - r.left, r.right - x) / scale;
+        const radius = Math.min(50, h / 2);
+        const dy = Math.max(0, radius - Math.min(y, h - y));
+        const target = shape === 'hexagon' ? 21 * Math.abs(1 - 2 * y / h)
+          : shape === 'cloud' ? radius - Math.sqrt(radius ** 2 - dy ** 2) : 0;
+        return Math.abs(inset - target);
+      });
+    }, shape);
+    expect(gaps.length).toBeGreaterThan(4);
+    expect(Math.max(...gaps)).toBeLessThan(1);
+  });
+}

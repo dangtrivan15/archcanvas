@@ -1005,7 +1005,7 @@ describe('job findings', () => {
   const two = {
     id: 'pg',
     type: 'test-stack/server',
-    jobs: [job('data/database', 'orders-db', { args: { engine: 'PostgreSQL' } }), job('ai/vector-store', 'embeddings', { args: { engine: 'pgvector' } })],
+    jobs: [job('data/database', 'orders-db'), job('ai/vector-store', 'embeddings')],
   };
 
   it('unknown-job-type', async () => {
@@ -1035,7 +1035,7 @@ describe('job findings', () => {
   });
 
   it('invalid-arg and unknown-port name the job', async () => {
-    const bad = { id: 'pg', type: 'test-stack/server', jobs: [job('data/database', 'orders-db', { args: { engine: 'PostgreSQL', colour: 'red' } })] };
+    const bad = { id: 'pg', type: 'test-stack/server', jobs: [job('data/database', 'orders-db', { args: { colour: 'red' } })] };
     const a = await find([bad], 'invalid-arg');
     expect(a[0].message).toBe("Node 'pg' job 'orders-db' has an invalid argument 'colour': unknown argument");
     const b = await find([svc, two], 'unknown-port', [{ from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings', port: 'replication-out' } }]);
@@ -1043,9 +1043,9 @@ describe('job findings', () => {
   });
 
   it('invalid-port-direction names the job', async () => {
-    const f = await find([svc, two], 'invalid-port-direction', [{ from: { node: 'svc' }, to: { node: 'pg', job: 'orders-db', port: 'replication-out' } }]);
+    const f = await find([svc, two], 'invalid-port-direction', [{ from: { node: 'svc' }, to: { node: 'pg', job: 'embeddings', port: 'query-out' } }]);
     expect(f).toHaveLength(1);
-    expect(f[0].message).toBe("Port 'replication-out' on node 'pg' job 'orders-db' is used in the wrong direction (expected inbound)");
+    expect(f[0].message).toBe("Port 'query-out' on node 'pg' job 'embeddings' is used in the wrong direction (expected inbound)");
   });
 
   it('an extending project keeps an edge-job warning only for an arrow it patched', async () => {

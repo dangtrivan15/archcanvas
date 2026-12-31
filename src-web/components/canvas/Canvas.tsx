@@ -60,9 +60,9 @@ import { MULTI_SELECT_KEYS, isMultiSelectClick } from './multiSelect';
 import { badgeKindAt } from '../nodes/badges';
 import { hasNodeType } from '@/types/schema';
 import { getFrameModel } from '@/store/frameModel';
-import { commitDrop, describeChanges, dropOutcome, movedBy, noteWrite } from '@/store/frameWrites';
+import { commitDrop, describeChanges, dropOutcome, movedBy } from '@/store/frameWrites';
 import { mergeAsk, mergeTarget, stackAt, stackDropOf, type StackDrop } from '@/store/mergeDrop';
-import { jobDropAsk } from '@/store/jobDrop';
+import { confirmJobEdit, jobDropAsk } from '@/store/jobDrop';
 import type { JobAsk } from '@/store/jobDialogStore';
 import type { JobDrag } from '@/store/canvasStore';
 import { jobDropTargetOf, useJobDrag } from './hooks/useJobDrag';
@@ -220,23 +220,10 @@ export function Canvas() {
    */
   const finishJobEdit = useCallback(
     async (canvasId: string, ask: JobAsk, held?: ReadonlyMap<string, Point>) => {
-      const putBack = () => {
-        if (held) restore(held);
-      };
-      if ('refused' in ask) {
-        noteWrite(session, ask.refused, false);
-        return putBack();
-      }
       if (held) heldRef.current = held;
-      const answer = await session.jobDialog.getState().ask(ask.request);
-      if (answer.choice !== 'confirm') return putBack();
-      if (held) heldRef.current = null;
-      const edit = ask.edit(answer.name);
-      const result = session.graph.getState().editJobs(canvasId, edit);
-      noteWrite(session, result, result.ok);
-      if (!result.ok) return putBack();
-      // The merged box is gone, so it can't stay selected.
-      if (edit.kind === 'merge') session.canvas.getState().deselectNodes([edit.boxId]);
+      const applied = await confirmJobEdit(session, canvasId, ask);
+      if (held && !applied) restore(held);
+      else if (heldRef.current === held) heldRef.current = null;
     },
     [restore, session],
   );

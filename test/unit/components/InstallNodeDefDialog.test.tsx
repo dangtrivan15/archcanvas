@@ -49,7 +49,8 @@ function setRegistryState(patch: Partial<typeof registryState>) {
   registryState = { ...registryState, ...patch };
 }
 
-vi.mock('@/store/registryStore', () => ({
+vi.mock('@/store/registryStore', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/store/registryStore')>(),
   useRegistryStore: vi.fn((selector?: (s: typeof registryState) => unknown) =>
     selector ? selector(registryState) : registryState,
   ),
@@ -188,6 +189,28 @@ describe('InstallNodeDefDialog', () => {
     expect(mockInstallRemoteNodeDef).toHaveBeenCalledWith(expect.anything(), mockFs, aSummary);
     // The session in context (compared by identity: a deep compare would build its stores).
     expect(mockInstallRemoteNodeDef.mock.lastCall?.[0]).toBe(session);
+  });
+
+  it('shows official status and automatic updates', () => {
+    setUiState({ pendingInstall: { ...aSummary, isOfficial: true } });
+    renderInSession(<InstallNodeDefDialog />, session);
+    expect(screen.getByTestId('dialog-title').textContent).toBe('Install Official NodeDef');
+    expect(screen.getByTestId('dialog-description').textContent).toContain('automatically');
+  });
+
+  it('reports missing job types after a successful community install', async () => {
+    const def = {
+      kind: 'NodeDef' as const, apiVersion: 'v1' as const,
+      metadata: { ...aSummary, version: '1.2.3', displayName: 'Widget', description: 'widget', icon: 'Database', shape: 'rectangle' as const },
+      spec: { implements: ['acme/store'] },
+    };
+    session.types.setState({ resolve: key => key === 'acme/widget' ? def : undefined });
+    mockInstallRemoteNodeDef.mockResolvedValue(undefined);
+    renderInSession(<InstallNodeDefDialog />, session);
+    await act(async () => { fireEvent.click(screen.getByTestId('install-nodedef-confirm')); });
+    expect(screen.getByText('archcanvas install acme/store --include-community')).toBeTruthy();
+    fireEvent.click(screen.getByText('Done'));
+    expect(mockClose).toHaveBeenCalledOnce();
   });
 
   it('calls close after successful install', async () => {

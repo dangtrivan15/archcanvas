@@ -8,6 +8,11 @@ describe('NodeIcon', () => {
   it('renders a bundled Lucide name as an svg', () => {
     expect(html('Server').querySelector('svg')).not.toBeNull();
   });
+  it('renders the local PostgreSQL logo alongside existing named icons', () => {
+    const logo = html('PostgreSQL').querySelector('img');
+    expect(logo?.getAttribute('src')).toMatch(/postgresql|data:image/);
+    expect(html('ArrowRightLeft').querySelector('svg')).not.toBeNull();
+  });
   it('renders glyphs as text, including single letters', () => {
     expect(html('⚙').textContent).toBe('⚙');
     expect(html('S').textContent).toBe('S');

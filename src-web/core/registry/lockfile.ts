@@ -9,7 +9,7 @@ import { PROJECT_FOLDER, projectPath } from '@/core/projectFolder';
 // Constants
 // ---------------------------------------------------------------------------
 
-const LOCKFILE_PATH = projectPath('registry.lock.yaml');
+export const LOCKFILE_PATH = projectPath('registry.lock.yaml');
 const LOCKFILE_VERSION = 1;
 
 const LOCKFILE_HEADER = [

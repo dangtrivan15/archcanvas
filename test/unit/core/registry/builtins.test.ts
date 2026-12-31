@@ -142,3 +142,16 @@ describe('built-in NodeDefs', () => {
     }
   });
 });
+
+it('keeps database and vector jobs technology-neutral and stacks opt-in', () => {
+  const types = loadBuiltins();
+  const db = types.get('data/database')!;
+  const vectors = types.get('ai/vector-store')!;
+  expect([db.metadata.version, vectors.metadata.version]).toEqual(['2.0.0', '2.0.0']);
+  expect(db.spec.args ?? []).toEqual([]);
+  expect(db.variants).toBeUndefined();
+  expect(db.spec.ports?.map(p => p.name)).toEqual(['query-in']);
+  expect(vectors.spec.args?.map(a => a.name)).toEqual(['dimensions', 'metric']);
+  for (const port of vectors.spec.ports!) expect(port.protocol).toEqual(['HTTP', 'gRPC', 'SQL']);
+  expect(builtinNodeDefs.some(def => def.metadata.namespace === 'postgres')).toBe(false);
+});

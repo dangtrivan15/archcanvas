@@ -46,7 +46,6 @@ export const monolithTemplate: ArchTemplate = {
         type: 'data/database',
         displayName: 'Primary Database',
         description: 'Main relational database for all application data',
-        args: { engine: 'PostgreSQL' },
         position: { x: 400, y: 400 },
       },
       {

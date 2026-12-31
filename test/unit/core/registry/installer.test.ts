@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { parse } from 'yaml';
-import { downloadAndInstallNodeDef } from '@/core/registry/installer';
+import { downloadAndInstallNodeDef, installNodeDefDetail } from '@/core/registry/installer';
 import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
 import type { RemoteNodeDefRef } from '@/core/registry/remoteRegistry';
 
@@ -35,11 +35,12 @@ const summary: RemoteNodeDefRef = {
 // The platform's detail endpoint returns the NodeDef contents in version.blob;
 // fetchNodeDefYaml serializes that locally. The mock mirrors the production
 // shape so the validator path is exercised end-to-end.
-function mockFetchDetail(blob: unknown): void {
+function mockFetchDetail(blob: unknown, isOfficial?: boolean): void {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       nodedef: {
+        isOfficial,
         namespace: summary.namespace,
         name: summary.name,
         latestVer: summary.latestVer,
@@ -189,7 +190,7 @@ describe('downloadAndInstallNodeDef', () => {
   });
 
   it('writes source: remote-official to lockfile when source param is remote-official', async () => {
-    mockFetchDetail(VALID_BLOB);
+    mockFetchDetail(VALID_BLOB, true);
     const fs = new InMemoryFileSystem();
 
     await downloadAndInstallNodeDef(fs, summary, 'remote-official');
@@ -209,5 +210,56 @@ describe('downloadAndInstallNodeDef', () => {
     const lockContent = await fs.readFile('archcanvas/registry.lock.yaml');
     expect(lockContent).toContain('source: remote');
     expect(lockContent).not.toContain('source: remote-official');
+  });
+
+  it('classifies manual app installs by verified detail, refusing unverified automatic installs', async () => {
+    const fs = new InMemoryFileSystem();
+    mockFetchDetail(VALID_BLOB);
+    await expect(downloadAndInstallNodeDef(fs, summary, 'remote-official')).rejects.toThrow(/verify/);
+    expect(fs.getAll()).toEqual({});
+    mockFetchDetail(VALID_BLOB, true);
+    await downloadAndInstallNodeDef(fs, summary);
+    expect(await fs.readFile('archcanvas/registry.lock.yaml')).toContain('source: remote-official');
+  });
+
+  it('rejects a mismatched version inside the downloaded definition', async () => {
+    const fs = new InMemoryFileSystem();
+    mockFetchDetail({ ...VALID_BLOB, metadata: { ...VALID_BLOB.metadata, version: '2.0.0' } });
+    await expect(downloadAndInstallNodeDef(fs, summary)).rejects.toThrow(/does not match/);
+    expect(fs.getAll()).toEqual({});
+  });
+
+  it.each(['community-kubernetes-deployment.yaml', 'my-definition.yml'])('preserves an authored definition at %s', async file => {
+    const fs = new InMemoryFileSystem();
+    const path = 'archcanvas/nodedefs/' + file;
+    const original = JSON.stringify(VALID_BLOB);
+    fs.seed({ [path]: original });
+    mockFetchDetail(VALID_BLOB);
+    await expect(downloadAndInstallNodeDef(fs, summary)).rejects.toThrow(/definition/);
+    expect(fs.getAll()).toEqual({ [path]: original });
+  });
+
+  it('retains both entries when hydration overlaps an explicit install', async () => {
+    const fs = new InMemoryFileSystem();
+    await Promise.all(['first', 'second'].map(async name => {
+      const nodedef = { ...summary, name, tags: [], downloadCount: 0 };
+      const blob = { ...VALID_BLOB, metadata: { ...VALID_BLOB.metadata, name } };
+      await installNodeDefDetail(fs, nodedef, {
+        nodedef, version: { nodedefId: name, version: summary.latestVer, blob, publishedAt: '2026-01-01' },
+      });
+    }));
+    expect(Object.keys(parse(await fs.readFile('archcanvas/registry.lock.yaml')).entries).sort())
+      .toEqual(['community/first', 'community/second']);
+  });
+
+  it.each([true, false])('rolls back a failed lockfile write (existing copy: %s)', async exists => {
+    const fs = new InMemoryFileSystem();
+    mockFetchDetail(VALID_BLOB);
+    if (exists) await downloadAndInstallNodeDef(fs, summary);
+    const before = fs.getAll();
+    fs.failOnWrite('archcanvas/registry.lock.yaml');
+    mockFetchDetail({ ...VALID_BLOB, spec: {} });
+    await expect(downloadAndInstallNodeDef(fs, summary)).rejects.toThrow('Simulated write failure');
+    expect(fs.getAll()).toEqual(before);
   });
 });

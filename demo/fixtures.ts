@@ -15,8 +15,8 @@ const node = {
   // Long enough that the name runs under the corner icons and fades.
   catalog:
     '  - { id: catalog, type: compute/service, displayName: Catalog Service With A Name Long Enough To Fade Under Its Icons }',
-  db: '  - { id: db, type: data/database, displayName: Catalog DB, args: { engine: PostgreSQL } }',
-  dbRenamed: '  - { id: db, type: data/database, displayName: Catalog Database, args: { engine: PostgreSQL } }',
+  db: '  - { id: db, type: data/database, displayName: Catalog DB }',
+  dbRenamed: '  - { id: db, type: data/database, displayName: Catalog Database }',
   reports: '  - { id: reports, type: compute/cron-job, displayName: Nightly Reports }',
   search: '  - { id: search, type: data/search-index, displayName: Product Search, args: { engine: OpenSearch } }',
   orders: '  - { id: orders, ref: orders.yaml }',

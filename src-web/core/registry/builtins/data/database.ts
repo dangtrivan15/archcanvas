@@ -6,7 +6,7 @@ export const databaseDef: NodeDef = {
   metadata: {
     name: 'database',
     namespace: 'data',
-    version: '1.0.0',
+    version: '2.0.0',
     displayName: 'Database',
     description:
       'Relational or document database for persistent structured data storage.',
@@ -15,28 +15,7 @@ export const databaseDef: NodeDef = {
     shape: 'cylinder',
   },
   spec: {
-    args: [
-      {
-        name: 'engine',
-        type: 'enum',
-        required: true,
-        options: ['PostgreSQL', 'MySQL', 'MongoDB', 'SQLite', 'DynamoDB'],
-        description: 'Database engine type.',
-      },
-      {
-        name: 'version',
-        type: 'string',
-        required: false,
-        description: 'Engine version string (e.g. 16, 8.0, 7.0).',
-      },
-      {
-        name: 'replicas',
-        type: 'number',
-        required: false,
-        default: 1,
-        description: 'Number of read replicas.',
-      },
-    ],
+    args: [],
     ports: [
       {
         name: 'query-in',
@@ -45,35 +24,14 @@ export const databaseDef: NodeDef = {
         description:
           'Accepts query traffic from application services.',
       },
-      {
-        name: 'replication-out',
-        direction: 'outbound',
-        protocol: ['Replication'],
-        description:
-          'Streams replication data to read replicas or standby nodes.',
-      },
     ],
     ai: {
       context:
         'Persistent data store. Consider connection pooling, failover strategy, and backup policy when reviewing.',
       reviewHints: [
-        'Verify that replicas > 0 when high-availability is required.',
-        'Check that the chosen engine version is still supported upstream.',
+        'Verify that backups can be restored.',
         'Ensure connection limits are sized for expected concurrency.',
       ],
     },
   },
-  variants: [
-    {
-      name: 'Relational',
-      description: 'Traditional SQL database with ACID guarantees.',
-      args: { engine: 'PostgreSQL' },
-    },
-    {
-      name: 'Document Store',
-      description:
-        'Document-oriented NoSQL database for flexible schemas.',
-      args: { engine: 'MongoDB' },
-    },
-  ],
 };

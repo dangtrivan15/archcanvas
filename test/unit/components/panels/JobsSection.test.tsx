@@ -19,8 +19,8 @@ const project = {
     id: 'pg',
     type: 'test-stack/server',
     jobs: [
-      { type: 'data/database', name: 'database', args: { replicas: 2 } },
-      { type: 'ai/vector-store', name: 'vectors', notes: [{ author: 'ann', content: 'check the index' }], codeRefs: ['src/vec.ts'] },
+      { type: 'data/database', name: 'database' },
+      { type: 'ai/vector-store', name: 'vectors', args: { dimensions: 2 }, notes: [{ author: 'ann', content: 'check the index' }], codeRefs: ['src/vec.ts'] },
     ],
   }],
 };
@@ -46,13 +46,13 @@ describe('JobsSection', () => {
     expect(screen.getByText('Vector Store · vectors')).toBeTruthy();
   });
 
-  it("changing a job's replicas updates only that job's args", async () => {
+  it("changing a job's dimensions updates only that job's args", async () => {
     await open();
     show();
     fireEvent.change(screen.getByDisplayValue('2'), { target: { value: '5' } });
     const jobs = node().jobs!;
-    expect(jobs[0].args).toEqual({ replicas: 5 });
-    expect(jobs[1]).toEqual(project.nodes[0].jobs[1]);
+    expect(jobs[1].args).toEqual({ dimensions: 5 });
+    expect(jobs[0]).toEqual(project.nodes[0].jobs[0]);
   });
 
   it('editing a description writes only that job', async () => {

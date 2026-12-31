@@ -105,7 +105,7 @@ npm run build
 
 ### Command-line Tool
 
-`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `archcanvas/` files and describes what they contain; it never edits your design files, except that `update` moves a pin's `rev` in `main.yaml` and `fmt` rewrites them in the form the app saves, and the one-time `migrate` moves a project from the old folder to `archcanvas/`, marks its `main.yaml` and turns a root `default:` zone into an explicit `contains` list. Downloaded projects go to `archcanvas/vendor/`, which it lists in `archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
+`archcanvas` is a command-line tool for AI agents and CI. It checks a project's `archcanvas/` files and describes what they contain. The commands that can change canvas files are `update`, `fmt` and `migrate`. Installing a type writes its definition and lockfile entry. Downloaded projects go to `archcanvas/vendor/`, which it lists in `archcanvas/.gitignore`. Agents edit the YAML, then run it to see whether the result is sound. Its agent-facing format reference is [src-web/core/agentGuide.ts](src-web/core/agentGuide.ts) (also printed by `archcanvas guide`).
 
 ```bash
 # Requires Bun. Builds dist-cli/archcanvas for this machine
@@ -142,6 +142,8 @@ A project can extend another project: its canvas files are then patches over the
 |---------|---------|
 | `validate` | Check the resolved project; `--fail-on error\|critical\|warning`, `--require-projects`, `--min-severity error\|critical\|warning\|info` (hides lower findings from the list; the summary and exit code still count them) |
 | `catalog` | List node types, including those inherited from a base project (`source: base`) |
+| `search [query] [--implements namespace/name]` | Find official types, for example `archcanvas search --implements data/database`. Add `--include-community` to include community results. |
+| `install <namespace/name>` | Install one type, for example `archcanvas install postgres/server` or `archcanvas install postgres/pgbouncer`. Community types require `--include-community`. The app updates installed official types automatically. |
 | `guide` | Print the format guide for agents |
 | `zones` | Show the zone tree, trust levels and `extends` chain |
 | `crossings` | List derived trust crossings and what enforces them (`--unenforced`) |
@@ -150,13 +152,14 @@ A project can extend another project: its canvas files are then patches over the
 | `update <name>` | Move the `projects:` entry `<name>` to the latest commit of its repo's default branch (adds a missing `rev`); it, `fmt` and the one-time `migrate` are the only commands that write `main.yaml` |
 | `fmt` | Rewrite this project's canvas files in the one form the app saves, so later app saves change only the lines they edit. It never changes data: a file with YAML comments (which that form cannot hold), or with YAML the form would change (a tag, an integer past 2^53, a non-string key), is listed and left as it is; exits 1 when it left a file |
 | `migrate` | One-time: move a project from the old folder (`archcanvas/` with a leading dot) to `archcanvas/`, put `apiVersion: archcanvas/v1` in its `main.yaml` and delete the old `vendor/` copies; also turns a root `default: <zone>` into that zone's explicit `contains` list; prints "Already migrated." when there is nothing to do |
+| `migrate --postgres-stack [--write]` | Preview removal of retired database engine, version and replica settings, vector-store engine values and obsolete replication port references. Add `--write` to apply. Arrows stay in place. This never chooses a replacement technology. |
 | `version` | Print the version |
 
 Global flags: `--root <dir>`, `--json` (one JSON document on stdout), `--help`.
 
 `projects:` entries are git pins (`git: https://github.com/<owner>/<repo>`, `rev: <40-hex commit>`, optional `path:` folder in the repo). The CLI downloads pinned projects from GitHub into `archcanvas/vendor/` and adds `vendor/` to `archcanvas/.gitignore` (creating the file if needed); set `GH_TOKEN` (or `GITHUB_TOKEN`, or log in with `gh auth login`) for private repos. The web app never holds a GitHub token, since scripts and extensions on a web page could read it: it downloads public repos itself, and for a private repo it uses the copy the CLI downloaded into the project folder (run `archcanvas validate` there, then Retry). Never commit `archcanvas/vendor/`: a copy present in a checkout is trusted, in CI too.
 
-Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate`), or a file `fmt` left as it is, `2` the project cannot be evaluated (usage error, missing, unmarked or invalid `main.yaml`, or a base project that cannot be used).
+Exit codes: `0` nothing at or above the threshold, `1` findings at or above it (`validate`), a file `fmt` left as it is, or pending or skipped PostgreSQL cleanup, `2` the project cannot be evaluated (usage error, missing, unmarked or invalid `main.yaml`, or a base project that cannot be used).
 
 With `--json`, an exit-`2` failure prints an `error` object instead of `result`. Its `code` is one of:
 
@@ -173,6 +176,8 @@ With `--json`, an exit-`2` failure prints an `error` object instead of `result`.
 | `address-unknown` | `placement` got an address that names no node |
 | `pin-invalid` | `update` got a name that `projects:` does not declare, or an entry that is not a valid pin |
 | `pin-unreachable` | `update` could not reach the repository, download the new commit, or write `main.yaml` or the copy |
+| `registry` | A registry request or installation failed |
+| `community-opt-in` | The requested type lacks verified official status and requires explicit opt-in |
 | `internal` | An unexpected failure inside the CLI |
 
 ### Running Tests
@@ -279,3 +284,7 @@ Available under your choice of the [Elastic License 2.0 (ELv2)](LICENSE) or the 
 
 - **Under ELv2** you're free to use, modify and self-host ArchCanvas. The main restriction: you may not offer it as a hosted or managed service to third parties.
 - **Under the AGPL** its terms apply. In short: when you distribute ArchCanvas, or let others use a modified version over a network, you must make the complete source of your version available to them under the AGPL.
+
+## Trademark attribution
+
+The [Slonik logo](https://www.postgresql.org/media/img/about/press/elephant.png) identifies PostgreSQL® database nodes. Postgres, PostgreSQL and Slonik are trademarks or registered trademarks of the [PostgreSQL Community Association of Canada](https://www.postgresql.org/about/policies/trademarks/). ArchCanvas is an independent project.

@@ -1,4 +1,6 @@
-import type { LucideIcon } from 'lucide-react';
+import { createElement, type ComponentType } from 'react';
+// Keep exported diagrams self-contained when opened offline.
+import elephant from './postgresql.png?inline';
 import {
   Activity,
   ArrowRightLeft,
@@ -40,11 +42,13 @@ import {
   Zap,
 } from 'lucide-react';
 
-/**
- * Map from Lucide icon component names (as used in NodeDef YAML `icon` field)
- * to the actual React component. Keep sorted alphabetically for maintainability.
- */
-const ICON_MAP: Record<string, LucideIcon> = {
+type NamedIcon = ComponentType<{ className?: string }>;
+
+function PostgreSQL({ className }: { className?: string }) {
+  return createElement('img', { src: elephant, className, alt: '', draggable: false, style: { objectFit: 'contain' } });
+}
+
+const ICON_MAP: Record<string, NamedIcon> = {
   Activity,
   ArrowRightLeft,
   Bell,
@@ -71,6 +75,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   MessageSquare,
   Monitor,
   Network,
+  PostgreSQL,
   Radio,
   Route,
   Scale,
@@ -86,10 +91,10 @@ const ICON_MAP: Record<string, LucideIcon> = {
 };
 
 /**
- * Resolve a Lucide icon name string to the actual React component.
+ * Resolve a bundled icon name to the actual React component.
  * Returns null if the name is undefined or not in the map.
  */
-export function resolveIcon(name: string | undefined): LucideIcon | null {
+export function resolveIcon(name: string | undefined): NamedIcon | null {
   if (!name) return null;
   return ICON_MAP[name] ?? null;
 }

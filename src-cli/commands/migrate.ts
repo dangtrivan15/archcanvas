@@ -1,7 +1,5 @@
-// The only file that knows the old project folder name. Delete it, its test, and its
-// registration in run.ts together when no project is left to move.
-// It holds two one-time steps: moving the old folder, and turning a root `default: X` catch-all
-// zone into X's explicit `contains` list (the schema no longer has `default`).
+// The default layout migration owns the old folder name and the former catch-all zone.
+// The explicit PostgreSQL cleanup runs independently and never moves a project.
 import { randomUUID } from 'node:crypto';
 import { chmodSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -11,6 +9,7 @@ import { Canvas, PatchCanvas, isZoneNode } from '@/types';
 import { CliError, EXIT } from '../output';
 import { openProject, passedOverHint } from '../project';
 import type { CommandContext, CommandOutcome, CommandSpec } from '../run';
+import { migratePostgres } from './postgresCleanup';
 import { sameData } from './fmt';
 
 const OLD_FOLDER = '.archcanvas';
@@ -263,10 +262,12 @@ async function migrateDefaultZone(ctx: CommandContext, root: string): Promise<St
 
 export const migrateCommand: CommandSpec = {
   name: 'migrate',
-  summary: 'Move a project to the archcanvas/ folder and drop its default zone (one-time)',
-  flags: [],
+  summary: 'Migrate project layout or preview retired database fields with --postgres-stack (--write to apply)',
+  flags: [{ name: 'postgres-stack', takesValue: false }, { name: 'write', takesValue: false }],
   positionals: { min: 0, max: 0 },
   async run(ctx): Promise<CommandOutcome> {
+    if (ctx.args.flags['postgres-stack']) return migratePostgres(ctx);
+    if (ctx.args.flags.write) throw new CliError('usage', '--write requires --postgres-stack');
     const { root, migrated } = locate(ctx.io.cwd, ctx.args.global.root);
     const result: MigrateResult = { root, renamed: false, vendorRemoved: false };
     const lines: string[] = [];
