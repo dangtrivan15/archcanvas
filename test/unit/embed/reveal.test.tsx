@@ -8,15 +8,24 @@ import { moves } from '../../helpers/viewportMoves';
 vi.mock('@xyflow/react', async (importOriginal) =>
   (await import('../../helpers/viewportMoves')).logViewportMoves(await importOriginal()),
 );
+// The base a test's extending project opens, in place of the vendored copy a host would hand: asked anew on every load.
+const baseOpener = vi.hoisted(() => ({ open: null as null | (() => Promise<unknown>) }));
 vi.mock('@/session', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/session')>();
-  return { ...real, createSession: vi.fn(real.createSession) };
+  const create = () => {
+    const session = real.createSession();
+    if (baseOpener.open) session.base.getState().setOpenerOverride((() => baseOpener.open!()) as never);
+    return session;
+  };
+  return { ...real, createSession: vi.fn(create) };
 });
 
 import { ArchCanvas, type ArchCanvasEvent, type ArchCanvasHandle, type ProjectFile } from '@/embed';
 import { createSession, type Session } from '@/session';
 import { revealNode } from '@/lib/revealNode';
 import { useUiStore } from '@/store/uiStore';
+import { InMemoryFileSystem } from '@/platform/inMemoryFileSystem';
+import { ROOT_CANVAS_KEY } from '@/storage/fileResolver';
 
 /** A reveal in the real box that opens another canvas: what moves the view once that canvas arrives. */
 
@@ -38,6 +47,7 @@ afterEach(async () => {
   await act(async () => {});
   vi.restoreAllMocks();
   useUiStore.setState(initialUi, true);
+  baseOpener.open = null;
 });
 
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
@@ -145,5 +155,138 @@ describe('a reveal on a canvas whose arrival found nothing to frame', () => {
     act(() => void expect(handle.reveal('empty')).toBe(true));
     expect(command).toHaveBeenCalledWith({ type: 'fit-view' });
     expect(session.view.focus).toBeNull();
+  }, 15_000);
+});
+
+/** Holds every animation frame asked for from now on, until `run` runs them. */
+function holdFrames() {
+  const frames: FrameRequestCallback[] = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+  return { run: () => act(() => frames.splice(0).forEach((frame) => frame(performance.now()))) };
+}
+
+/** Mounts one box and waits for its first events, with the opening fit still to come. */
+async function mountWaiting(files: ProjectFile[] = FILES): Promise<Session> {
+  moves.length = 0;
+  const events: ArchCanvasEvent[] = [];
+  render(<ArchCanvas contractVersion={1} mode="view" files={files} onEvent={(e) => void events.push(e)} />);
+  await waitFor(() => expect(events.map((e) => e.type)).toContain('issues'), { timeout: 5000 });
+  return vi.mocked(createSession).mock.results.at(-1)!.value as Session;
+}
+
+describe('an arrival fit taken from its wait, in the frame before it runs', () => {
+  it('still counts as to come: a reveal in that frame is left for it, not framed over by it', async () => {
+    const frames = holdFrames();
+    const session = await mountWaiting();
+    // Past the opening fit's 500 ms safety timer: the fit is taken, and its frame is held.
+    await wait(800);
+    expect(moves).toEqual([]);
+    // The canvas maps its nodes again in that frame (a new copy of the canvases): its fit effect runs once more.
+    const project = session.file.getState().project!;
+    act(() => session.file.setState({ project: { ...project, canvases: new Map(project.canvases) } }));
+    act(() => revealNode(session, ROOT_CANVAS_KEY, 'web'));
+
+    frames.run();
+    await wait(100);
+    expect(moves).toEqual(['fitView nodes=web padding=0.3']);
+  }, 15_000);
+
+  it('run after the box has gone, publishes no framed canvas and moves nothing', async () => {
+    const frames = holdFrames();
+    const session = await mountWaiting();
+    await wait(800);
+    cleanup();
+    await act(async () => {});
+
+    frames.run();
+    expect(session.view.framedCanvasId).toBeNull();
+    expect(moves).toEqual([]);
+  }, 15_000);
+});
+
+describe('an extending project', () => {
+  const place = (x: number) => ({ position: { x, y: 0 } });
+  const EXTENDING: ProjectFile[] = [
+    {
+      path: 'archcanvas/main.yaml',
+      content: y({
+        apiVersion: 'archcanvas/v1',
+        project: { name: 'Shop' },
+        extends: 'core',
+        projects: { core: { path: 'core' } },
+        nodes: [{ ...svc('web'), add: true, ...place(0) }, { id: 'orders', ref: 'orders.yaml', add: true, ...place(300) }],
+        edges: [],
+      }),
+    },
+    { path: 'archcanvas/orders.yaml', content: y({ id: 'orders', type: 'compute/service', nodes: [{ ...svc('api'), ...place(0) }] }) },
+  ];
+  const core = () => {
+    const fs = new InMemoryFileSystem('core');
+    fs.seed({ 'archcanvas/main.yaml': y({ apiVersion: 'archcanvas/v1', project: { name: 'Core' }, nodes: [{ ...svc('db'), ...place(600) }] }) });
+    return fs;
+  };
+  const WEB_FIT = 'fitView nodes=web padding=0.3';
+
+  /** Mounts the box on EXTENDING with its base still loading, until `arrive` hands it over. */
+  async function mountLoading() {
+    let arrive!: () => void;
+    baseOpener.open = () => new Promise((resolve) => (arrive = () => resolve(core())));
+    moves.length = 0;
+    render(<ArchCanvas contractVersion={1} mode="view" files={EXTENDING} />);
+    const session = await waitFor(() => {
+      const made = vi.mocked(createSession).mock.results.at(-1)?.value as Session | undefined;
+      expect(made?.view.reactFlow).toBeTruthy();
+      return made!;
+    }, { timeout: 5000 });
+    // The canvas has drawn the project's own canvas and waits for the base, with no fit of its own until then.
+    await wait(800);
+    expect(session.base.getState().status).toBe('loading');
+    return { session, arrive: () => act(() => arrive()) };
+  }
+
+  it('a reveal on the canvas shown while the base still loads is framed now, and again by the fit the base brings', async () => {
+    const { session, arrive } = await mountLoading();
+    expect(moves).toEqual([]);
+
+    act(() => revealNode(session, ROOT_CANVAS_KEY, 'web'));
+    // The base may never come: the reveal is framed on the canvas as it stands.
+    expect(moves).toEqual([WEB_FIT]);
+
+    arrive();
+    await waitFor(() => expect(session.base.getState().status).toBe('ready'), { timeout: 5000 });
+    await wait(800);
+    // The canvas's first fit, once the base is in, frames the node again in place of the whole combined canvas.
+    expect(moves).toEqual([WEB_FIT, WEB_FIT]);
+  }, 15_000);
+
+  it('a reveal on another canvas while the base still loads is framed once that canvas is shown', async () => {
+    const { session } = await mountLoading();
+
+    act(() => revealNode(session, 'orders', 'api'));
+    await wait(800);
+
+    expect(session.navigation.getState().currentCanvasId).toBe('orders');
+    expect(moves).toEqual(['fitView nodes=api padding=0.3']);
+  }, 15_000);
+
+  it('a reveal in the tick the base arrives in is framed by the fit of the combined canvas, not framed over by it', async () => {
+    let open: () => Promise<unknown> = () => Promise.reject(new Error('The base is not there.'));
+    baseOpener.open = () => open();
+    const session = await mountWaiting(EXTENDING);
+    await waitFor(() => expect(moves).toContain('fitView nodes=ALL padding=0.1'), { timeout: 5000 });
+    expect(session.base.getState().status).toBe('failed');
+    moves.length = 0;
+
+    open = async () => core();
+    // From the store's own notice that the base is in, before the canvas has drawn the combined canvas.
+    const stop = session.base.subscribe((state) => {
+      if (state.status !== 'ready') return;
+      stop();
+      revealNode(session, ROOT_CANVAS_KEY, 'web');
+    });
+    await act(() => session.base.getState().reload());
+    await wait(800);
+
+    expect(moves).toEqual([WEB_FIT]);
   }, 15_000);
 });

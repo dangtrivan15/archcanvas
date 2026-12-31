@@ -181,6 +181,26 @@ describe('a walk step that leaves a canvas', () => {
   }, 15_000);
 });
 
+describe('a walk step and canvases left in quick succession', () => {
+  it("chosen on a canvas with nothing to frame, entered before the canvas left had run its fit, is framed", async () => {
+    const { row, session } = await mount(EMPTIED);
+    await afterOpeningFit();
+    act(() => session.navigation.getState().openPath(['orders']));
+    await wait(800);
+    // The root's arrival fit is still to run when `orders` is entered again, which takes the skip.
+    act(() => session.navigation.getState().goToRoot());
+    act(() => session.navigation.getState().openPath(['orders']));
+    moves.length = 0;
+
+    act(() => row('Old API').click());
+    // At once: the root's fit, left behind, holds nothing up on `orders`.
+    await wait(100);
+    expect(moves).toEqual([`fitView nodes=api padding=${WALK_PADDING}`]);
+    await wait(1200);
+    expect(moves).toEqual([`fitView nodes=api padding=${WALK_PADDING}`]);
+  }, 15_000);
+});
+
 describe('a walk step on the canvas shown', () => {
   it("chosen while the box's opening fit still waits, that fit frames the step's element too", async () => {
     const { row } = await mount(AFTER, NOTES);

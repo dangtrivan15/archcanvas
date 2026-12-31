@@ -9,15 +9,17 @@ import { revealInTurn } from '@/lib/canvasChange';
  * navigation store already names but React has yet to draw, or the canvas shown while its own fit is still to run.
  * On the canvas framed the target is framed now; a target still waiting for that canvas is replaced, so a fit that
  * comes later frames this one, and one waiting for any other canvas is stale. A walk step's target replaced this way
- * stays the walk's, so the walk starting over still drops it.
+ * stays the walk's, so the walk starting over still drops it. On a canvas framed only until its base arrives
+ * (session.view.awaitingBase), the target is kept too, for the fit that follows the base.
  */
 function centre(session: Session, focus: ViewFocus): void {
-  if (session.view.framedCanvasId !== focus.canvasId) {
-    session.view.focus = focus;
+  const { view } = session;
+  if (view.framedCanvasId !== focus.canvasId) {
+    view.focus = focus;
     return;
   }
-  const waiting = session.view.focus;
-  session.view.focus = waiting?.canvasId === focus.canvasId ? { ...focus, walk: waiting.walk } : null;
+  const waiting = view.focus?.canvasId === focus.canvasId ? view.focus : null;
+  view.focus = waiting ? { ...focus, walk: waiting.walk } : view.awaitingBase ? focus : null;
   focus.fit();
 }
 
