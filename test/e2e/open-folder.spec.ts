@@ -84,6 +84,52 @@ const handedOverKeys = (page: Page) =>
 const openButton = (page: Page) => page.getByRole('button', { name: /^Open/ }).first();
 
 test.describe('Open… on the start screen', () => {
+  for (const action of ['Open', 'Recent']) {
+    test(`${action} waits for folder access before accepting another request`, async ({ page }) => {
+      await page.goto('/');
+      await seedPrivateFolder(page);
+      await page.evaluate(async () => {
+        localStorage.setItem('archcanvas:recentProjects', JSON.stringify([
+          { name: 'Handed over', path: 'handoff', lastOpened: Date.now() },
+        ]));
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('handoff');
+        await new Promise<void>((resolve, reject) => {
+          const req = indexedDB.open('archcanvas', 1);
+          req.onupgradeneeded = () => req.result.createObjectStore('handles');
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const tx = req.result.transaction('handles', 'readwrite');
+            tx.objectStore('handles').put(dir, 'handoff');
+            tx.oncomplete = () => { req.result.close(); resolve(); };
+            tx.onabort = () => reject(tx.error);
+          };
+        });
+      });
+      await page.reload();
+      await page.evaluate(() => {
+        const w = window as unknown as { __pickerCalls: unknown[]; showDirectoryPicker: () => Promise<never> };
+        w.__pickerCalls = [];
+        const wait = () => new Promise<never>((_, reject) => {
+          w.__pickerCalls.push({});
+          window.addEventListener('cancel-access', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
+        });
+        w.showDirectoryPicker = wait;
+        Object.assign(FileSystemDirectoryHandle.prototype, { requestPermission: wait });
+      });
+      const recent = page.getByRole('button', { name: /Handed over/ });
+      await (action === 'Open' ? openButton(page) : recent).click();
+      await expect.poll(() => pickerCalls(page)).toHaveLength(1);
+      await page.keyboard.press('Meta+o');
+      expect(await pickerCalls(page)).toHaveLength(1);
+      await expect(openButton(page)).toBeDisabled();
+      await expect(recent).toBeDisabled();
+      await expect(page.getByRole('status')).toContainText(/folder picker|permission/i);
+      await page.evaluate(() => window.dispatchEvent(new Event('cancel-access')));
+      await expect(openButton(page)).toBeEnabled();
+      await expect(recent).toBeEnabled();
+    });
+  }
+
   test('a page opened before a release says the app was updated, with a reload', async ({ page, context }) => {
     await fakePicker(context, 'folder');
     await page.goto('/');

@@ -36,6 +36,8 @@ export function ProjectGate() {
   // failure to reach a project, else the project's own load failure.
   const error = useOpenStore((s) => (s.errorCard || status === 'error' ? s.error : null)) ?? (status === 'error' ? sessionError : null);
   const recentProjects = useOpenStore((s) => s.recentProjects);
+  const pendingAccess = useOpenStore((s) => s.pendingAccess);
+  const busy = status === 'loading' || !!pendingAccess;
   const sharedNames = sharedCopyNames(recentProjects);
   const actionFired = useRef(false);
   const prefersReduced = useReducedMotion();
@@ -142,7 +144,14 @@ export function ProjectGate() {
             className="text-sm text-muted-foreground"
             {...fadeUp(0.05)}
           >
-            Open a project folder to get started.
+            {pendingAccess && status !== 'loading' ? (
+              <span role="status" className="block max-w-80 text-center">
+                {pendingAccess === 'picker'
+                  ? 'Waiting for the folder picker.'
+                  : 'Waiting for folder permission.'}{' '}
+                If no prompt appears, <button className="underline" onClick={() => window.location.reload()}>reload this tab</button>.
+              </span>
+            ) : 'Open a project folder to get started.'}
           </motion.p>
         </div>
 
@@ -180,7 +189,7 @@ export function ProjectGate() {
               <button
                 className="w-64 rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:opacity-50"
                 onClick={() => useOpenStore.getState().open()}
-                disabled={status === 'loading'}
+                disabled={busy}
               >
                 Open a folder to view
               </button>
@@ -196,7 +205,7 @@ export function ProjectGate() {
               <button
                 className="w-64 rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 disabled:opacity-50"
                 onClick={() => useOpenStore.getState().open()}
-                disabled={status === 'loading'}
+                disabled={busy}
               >
                 <span>Open{'\u2026'}</span>
                 <span className="ml-2 text-xs text-muted-foreground">
@@ -219,14 +228,14 @@ export function ProjectGate() {
                   copyId={rp.copyId}
                   copiedAt={rp.copiedAt}
                   nameShared={sharedNames.has(rp.name)}
-                  disabled={status === 'loading'}
+                  disabled={busy}
                 />
               ) : (
                 <button
                   key={rp.path}
                   className="w-full rounded-md px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent/40 disabled:opacity-50"
                   onClick={() => useOpenStore.getState().openRecent(rp.path)}
-                  disabled={status === 'loading'}
+                  disabled={busy}
                 >
                   <span className="block truncate">{rp.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{rp.path}</span>

@@ -177,6 +177,8 @@ function copyFailure(err: unknown): string {
 
 export interface OpenStoreState {
   recentProjects: RecentProject[];
+  /** Browser prompts precede the project's loading state. Open and Recent share one slot. */
+  pendingAccess: 'picker' | 'permission' | null;
   /**
    * What the last Open, Open Recent or hand-off failed with. The session's `status` and `error` are
    * for its own project's load and saves; a failure to reach a project is the page's.
@@ -224,11 +226,13 @@ export interface OpenStoreState {
 function buildOpenStore(): StoreApi<OpenStoreState> {
   const store = createStore<OpenStoreState>()((set, get) => ({
     recentProjects: loadRecentProjects(),
+    pendingAccess: null,
     error: null,
     errorCard: false,
     pendingReplace: null,
 
     open: async () => {
+      if (get().pendingAccess) return;
       // Both failures go: a save that failed is cleared by the next Open, as it always was.
       // The message goes; where the next one shows (`errorCard`) stays until a load starts, as the session's `status` did.
       if (get().error) set({ error: null });
@@ -240,6 +244,7 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         return;
       }
 
+      set({ pendingAccess: 'picker' });
       let picked: ProjectSource | null;
       try {
         picked = await getFilePicker().pickDirectory();
@@ -270,6 +275,8 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         // A tab with a project keeps it, and shows the failure in a banner (FileErrorBanner).
         set({ error, errorCard: get().errorCard || currentSession().file.getState().fs === null });
         return;
+      } finally {
+        set({ pendingAccess: null });
       }
 
       await get().openPickedFolder(picked);
@@ -299,6 +306,8 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
     },
 
     openRecent: async (path: string) => {
+      if (get().pendingAccess) return;
+      set({ pendingAccess: 'permission', error: null });
       try {
         const { getHandle, requestHandlePermission } = await import('../platform/handleStore');
         const handle = await getHandle(path);
@@ -327,6 +336,8 @@ function buildOpenStore(): StoreApi<OpenStoreState> {
         }
       } catch {
         set({ error: 'Failed to open recent project.' });
+      } finally {
+        set({ pendingAccess: null });
       }
     },
 
